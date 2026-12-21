@@ -19,7 +19,7 @@ You can also type `/ct settings` to open Home, jump to a page with `/ct settings
 | **Home** | Current run (categories with their state, open the checklist, view or export results), Start a run (import a plan, pick a plan, pick categories, Start run), and Past runs. |
 | **Plans** | Remove a plan. |
 | **Appearance** | Size and opacity, position, Lock position, Reset position, **Play result sounds** (on by default), and sound samples. |
-| **Advanced** | **Runs to keep**, **Keep the CT macro on the current step** (off by default; see [Macro that follows the step](features.md#macro-that-follows-the-step)), **Run addon self-checks after login** (off by default; see [Entry points](features.md#entry-points)), and Debug (record debug information, show the debug report). |
+| **Advanced** | On **Runs & macro**, set **Runs to keep** or enable [Keep the CT macro on the current step](features.md#macro-that-follows-the-step). On **Self-check**, enable [Run addon self-checks after login](features.md#entry-points). Both switches default to off. On **Debug**, record debug information or show the report. |
 | **Profiles** | The profile in use, with controls to switch, reset, create, copy or delete profiles. Characters can share a profile or use their own. |
 | **About** | Read version and command help, use **Show versions and providers** to inspect libraries or open **Show debug report**. |
 

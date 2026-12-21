@@ -314,6 +314,21 @@ async function fallbackButtonCheck(browser,client) {
   console.log(client,'missing-art fallback label, hover visibility and obscured-label mutation passed')
 }
 
+async function editorCheck(browser) {
+  const page=await browser.newPage()
+  const raw='Az19+/'.repeat(12)
+  const nodes=[raw,'Short',raw].map((value,i)=>({
+    id:i+1,kind:'EditBox',text:value,wrap:i!==2,x:10+i*100,y:15,w:90,h:140,size:12,valign:'TOP'
+  }))
+  try {
+    await page.setContent(htmlFor({...data,runs:[{...run,scenes:[{...scene,nodes}]}]}))
+    const fields=await page.locator('#scene .field .label').evaluateAll(labels=>labels.map(el=>[
+      el.textContent,el.clientHeight>12,el.scrollWidth>el.clientWidth,getComputedStyle(el).textOverflow
+    ]))
+    assert.deepEqual(fields,[[raw,true,false,'clip'],['Short',false,false,'clip'],[raw,false,true,'ellipsis']])
+  } finally {await page.close()}
+}
+
 async function main() {
   const browser=await chromium.launch()
   try {
@@ -326,6 +341,8 @@ async function main() {
       for (const client of clients) await fallbackButtonCheck(browser,client)
       return
     }
+    await editorCheck(browser)
+    if (process.argv.includes('--editor-only')) return
     const page=await browser.newPage()
     const errors=[]
     page.on('pageerror',e=>errors.push(e.message))

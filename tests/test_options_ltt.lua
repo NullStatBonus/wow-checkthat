@@ -303,6 +303,35 @@ for _, client in ipairs({ "era", "forever" }) do
             T.ok(page.render and not page.path, page.id)
             T.ok(ns.Options.Open(page.id))
             T.eq(view.status, nil, page.id .. " renders without recovery")
+            if page.id == "advanced" then
+                local tabs = assert(view.tabs)
+                T.eq(#tabs.buttons, 3)
+                local runs = view.form
+                T.ok(runs and runs.frame:IsVisible())
+                for i, name in ipairs({"Runs & macro", "Self-check", "Debug"}) do
+                    T.eq(tabs.buttons[i].title:GetText(), name)
+                    tabs.buttons[i]:Click()
+                    T.eq(view.id, "advanced")
+                    T.eq(view.status, nil, name)
+                    T.ok(view.form.frame:IsVisible())
+                    T.eq(runs.frame:IsVisible(), i == 1)
+                end
+                local debugForm, reports = view.form, 0
+                local report = debugForm.rows[4].buttons[1]
+                local output = ns.Export.Show
+                H.stub(ns.Export, "Show", function() reports = reports + 1 end)
+                report:Click()
+                T.eq(reports, 1)
+                tabs.buttons[1]:Click()
+                T.eq(view.form, runs)
+                report:Click()
+                T.eq(reports, 1, "hidden report action is inactive")
+                tabs.buttons[3]:Click()
+                T.eq(view.form, debugForm)
+                report:Click()
+                T.eq(reports, 2, "returning to Debug fires the action once")
+                ns.Export.Show = output
+            end
             header("Profile: Default")
         end
         T.same(ids, {"home", "plans", "appearance", "advanced", "profiles", "about"})

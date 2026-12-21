@@ -1734,7 +1734,11 @@ function lib.NewPanel(parent, rgb)
         end
         edges[i] = line
     end
-    return frame, {fill=fill, edge=function(alpha, visible)
+    return frame, {fill=fill, SetEdgeColor=function(r,g,b)
+        if not level(r) or not level(g) or not level(b) then return nil,"color" end
+        for _,edge in ipairs(edges) do edge:SetColorTexture(r,g,b,1) end
+        return true
+    end, edge=function(alpha, visible)
         for _, edge in ipairs(edges) do
             edge:SetAlpha(alpha)
             edge:SetShown(visible)
@@ -1823,15 +1827,19 @@ local function action(parent, title, run, plain, bareIcon)
 end
 
 -- read(id) returns selected, disabled. The host owns all changes.
-function lib.NewChoiceCards(parent, entries, read, choose, multiple)
+function lib.NewChoiceCards(parent, entries, read, choose, multiple, options)
+    if options~=nil and (type(options)~="table" or type(options.action)~="boolean"
+        or (multiple and options.action)) then return nil,"cards" end
+    local direct=options and options.action
     if not parent or not entriesValid(entries,"description") or type(read)~="function"
         or type(choose)~="function" then return nil, "cards" end
     local deck = {frame=CreateFrame("Frame",nil,parent), buttons={}}
     for i, item in ipairs(entries) do
-        local b = action(deck.frame,"",function()
-            local on, disabled = read(item.id)
-            if not disabled and (multiple or not on) then choose(item.id, not on) end
-        end,true)
+        local b = action(deck.frame,"",nil,true)
+        if direct then
+            b.edges=borderLines(b)
+            b.fill:SetColorTexture(.075,.078,.094,1)
+        end
         b.title:ClearAllPoints()
         b.title:SetPoint("TOPLEFT",14,-12)
         b.help = label(b,"GameFontHighlightSmall",item.description,14,36,100)
@@ -1843,11 +1851,30 @@ function lib.NewChoiceCards(parent, entries, read, choose, multiple)
         local w = (width+8)/columns-8
         local height = 66
         for i,b in ipairs(deck.buttons) do
-            local on, disabled = read(entries[i].id)
+            local id=entries[i].id
+            if direct or b.choice~=id then
+                b.choice=id
+                gallery.bindClick(b,function()
+                    if gallery.covered(b) or not entries[i] or entries[i].id~=id then return end
+                    local on, disabled=read(id)
+                    if not disabled and (direct or multiple or not on) then choose(id,not on) end
+                end)
+            end
+            b.help:SetText(entries[i].description)
+            local on, disabled = read(id)
             b:Update(on,disabled)
             local marker = multiple and (on and "[x]" or "[ ]") or (on and "(*)" or "( )")
             b.title:SetWidth(w-26)
-            b.title:SetText(marker.."  "..entries[i].title)
+            if direct then
+                b.mark:Hide()
+                b.fill:SetAlpha(1)
+                for _,edge in ipairs(b.edges) do
+                    if on then edge:SetColorTexture(.78,.63,.29,1)
+                    else edge:SetColorTexture(.27,.29,.34,1) end
+                end
+                b.title:SetTextColor(unpack(gold))
+                b.title:SetText(entries[i].title)
+            else b.title:SetText(marker.."  "..entries[i].title) end
             local top = 20+b.title:GetStringHeight()
             b.help:SetWidth(w-26)
             b.help:ClearAllPoints()
@@ -2301,16 +2328,17 @@ local function windowRoot(f)
     f:SetScript("OnDragStop",f.StopMovingOrSizing)
 end
 
-local function windowFrame(host,view)
+local function windowFrame(host,view,minimum)
+    minimum=minimum or 270
     local f,surface = lib.NewPanel(host.parent or UIParent,host.rgb)
     assert(f,surface)
     view.frame,view.surface = f,surface
     roots[f]=host.buttonStyle
     windowRoot(f)
     f:SetResizable(true)
-    f:SetResizeBounds(340,270)
+    f:SetResizeBounds(340,minimum)
     f:SetSize(math.max(340,math.min(host.width or 940,UIParent:GetWidth()-32)),
-        math.max(270,math.min(host.height or 620,UIParent:GetHeight()-32)))
+        math.max(minimum,math.min(host.height or 620,UIParent:GetHeight()-32)))
     local grip = CreateFrame("Button",nil,f)
     grip:SetPoint("BOTTOMRIGHT",-2,2)
     grip:SetSize(18,18)
@@ -3571,6 +3599,7 @@ function lib.NewCollectionBrowser(parent,source)
     if not parent or type(source)~="table" or type(source.groups)~="function"
         or type(source.detail)~="function" then return nil,"collection" end
     if source.searchDelay~=nil and not atLeast(source.searchDelay,0) then return nil,"searchDelay" end
+    if source.tabStyle~=nil and source.tabStyle~="underline" then return nil,"tabStyle" end
     local categories=source.categories or {}
     if type(categories)~="table" then return nil,"categories" end
     for _,cat in ipairs(categories) do
@@ -3849,7 +3878,7 @@ function lib.NewCollectionBrowser(parent,source)
         setOffset(scroll,offset,extent)
         paint()
     end
-    local function layoutTabs(visible)
+    local function layoutTabs(visible,y)
         local n=visible and math.min(#groups,math.max(1,math.floor(width/140))) or 0
         local arrows=n>0 and n<#groups
         previous:SetShown(arrows)
@@ -3861,8 +3890,8 @@ function lib.NewCollectionBrowser(parent,source)
             for i,g in ipairs(groups) do
                 if g.id==v.group then start=math.floor((i-1)/n)*n+1 end
             end
-            place(previous,f,0,68,36,28)
-            place(following,f,width-36,68,36,28)
+            place(previous,f,0,y,36,28)
+            place(following,f,width-36,y,36,28)
         end
         local pad=arrows and 38 or 0
         local w=(width-pad*2)/n
@@ -3876,7 +3905,7 @@ function lib.NewCollectionBrowser(parent,source)
             b.tip=group.title
             b.title:SetPoint("LEFT",8,0)
             b.title:SetWidth(w-15)
-            place(b,f,pad+(i-1)*w,68,w-3,28)
+            place(b,f,pad+(i-1)*w,y,w-3,28)
         end
     end
     local function readDetail()
@@ -3900,11 +3929,17 @@ function lib.NewCollectionBrowser(parent,source)
             v.mode=mode
             offset=offsets[mode] or 0
         end
-        local tabWidth=(width+4)/3
-        for i,key in ipairs(collectionModes) do
-            local b=v.modes[key]
-            place(b,f,(i-1)*tabWidth,0,tabWidth-4,28)
-            b:Update(key==v.mode,false)
+        local top=34
+        if v.modeTabs then
+            top=math.max(top,v.modeTabs.Refresh(width)+6)
+            for i,key in ipairs(collectionModes) do v.modes[key]=v.modeTabs.buttons[i] end
+        else
+            local tabWidth=(width+4)/3
+            for i,key in ipairs(collectionModes) do
+                local b=v.modes[key]
+                place(b,f,(i-1)*tabWidth,0,tabWidth-4,28)
+                b:Update(key==v.mode,false)
+            end
         end
         local tree=v.mode=="tree"
         compact=tree and width<520
@@ -3915,9 +3950,9 @@ function lib.NewCollectionBrowser(parent,source)
         local single=compact and v.drill and activeItem~=nil
         local showList=not single
         local showDetail=tree and (not compact or single) and activeItem~=nil
-        layoutTabs(v.mode=="ledger")
+        layoutTabs(v.mode=="ledger",top+34)
         prompt:SetShown(tree and not compact and not activeItem)
-        if tree and not compact then place(prompt,f,left+14,55,width-left-24,50) end
+        if tree and not compact then place(prompt,f,left+14,top+21,width-left-24,50) end
         back:SetShown(single)
         inspect:SetShown(showDetail)
         pane:SetShown(showDetail)
@@ -3938,17 +3973,17 @@ function lib.NewCollectionBrowser(parent,source)
         if showList then
             local fw=#categories>0 and math.min(106,left*.35) or 0
             local sw=left-fw-45
-            place(searchPanel,f,0,34,sw,30)
+            place(searchPanel,f,0,top,sw,30)
             place(search,searchPanel,7,0,sw-14,30)
             placeholder:SetWidth(sw-12)
             placeholder:SetShown(v.query=="")
-            place(clear,f,sw+2,34,40,30)
+            place(clear,f,sw+2,top,40,30)
             clear:Update(false,v.query=="")
-            place(filter,f,sw+44,34,math.max(1,fw),30)
+            place(filter,f,sw+44,top,math.max(1,fw),30)
             local cat=categories[v.filter]
             filter.title:SetText(cat and cat.label or (v.filter==0 and tr("all","All") or tr("none","Unmarked")))
             filter:Update(v.filter~=0,false)
-            scrollTop=68
+            scrollTop=top+34
             if v.mode=="ledger" then
                 scrollTop=scrollTop+32
                 place(sort,f,0,scrollTop,left,28)
@@ -3972,9 +4007,9 @@ function lib.NewCollectionBrowser(parent,source)
             if showDetail then
                 local x=compact and 0 or left+8
                 local w=width-x
-                place(back,f,0,34,math.min(100,w*.42),28)
-                place(inspect,f,compact and w*.45 or x,34,compact and w*.55 or w,28)
-                place(pane,f,x,66,w,math.max(76,height-66))
+                place(back,f,0,top,math.min(100,w*.42),28)
+                place(inspect,f,compact and w*.45 or x,top,compact and w*.55 or w,28)
+                place(pane,f,x,top+32,w,math.max(76,height-top-32))
                 pane.Render(w,pane:GetHeight(),activeGroup,activeItem,detail)
             end
             if v.inspector and v.inspector.frame:IsShown() then
@@ -3993,7 +4028,9 @@ function lib.NewCollectionBrowser(parent,source)
     function v.Layout(w,h)
         assert(atLeast(w,200) and atLeast(h,1),"collection bounds")
         save()
-        width,height=w,math.max(188,h)
+        -- Translated mode names may wrap into multiple rows.
+        local extra=v.modeTabs and math.max(0,v.modeTabs.Refresh(w)-28) or 0
+        width,height=w,math.max(188+extra,h)
         f:SetSize(width,height)
         f:Show()
         redraw()
@@ -4124,8 +4161,16 @@ function lib.NewCollectionBrowser(parent,source)
         if v.inspector then v.inspector.Close() end
         search:ClearFocus()
     end)
+    local choices={}
     for i,key in ipairs(collectionModes) do
-        v.modes[key]=action(f,tr(key,({"Tree","Ledger","Gallery"})[i]),function() v.SetMode(key) end)
+        local title=tr(key,({"Tree","Ledger","Gallery"})[i])
+        if source.tabStyle then choices[i]={id=key,title=title}
+        else v.modes[key]=action(f,title,function() v.SetMode(key) end) end
+    end
+    if source.tabStyle then
+        v.modeTabs=assert(lib.NewControl(f,{kind="tabs",tabStyle=source.tabStyle,choices=choices,
+            get=function() return v.mode end,set=v.SetMode,scope=source.scope}))
+        v.modeTabs.frame:SetPoint("TOPLEFT")
     end
     v.folded={}
     local defer
@@ -4547,6 +4592,7 @@ local function field(parent,o,inline)
     if not widgetHost(parent,o) or (not inline and not validText(o.title)) then return nil,"field" end
     if o.compact~=nil and type(o.compact)~="boolean" then return nil,"compact" end
     if o.escape~=nil and type(o.escape)~="function" then return nil,"escape" end
+    if o.enter~=nil and (type(o.enter)~="function" or (o.kind and o.kind~="text")) then return nil,"enter" end
     local kind=o.kind or "text"
     local money=kind=="money"
     local editable=money or kind=="number" or kind=="text"
@@ -4741,7 +4787,11 @@ local function field(parent,o,inline)
                 captions[i]:SetTextColor(unpack(({{1,.8,.35},{.85,.9,1},{1,.65,.45}})[i]))
             end
             box:SetScript("OnTextChanged",function() if not rendering then dirty=true end end)
-            box:SetScript("OnEnterPressed",function(self) if view.Commit() then self:ClearFocus() end end)
+            box:SetScript("OnEnterPressed",function(self)
+                if o.enter then
+                    if available(self) and self:HasFocus() then o.enter() end
+                elseif view.Commit() then self:ClearFocus() end
+            end)
             box:SetScript("OnEscapePressed",function(self)
                 local cancel=o.escape and available(self) and self:HasFocus()
                 view.Refresh(true)
@@ -5013,8 +5063,87 @@ end
 
 function lib.NewFieldRow(parent,o) return field(parent,o,false) end
 
--- One list produces the overview and exactly the same child IDs in every layout.
-function lib.IntegrationPages(title,providers)
+-- One page owns the tab strip. Only its active child can retain a form, subscription or guard.
+function lib.NewTabbedPage(o)
+    if type(o)~="table" or not validText(o.id) or profileRoute(o.id) or not validText(o.title)
+        or not entriesValid(o.tabs) or (o.scope~=nil and type(o.scope)~="function")
+        or ((o.get~=nil or o.set~=nil) and (type(o.get)~="function" or type(o.set)~="function")) then
+        return nil,"tabs"
+    end
+    local byID,states={},{}
+    for _,tab in ipairs(o.tabs) do
+        if tab.path~=nil and type(tab.path)~="table" then return nil,"path" end
+        for _,key in ipairs(tab.path or {}) do if not validText(key) then return nil,"path" end end
+        if type(tab.render)~="function" or profileRoute(tab.id,tab.path) then return nil,"tab" end
+        byID[tab.id]=tab
+    end
+    local function render(body,width,window,available)
+        local state=states[body]
+        if not state then
+            state={children={},id=o.tabs[1].id}
+            states[body]=state
+            local function leave()
+                local child=state.current
+                if not child then return end
+                state.current=nil
+                window.form=nil
+                local callbacks=child.cleanup
+                child.cleanup={}
+                for _,fn in pairs(callbacks) do pcall(fn) end
+                child.frame:Hide()
+            end
+            state.leave=leave
+            state.close=function()
+                leave()
+                state.id=o.tabs[1].id
+                window.tabs=nil
+            end
+            state.strip=assert(lib.NewControl(body,{kind="tabs",tabStyle="underline",choices=o.tabs,
+                scope=o.scope,get=function() return state.id end,set=function(id)
+                    if not body:IsVisible() or not state.current or not byID[id] or state.id==id then return end
+                    if o.set then return o.set(id) end
+                    state.id=id
+                    window.Refresh()
+                end}))
+            state.strip.frame:SetPoint("TOPLEFT")
+        end
+        window.OnLeave(state.close)
+        if o.get then state.id=o.get() or o.tabs[1].id end
+        local tab=assert(byID[state.id],"unknown tab")
+        window.tabs=state.strip
+        local y=state.strip.Refresh(width)+8
+        local child=state.children[state.id]
+        if not child then
+            child={frame=CreateFrame("Frame",nil,body),cleanup={}}
+            state.children[state.id]=child
+            child.view={frame=window.frame,formLayout=window.formLayout,Refresh=window.Refresh,
+                ScrollToTop=window.ScrollToTop,Guard=function(fn)
+                    local token=child.cleanup
+                    return window.Guard(function(...)
+                        if child==state.current and token==child.cleanup then return fn(...) end
+                    end)
+                end,OnLeave=function(fn,key) child.cleanup[key or fn]=fn end}
+        end
+        if state.current~=child then
+            state.leave()
+            state.current=child
+            window.ScrollToTop()
+        end
+        child.frame:SetPoint("TOPLEFT",0,-y)
+        child.frame:SetWidth(width)
+        child.frame:Show()
+        local h=tab.render(child.frame,width,child.view,math.max(0,(available or y)-y))
+        child.frame:SetHeight(math.max(1,h))
+        window.form=child.view.form
+        return y+h
+    end
+    return {id=o.id,title=o.title,group=o.group,help=o.help,render=render}
+end
+
+-- Direct mode skips the overview while preserving provider IDs.
+function lib.IntegrationPages(title,providers,options)
+    if options~=nil and (type(options)~="table" or type(options.direct)~="boolean") then return nil,"providers" end
+    local direct=options and options.direct
     if not validText(title) or type(providers)~="table" then return nil,"providers" end
     if #providers==0 then return {} end
     if not entriesValid(providers,"description") then return nil,"providers" end
@@ -5027,10 +5156,10 @@ function lib.IntegrationPages(title,providers)
             if type(reason)=="string" then return state and state.." · "..reason or reason end
             return state
         end}
-        pages[i+1]={id=id,title=p.title,group=title,sub=true,help=p.help,
+        pages[direct and i or i+1]={id=id,title=p.title,group=title,sub=not direct,help=p.help,
             render=p.render,path=p.path or {"integrations",p.id},legacy=p.legacy}
     end
-    pages[1]={id="integrations",title=title,group=title,render=lib.NewFeaturePage(links)}
+    if not direct then pages[1]={id="integrations",title=title,group=title,render=lib.NewFeaturePage(links)} end
     return pages
 end
 
@@ -5339,7 +5468,8 @@ function lib.NewWindow(host)
     local decision=host.decision
     if decision~=nil and type(decision)~="boolean" then return nil,"decision" end
     local view={buttons={}}
-    local f,surface=windowFrame(host,view)
+    if host.minHeight~=nil and not atLeast(host.minHeight,120) then return nil,"minHeight" end
+    local f,surface=windowFrame(host,view,host.minHeight)
     if decision then f:SetFrameStrata("FULLSCREEN_DIALOG") end
     local focus
     local title=windowHeading(f,surface,host.title)
@@ -5411,7 +5541,9 @@ function lib.NewWindow(host)
         end
         b.title:SetWordWrap(true)
     end
+    local resizing
     function view.Refresh()
+        if resizing then return end
         local w,h=f:GetWidth(),f:GetHeight()
         title:SetText(host.title)
         title:SetWidth(w-62)
@@ -5459,6 +5591,13 @@ function lib.NewWindow(host)
             local sh=math.min(status:GetStringHeight()+10,48)
             bottom=bottom-sh
             place(status,f,14,bottom,w-44,sh)
+        end
+        -- A compact host still needs one readable line above a wrapping footer.
+        if host.minHeight and bottom<86 then
+            resizing=true
+            f:SetHeight(math.ceil(h+86-bottom))
+            resizing=nil
+            if f:GetHeight()>h then return view.Refresh() end
         end
         place(scroll,f,14,50,w-50,math.max(1,bottom-54))
         body:SetWidth(w-50)
@@ -5840,7 +5979,13 @@ function gallery.disclosure(b,style,open)
         t:SetEndPoint("CENTER",b,u,v)
         t:Show()
     end
-    if style=="chevron" then
+    if style=="save" then
+        local green={.43,.91,.68}
+        stroke(-6,0,-1.5,-4.5,2,green)
+        stroke(-2.5,-4.5,6,5,2,green)
+    elseif style=="cancel" then
+        for k=-1,1,2 do stroke(-5,5*k,5,-5*k,2,{1,.55,.51}) end
+    elseif style=="chevron" then
         -- Overlap by half a stroke along the diagonal to keep the tip closed.
         for sign=-1,1,2 do
             if open then stroke(-5*sign,2.5,.85*sign,-3.35,2.4)
@@ -5873,6 +6018,41 @@ function gallery.disclosure(b,style,open)
         stroke(-3,0,3,0,1.8)
         if not open then stroke(0,-3,0,3,1.8) end
     end
+end
+
+-- Draft-only actions. The enclosing editor owns validation, storage and dismissal.
+function lib.NewInlineActions(parent,o)
+    if not parent or type(o)~="table" or not validText(o.saveTitle) or not validText(o.cancelTitle)
+        or type(o.save)~="function" or type(o.cancel)~="function" then return nil,"actions" end
+    local f=CreateFrame("Frame",nil,parent)
+    f:SetSize(56,28)
+    local view={frame=f}
+    for i,key in ipairs({"save","cancel"}) do
+        local b=collectionRow(f,false,true)
+        b:Bind("",function()
+            if f:IsVisible() and not gallery.covered(f) then o[key]() end
+        end)
+        b.tip=o[key.."Title"]
+        local run=b:GetScript("OnClick")
+        gallery.bindClick(b,run)
+        b:HookScript("OnShow",function() gallery.bindClick(b,run) end)
+        gallery.disclosure(b,key,false)
+        place(b,f,(i-1)*28,0,28,28)
+        view[key]=b
+    end
+    return view
+end
+
+function gallery.separator(b,shown)
+    if shown and not b.separator then
+        local line=b:CreateTexture(nil,"BORDER")
+        line:SetPoint("BOTTOMLEFT")
+        line:SetPoint("BOTTOMRIGHT")
+        line:SetHeight(1)
+        line:SetColorTexture(.22,.22,.21,1)
+        b.separator=line
+    end
+    if b.separator then b.separator:SetShown(shown==true) end
 end
 
 -- A filtered snapshot never changes the host's selection or executes its action.
@@ -5941,9 +6121,11 @@ function lib.NewTracker(parent,o)
     function view.Focus(index,part)
         return acquire(target(index,part))
     end
-    local function gutters(item)
-        return o.expand and item.expand and 27 or 0,
-            o.secondary and item.secondary and (o.expand and 27 or 22) or 0
+    local function gutters(item,width)
+        local left=o.expand and item.expand and 27 or 0
+        local right=o.secondary and item.secondary and (o.expand and 27 or 22) or 0
+        local room=width-left-right-(item.trailing and width*.3 or 0)-36
+        return left,right,math.min(item.indent or 0,math.max(0,room))
     end
     local function hide(b)
         if b then b.run=nil;b:Hide() end
@@ -6033,10 +6215,11 @@ function lib.NewTracker(parent,o)
             local top=compact and tops[index] or (index-1)*height
             local rh=compact and tops[index+1]-top or height-2
             b.top,b.bottom=top,top+rh
-            local left,right=gutters(item)
-            local main=w-left-right
-            place(b,body,left,top,main,rh)
-            bindSide(b,"expand",item,0,top,left,rh)
+            local left,right,inset=gutters(item,w)
+            local main=w-left-right-inset
+            place(b,body,left+inset,top,main,rh)
+            gallery.separator(b,item.separator)
+            bindSide(b,"expand",item,inset,top,left,rh)
             bindSide(b,"secondary",item,w-right+1,top,right,rh)
             b.tip=item.tip or item.title..(item.detail and ("\n"..item.detail) or "")
             local tw=main-(compact and 16 or 20)
@@ -6081,8 +6264,8 @@ function lib.NewTracker(parent,o)
         if not compact then return math.max(1,#matches)*height end
         tops={0}
         for i,item in ipairs(matches) do
-            local left,right=gutters(item)
-            measure:SetWidth(w-16-left-right-(item.trailing and w*.3 or 0))
+            local left,right,inset=gutters(item,w)
+            measure:SetWidth(w-16-left-right-inset-(item.trailing and w*.3 or 0))
             measure:SetText(item.title..(item.detail and ("\n"..item.detail) or ""))
             tops[i+1]=tops[i]+math.max(height,measure:GetStringHeight()+2)
         end
@@ -6192,6 +6375,8 @@ function lib.NewTracker(parent,o)
         local items=o.items()
         if type(items)~="table" or (#items>0 and not entriesValid(items)) then return reject("items") end
         for _,item in ipairs(items) do
+            if item.indent~=nil and not atLeast(item.indent,0) then return reject("indent") end
+            if item.separator~=nil and type(item.separator)~="boolean" then return reject("separator") end
             local s=item.secondary
             if s and (type(s)~="table" or not validText(s.title)
                 or s.icon~=nil and s.icon~="more" and s.icon~="chevron") then
@@ -6405,8 +6590,55 @@ local function form(parent,o)
     return view,add,layout
 end
 
+-- A faint grid stays outside the sample's opacity and scale. Reuse strips across resizes.
+function gallery.previewFrame(parent,title)
+    if not title then return parent end
+    local frame,surface=lib.NewPanel(parent,{.063,.071,.086})
+    surface.SetEdgeColor(.18,.20,.24)
+    frame:SetPoint("TOPLEFT")
+    local caption=label(frame,"GameFontHighlightSmall",title,16,10,100)
+    caption:SetTextColor(.68,.72,.78)
+    local body=CreateFrame("Frame",nil,frame)
+    local strips={}
+    local function layout(width,height)
+        local pad=width<520 and 12 or 16
+        pad=math.max(0,math.min(pad,(width-120)/2))
+        local inner=width-pad*2
+        if not height then
+            caption:SetPoint("TOPLEFT",pad,-10)
+            caption:SetWidth(inner)
+            body:SetWidth(inner)
+            return inner
+        end
+        local y=18+caption:GetStringHeight()
+        local extent=math.max(72,height+y+12)
+        place(body,frame,pad,y,inner,height)
+        frame:SetSize(width,extent)
+        local n=0
+        for axis=1,2 do
+            local length=axis==1 and width or extent
+            for x=9,math.min(length-8,2048),16 do
+                n=n+1
+                local t=strips[n]
+                if not t then
+                    t=frame:CreateTexture(nil,"BACKGROUND",nil,1)
+                    t:SetColorTexture(.32,.36,.44,.05)
+                    strips[n]=t
+                end
+                if axis==1 then place(t,frame,x,1,8,extent-2)
+                else place(t,frame,1,x,width-2,8) end
+                t:Show()
+            end
+        end
+        for i=n+1,#strips do strips[i]:Hide() end
+        return extent
+    end
+    return body,layout
+end
+
 function lib.NewAppearanceEditor(parent,o)
-    if not widgetHost(parent,o) or (o.fields~=nil and type(o.fields)~="table")
+    if not widgetHost(parent,o) or (o.previewTitle~=nil and not validText(o.previewTitle))
+        or (o.fields~=nil and type(o.fields)~="table")
         or (o.preview~=nil and type(o.preview)~="function") then return nil,"appearance" end
     local fields=o.fields or {}
     local move,why
@@ -6448,6 +6680,7 @@ function lib.NewAppearanceEditor(parent,o)
     end
     local view,add,layout=form(parent,o)
     local f=view.frame
+    local sample,stage=gallery.previewFrame(f,o.preview and o.previewTitle)
     local session,owner,width
     local function locked() return move and (o.move.locked()~=false or not o.move.owner()) end
     for _,entry in ipairs(entries) do if entry[4] then add(unpack(entry)) end end
@@ -6483,7 +6716,12 @@ function lib.NewAppearanceEditor(parent,o)
     function view.Refresh(w)
         width=w or width or 320
         if session and (locked() or owner~=o.move.owner()) then finish(false); return f:GetHeight() end
-        local y=layout(width,o.preview and o.preview(f,width)+6 or 0)
+        local y=0
+        if o.preview then
+            local h=o.preview(sample,stage and stage(width) or width)
+            y=stage and stage(width,h)+10 or h+6
+        end
+        y=layout(width,y)
         local buttons={}
         local function button(b,editing)
             if not b then return end
@@ -6504,6 +6742,8 @@ end
 
 function lib.NewNotificationPreview(parent,o)
     if not widgetHost(parent,o) or not entriesValid(o.samples)
+        or (o.previewWidth~=nil and not atLeast(o.previewWidth,120))
+        or (o.previewTitle~=nil and not validText(o.previewTitle))
         or (o.reflow~=nil and type(o.reflow)~="function")
         or (type(o.sounds)~="function" and (type(o.sounds)~="table" or (#o.sounds>0 and not entriesValid(o.sounds))))
         or (o.channels and not entriesValid(o.channels))
@@ -6541,15 +6781,19 @@ function lib.NewNotificationPreview(parent,o)
         hint(b,function() return disabled(a) end)
         table.insert(view.actions,b)
     end
-    view.stack=lib.NewToastStack(f,240,1)
+    local sampleParent,stage=gallery.previewFrame(f,o.previewTitle)
+    view.stack=lib.NewToastStack(sampleParent,240,1)
     function view.Refresh(w)
         width=w or width or 320
         local style=o.appearance and o.appearance(sample) or {}
         if type(style)~="table" then return nil,"style" end
-        if not view.stack.SetWidth(width) then return nil,"width" end
+        if not atLeast(style.scale or 1,.001) then return nil,"style" end
+        local room=stage and stage(width) or width
+        if o.previewWidth then room=math.min(room,math.max(120,o.previewWidth*(style.scale or 1))) end
+        if not view.stack.SetWidth(room) then return nil,"width" end
         local ok,why=view.stack.Render({sample},style.background or 1,style.text or 1,style.icon or 1,style)
         if not ok then return nil,why end
-        local y=layout(width,view.stack.height+6)
+        local y=layout(width,stage and stage(width,view.stack.height)+10 or view.stack.height+6)
         local h=view.audio.Refresh(width)
         place(view.audio.frame,f,0,y,width,h)
         y=y+h+6
@@ -7405,6 +7649,7 @@ end
 
 function lib.NewDataTable(parent,o)
     if not parent or type(o)~="table" or not entriesValid(o.columns) then return nil,"columns" end
+    if o.rowSeparator~=nil and type(o.rowSeparator)~="boolean" then return nil,"rowSeparator" end
     local rh=o.rowHeight or 28
     if not atLeast(rh,18) then return nil,"height" end
     local weight,sortable=0,{}
@@ -7474,6 +7719,7 @@ function lib.NewDataTable(parent,o)
     end
     local reset,show,trim=rowPool(v,body,o,function(b,row)
         b.cells=b.cells or {}
+        gallery.separator(b,o.rowSeparator)
         b.title:Hide()
         columns(b,b.cells,row,0)
     end)
@@ -8512,6 +8758,8 @@ do
         edit:SetJustifyV("TOP")
         edit:SetPoint("TOPLEFT",6,-4)
         local measure=label(f,"ChatFontNormal","",0,0,1)
+        -- Match the multiline edit box for encoded imports with no spaces.
+        if measure.SetNonSpaceWrap then measure:SetNonSpaceWrap(true) end
         measure:Hide()
         local v={frame=f,edit=edit,scroll=scroll}
         local text,width,blocked,writing,busy,validating,ready,footer=""

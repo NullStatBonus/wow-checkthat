@@ -2,9 +2,9 @@
 
 ## 1.7.2
 
-- Changed: **Checklist.** The progress bar and verdict buttons show outcome colors again. The tracker keeps selection clear of the plus and minus controls.
+- Changed: **Checklist.** The progress bar and verdict buttons show outcome colors again. The tracker indents checks below each category. Results shows a colored verdict on each row. Save a note with the checkmark or Enter, or discard edits with × or Escape.
 - Changed: **Saved runs.** Home identifies the run being viewed and lets you return to your active run.
-- Changed: **Settings.** Commands and menus fit their labels. About lists the version and opens the debug report.
+- Changed: **Settings.** Commands and menus fit their labels. Advanced separates Runs & macro, Self-check and Debug into tabs. About lists the version and opens the debug report.
 - Fixed: **Start run.** Home and the checklist now start the same selected plan. Both ask before replacing an unfinished run.
 - Fixed: **Settings.** The window showed a name without a label. It now identifies the active profile after each switch.
 

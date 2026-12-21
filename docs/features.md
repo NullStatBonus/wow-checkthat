@@ -40,7 +40,7 @@ Use **Pass**, **Partial**, **Fail** or **Skip** to record the current result. Se
 
 On the active run card, click **Menu** next to the CheckThat title. Click it again or press Escape to close the shared menu. **Menu**, **Categories** and **+ Add note** highlight when you point at them.
 
-Select **+ Add note** to write up to 200 bytes. Choose **Save** to keep it for the current attempt. Choose **Cancel** or press Escape in the field to discard the draft. Scrolling preserves your draft. Save or cancel an open note before changing steps or runs, importing, reloading or recording a verdict with a slash command.
+Select **+ Add note** to write up to 200 bytes. Select the green checkmark or press Enter to save it for this attempt. Select the red × beside the field or press Escape to discard your edits. Neither action records a verdict. Scrolling preserves your draft. Save or cancel an open note before changing steps or runs, importing, reloading or recording a verdict with a slash command.
 
 - **Import...** opens the same box as the Import a plan button, with the built-in self-test and your recent plans. Enlarge the import window to see more of a long plan. The paste box keeps your draft. Your run stays in place until you import or pick a plan.
 - **Settings** opens [Home](settings.md#opening-settings). Close settings to return to the same step with your results intact.
@@ -100,7 +100,7 @@ Pick a run, then choose:
 - **Export run.** Shows the results string. The line under it says "The results include your character and realm name.": every run records `character` as `Name-Realm`.
 - **Delete run.** Names the run in full and asks first.
 
-The Results window also opens from the card menu or the Home page's **View results**. **Needs review** shows failed, partial and unverified steps. The filter and selection stay in place when you close a copy window or reopen Results for the same run. Choose **Focus actions** to navigate Export results and Close with the arrow keys. Enter or Space activates the focused command. Escape releases action focus before closing the window. An open Results, Settings, report, import window or confirmation blocks card verdict keys.
+The Results window also opens from the card menu or the Home page's **View results**. Each row shows one check and its verdict in words and color. **Needs review** shows failed, partial and unverified steps. The filter and selection stay in place when you close a copy window or reopen Results for the same run. Choose **Focus actions** to navigate Export results and Close with the arrow keys. Enter or Space activates the focused command. Escape releases action focus before closing the window. An open Results, Settings, report, import window or confirmation blocks card verdict keys.
 
 Debug log: `run open asked <id>`, `run opened <id>`, `run delete asked <id>`, `run deleted <id>`, `run pruned <id>` and `run exported <id>`. A cancelled question leaves no `run opened` line.
 

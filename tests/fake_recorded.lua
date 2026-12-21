@@ -734,22 +734,24 @@ return function(st, rec, ctx)
                 local charW = num(row.long, "unbounded") and num(row.long, "unbounded") / #LONG * k or nil
                 local sample = text == "" and row.empty or text == "abcd" and row.abcd or text == "abcd\nefgh" and row.twoLines or text == LONG and row.long or nil
                 local m = { lines = 1, letters = #text }
+                local limit = ctx.width(self) -- the fresh 1 px readback is not a wrapping constraint
                 if sample then
                     m.width, m.height, m.unbounded = (num(sample, "width") or 0) * k, (num(sample, "height") or 0) * k, (num(sample, "unbounded") or num(sample, "width") or 0) * k
                     m.lines, m.letters = num(sample, "lines") or 1, num(sample, "letters") or #text
                 elseif charW then
                     local width, n = 0, 0
+                    local wrap = limit > 0 and state(self).wordWrap ~= false
                     for line in (text .. "\n"):gmatch("([^\n]*)\n") do
                         local estimate = frizWidth(st, self, font, size, line)
                         if estimate then m.inferred = true end
-                        n = n + 1
-                        width = math.max(width, estimate or #line * charW)
+                        local span = estimate or #line * charW
+                        n = n + (wrap and math.max(1, math.ceil(span / limit)) or 1)
+                        width = math.max(width, span)
                     end
                     m.unbounded, m.width, m.lines, m.height = width, width, math.max(n, 1), math.max(n, 1) * lineH
                 else return nil end
                 if text == "" then m.lines = 0 end
                 -- a width limit: wrapped text takes as many lines as the width needs; unwrapped text is cut (the recorded 60 point row for the long text)
-                local limit = ctx.width(self) -- the fresh 1 px readback is not a wrapping constraint
                 if limit > 0 and m.unbounded > limit then
                     local wrap = state(self).wordWrap
                     if wrap == nil then wrap = true end

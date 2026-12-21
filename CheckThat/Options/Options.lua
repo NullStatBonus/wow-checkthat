@@ -434,9 +434,12 @@ function Options.Tree()
     return built
 end
 
-local function formPage(lib, id, title)
-    local args, keys, items = Options.Tree().args[id].args, {}, {}
-    for key, widget in pairs(args) do keys[widget.order] = key end
+local function formPage(lib, id, title, tab, keys)
+    local args, items = Options.Tree().args[id].args, {}
+    if not keys then
+        keys = {}
+        for key, widget in pairs(args) do keys[widget.order] = key end
+    end
     for _, key in ipairs(keys) do
         local widget = args[key]
         if widget.name ~= " " then
@@ -449,7 +452,7 @@ local function formPage(lib, id, title)
         end
     end
     return assert(lib.NewFormPage({
-        id = id, title = title, app = APP, registry = registry, items = items,
+        id = tab or id, title = title, app = APP, registry = registry, items = items,
         scope = ns.Settings.ProfileName, strings = {
             disabled = L["Unavailable"], unavailable = L["Confirm"], stale = L["Review this change before you continue."],
         },
@@ -472,6 +475,14 @@ local function buildWindow(lib)
                 if ok and type(result) == "table" and result.id == id and type(result.render) == "function" then page = result end
             end
             page = page or { id = id, title = title } -- LTT reserves this route and supplies the unavailable state.
+        elseif id == "advanced" then
+            page = assert(lib.NewTabbedPage({ id = id, title = title, scope = ns.Settings.ProfileName, tabs = {
+                formPage(lib, id, L["Runs & macro"], "runs", {
+                    "h_store", "storeHelp", "runLimit", "h_macro", "macroFollow", "macroFollowHelp",
+                }),
+                formPage(lib, id, L["Self-check"], "selfcheck", { "loginCheck", "loginCheckHelp" }),
+                formPage(lib, id, L["Debug"], "debug", { "debug", "debugHelp", "clearHelp", "report" }),
+            }}))
         elseif id == "appearance" or id == "about" then
             local render = id == "appearance" and ns.SettingsUI.Appearance or ns.SettingsUI.About
             page = { id = id, title = title, render = render(lib) }
@@ -510,7 +521,7 @@ local function buildWindow(lib)
 end
 
 local function settingsWindow()
-    local lib, revision = ns.LTTProvider(17, "NewSettingsWindow", "NewFormPage", "NewSettingsRegistry")
+    local lib, revision = ns.LTTProvider(17, "NewSettingsWindow", "NewFormPage", "NewSettingsRegistry", "NewTabbedPage")
     if window and (provider ~= lib or minor ~= revision or profiles ~= lib.NewProfilesPage or shell ~= lib.NewSettingsWindow) then
         window.Close()
         if launcher then launcher.Release() end

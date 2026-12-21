@@ -144,6 +144,7 @@ end
 local STATE_COLOR = { red = { 0.9, 0.2, 0.2 }, yellow = { 1, 0.82, 0 }, green = { 0.1, 0.8, 0.1 }, blue = { 0.4, 0.7, 1 }, grey = { 0.5, 0.5, 0.5 }, off = { 0.3, 0.3, 0.3 } }
 local STATE_TEXT = { red = RED, yellow = AMBER, green = GREEN, blue = { 0.5, 0.75, 1 }, grey = GREY, off = GREY }
 Card.STATE_COLOR, Card.STATE_TEXT = STATE_COLOR, STATE_TEXT
+Card.STEP_STATE = { pass = "green", fail = "red", partial = "yellow", unverified = "yellow", pending = "blue", skip = "grey" }
 Card.MAX_SEGMENTS = 8
 
 function Card.Colored(word, state)
@@ -234,7 +235,7 @@ end
 
 local function build()
     local lib = assert(ns.LTTProvider(17, "NewPanel", "NewControl", "NewForm",
-        "NewActions", "NewProgress", "NewScrollArea", "NewStatus", "NewMove"))
+        "NewInlineActions", "NewProgress", "NewScrollArea", "NewStatus", "NewMove"))
     local root, paint = lib.NewPanel(UIParent, {0, 0, 0})
     card = assert(root)
     card.paint = paint
@@ -347,27 +348,28 @@ local function build()
         dismissNote()
         return true
     end
-    card.notes = assert(lib.NewForm(content, {{
-        kind = "text", fieldKey = "note", title = L["Note"], scope = function() return card.noteKey end,
-        get = function() return card.noteValue or "" end,
-        validate = function(value) return #value <= 200, L["Use at most 200 bytes."] end,
-        set = function(value) card.noteValue = value ~= "" and value or nil end,
-        escape = dismissNote,
-    }}))
+    card.notes = assert(lib.NewForm(content, {{ fieldKey = "note", create = function(parent, reflow)
+        return assert(lib.NewControl(parent, {
+            kind = "text", tip = L["Note"], scope = function() return card.noteKey end,
+            get = function() return card.noteValue or "" end,
+            validate = function(value) return #value <= 200, L["Use at most 200 bytes."] end,
+            set = function(value) card.noteValue = value ~= "" and value or nil end,
+            enter = card.saveNote, escape = dismissNote, reflow = reflow,
+        }))
+    end }}, function() Card.Refresh() end))
     card.note = card.notes.frame
-    card.noteActions = CreateFrame("Frame", nil, content)
-    card.noteActions:SetSize(INNER, 28)
-    card.noteButtons = assert(lib.NewActions(card.noteActions, INNER, {
-        { id = "save", title = L["Save"], run = card.saveNote },
-        { id = "cancel", title = L["Cancel"], run = dismissNote },
+    card.noteButtons = assert(lib.NewInlineActions(content, {
+        saveTitle = L["Save note (Enter)"], cancelTitle = L["Discard note (Escape)"],
+        save = card.saveNote, cancel = dismissNote,
     }))
+    card.noteActions = card.noteButtons.frame
+    card.noteActions:SetPoint("TOPLEFT", card.note, "TOPRIGHT", 4, -1)
 
     -- Verdict buttons keep their positions as the current step changes.
-    local accents = { pass = GREEN, partial = AMBER, fail = RED, skip = GREY }
     local last
     for _, key in ipairs({ "pass", "partial", "fail", "skip" }) do
         local label = ({ pass = L["Pass"], partial = L["Partial"], fail = L["Fail"], skip = L["Skip"] })[key]
-        local b = ns.Command(card, label, 68, 26, function() Card.Verdict(key) end, Card.VERDICT_TIP[key], { accent = accents[key] })
+        local b = ns.Command(card, label, 68, 26, function() Card.Verdict(key) end, Card.VERDICT_TIP[key], { accent = STATE_TEXT[Card.STEP_STATE[key]] })
         if last then b:SetPoint("LEFT", last, "RIGHT", 4, 0) else b:SetPoint("BOTTOMLEFT", 12, 12) end
         card[key], last = b, b
     end
@@ -1016,7 +1018,7 @@ function refreshCard()
     if holding then
         -- The result, simply: one word in its color, who recorded it, and the note.
         local word = ({ pass = L["Passed"], partial = L["Partial"], fail = L["Failed"], skip = L["Skipped"] })[hold.verdict] or hold.verdict
-        local color = ({ pass = GREEN, partial = AMBER, fail = RED })[hold.verdict] or GREY
+        local color = STATE_TEXT[Card.STEP_STATE[hold.verdict]] or GREY
         place(card.result, 12, y + 4); setText(card.result, word, color)
         y = y + 4 + card.result:GetStringHeight() + 6
         local who = hold.by == "auto" and L["Recorded by CheckThat"] or L["Recorded by you"]
@@ -1174,10 +1176,8 @@ function refreshCard()
     if card.noteOpen then
         place(card.note, 12, y)
         card.note:Show()
-        y = y + card.notes.Refresh(INNER) + 4
-        place(card.noteActions, 12, y)
+        y = y + card.notes.Refresh(INNER - card.noteActions:GetWidth() - 4) + 6
         card.noteActions:Show()
-        y = y + 34
     else
         card.note:Hide()
         card.addNote.ctCommand.SetText(card.noteValue and (L["Note"] .. " · " .. ns.Slash.Esc(card.noteValue)) or L["+ Add note"])

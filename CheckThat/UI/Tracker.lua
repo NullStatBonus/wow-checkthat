@@ -234,7 +234,6 @@ local STEP_MARK = {
     pass = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12|t", fail = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:12|t",
     partial = "|TInterface\\RaidFrame\\ReadyCheck-Waiting:12|t", unverified = "|TInterface\\RaidFrame\\ReadyCheck-Waiting:12|t",
 }
-local STEP_STATE = { pass = "green", fail = "red", partial = "yellow", unverified = "yellow", pending = "blue" }
 
 local function collect(cats, run)
     local rows, targets = {}, {}
@@ -275,7 +274,8 @@ local function collect(cats, run)
         if step then
             item.id = "step:" .. step.id
             local word = (STEP_MARK[step.verdict] and STEP_MARK[step.verdict] .. " " or "") .. step.word
-            item.title = "    " .. step.title .. "  " .. Card.Colored(word, STEP_STATE[step.verdict])
+            item.indent, item.separator = 47, true
+            item.title = step.title .. "  " .. Card.Colored(word, Card.STEP_STATE[step.verdict])
             item.tip = L["%s (%s)"]:format(step.title, step.word)
             if entry.target then item.tip = item.tip .. "\n" .. L["Click to show this step."]
             else item.disabledReason = step.word end

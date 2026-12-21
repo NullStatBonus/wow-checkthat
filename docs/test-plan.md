@@ -99,10 +99,10 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 15. **Delete a past run.** Under Past runs, pick a run and press Delete run. Press Accept.
    Check: the question names the run and comes first. After Accept the run leaves the list. With no run left, Past runs disappears.
    Log: `[ct] run delete asked`, then `[ct] run deleted`.
-16. **Runs to keep.** Keep at least six runs. On Advanced, drag Runs to keep down to 5 and back up to 15. Then start a run.
+16. **Runs to keep.** Keep at least six runs. In Advanced → Runs & macro, drag Runs to keep down to 5 and back up to 15. Then start a run.
    Check: the list keeps every run while you drag. Lower the slider to 5 and start a run: the list keeps five runs and the oldest are gone. The run on the card stays.
    Log: `[ct] run pruned`.
-17. **Macro follows the step.** On Advanced, turn on Keep the CT macro on the current step. Drag the CT macro from the macro window to a bar and bind a key to it. Bind keys to Pass and Skip under Key Bindings, AddOns, CheckThat. Start a run with a plan that has commands. Play three steps with only those keys. End the run, start it again and press the macro key once.
+17. **Macro follows the step.** In Advanced → Runs & macro, turn on Keep the CT macro on the current step. Drag the CT macro from the macro window to a bar and bind a key to it. Bind keys to Pass and Skip under Key Bindings, AddOns, CheckThat. Start a run with a plan that has commands. Play three steps with only those keys. End the run, start it again and press the macro key once.
    Check: each press of the macro key runs the commands of the step on the card, and the Pass key moves the card on. The macro never records a result by itself. After the restart the macro key runs the commands of the first step, and chat shows no warning about the macro.
    Log: `[ct] macroFollow on`, then `[ct] macro set <step id>` for each step with a new macro text, and `[ct] macro run <step id>` for each key press on the step the macro was written for. No `[ct] macro not set` line.
 
@@ -707,7 +707,7 @@ Use the [browser review example](addon-tests.md#optional-browser-review) with th
 Run this coordinated check on Classic Era and WoW Forever at 100% game UI scale. Use a character without an important active run. Type `/ct debug on`, then `/ct import` and paste `build/checkthat-picker-fixture.ct`. This check explicitly asks you to select **Start run**. Mark step 1 **Fail** on purpose and leave step 2 open. Skip the key check if you have no verdict key bound. Open settings from the card and keep the windows open where the next check needs them. Repeat the overlap check at 75% game UI scale.
 
 1. **Compact navigation.** Resize Settings to a narrow window.
-   Check: the page selector remains usable. Home, Plans, Appearance, Advanced, Profiles and About stay in order.
+   Check: the page selector remains usable. Home, Plans, Appearance, Advanced, Profiles and About stay in order. Open Advanced and switch between Runs & macro, Self-check and Debug. Only the selected tab’s controls should appear.
    Log: on-screen check.
 2. **Draft cancellation.** In Appearance's Scale number field, type a different valid value. Press Escape.
    Check: the saved value returns. Your checklist remains on the same step.
@@ -716,10 +716,10 @@ Run this coordinated check on Classic Era and WoW Forever at 100% game UI scale.
    Check: no sound plays and the result-sound setting stays as you left it.
    Log: no sound line for preview.
 4. **Independent expansion.** In Categories, press the plus button on a category other than the current one.
-   Check: the steps expand. The window grows until it reaches its height limit. A scrollbar appears only if the rows no longer fit. The current card and its results stay in place.
+   Check: the steps appear indented under their category with a line between checks. The window grows until it reaches its height limit. A scrollbar appears only if the rows no longer fit. The current card and its results stay in place.
    Log: `tracker expand <category>`, no verdict or step change.
 5. **Result filtering.** Open Results from the card Menu. Select Needs review.
-   Check: the totals still cover the whole run. The failed step appears with its full result available when selected. Passed and untouched steps are absent.
+   Check: the totals still cover the whole run. Each check has its own row with a written verdict. Select the failed step to read its full result. Passed and untouched steps are absent.
    Log: run and attempt records do not change.
 6. **Keyboard focus.** Choose Focus actions in Results and press Right.
    Check: focus moves to the next footer button without exporting or closing the window.
@@ -771,8 +771,8 @@ Run this coordinated check on Classic Era and WoW Forever at 100% game UI scale.
 21. **Note guard.** With an unsaved note on a manual step, type `/ct next`.
     Check: CheckThat asks you to save or cancel. The step and draft stay in place.
     Log: no new verdict or step change.
-22. **Dismiss the note.** Select **Cancel** in the note editor.
-    Check: the note editor closes. You can use the card again.
+22. **Save and discard notes.** Select the red × beside the field. Add a new note and press Enter. Reopen it, change the text and press Escape. Reopen it once more, edit and select the green checkmark.
+    Check: the × and Escape discard only the draft. Enter and the checkmark save the note. The same step stays open.
     Log: no new verdict.
 23. **Command clipping.** On a long step with an allowed command, scroll the first command out of view.
     Check: Run disappears. No button stays where the command used to be.

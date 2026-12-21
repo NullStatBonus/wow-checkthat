@@ -55,6 +55,11 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(view.selected, before, "More leaves selection alone")
         view.rows[1].expand:Click()
         T.eq(view.items[2].id, "step:s1")
+        T.eq(view.items[2].indent, 47)
+        T.eq(view.items[2].separator, true)
+        T.ok(view.items[2].title:find("^Check 1"))
+        local function left(row) return select(4, row:GetPoint()) end
+        T.eq(left(view.rows[2]) - left(view.rows[1]), 20)
         T.eq(ns.Run.CurrentId(run), firstStep)
         T.eq(view.selected, before, "expansion did not select"); T.ok(not ns.Tracker.MenuOpen())
         view.rows[2]:Click()
@@ -62,6 +67,8 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(view.selected, "step:s1")
         view.rows[1].expand:Click()
         T.eq(view.items[2].id, "category:c2")
+        T.eq(view.items[2].separator, nil)
+        T.eq(left(view.rows[2]), left(view.rows[1]))
         local win = _G.CheckThatCategories
         ns.Card.Show()
         win:GetScript("OnDragStart")(win)

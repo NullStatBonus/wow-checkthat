@@ -170,7 +170,7 @@ local function build(lib)
             v.focus:SetPoint("TOPRIGHT")
             v.table = lib.NewDataTable(body, { columns={
                 {id="title", title=L["Check"], weight=2}, {id="word", title=L["Result"]} },
-                rowHeight=24, empty=L["No matching results."], selected=function() return selected end,
+                rowHeight=24, rowSeparator=true, empty=L["No matching results."], selected=function() return selected end,
                 select=function(id)
                     selected = id
                     v.details.frame:SetVerticalScroll(0)
@@ -197,7 +197,8 @@ local function build(lib)
             if rec and include(rec.verdict) then
                 local title = titles[id] or id
                 local word = labels[rec.verdict] or L["Unknown"]
-                rows[#rows+1] = { id=id, title=title, word=word, tip=title }
+                rows[#rows+1] = { id=id, title=title, tip=title,
+                    word=ns.Card.Colored(word, ns.Card.STEP_STATE[rec.verdict]) }
                 if id == selected then
                     local attempts = rec.attempts or {}
                     local last = attempts[#attempts]
