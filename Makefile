@@ -6,7 +6,7 @@ PYTHON3 ?= python
 else
 PYTHON3 ?= python3
 endif
-# JOBS=N sets the number of parallel test processes for make test and make test-fast (default: the number of cores, at most 8; JOBS=1 runs one at a time).
+# JOBS=N sets the number of parallel test processes for make test (default: the number of cores, at most 8; JOBS=1 runs one at a time).
 JOBS ?=
 AGENT ?= claude
 SKILL_DIR ?=
@@ -34,12 +34,35 @@ ci-python: build
 	  test -s "$$file" || { echo "missing or empty Lua fixture: $$file"; exit 1; }; done
 	@PYTHONDONTWRITEBYTECODE=1 $(PY) tools/run_py_tests.py --shard $(SHARD) $(if $(JOBS),-j $(JOBS))
 
-# make test-fast: for development. The Lua suite in parallel, then only the Python tests that do not start luajit or make
-# (the others are skipped). See docs/maintaining.md for push requirements.
-test-fast: build
-	@$(MAKE) --no-print-directory CT_BUILT=1 test-lua
-	@$(MAKE) --no-print-directory test-py-fast
-	@$(MAKE) --no-print-directory test-rego
+# Development requires a single explicit test file. Never fall back to discovery.
+test-fast:
+	@test -n "$(strip $(FOCUS))" && test -f "tests/$(FOCUS)" || { echo "Use make test-fast FOCUS=test_plan.lua" >&2; exit 2; }
+	@luajit tests/run.lua "$(FOCUS)"
+
+.PHONY: ci integration test-full mutation-check
+ci: build check build-toolkit
+	@conftest verify --no-color --policy policy
+	@luajit tests/run.lua test_plan.lua
+	@luajit tests/run.lua test_options_ltt.lua
+	@$(PY) -m unittest tools.test_ct.Validate
+	@$(PY) tools/verify_toolkit.py $(TOOLKIT_ZIP)
+
+# Derive the exact archive even when older versions remain in build/.
+TOOLKIT_ZIP = build/CheckThat-toolkit-$$(cat build/toolkit/ct-test-plan/ct/VERSION).zip
+integration: build-toolkit
+	@$(PY) tools/verify_toolkit.py --plans $(TOOLKIT_ZIP)
+	@$(PY) tools/ui_source.py --toolkit $(TOOLKIT_ZIP)
+
+mutation-check: build
+	@base=$$(git merge-base HEAD "$(or $(GATE_BASE),origin/main)") || exit 1; \
+	if [ "$$base" = "$$(git rev-parse HEAD)" ]; then base=$$(git rev-parse HEAD^1) || exit 1; fi; \
+	$(PY) tools/mutate.py --compare-base "$$base" --jobs 2 --runner "luajit tests/run.lua --addon" --limit 20 --seed 1 --timeout 60
+
+test-full:
+	@command -v conftest >/dev/null
+	@$(MAKE) verify
+	@$(MAKE) integration
+	@$(MAKE) mutation-check
 
 PLANS := dontdothat selftest checkthat-0.8 checkthat-0.16 checkthat-0.17 checkthat-0.20 checkthat-0.20.1 checkthat-0.21 checkthat-1.1 checkthat-1.1-probes-captures checkthat-0.16-picker checkthat-picker-fixture checkthat-openrun.owner checkthat-openrun.viewer sounds collect-session collect-fresh collect-checks collect-retry collect-v20 collect-v21 ctprobe-forever
 BUILT_PLANS := $(patsubst %,build/%.ct,$(PLANS)) build/keepthat.ct build/lootcheck.ct
@@ -174,3 +197,5 @@ check:
 	@$(PYTHON3) tools/check_ltt.py
 	@sh tools/check-version.sh
 	@luajit tools/lua51_check.lua --globals CheckThat/CheckThat_Vanilla.toc CheckThat/CheckThat_Camelot.toc
+
+include $(dir $(firstword $(MAKEFILE_LIST)))tools/verification.mk

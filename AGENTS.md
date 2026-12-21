@@ -28,7 +28,7 @@ Maintainers with a local `wow-addon-ux` checkout can consult **CheckThat, Settin
 
 ## Testing
 
-- Run only focused local tests for the changed behavior. Leave full suites to CI. For UI changes, check the affected flow on Classic Era and WoW Forever with CheckThat `--confidence`.
+- For UI changes, check the affected flow on Classic Era and WoW Forever with CheckThat `--confidence`.
 - Skip browser testing for a flow when its offline checks pass with HIGH confidence on both clients. For lower or missing confidence, inspect the gap and use a focused browser check only where it can add evidence. Keep live-only checks for playtesting. This does not replace owner approval of a new visual design.
 
 - Fill real gaps only. Before adding a level 9 model, run `make ui-source`, check the matching source inventory and CTProbe evidence, and reuse existing providers. Fix loader, XML wiring or engine dependencies where needed. Do not port working Blizzard Lua or add behavior to intentional empty hooks. Before committing new models run `make ui-source BASE=<trusted pre-change tree>` and resolve overlaps (see docs/maintaining.md).
@@ -43,7 +43,7 @@ Maintainers with a local `wow-addon-ux` checkout can consult **CheckThat, Settin
 - Harness helpers: `T.same` names the first differing path, `T.raises(fn, text)` checks the error text, `H.stub(t, key, value)` and `T.finally(fn)` undo after the test even when it fails. `luajit tests/run.lua <file> <test name>` runs one test by name and fails when none match.
 - `make mutate` is a mutation check of the Lua suite (`tools/mutate.py`): it applies one small change at a time to `CheckThat/`, reruns the suite and lists the survivors (changes no test noticed). It is on demand and not part of `make test`. Read the survivors when you change code and add a test for each real gap.
 - Python tools have tests in `tools/test_*.py` (run by `make test`).
-- `make test` runs build, Lua, Python and policy tests in order. Lua files and Python scheduling units run in parallel with `JOBS=N` (default up to 8 cores, `JOBS=1` is serial). CI partitions each language separately. Keep `ci-python` in the Makefile in sync with all Lua inputs Python reads, including `build/export-runs.json`, `build/hits-run.json` and `build/ctprobe-gaps-run.json`. `make test-fast` runs Lua and only Python tests that do not start luajit or make.
+- `make test` runs build, Lua, Python and policy tests in order. Lua files and Python scheduling units run in parallel with `JOBS=N` (default up to 8 cores, `JOBS=1` is serial). Manual CI partitions each language separately. Keep `ci-python` in the Makefile in sync with all Lua inputs Python reads, including `build/export-runs.json`, `build/hits-run.json` and `build/ctprobe-gaps-run.json`. Focus with `make test-fast FOCUS=test_plan.lua` or a specific Python unittest.
 - Each `tests/test_level9_*.lua` file runs alone and shares its helpers through `tests/level9_helpers.lua`. `both`, `helpers` and `helpers2` queue a hook and `W.finish()` runs the queued hooks as steps of one run for each client and level. Describe a hook that leaves a global another hook reads with `solo = true`.
 - Replay a CheckThat plan in the fake client before a tester runs it: `luajit tests/replay_plan.lua build/<plan>.ct [hooks.lua]`. A plan has a hooks file in `tests/replay/` when a step needs more than a Pass, and `tests/test_replay.lua` replays it on every `make test`. In-game runs are for what the addon does.
 - Reserve in-game checks for what unit tests cannot prove. Read the copied `/ct log` report or saved variables yourself. Ask for an on-screen observation only when neither captures the result.
@@ -82,8 +82,8 @@ Maintainers with a local `wow-addon-ux` checkout can consult **CheckThat, Settin
 ## OpenSpec, Git, and releases
 
 - **Change gates.** Keep the checks in `policy/gates.rego` for commits, pushes, tags and PRs. Fix a false block in the rule and its test. Never bypass a hook. See `docs/maintaining.md` (Change gates).
-- **Feature branches.** Run `make build` and `make gates` before pushing. Leave full verification to the pull request checks.
-- **Merge checks.** Require full Linux CI, both clients, packaging, policy and applicable Windows checks. Keep post-merge CI on `main`.
+- **Feature branches.** Run `make build` and `make gates` before pushing. Keep the existing Git hook stamp rules for protected files.
+- **Merge checks.** Require local verification on the finished commit plus the GitHub test status, including packaging, policy and applicable Windows checks. Keep post-merge CI on `main`.
 - **Direct pushes and releases.** Keep the exact-tree `make verify` requirement for direct pushes to `main`, releases, mixed or unknown destinations and tags.
 - Follow the matching workflow under `.claude/skills/`. The archive procedure is in `.claude/skills/openspec-archive-change/SKILL.md` (`/opsx:archive` in Claude Code).
 - **Bump the version only when addon code changed.** Addon code is any file under `CheckThat/`, the folder `.pkgmeta` ships. A change that touches only tools, tests, skills, docs, README, `Makefile`, `openspec/` or CI leaves both TOC versions, `CHANGELOG.md` and the release tag alone. Archive it without a bump. Check `git diff --stat` for `CheckThat/` before you bump.
@@ -108,3 +108,10 @@ Maintainers with a local `wow-addon-ux` checkout can consult **CheckThat, Settin
 - Tests, log lines and `ct.py` results outrank Jev.
 - Send only the excerpt the question needs, without character names. Never send API keys, whole saved variables files or evidence folders.
 - Never call Jev from an addon's code, tests, tools or build scripts. Their results stay deterministic.
+
+## Testing by development stage
+
+- **During development, run FOCUSED tests only.** Use `make test-fast FOCUS=...` or the smallest relevant test command. Exercise affected player flows on both simulated clients. Do not run exhaustive suites on intermediate edits, saves, pushes or playtest installs.
+- `make ci` reproduces the routine automated checks. GitHub runs these on PRs and main. Keep manual full runs for independent reproduction.
+- **Only after implementation and focused checks are complete**, commit the finished candidate and run `make verify-release` locally before merge. This runs CI checks and the full suite, including `make integration`. Keep logs and the exact commit. A failure blocks merge.
+- Immediately before merge, require `make verify-status` on the clean PR head, green required GitHub checks and any required owner playtest approval. A different commit or dirty tree invalidates the result. Return to focused tests during fixes, then repeat full verification once work is complete. For coordinated changes verify each affected repository.

@@ -435,7 +435,7 @@ def pre_push(root, lines, remote=None, url=None):
             r, deny, warn = check(root, defer_full_run=defer)
             if defer and not r:
                 problem = None
-                out.append("Change gate: full verification required on the protected PR to main.")
+                out.append("Change gate: run make verify-release locally on the finished commit before merging the protected PR.")
             blocked = [t for t in (deny if r else "", problem and "STAMP: " + problem) if t]
             out += ([warn] if warn else []) + (["Change gate blocked the push of %s:" % ref] + blocked if blocked else [])
             rc = max(rc, r, 1 if problem else 0)
