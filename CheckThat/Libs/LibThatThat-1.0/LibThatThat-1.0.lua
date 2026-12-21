@@ -495,7 +495,8 @@ function lib.NewCopyWindow(gui,options)
     if options and options.native==true then
         if gui~=nil or (options.closed~=nil and type(options.closed)~="function") then return nil,"options" end
         if options.selectTitle~=nil and not validText(options.selectTitle) then return nil,"selectTitle" end
-        return nativeCopy(style,options.closed,options.selectTitle)
+        if options.compactActions~=nil and type(options.compactActions)~="boolean" then return nil,"compactActions" end
+        return nativeCopy(style,options.closed,options.selectTitle,options.compactActions)
     end
     if type(gui) ~= "table" or type(gui.Create) ~= "function" or type(gui.Release) ~= "function" then
         return nil, "AceGUI"
@@ -1091,6 +1092,57 @@ function lib.VersionReport(pins)
     return table.concat(lines, "\n")
 end
 
+local gallery={}
+
+local function aboutCopy(pins,strings)
+    if type(strings)~="table" or strings.copyTitle==nil and strings.onCopy==nil then return false end
+    if pins and validText(strings.copyTitle) and type(strings.onCopy)=="function" then return true end
+end
+
+local function compactAbout(parent,view,strings)
+    local toggle=CreateFrame("Button",nil,parent)
+    toggle:SetPoint("TOPLEFT")
+    toggle:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+    local arrow=CreateFrame("Frame",nil,toggle)
+    arrow.swatches={}
+    arrow:SetSize(16,16)
+    arrow:SetPoint("TOPLEFT",0,-4)
+    local caption=label(toggle,"GameFontHighlight","",20,4,100)
+    caption:SetTextColor(.98,.82,.53)
+    local options={kind="button",title=strings.copyTitle,run=function()
+        if parent:IsVisible() and not gallery.covered(parent) then strings.onCopy() end
+    end}
+    local copy=assert(lib.NewControl(parent,options))
+    local frame=copy.frame
+    view.toggle,view.copyControl=toggle,copy
+    local title,detail=view.title,view.detail
+    title:ClearAllPoints()
+    title:SetPoint("TOPLEFT",toggle,"BOTTOMLEFT")
+    return function(w,expanded)
+        options.title=strings.copyTitle
+        local limit=math.min(w-12,208)
+        local bh=copy.Refresh(limit)
+        local bw=math.min(limit,math.max(96,math.ceil(copy.buttons[1].title:GetStringWidth())+24))
+        if bw<limit then bh=copy.Refresh(bw) end
+        local stacked=w-bw-14<220
+        local left=stacked and w or w-bw-14
+        caption:SetWidth(left-20)
+        caption:SetText(strings.libraries)
+        gallery.disclosure(arrow,"chevron",expanded)
+        local th=math.max(24,caption:GetStringHeight()+8)
+        toggle:SetSize(math.min(left,caption:GetStringWidth()+24),th)
+        title:SetWidth(left)
+        local h=th+title:GetStringHeight()
+        frame:ClearAllPoints()
+        frame:SetPoint("TOPLEFT",parent,"TOPLEFT",w-bw,stacked and -h-6 or -math.max(0,(h-bh)/2))
+        h=stacked and h+6+bh or math.max(h,bh)
+        detail:ClearAllPoints()
+        detail:SetPoint("TOPLEFT",parent,"TOPLEFT",0,-h-8)
+        detail:SetWidth(w)
+        return h+(expanded and 8+detail:GetStringHeight() or 0)
+    end
+end
+
 -- First pin stays visible. Hosts provide localized labels for the expandable list.
 function lib.NewAbout(parent, width, pins, strings)
     if not parent or not atLeast(width, 180) or type(strings) ~= "table"
@@ -1098,14 +1150,21 @@ function lib.NewAbout(parent, width, pins, strings)
     for _, key in ipairs({"libraries", "embedded", "active", "missing", "older", "newer", "matching"}) do
         if not validText(strings[key]) then return nil, key end
     end
-    local title = label(parent, "GameFontHighlight", "", 0, 0, width)
-    local toggle = textButton(parent)
-    toggle:SetWidth(width)
-    toggle:SetHeight(26)
+    local compact=aboutCopy(pins,strings)
+    if compact==nil then return nil,"copy" end
+    local title = label(parent, compact and "GameFontHighlightSmall" or "GameFontHighlight", "", 0, 0, width)
     local detail = label(parent, "GameFontHighlightSmall", "", 0, 0, width)
     local expanded = false
-    local view = {toggle=toggle, title=title, detail=detail}
-    function view.Refresh()
+    local view = {title=title, detail=detail}
+    local layout=compact and compactAbout(parent,view,strings)
+    local toggle=view.toggle or textButton(parent)
+    view.toggle=toggle
+    if not layout then toggle:SetSize(width,26) end
+    function view.Refresh(w)
+        if layout and w~=nil then
+            if not atLeast(w,180) then return nil,"width" end
+            width=w
+        end
         local rows, reason = lib.LibraryVersions(pins)
         if not rows then return nil, reason end
         local lines = {}
@@ -1122,14 +1181,18 @@ function lib.NewAbout(parent, width, pins, strings)
                     (strings.available or "Available") or (strings.unavailable or "Unavailable"))
             end
         end
+        detail:SetText(table.concat(lines, "\n"))
+        detail:SetShown(expanded)
+        if layout then
+            view.height=layout(width,expanded)
+            return true
+        end
         local y = title:GetStringHeight()+8
         toggle:ClearAllPoints()
         toggle:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -y)
         toggle:SetText((expanded and "− " or "+ ")..strings.libraries)
         detail:ClearAllPoints()
         detail:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -y-34)
-        detail:SetText(table.concat(lines, "\n"))
-        detail:SetShown(expanded)
         view.height = y+34+(expanded and detail:GetStringHeight() or 0)
         return true
     end
@@ -1714,7 +1777,10 @@ end
 
 -- A reusable renderer for feature summaries, integration links and diagnostics.
 function lib.NewFeaturePage(entries, pins, strings)
-    if not entriesValid(entries,"description") then return nil,"features" end
+    local compact=aboutCopy(pins,strings)
+    if compact==nil then return nil,"copy" end
+    if not (compact and type(entries)=="table" and not next(entries))
+        and not entriesValid(entries,"description") then return nil,"features" end
     local views = {}
     return function(body,width,view)
         local page = views[body]
@@ -1755,12 +1821,16 @@ function lib.NewFeaturePage(entries, pins, strings)
         end
         if page.about then
             local about = page.about
-            about.title:SetWidth(width)
-            about.detail:SetWidth(width)
-            about.toggle:SetWidth(width)
-            assert(about.Refresh())
-            place(page.area,body,0,y+8,width,about.height)
-            y = y+about.height+8
+            if not compact then
+                about.title:SetWidth(width)
+                about.detail:SetWidth(width)
+                about.toggle:SetWidth(width)
+            end
+            assert(about.Refresh(width))
+            if y>0 then y=y+8 end
+            place(page.area,body,0,y,width,about.height)
+            y=y+about.height
+            if compact then return y,about.copyControl end
         end
         return y
     end
@@ -2380,11 +2450,15 @@ local function buildWindow(host, gui, registry, dialog, view, navigation, firstA
             nav:SetVerticalScroll(math.max(0,offset,selectedBottom-nav:GetHeight()))
         end
         local width = w-x-18
-        heading:ClearAllPoints()
-        heading:SetPoint("TOPLEFT",x,-y)
-        heading:SetWidth(width)
-        heading:SetText(page.title)
-        y = y+heading:GetStringHeight()+8
+        -- The page picker already names the active page in compact mode.
+        heading:SetShown(not compact)
+        if not compact then
+            heading:ClearAllPoints()
+            heading:SetPoint("TOPLEFT",x,-y)
+            heading:SetWidth(width)
+            heading:SetText(page.title)
+            y = y+heading:GetStringHeight()+8
+        end
         hint:ClearAllPoints()
         hint:SetPoint("TOPLEFT",x,-y)
         hint:SetWidth(width)
@@ -3329,7 +3403,6 @@ local function validMode(mode)
     return mode=="tree" or mode=="ledger" or mode=="gallery"
 end
 
-local gallery={}
 function gallery.covered(f)
     return gallery.question and gallery.question:IsVisible() and not activeLayer(f)
 end
@@ -4314,8 +4387,41 @@ function lib.PickColor(original,accept,preview)
     return true,cancel
 end
 
+local function hint(frame,read)
+    frame:HookScript("OnEnter",function(self)
+        local text=read()
+        if validText(text) then
+            GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+            GameTooltip:SetText(text,1,.95,.8,1,true)
+            GameTooltip:Show()
+        end
+    end)
+    local function leave(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end
+    frame:HookScript("OnLeave",leave)
+    frame:HookScript("OnHide",leave)
+end
+
+local function dropdownIndicator(b,o)
+    local arrow=CreateFrame("Frame",nil,b)
+    arrow:SetSize(12,6)
+    arrow:SetPoint("CENTER",b,"RIGHT",-14,0)
+    for j=0,5 do
+        local line=arrow:CreateTexture(nil,"OVERLAY")
+        line:SetColorTexture(1,.81,.42,1)
+        line:SetSize(12-2*j,1)
+        line:SetPoint("CENTER",0,3-j)
+    end
+    b.indicator=arrow
+    -- A legacy host may supply its own indicator after construction.
+    b:HookScript("OnShow",function() arrow:SetShown(o.indicator~=false and b.indicator==arrow) end)
+    return arrow
+end
+
 local function field(parent,o,inline)
     if not widgetHost(parent,o) or (not inline and not validText(o.title)) then return nil,"field" end
+    if o.compact~=nil and type(o.compact)~="boolean" then return nil,"compact" end
     if o.escape~=nil and type(o.escape)~="function" then return nil,"escape" end
     local kind=o.kind or "text"
     local money=kind=="money"
@@ -4562,6 +4668,7 @@ local function field(parent,o,inline)
         view.control=action(controls,"",function()
             if disabled(o) then return end
             if kind=="choice" then
+                if GameTooltip:IsOwned(view.control) then GameTooltip:Hide() end
                 if view.menu.frame:IsShown() then return view.menu.Close() end
                 view.menu.Open(view.control,o.choices,function(id) write(id) end)
             else
@@ -4608,10 +4715,39 @@ local function field(parent,o,inline)
         view.reset.title:SetPoint("BOTTOMRIGHT",-2,0)
         view.reset.title:SetJustifyH("CENTER")
     end
+    local compactWidth
+    if o.compact and not inline then
+        if kind=="choice" then
+            compactWidth=168
+            view.control.title:SetWordWrap(false)
+            for _,option in ipairs(o.choices) do
+                view.control.title:SetText(option.title)
+                compactWidth=math.min(228,math.max(compactWidth,view.control.title:GetStringWidth()+36))
+            end
+            dropdownIndicator(view.control,o)
+            view.control.title:SetMaxLines(1)
+            view.control.title:SetJustifyH("LEFT")
+            view.control.title:ClearAllPoints()
+            view.control.title:SetPoint("LEFT",8,0)
+            hint(view.control,function()
+                if view.control.title:IsTruncated() then return view.control.title:GetText() end
+            end)
+        elseif kind=="number" then compactWidth=80
+        elseif money then compactWidth=228 end
+    end
     function view.Layout(w)
+        if compactWidth and not atLeast(w,(money and 174 or 64)
+            +(view.reset and resetSlot or 0)+(view.unit and unitSlot or 0)) then return nil,"width" end
         width=w
         local stacked,tw,x,inner,right=fieldColumns(w)
-        if money then
+        if compactWidth then
+            right=w-(view.reset and resetSlot or 0)-(view.unit and unitSlot or 0)
+            inner=math.min(compactWidth,right)
+            if kind=="choice" then view.control.title:SetWidth(inner-34) end
+            stacked=stacked or right-inner<150
+            x=stacked and 0 or right-inner
+            tw=stacked and w or x-14
+        elseif money then
             -- Three denominations need room for their own labels.
             inner=math.min(228,w-(view.reset and resetSlot or 0))
             stacked=w<inner+unitSlot+resetSlot+170
@@ -4742,7 +4878,10 @@ local function field(parent,o,inline)
         stopPicker()
         if dirty then view.Refresh(true) end
         for _,box in pairs(view.inputs) do box:ClearFocus() end
-        if view.menu then view.menu.Close() end
+        if view.menu then
+            view.menu.Close()
+            if GameTooltip:IsOwned(view.control) then GameTooltip:Hide() end
+        end
     end)
     view.Refresh()
     return view
@@ -4988,6 +5127,7 @@ function lib.NewWindow(host)
     if type(host)=="table" and host.buttonStyle~=nil and not palettes[host.buttonStyle] then return nil,"buttonStyle" end
     if type(host)~="table" or not validText(host.title) or type(host.render)~="function" then return nil,"window" end
     if host.actions and type(host.actions)~="table" then return nil,"actions" end
+    if host.compactActions~=nil and type(host.compactActions)~="boolean" then return nil,"compactActions" end
     local primary
     for _,item in ipairs(host.actions or {}) do
         if type(item)~="table" or not validText(item.title) or type(item.run)~="function" then
@@ -5070,6 +5210,7 @@ function lib.NewWindow(host)
             b.minimum=math.max(b.minimum,b.title:GetStringWidth()+28)
         end
         b.title:SetText(item.title)
+        if host.compactActions then b.preferred=math.max(b.minimum,b.title:GetStringWidth()+28) end
         b.title:SetWordWrap(true)
     end
     function view.Refresh()
@@ -5101,12 +5242,16 @@ function lib.NewWindow(host)
                     local b=view.buttons[i]
                     b:Update(false,disabled(host.actions[i]))
                     if focused==i and not b:IsEnabled() then view.BlurAction() end
-                    b:SetWidth(step-6)
+                    b:SetWidth(math.min(step-6,b.preferred or step))
                     height=math.max(height,b.title:GetStringHeight()+gap+4)
                 end
                 bottom=bottom-height-gap
-                for i=first,last do
-                    place(view.buttons[i],f,12+(i-first)*step,bottom,step-6,height)
+                local edge=w-24
+                for i=last,first,-1 do
+                    local b=view.buttons[i]
+                    local width=b:GetWidth()
+                    place(b,f,edge-width,bottom,width,height)
+                    edge=edge-width-6
                 end
             end
         end
@@ -5187,8 +5332,8 @@ end
 
 -- A snapshot leases one reusable LTT window per host. Closing removes the
 -- text from both the editor and its measurement region before notifying.
-nativeCopy=function(style,closed,selectTitle)
-    local controller,host={}, {buttonStyle=style}
+nativeCopy=function(style,closed,selectTitle,compactActions)
+    local controller,host={}, {buttonStyle=style,compactActions=compactActions}
     local window,field,content,hint,width,busy,active,failed
     local function read() return content or "" end
     function controller.IsOpen() return active~=nil end
@@ -5205,13 +5350,13 @@ nativeCopy=function(style,closed,selectTitle)
         return true
     end
     function host.status() return hint or "" end
-    function host.render(body,w)
+    function host.render(body,w,_,available)
         if not field then
             field=assert(lib.NewMultiline(body,{mode="history",get=read}))
             field.frame:SetPoint("TOPLEFT")
         end
         width=w
-        return assert(field.Refresh(w))
+        return assert(field.Refresh(w,nil,available))
     end
     local function clear()
         content,hint,active,host.title=nil,nil,nil,""
@@ -6154,22 +6299,6 @@ function lib.NewNotificationPreview(parent,o)
 end
 
 -- Standalone controls. A host can drive several views from the same getter.
-local function hint(frame,read)
-    frame:HookScript("OnEnter",function(self)
-        local text=read()
-        if validText(text) then
-            GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
-            GameTooltip:SetText(text,1,.95,.8,1,true)
-            GameTooltip:Show()
-        end
-    end)
-    local function leave(self)
-        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
-    end
-    frame:HookScript("OnLeave",leave)
-    frame:HookScript("OnHide",leave)
-end
-
 local function entryControl(parent,o)
     local kind=o.kind
     local stepper=kind=="stepper"
@@ -6424,19 +6553,7 @@ local function selectionControl(parent,o)
                 end
                 text=o.format and o.format(labels) or (#labels>0 and table.concat(labels,", ") or text)
                 if not b.indicator then
-                    local arrow=CreateFrame("Frame",nil,b)
-                    arrow:SetSize(12,6)
-                    arrow:SetPoint("CENTER",b,"RIGHT",-14,0)
-                    for j=0,5 do
-                        local line=arrow:CreateTexture(nil,"OVERLAY")
-                        line:SetColorTexture(1,.81,.42,1)
-                        line:SetSize(12-2*j,1)
-                        line:SetPoint("CENTER",0,3-j)
-                    end
-                    b.indicator=arrow
-                    -- A legacy host may supply its own indicator after construction.
-                    b:HookScript("OnShow",function() arrow:SetShown(o.indicator~=false and b.indicator==arrow) end)
-                    v.arrow=arrow
+                    v.arrow=dropdownIndicator(b,o)
                 end
                 v.arrow:SetShown(o.indicator~=false and b.indicator==v.arrow)
                 b.title:SetMaxLines(1)
@@ -6892,7 +7009,8 @@ end
 
 -- A binding lives until the next scroll, render or hide. Only allocate a timer
 -- for visible keys. A queued callback must never touch a recycled button.
-local function rowPool(v,body,o,draw)
+local function rowPool(v,body,o,draw,gap)
+    gap=gap or 1
     local visible,pending,generation={},nil,0
     local acquire,blur=gallery.rowFocus(v.frame)
     function v.Focus(id)
@@ -6913,7 +7031,8 @@ local function rowPool(v,body,o,draw)
         b.tip=row.tip
         draw(b,row,width,height)
         if o.bind then o.bind(b,row,width,height) end
-        if hovered and b:GetScript("OnEnter")==showRowTip and b:IsMouseOver() then showRowTip(b) end
+        if ((hovered and b:IsMouseOver()) or (o.navigation and focusTarget==b))
+            and not b.unreadable and b:GetScript("OnEnter")==showRowTip then showRowTip(b) end
     end
     local function show(i,row,y,width,height)
         local b=v.buttons[i]
@@ -6921,7 +7040,7 @@ local function rowPool(v,body,o,draw)
             b=collectionRow(body)
             v.buttons[i]=b
         end
-        place(b,body,0,y,width,height-1)
+        place(b,body,0,y,width,height-gap)
         visible[row.id]=b
         b.boundRow=row
         bind(b,row,width,height)
@@ -6956,7 +7075,7 @@ local function rowPool(v,body,o,draw)
                 for key,button in pairs(batch) do
                     if generation~=expected then return end
                     if visible[key]==button and button:IsVisible() and button.boundRow.id==key then
-                        bind(button,button.boundRow,button:GetWidth(),button:GetHeight()+1)
+                        bind(button,button.boundRow,button:GetWidth(),button:GetHeight()+gap)
                     end
                 end
             end)
@@ -7093,6 +7212,9 @@ end
 function lib.NewList(parent,o)
     if not parent or type(o)~="table" or (o.measure~=nil and type(o.measure)~="function")
         or (o.bind~=nil and (not o.measure or type(o.bind)~="function")) then return nil,"list" end
+    local navigation=o.navigation
+    if navigation~=nil and (type(navigation)~="boolean" or (navigation and o.measure)) then return nil,"list" end
+    local gap=navigation and 4 or 0
     local f=CreateFrame("Frame",nil,parent)
     local scroll,body=viewport(f)
     local empty=label(f,"GameFontHighlight",o.empty or "",8,8,100)
@@ -7111,12 +7233,12 @@ function lib.NewList(parent,o)
         end
     end
     bindOpacity(v,function(background,text,icon,edge)
-        bg,ink,glyph,rim=background,text,icon,edge
+        bg,ink,glyph,rim=background,text,icon,not navigation and edge or nil
         empty:SetAlpha(ink)
         for _,b in ipairs(v.buttons) do if b.boundRow then tint(b) end end
     end)
     local probe
-    if not o.measure then
+    if not o.measure and not navigation then
         probe=label(f,"GameFontHighlight","",0,0,100)
         probe:Hide()
     end
@@ -7166,21 +7288,41 @@ function lib.NewList(parent,o)
             return math.max(row.icon and 42 or 30,math.max(tallest,probe:GetStringHeight())+12)
         end
     end
+    local function line(t,b,text,w,y,h)
+        local value=text:gsub("[\r\n]+"," "):gsub("|n"," ")
+        t:SetMaxLines(1)
+        t:SetWordWrap(false)
+        t:SetText(value)
+        place(t,b,11,y,w-20,h)
+        return value~=text or t:IsTruncated()
+    end
     local reset,show,trim=rowPool(v,body,o,function(b,row,w,h)
-        b.title:SetMaxLines(0)
         b.title:Show()
-        if probe then layout(row,w,b,h)
+        if navigation then
+            -- A long summary never moves another destination. Plain rows need no command border.
+            if b.mark:IsShown() then b.fill:SetColorTexture(.17,.13,.067,1)
+            else b.fill:SetColorTexture(.2,.22,.26,1) end
+            local clipped=line(b.title,b,row.title,w,row.detail and 6 or 16,19)
+            b.info:SetShown(row.detail~=nil)
+            local detailClipped=line(b.info,b,row.detail or "",w,27,17)
+            if clipped or detailClipped then
+                b.tip=row.title..(row.detail and "\n"..row.detail or "")..(row.tip and "\n"..row.tip or "")
+            end
         else
-            b.title:SetText(row.title or "")
-            place(b.title,b,8,0,w-16,h-1)
+            b.title:SetMaxLines(0)
+            if probe then layout(row,w,b,h)
+            else
+                b.title:SetText(row.title or "")
+                place(b.title,b,8,0,w-16,h-1)
+            end
         end
         tint(b)
-    end)
+    end,navigation and gap or 1)
     local function firstAt(offset)
         local lo,hi=1,#rows
         while lo<hi do
             local m=math.floor((lo+hi)/2)
-            if tops[m+1]<=offset then lo=m+1 else hi=m end
+            if tops[m+1]-gap<=offset then lo=m+1 else hi=m end
         end
         return lo
     end
@@ -7188,7 +7330,7 @@ function lib.NewList(parent,o)
         if #rows==0 then return nil end
         local offset=scroll:GetVerticalScroll()
         local i=firstAt(offset)
-        return rows[i].id,offset-tops[i]
+        return rows[i].id,math.max(0,offset-tops[i])
     end
     local painting
     local function paint()
@@ -7207,14 +7349,14 @@ function lib.NewList(parent,o)
     scroll:HookScript("OnVerticalScroll",paint)
     local function move(offset)
         painting=true
-        setOffset(scroll,offset,tops[#tops])
+        setOffset(scroll,offset,tops[#tops]-gap)
         painting=nil
         paint()
     end
     function v.Reveal(id)
         local i=keys[id]
         if not i then return nil,"id" end
-        local top,bottom=tops[i],tops[i+1]
+        local top,bottom=tops[i],tops[i+1]-gap
         local offset,h=scroll:GetVerticalScroll(),scroll:GetHeight()
         if top<offset or bottom-top>h then move(top)
         elseif bottom>offset+h then move(bottom-h) end
@@ -7227,13 +7369,16 @@ function lib.NewList(parent,o)
         for i,row in ipairs(data) do
             if type(row)~="table" or not validRowID(row.id) or map[row.id] then return nil,"id" end
             if row.title~=nil and type(row.title)~="string" then return nil,"title" end
-            if probe then
+            if navigation and (row.icon~=nil or row.extra~=nil or row.trailing~=nil
+                or (row.tip~=nil and not validText(row.tip))) then return nil,"row" end
+            if probe or navigation then
                 if not validText(row.title) or (row.detail~=nil and not validText(row.detail))
                     or (row.extra~=nil and not validText(row.extra))
                     or (row.trailing~=nil and not validText(row.trailing))
                     or (row.icon~=nil and not validText(row.icon) and not atLeast(row.icon,1)) then return nil,"row" end
             end
-            local ok,height=pcall(o.measure or layout,row,w-28)
+            local ok,height=true,51+gap
+            if not navigation then ok,height=pcall(o.measure or layout,row,w-28) end
             if not ok or not atLeast(height,16) or not finite(heights[i]+height) then return nil,"height" end
             map[row.id],heights[i+1],items[i]=i,heights[i]+height,row
         end
@@ -7242,11 +7387,12 @@ function lib.NewList(parent,o)
             local i=map[id]
             offset=i and heights[i]+math.min(inset,heights[i+1]-heights[i]-1) or 0
         end
-        rows,tops,keys,width=items,heights,map,w-28
+        local extent=math.max(1,heights[#heights]-gap)
+        rows,tops,keys,width=items,heights,map,navigation and extent<=h and w or w-28
         painting=true
         f:SetSize(w,h)
         place(scroll,f,0,0,width,h)
-        body:SetSize(width,math.max(1,tops[#tops]))
+        body:SetSize(width,extent)
         empty:SetWidth(width-12)
         empty:SetShown(#rows==0)
         move(offset)
@@ -7984,6 +8130,7 @@ do
         end
         local height=o.height or (paste and 112)
         if height and not atLeast(height,48) then return nil,"height" end
+        local initialHeight,available=height
         local f=CreateFrame("Frame",nil,parent)
         local panel,surface=lib.NewPanel(f)
         panel:SetPoint("TOPLEFT")
@@ -8008,17 +8155,22 @@ do
             v.preview:SetWidth(width-28)
             local extent=math.max(1,v.preview:GetStringHeight())
             previewBody:SetSize(width-28,extent)
-            place(v.previewScroll,f,0,height+4,width-28,48)
+            v.previewScroll:SetSize(width-28,48)
             setOffset(v.previewScroll,changed and 0 or v.previewScroll:GetVerticalScroll(),extent)
         end
         local function layout()
             if not width then return end
+            -- The host has already reserved its own headers, hint and actions.
+            local actions=paste and 56+footer.Refresh(width) or 0
+            if scroll then
+                height=available and math.max(48,available-actions) or initialHeight
+            end
             local w=width-(scroll and 28 or 0)
             edit:SetWidth(w-12)
             measure:SetWidth(w-12)
             measure:SetText(text.." ")
             -- Leave room for descenders on the final line after rounding.
-            local extent=math.max(height or 26,math.ceil(measure:GetStringHeight())+12)
+            local extent=math.max(height or available or 0,26,math.ceil(measure:GetStringHeight())+12)
             local h=height or extent
             panel:SetSize(width,h)
             edit:SetHeight(extent-8)
@@ -8029,7 +8181,7 @@ do
             end
             if paste then
                 footer.frame:SetPoint("TOPLEFT",0,-h-56)
-                h=h+56+footer.Refresh(width)
+                h=h+actions
             end
             f:SetSize(width,h)
             return h
@@ -8078,11 +8230,12 @@ do
             end
             edit:SetEnabled(not (hidden or blocked or disabled(o)))
         end
-        function v.Refresh(w,reason)
+        function v.Refresh(w,reason,room)
             if not atLeast(w,120) then return nil,"width" end
+            if room~=nil and not atLeast(room,0) then return nil,"height" end
             local alpha=override or (o.textAlpha and o.textAlpha() or 1)
             if not level(alpha) then return nil,"alpha" end
-            width,blocked=w,reason
+            width,blocked,available=w,reason,room
             if paste then validate()
             else
                 local value=o.get()
@@ -8105,6 +8258,7 @@ do
         end
         if paste then
             v.previewScroll,previewBody=viewport(f)
+            v.previewScroll:SetPoint("TOPLEFT",panel,"BOTTOMLEFT",0,-4)
             v.preview=label(previewBody,"GameFontHighlightSmall","",0,0,1)
             function v.Draft() return text end
             function v.SetDraft(value)
