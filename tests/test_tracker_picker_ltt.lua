@@ -43,7 +43,7 @@ for _, client in ipairs({ "era", "forever" }) do
         local run = assert(ns.App.Start("KeepThat"))
         ns.Tracker.Show()
         T.ok(view and view.frame:IsVisible(), "shared tracker mounted")
-        T.eq(options.expandIcon, "box")
+        T.eq(options.expandIcon, "plain")
         T.eq(options.outline, false)
         T.eq(options.fit, true)
         T.eq(options.rowHeight, 20)

@@ -387,7 +387,7 @@ Forever 71346 lists `SummonRandomCritter`. Era 71313 omits it. The [historical A
 
 ### Player presentation and diagnostic records
 
-CheckThat 1.7.2 embeds [LibThatThat 1.0.17](https://github.com/NullStatBonus/wow-libthatthat/commit/25f78845b71a269233e51c2d4ec84d479050fb9c), LibStub minor **17**. The pin is `25f78845b71a269233e51c2d4ec84d479050fb9c`. The 382,215-byte runtime has SHA-256 `7325a0f5ad6e7ad6b450542527f7b69aafb9c7e53e99bcd00f0d055a9793ed73`. Check the packaged bytes against `Libs/LibThatThat-1.0/Versions.lua`. About and `/ct log` report the bundled and active versions separately. LibStub keeps the first copy at an equal minor. An older private minor 17 keeps its smaller paste box. A player can still select, paste and import a plan.
+CheckThat 1.7.2 embeds [LibThatThat 1.0.17](https://github.com/NullStatBonus/wow-libthatthat/commit/df14e42db8af6f61fce55a18e3b2079391510864), LibStub minor **17**. The pin is `df14e42db8af6f61fce55a18e3b2079391510864`. The 382,215-byte runtime has SHA-256 `f97ab9e81167e92786cdbe1da90456fe611a560214f643778449da745e36b3ed`. Check the packaged bytes against `Libs/LibThatThat-1.0/Versions.lua`. About and `/ct log` report the bundled and active versions separately. LibStub keeps the first copy at an equal minor. An older private minor 17 keeps its smaller paste box. A player can still select, paste and import a plan.
 
 | Entry point | Shared presentation | CheckThat or game responsibility |
 | --- | --- | --- |

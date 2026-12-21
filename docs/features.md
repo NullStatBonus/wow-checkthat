@@ -34,7 +34,7 @@ Debug log: `macroFollow on` and `off`, `macro set <step id>` each time the macro
 
 ## Card menu
 
-Use the small **<** and **>** buttons to browse steps. Click **−** to collapse the card or **+** to expand it. Your results stay in place. The standard Close button hides the card and keeps the run active.
+Use the small **<** and **>** buttons to browse steps. Click **−** to collapse the card or **+** to expand it. Your results stay in place. The **×** button hides the card and keeps the run active.
 
 Use **Pass**, **Partial**, **Fail** or **Skip** to record the current result. Select **Undo** to reopen the previous result.
 
@@ -346,7 +346,7 @@ A background check waits for its prerequisites even with the card closed. If a r
 - **Remove from run.** Remove from run (a row menu item) takes a picked category out of the run. It shows only for a category with no result. It refuses when a step of the category has a finished attempt, so no result is lost, and when it is the last picked category; a line says why. The shown step stays unless it was in the removed category, then the card moves to the next open step. Add to run brings it back. Log: `select <id>` and `deselect <id>`.
 - **Rerun.** Rerun category (a row menu item, and `/ct rerun <category>`) asks first, then reopens the steps that have a result. Earlier attempts stay in the export. Undo no longer reaches those steps. A step that Undo or a rerun reopened carries `reopened` in its saved record until it gets a new result or leaves the run. The report shows it as "awaiting retry", also when Undo removed the step's only attempt.
 - **Rerun failed.** `/ct rerun failed`, and the row menu item Rerun failed and unverified steps in all categories, asks first and then reopens every picked step whose result is fail or unverified, in every category. Passed steps stay. `failed` is reserved: a plan cannot use it as a category id, or as a section id when it declares no categories. The question and the message use the singular for one step.
-- **Progress.** The card shows one bar for the run. Select the totals for passed, partial, failed, skipped, unverified and pending steps to open Results. Background checks can update the Categories window while the card is closed.
+- **Progress.** The card shows the run status and the number of checks completed, even when collapsed. Up to eight categories have separate segments. Unpicked categories stay dark. Larger plans share one bar. Choose **Menu → Results** to see totals for passed, partial, failed, skipped, unverified and pending steps. Background checks can update the Categories window while the card is closed.
 - **Retry.** If the category list cannot display, select **Retry** to display the current list. Your selected categories, results and run stay intact.
 - **Colors.** Red: a step failed. Yellow: a step is partial or unverified. Green: every step has a result and one passed. Blue: some steps are still untested, whether or not others have results (the words say "untested" or "in progress"). Grey: every step skipped. A category you did not pick is shown dim. The same words and counts show on the Home page and in `/ct categories`.
 - **Appearance.** The tracker follows the card's scale and opacity settings. Zero background removes its panel fill and edge. Shared action and selection cues retain their styling.

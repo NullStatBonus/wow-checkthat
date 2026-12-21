@@ -176,7 +176,8 @@ local function build(lib)
                     v.details.frame:SetVerticalScroll(0)
                     v.Refresh()
                 end })
-            v.table.frame:SetPoint("TOPLEFT", 0, -36)
+            v.totals = lib.NewStatus(body)
+            v.totals.frame:SetPoint("TOPLEFT", 0, -36)
             v.details = lib.NewScrollArea(body)
             v.detail = v.details.body:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
             v.detail:SetJustifyH("LEFT")
@@ -210,8 +211,14 @@ local function build(lib)
                 end
             end
         end
-        local height = math.max(96, math.floor((v.frame:GetHeight()-168)*.68))
-        local y = height + 44
+        local counts = ns.Run.Counts(run)
+        local line = L["%d passed · %d partial · %d failed\n%d skipped · %d unverified · %d pending"]:format(
+            counts.pass, counts.partial, counts.fail, counts.skip, counts.unverified, counts.pending)
+        local totalsHeight = v.totals.Render(width, "info", L["All results"], line)
+        v.table.frame:ClearAllPoints()
+        v.table.frame:SetPoint("TOPLEFT", 0, -36 - totalsHeight)
+        local height = math.max(96, math.floor((v.frame:GetHeight()-168-totalsHeight)*.68))
+        local y = height + 44 + totalsHeight
         v.table.Render(rows, width, height, nil, resetOffset and 0 or nil)
         v.detail:SetWidth(width-28)
         v.detail:SetText(detail or L["Select a row to read the full title and note."])

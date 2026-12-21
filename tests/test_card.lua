@@ -81,7 +81,7 @@ test("the card menu control shows while a run is active and says Menu, so Run na
     T.ok(H.command(card.headBtn):IsEnabled())
     T.eq(card.head.text, "CheckThat", "the label is no longer a heading that hides the menu")
     local c = card.headBtn.calls.SetPoint
-    T.ok(c[1] == "LEFT" and c[2] == card.head, "centered on the title line, not at a fixed offset")
+    T.ok(c[1] == "TOPLEFT" and c[2] == card.head and c[5] == 6, "Menu sits on the navigation line")
     ns.App.End(run.runId); ns.Card.Refresh()
     T.ok(not card.headBtn.shown, "no menu on an ended run")
 end)
@@ -291,27 +291,49 @@ test("the caption names the overall result in words", function()
     T.eq(ns.Card.Caption("grey", { pass = 0, resolved = 3, total = 3 }), "all skipped · 0 of 3 passed")
 end)
 
-for _, n in ipairs({1, 3, 8, 9}) do
-    test("progress with " .. n .. " categories keeps counts and actions together", function()
+for _, n in ipairs({1, 2, 8, 9}) do
+    test("shared progress keeps mixed results and caption for " .. n .. " categories", function()
         local run, card = startCats(n)
-        local bar = card.progress
-        T.eq(bar.label:GetText(), "0 / " .. 2*n .. " checked")
-        T.ok(not bar.fill:IsShown())
+        local bar, slots, captionWidth = card.progress
+        T.eq(rawget(card, "totals"), nil)
+        T.eq(rawget(card, "summary"), nil)
         T.eq(card.catBtn:IsShown(), n > 1)
-        T.ok(card.totals.frame:IsVisible() and card.summary:IsVisible())
+        local render = bar.RenderSegments
+        H.stub(bar, "RenderSegments", function(w, text, segments, width)
+            slots, captionWidth = segments, width
+            return render(w, text, segments, width)
+        end)
         verdict(run, "s1a", "pass")
-        T.eq(bar.label:GetText(), "1 / " .. 2*n .. " checked")
-        T.ok(bar.fill:IsVisible())
-        T.ok(math.abs(bar.fill:GetWidth() - bar.frame:GetWidth() / (2*n)) < 0.01)
         verdict(run, "s1b", "fail")
-        T.eq(bar.label:GetText(), "2 / " .. 2*n .. " checked")
-        T.ok(card.totals.buttons[1].title:GetText():find("1 failed", 1, true))
+        T.eq(#slots, n > 8 and 1 or n)
+        T.eq(slots[1].parts[1].fraction, n > 8 and 1/(2*n) or .5)
+        T.eq(slots[1].parts[1].color, ns.Card.STATE_COLOR.green)
+        T.eq(slots[1].parts[2].color, ns.Card.STATE_COLOR.red)
+        T.ok(bar.label:GetText():find("1 failed", 1, true))
+        T.ok(bar.label:GetText():find("2 of " .. 2*n .. " checked", 1, true))
+        if n > 1 then T.ok(captionWidth <= 252) end
         collapse(true)
-        T.ok(not card.totals.frame:IsVisible() and not card.catBtn:IsVisible())
-        T.ok(bar.frame:IsVisible())
+        T.ok(not card.catBtn:IsVisible() and bar.frame:IsVisible())
+        T.ok(bar.label:GetText():find("1 failed", 1, true))
+        T.eq(captionWidth, 256)
         collapse(false)
     end)
 end
+
+test("unpicked slots stay dark and partial checks stay amber", function()
+    local run, card = startCats(3, {"c1", "c3"})
+    local render, slots = card.progress.RenderSegments
+    H.stub(card.progress, "RenderSegments", function(w, text, segments, width)
+        slots = segments
+        return render(w, text, segments, width)
+    end)
+    verdict(run, "s1a", "partial")
+    T.eq(slots[1].parts[1].color, ns.Card.STATE_COLOR.yellow)
+    T.ok(card.progress.label:GetText():find("1 of 4 checked", 1, true))
+    T.eq(#slots[2].parts, 0)
+    T.ok(slots[2].tip:find("not picked", 1, true))
+    T.ok(slots[2].base[3] < slots[3].base[3])
+end)
 
 test("the Categories control opens the Categories window and closes it again", function()
     local run, card = startCats(3)
@@ -489,13 +511,12 @@ test("a rerun question belongs to the run it was asked in", function()
     T.eq(other.steps.s1a.verdict, "pending", "or in the second")
 end)
 
-test("the progress bar and totals follow text opacity immediately", function()
+test("the progress bar and caption follow text opacity immediately", function()
     local _, card = startCats(9)
     for _, value in ipairs({0, 50, 100}) do
         ns.addon.db.profile.card.textOpacity = value
         ns.Card.ApplyAppearance()
         T.ok(math.abs(card.progress.frame:GetAlpha() - value/100) < 1/255)
-        T.ok(math.abs(card.totals.frame:GetAlpha() - value/100) < 1/255)
     end
 end)
 
@@ -646,6 +667,13 @@ local manual = function(id, extra)
     return s
 end
 
+test("a copyable command serves as its own instruction", function()
+    local _, card = runPlan({ manual("a", { action = { kind = "copy-slash", text = "/reload" } }) })
+    T.ok(card.rows[2].label:IsVisible() and not card.rows[2].body:IsVisible())
+    T.eq(card.copies[1].ctCommand.GetText(), "/reload")
+    T.ok(card.copies[1]:IsVisible())
+end)
+
 test("listed actions are checkboxes the player ticks, saved on the attempt and never a result", function()
     local run, card = runPlan({ manual("a", { action = { kind = "manual", text = { "Walk in.", "Wait.", "Walk out." } } }), manual("b") })
     T.eq(card.acts[1].label.text, "Walk in."); T.eq(card.acts[3].label.text, "Walk out."); T.ok(card.acts[3].box.shown)
@@ -771,10 +799,11 @@ end)
 test("Setup folds to one line, opens by itself the first time and keeps the player's choice", function()
     local run, card = runPlan({ manual("a", { setup = "Stand at the Deadmines entrance. Open the question." }), manual("b", { setup = "Stand still." }) },
         { preamble = "Use a level 20 character." })
-    T.ok(card.fold.shown); T.eq(card.fold.ctCommand.GetText(), "- Setup: Stand at the Deadmines entrance.")
+    T.ok(card.fold.shown); T.eq(card.fold.ctCommand.GetText(), "− Setup")
     T.ok(card.context.shown and card.context.text:find("Before you start: Use a level 20 character.", 1, true), "the preamble is inside the fold")
     H.command(card.fold):Click()
     T.ok(not card.context.shown, "closed by a click")
+    T.eq(card.fold.ctCommand.GetText(), "+ Setup: Stand at the Deadmines entrance.")
     ns.App.db.ui.setupSeen.ids[run.runId .. "/a"] = true
     card.setupOpen = {} -- what a reload forgets
     ns.Card.Refresh()
@@ -892,7 +921,7 @@ test("a step that does not apply says why, and a step passed at run start says s
         H.command(card.prevBtn):Click()
         T.eq(card.status.message:GetText(), "Result · Does not apply: This step needs a Mage.")
         T.ok(not card.redo.shown, "no Redo: a rerun checks the step again")
-        T.eq(card.progress.label:GetText(), "1 / 2 checked", "progress leaves the step out: one of two steps resolved")
+        T.ok(card.progress.label:GetText():find("1 of 2 checked", 1, true), "progress leaves the step out: one of two steps resolved")
         H.command(card.prevBtn):Click()
         T.eq(card.status.message:GetText(), "Result · Recorded: Pass (checked by CheckThat when the run started)")
     end)

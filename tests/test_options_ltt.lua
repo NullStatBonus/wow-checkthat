@@ -29,8 +29,8 @@ for _, client in ipairs({ "era", "forever" }) do
             view = assert(original(host))
             return view
         end)
-        H.stub(lib, "NewForm", function(parent, rows, changed)
-            local form = assert(createForm(parent, rows, changed))
+        H.stub(lib, "NewForm", function(parent, rows, ...)
+            local form = assert(createForm(parent, rows, ...))
             if rows[2] and rows[2].heading == "Size and opacity" then appearance = form end
             return form
         end)
@@ -296,6 +296,8 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(view.pane, nil)
         local ids = {}
         T.ok(config.native and not config.fallback)
+        T.same(config.formLayout, { headings = "rule", actions = "flow", maxWidth = 600 })
+        T.eq(config.personalProfiles, true)
         for _, page in ipairs(config.pages) do
             ids[#ids+1] = page.id
             T.ok(page.render and not page.path, page.id)

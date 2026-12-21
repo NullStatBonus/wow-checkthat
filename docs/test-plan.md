@@ -54,7 +54,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
    Check: chat says "Debug recording is on."
    Log: `[ct] debug on`.
 2. **Import opens the window.** Type `/ct import` and choose "CheckThat self-test (built-in)" at the top of the "Choose a plan" list. Then type `/ct start CheckThat`.
-   Check: the window opens at once with the plan title as its heading, "N steps. Ready to test. Select Start run." under it, and a Start run button. After you select Start run (or type `/ct start CheckThat`) the card shows "Turn debug recording on" (the card records its result by itself once you type the command) with a copyable command, a progress bar and Pass, Partial, Fail, Skip and Undo at the bottom.
+   Check: the window opens at once with the plan title as its heading, "N steps. Ready to test. Select Start run." under it, and a Start run button. After you select Start run (or type `/ct start CheckThat`) the card shows "Turn debug recording on" (the card records its result by itself once you type the command) with one copyable command and a progress bar. A short card has no scrollbar. Pass, Partial, Fail and Skip have colored underlines. Undo has none.
    Log: `[ct] run started`.
 3. **Choose a plan.** Type `/ct import` again, open the "Choose a plan" list, then press Escape.
    Check: the editable import window is titled "Import a plan" and has a plan selector. The list shows "CheckThat self-test (built-in)" first and only once. Escape closes the list. The import window stays open and the current step stays selected.
@@ -218,7 +218,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 Import `build/selftest.ct` first (`/ct import`). It has 16 steps in five categories: Card and Run button, Log evidence, Facts, Unit checks and Lua errors.
 
 1. **Pick categories.** On the start screen, clear the "Lua errors" box and press Start run.
-   Check: the progress bar shows 14 checks in this run. No Lua errors steps appear.
+   Check: the caption counts 14 checks. The bar has five segments. The unpicked segment stays dark. No Lua errors steps appear.
    Log: `Categories: overall blue` and `  errors: off (not picked), 0 of 0 done` in the `/ct log` report.
 2. **Typed facts.** Type `/ct run self.typed`, then click Run on the card.
    Check: the card records Pass by itself and the progress count increases.
@@ -719,7 +719,7 @@ Run this coordinated check on Classic Era and WoW Forever at 100% game UI scale.
    Check: the steps expand. The window grows until it reaches its height limit. A scrollbar appears only if the rows no longer fit. The current card and its results stay in place.
    Log: `tracker expand <category>`, no verdict or step change.
 5. **Result filtering.** Open Results from the card Menu. Select Needs review.
-   Check: the failed step appears with its full result available when selected. Passed and untouched steps are absent.
+   Check: the totals still cover the whole run. The failed step appears with its full result available when selected. Passed and untouched steps are absent.
    Log: run and attempt records do not change.
 6. **Keyboard focus.** Choose Focus actions in Results and press Right.
    Check: focus moves to the next footer button without exporting or closing the window.

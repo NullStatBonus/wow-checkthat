@@ -31,6 +31,8 @@ Behavior is specified in `openspec/specs/`. A change to behavior goes through an
 
 The change rules (version bump, changelog, tests, additive schemas, no active OpenSpec change) are checked by `make gates` and by the `gates` CI job on each pull request. See [Change gates](docs/maintaining.md#change-gates).
 
+For a UI change, include the player task, an interactive example and evidence for the affected behavior. The [local UX guidance and test paths](AGENTS.md#addon-ux) are sufficient for contributing.
+
 ## Code
 
 - **Match the surrounding code**: naming, comment density and idiom. Keep changes small and focused.

@@ -486,9 +486,13 @@ local function buildWindow(lib)
     local view = assert(lib.NewSettingsWindow({
         native = true, app = APP, title = L["CheckThat"], icon = "Interface\\AddOns\\CheckThat\\Media\\icon.tga",
         addonTitle = L["Addon"],
+        formLayout = { headings = "rule", actions = "flow", maxWidth = 600 },
+        personalProfiles = true,
         scope = function()
             local name = ns.Settings.ProfileName()
-            return L["Profile: %s"]:format(name and ns.Slash.Esc(name) or L["Unavailable"])
+            local db = ns.addon.db
+            local shown = name and lib.ProfileDisplayName and lib.ProfileDisplayName(name, db.keys and db.keys.char, db.sv and db.sv.profiles)
+            return L["Profile: %s"]:format(shown or (name and ns.Slash.Esc(name)) or L["Unavailable"])
         end,
         pages = pages, recovery = {
             message = function(_, title) return L["Could not load %s. Try again or select another page."]:format(title) end,

@@ -2,6 +2,7 @@
 
 ## 1.7.2
 
+- Changed: **Checklist.** The progress bar and verdict buttons show outcome colors again. The tracker keeps selection clear of the plus and minus controls.
 - Changed: **Saved runs.** Home identifies the run being viewed and lets you return to your active run.
 - Changed: **Settings.** Commands and menus fit their labels. About lists the version and opens the debug report.
 - Fixed: **Start run.** Home and the checklist now start the same selected plan. Both ask before replacing an unfinished run.

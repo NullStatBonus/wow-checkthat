@@ -16,6 +16,16 @@ When player-visible behavior, a setting, or a command changes, update the suppor
 - `tests/test_readme.lua` checks the command list in `docs/commands.md`.
 - Keep `schema/test-plan.schema.json` and the plan format specs (`openspec/specs/test-plan-format/`) in step with `CheckThat/Model/Plan.lua` and `tools/ct.py`.
 
+## Addon UX
+
+Before changing a screen, audit the current player task, failure states and cues worth keeping. Review an interactive HTML example with representative data and get owner approval before changing visuals. Use public LibThatThat controls for addon presentation. Keep data, decisions and protected actions in the host. Request missing reusable capabilities upstream.
+
+Preserve the compact card, category progress segments, written verdicts with color accents and quiet header actions. Keep the tracker disclosure separate from the selected label. Check a mixed run, a long category, empty Results and a narrow card.
+
+Keep Home first, then feature pages, optional Advanced, Profiles and About. Use the shared Profiles page. Match the active profile label to its header without changing stored keys. Group distinct tasks with quiet ruled headings. Fit controls to labels, place related actions left to right and wrap when needed. Keep icon actions unboxed unless explicitly requested. Test the affected flows at narrow and wide sizes on Era and Forever. Start with `tests/test_options_ltt.lua`, `tests/test_card_ltt.lua` and `tests/test_tracker_picker_ltt.lua`.
+
+Maintainers with a local `wow-addon-ux` checkout can consult **CheckThat, Settings and Power tools** in `guide/index.html` and run `python3 "${WOW_ADDON_UX:-$HOME/projects/wow-addon-ux}/check.py" CheckThat` from this repository for Settings changes. This is optional. Keep all required guidance and tests here. Never require that checkout for builds, CI or review. Capture cross-addon decisions there when available and carry each approved rule into the affected host tests.
+
 ## Testing
 
 - Run only focused local tests for the changed behavior. Leave full suites to CI. For UI changes, check the affected flow on Classic Era and WoW Forever with CheckThat `--confidence`.

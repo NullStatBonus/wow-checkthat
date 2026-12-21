@@ -15,12 +15,13 @@ local function cfg()
 end
 
 -- Command frames are public layout anchors. LTT owns input, disabled reasons and tooltips.
-function ns.Command(parent, label, width, height, run, tip, emphasis)
+function ns.Command(parent, label, width, height, run, tip, options)
     local lib = assert(ns.LTTProvider(17, "NewControl"))
     local view
-    view = assert(lib.NewControl(parent, { kind = "button", title = label, width = width,
-        tip = tip, emphasis = emphasis,
-        run = function() if view.frame:IsVisible() then run(view.frame) end end }))
+    options = options or {}
+    options.kind, options.title, options.width, options.tip = "button", label, width, tip
+    options.run = function() if view.frame:IsVisible() then run(view.frame) end end
+    view = assert(lib.NewControl(parent, options))
     view.Resize(width, height)
     view.frame.ctCommand = view
     return view.frame
@@ -28,12 +29,16 @@ end
 
 function ns.DisableCommand(frame, reason) frame.ctCommand.SetDisabled(reason) end
 
-function ns.TextAction(parent, label, width, _, run)
-    return ns.Command(parent, label, width, 22, run, nil, "secondary")
+local function textAction(parent, label, width, align, run, indicator)
+    return ns.Command(parent, label, width, 22, run, nil, { emphasis = "quiet", align = align, indicator = indicator })
+end
+
+local function headerAction(label, run, tip)
+    return ns.Command(card, label, 24, 22, run, tip, { emphasis = "quiet" })
 end
 
 local function copyBox(parent)
-    return ns.TextAction(parent, L["Copy"], 190, nil, function(button)
+    return textAction(parent, L["Copy"], 190, "left", function(button)
         if button.value then ns.Export.Show(L["Copy"], button.value, nil, "quick") end
     end)
 end
@@ -85,6 +90,11 @@ function Card.ApplyAppearance()
     card.paint.edge(bg, bg > 0)
     local ta = (c.textOpacity or 100) / 100
     for _, f in ipairs(card.texts or {}) do f:SetAlpha(ta) end
+    for _, key in ipairs({"headBtn", "catBtn", "fold", "addNote", "prevBtn", "nextBtn", "collapse", "close",
+            "pass", "partial", "fail", "skip", "undo"}) do
+        card[key].ctCommand.SetOpacity(bg, ta, ta, bg)
+    end
+    for _, copy in ipairs(card.copies) do copy.ctCommand.SetOpacity(bg, ta, ta, bg) end
     if ns.Tracker then ns.Tracker.ApplyAppearance() end
     if ns.Picker then ns.Picker.Appearance() end -- also before a run is drawn (#355)
     -- Nothing is drawn at zero: redraw so a hidden or shown tracker follows the setting at once.
@@ -135,6 +145,12 @@ local STATE_COLOR = { red = { 0.9, 0.2, 0.2 }, yellow = { 1, 0.82, 0 }, green = 
 local STATE_TEXT = { red = RED, yellow = AMBER, green = GREEN, blue = { 0.5, 0.75, 1 }, grey = GREY, off = GREY }
 Card.STATE_COLOR, Card.STATE_TEXT = STATE_COLOR, STATE_TEXT
 Card.MAX_SEGMENTS = 8
+
+function Card.Colored(word, state)
+    local c = Card.STATE_TEXT[state] or Card.STATE_TEXT.grey
+    return ("|cff%02x%02x%02x%s|r"):format(c[1] * 255, c[2] * 255, c[3] * 255, word)
+end
+
 -- "1 failed · 4 of 8 done": the overall result in words, so the colors are never the only signal.
 function Card.Caption(overall, sum)
     return L["%s · %d of %d passed"]:format(App.StatePhrase(overall, sum), sum.pass or 0, sum.total)
@@ -217,8 +233,8 @@ function Card.StartPicked()
 end
 
 local function build()
-    local lib = assert(ns.LTTProvider(17, "NewPanel", "NewControl", "NewCloseButton", "NewForm",
-        "NewActions", "NewProgress", "NewList", "NewScrollArea", "NewStatus", "NewMove"))
+    local lib = assert(ns.LTTProvider(17, "NewPanel", "NewControl", "NewForm",
+        "NewActions", "NewProgress", "NewScrollArea", "NewStatus", "NewMove"))
     local root, paint = lib.NewPanel(UIParent, {0, 0, 0})
     card = assert(root)
     card.paint = paint
@@ -234,27 +250,20 @@ local function build()
 
     -- Header: where we are, and the controls that always stay in the same place.
     card.head = fs("GameFontHighlightSmall", GREY, 120); card.head:SetPoint("TOPLEFT", 12, -9)
-    card.headBtn = ns.TextAction(card, L["Menu"], 56, "LEFT", Card.RunMenu, true)
-    card.texts[#card.texts + 1] = card.headBtn
-    local close = assert(lib.NewCloseButton(card, { onClose = function() Card.Hide() end, inset = 2 }))
-    card.collapse = ns.Command(card, "-", 24, 22, function() cfg().collapsed = not cfg().collapsed; Card.Refresh() end)
-    card.collapse:SetPoint("RIGHT", close, "LEFT", -2, 0)
-    card.nextBtn = ns.Command(card, ">", 24, 22, function() Card.Go(1) end)
+    card.headBtn = textAction(card, L["Menu"], 68, "left", Card.RunMenu, true)
+    card.close = headerAction("×", Card.Hide, L["Close"])
+    card.close:SetPoint("TOPRIGHT", -6, -3)
+    card.collapse = headerAction("-", function() cfg().collapsed = not cfg().collapsed; Card.Refresh() end)
+    card.collapse:SetPoint("RIGHT", card.close, "LEFT", -2, 0)
+    card.nextBtn = headerAction(">", function() Card.Go(1) end, L["Next"])
     card.nextBtn:SetPoint("RIGHT", card.collapse, "LEFT", -2, 0)
-    card.prevBtn = ns.Command(card, "<", 24, 22, function() Card.Go(-1) end)
+    card.prevBtn = headerAction("<", function() Card.Go(-1) end, L["Previous"])
     card.prevBtn:SetPoint("RIGHT", card.nextBtn, "LEFT", -1, 0)
 
     card.progress = assert(lib.NewProgress(card))
-    card.progress.frame:SetPoint("TOPLEFT", 12, -32)
-    card.totals = assert(lib.NewList(card, {
-        measure = function() return 44 end,
-        select = function() ns.Review.Show() end,
-    }))
-    card.totals.frame:SetPoint("TOPLEFT", 12, -62)
-    card.catBtn = ns.TextAction(card, L["Categories"], 96, nil, function() ns.Tracker.Toggle() end)
-    card.catBtn:SetPoint("TOPRIGHT", -12, -32)
-    card.summary = ns.TextAction(card, L["Results"], 96, nil, function() ns.Review.Show() end)
-    card.summary:SetPoint("TOPRIGHT", -12, -62)
+    card.progress.frame:SetPoint("TOPLEFT", 12, -26)
+    card.catBtn = textAction(card, L["Categories"], 96, "right", function() ns.Tracker.Toggle() end)
+    card.catBtn:SetPoint("TOPRIGHT", -12, -30)
     card.viewport = assert(lib.NewScrollArea(card))
     content = card.viewport.body
     card.viewport.frame:HookScript("OnVerticalScroll", function(view)
@@ -291,11 +300,11 @@ local function build()
     card.blocked = fs("GameFontHighlightSmall", GREY, INNER)
     card.checksHead = fs("GameFontHighlightSmall", GREEN, INNER)
     card.checks = fs("GameFontHighlight", BODY, INNER)
-    card.fold = ns.TextAction(content, L["Setup"], INNER, nil, function(button)
+    card.fold = textAction(content, L["Setup"], INNER, "left", function(button)
         Card.ToggleSetup(button.key)
         Card.Refresh()
     end)
-    card.addNote = ns.TextAction(content, L["+ Add note"], INNER, nil, function()
+    card.addNote = textAction(content, L["+ Add note"], INNER, "left", function()
         if ns.Options.IsOpen() then ns.Options.Close() end
         card.noteOpen = true
         Card.Refresh()
@@ -354,10 +363,11 @@ local function build()
     }))
 
     -- Verdict buttons keep their positions as the current step changes.
+    local accents = { pass = GREEN, partial = AMBER, fail = RED, skip = GREY }
     local last
     for _, key in ipairs({ "pass", "partial", "fail", "skip" }) do
         local label = ({ pass = L["Pass"], partial = L["Partial"], fail = L["Fail"], skip = L["Skip"] })[key]
-        local b = ns.Command(card, label, 68, 26, function() Card.Verdict(key) end, Card.VERDICT_TIP[key])
+        local b = ns.Command(card, label, 68, 26, function() Card.Verdict(key) end, Card.VERDICT_TIP[key], { accent = accents[key] })
         if last then b:SetPoint("LEFT", last, "RIGHT", 4, 0) else b:SetPoint("BOTTOMLEFT", 12, 12) end
         card[key], last = b, b
     end
@@ -575,10 +585,9 @@ end
 local function hideAll()
     if card.status then card.status.frame:Hide() end
     for _, e in ipairs(card.copies) do e:Hide() end
-    for _, k in ipairs({ "pass", "partial", "fail", "skip", "undo", "noteActions", "start", "importAgain", "exportBtn", "resultsBtn", "summary", "evidence", "hint", "tally", "context", "pickNote", "reads", "chooseBtn", "title", "resume", "blocked", "checksHead", "fold", "addNote", "checks", "recorded", "result", "redo", "prevBtn", "nextBtn", "mainBtn", "headBtn", "titleHit", "cleanup" }) do card[k]:Hide() end
+    for _, k in ipairs({ "pass", "partial", "fail", "skip", "undo", "noteActions", "start", "importAgain", "exportBtn", "resultsBtn", "evidence", "hint", "tally", "context", "pickNote", "reads", "chooseBtn", "title", "resume", "blocked", "checksHead", "fold", "addNote", "checks", "recorded", "result", "redo", "prevBtn", "nextBtn", "mainBtn", "headBtn", "titleHit", "cleanup" }) do card[k]:Hide() end
     for _, r in ipairs(card.rows) do r.label:Hide(); r.body:Hide() end
     card.progress.Clear()
-    card.totals.frame:Hide()
     card.catBtn:Hide()
     for _, p in ipairs(card.picks) do p.check:Hide(); p.label:Hide() end
     for _, r in ipairs(card.acts) do r.box:Hide(); r.label:Hide(); r.hit:Hide() end
@@ -596,22 +605,36 @@ end
 -- A note belongs to one attempt of one step; the box is cleared when this key changes.
 local function noteKeyOf(run, step, rec) return run.runId .. "/" .. step.id .. "/" .. #rec.attempts end
 
--- One fraction for the run. The labelled totals link to the keyboard-accessible Results view.
-local function progress(rows, overall, sum, inner, mini, resolved, total, counts)
-    local alpha = (cfg().textOpacity or 100) / 100
-    local title = L["%d / %d checked"]:format(resolved, total)
-    local width = mini and inner or inner - 104
-    if not mini and rows and #rows > 1 then card.catBtn:Show() end
-    card.progress.frame:SetAlpha(alpha)
-    local height = assert(card.progress.Render(width, title, resolved, total))
-    if mini then return height + 6 end
-    card.summary:Show()
-    local line = L["%d passed · %d partial · %d failed\n%d skipped · %d unverified · %d pending"]:format(
-        counts.pass, counts.partial, counts.fail, counts.skip, counts.unverified, counts.pending)
-    card.totals.Render({ { id = "results", title = line, tip = Card.Caption(overall, sum) } }, width + 28, 44)
-    card.totals.frame:SetAlpha(alpha)
-    card.totals.frame:Show()
-    return 76
+-- Slots stay in plan order even when a category is not selected.
+local function segment(counts, picked, tip)
+    local base = not picked and { .16, .16, .16 } or counts.pending > 0 and { .12, .21, .3 } or { .25, .25, .25 }
+    local parts = {}
+    local function part(count, color)
+        if count > 0 then parts[#parts + 1] = { fraction = count / counts.total, color = color } end
+    end
+    if picked and counts.total > 0 then
+        part(counts.pass, STATE_COLOR.green)
+        part(counts.partial + counts.unverified, STATE_COLOR.yellow)
+        part(counts.fail, STATE_COLOR.red)
+        part(counts.skip, STATE_COLOR.grey)
+    end
+    return { base = base, parts = parts, tip = tip }
+end
+
+local function progress(rows, overall, counts, inner, mini)
+    local slots = {}
+    if rows and #rows > 0 and #rows <= Card.MAX_SEGMENTS then
+        for i, row in ipairs(rows) do slots[i] = segment(row.counts, row.picked, App.CategoryLine(row)) end
+    else
+        slots[1] = segment(counts, true)
+    end
+    local categories = not mini and rows and #rows > 1
+    if categories then card.catBtn:Show() end
+    local caption = L["%s · %d of %d checked"]:format(App.StatePhrase(overall, counts), counts.resolved, counts.total)
+    card.progress.frame:SetAlpha((cfg().textOpacity or 100) / 100)
+    local height = assert(card.progress.RenderSegments(inner, Card.Colored(caption, overall), slots, categories and inner - 104 or inner))
+    -- Leave two units below the strip at y26 or the Categories button ending at y52.
+    return math.max(categories and 52 or 0, 26 + height) + 2
 end
 
 -- The items for one category: add it, go to its first open step, or rerun it.
@@ -801,7 +824,7 @@ local function sizeCard(height, footer)
     area.frame:SetPoint("TOPLEFT", card, "TOPLEFT", 0, -contentTop)
     local offset = area.frame:GetVerticalScroll()
     local width = card:GetWidth()
-    if viewport < extent then card:SetWidth(width + 28) end
+    if math.floor(extent - viewport) > 0 then card:SetWidth(width + 28) end
     area.Refresh(width+28, viewport, extent, card.resetOffset and 0 or tonumber(offset) or 0)
     card:SetHeight(contentTop + viewport + footer)
 end
@@ -856,7 +879,8 @@ function refreshCard()
     card.collapse.ctCommand.SetText(symbol)
     card.head:SetText(L["CheckThat"])
     if run and not run.endedAt and not starting then
-        card.headBtn:ClearAllPoints(); card.headBtn:SetPoint("LEFT", card.head, "LEFT", card.head:GetStringWidth() + 4, 0) -- same line centre as the title
+        card.headBtn:ClearAllPoints()
+        card.headBtn:SetPoint("TOPLEFT", card.head, "TOPLEFT", card.head:GetStringWidth() + 4, 6)
         card.headBtn:Show()
     end
     if starting then
@@ -931,25 +955,24 @@ function refreshCard()
     end
     ns.DisableCommand(card.undo, blocked or #(run.history or {}) == 0 and L["There is no result to undo."] or nil)
     local c = ns.Run.Counts(run)
-    local total = #run.order - c.inapplicable - c.deselected
-    local resolved = total - (c.open or c.pending or 0)
-    local rows, overall, sum = App.Categories()
+    c.resolved = c.pass + c.partial + c.fail + c.skip
+    c.total = c.resolved + c.open
+    local rows, overall = App.Categories()
     card.drawn = true
-    local top = progress(rows, overall, sum, inner, mini, resolved, total, c)
-    contentTop = 32 + top
+    contentTop = progress(rows, overall or ns.Run.Rule(c), c, inner, mini)
     if collapsed then
         local r0 = step and run.steps[step.id]
         if r0 and (r0.verdict == "pending" or r0.verdict == "unverified") then App.Begin() end -- arm evidence and the auto timer while collapsed
         local shownTitle = step and step.title or (run.endedAt and L["Run ended"] or L["Run complete"])
-        place(card.title, 12, 32 + top); setText(card.title, shownTitle)
+        place(card.title, 12, contentTop); setText(card.title, shownTitle)
         card.titleHit.full = shownTitle; card.titleHit:Show()
-        sizeCard(40 + top + math.min(card.title:GetStringHeight(), 36), 0); return
+        sizeCard(contentTop + 8 + math.min(card.title:GetStringHeight(), 36), 0); return
     end
     if not step then
         -- Results and handoff. An ended run shows the same screen, with nothing to undo or step through.
         local ended = run.endedAt
-        place(card.title, 12, 36 + top); setText(card.title, ended and L["Run ended"] or L["Run complete"])
-        local y = 36 + top + card.title:GetStringHeight() + 6
+        place(card.title, 12, contentTop + 4); setText(card.title, ended and L["Run ended"] or L["Run complete"])
+        local y = contentTop + 4 + card.title:GetStringHeight() + 6
         place(card.tally, 12, y); setText(card.tally, L["%d passed   %d partial   %d failed   %d skipped"]:format(c.pass, c.partial, c.fail, c.skip), BODY)
         y = y + card.tally:GetStringHeight() + 8
         place(card.context, 12, y)
@@ -987,7 +1010,7 @@ function refreshCard()
         if not a.diagnostic then required[#required + 1] = a end
     end
     card.prevBtn:Show(); card.nextBtn:Show()
-    local y = 36 + top
+    local y = contentTop + 4
     place(card.title, 12, y); setText(card.title, step.title)
     y = y + card.title:GetStringHeight() + 6
     if holding then
@@ -1025,7 +1048,7 @@ function refreshCard()
         local opened = Card.SetupOpen(key)
         card.fold.key = key
         local first = extra[1]:match("^(.-[%.!?])%s") or extra[1]
-        card.fold.ctCommand.SetText((opened and L["- Setup: %s"] or L["+ Setup: %s"]):format(first)) -- one line: the game ends a longer one with "..."
+        card.fold.ctCommand.SetText(opened and L["− Setup"] or L["+ Setup: %s"]:format(first))
         place(card.fold, 12, y); card.fold:Show()
         y = y + 26
         if opened then
@@ -1039,6 +1062,7 @@ function refreshCard()
         y = y + card.blocked:GetStringHeight() + 8
     end
     -- Do: one sentence, or one checkbox for each listed action. The player ticks them; a tick is never a result.
+    local copies = App.Copyables(step, ctx.plan)
     local acts = type(step.action.text) == "table" and step.action.text or nil
     local doRow, exRow = card.rows[2], card.rows[3]
     place(doRow.label, 12, y + 2); setText(doRow.label, L["Do"], GREY)
@@ -1053,12 +1077,11 @@ function refreshCard()
             row.hit:Show()
             y = y + math.max(row.label:GetStringHeight(), row.control and 22 or 16) + 6
         end
-    else
+    elseif viewing or not copies[1] or step.action.text ~= copies[1] then
         place(doRow.body, 62, y)
         setText(doRow.body, step.action.text or (step.action.kind == "wait-event" and (autoLive and L["Wait. CheckThat records the result when the checks below are met."] or L["Repeat the action, then press Pass."])) or L["Use the command below."], BODY)
         y = y + doRow.body:GetStringHeight() + 6
     end
-    local copies = App.Copyables(step, ctx.plan)
     local firstCopy
     if not viewing then
         for k, e in ipairs(card.copies) do

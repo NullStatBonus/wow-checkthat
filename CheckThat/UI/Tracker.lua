@@ -212,7 +212,7 @@ end
 local function bind(lib)
     v.menu = v.menu or assert(lib.NewActionMenu(v.body))
     v.rows = v.rows or assert(lib.NewTracker(v.body, {
-        rowHeight = ROW, search = false, fit = true, expandIcon = "box", outline = false,
+        rowHeight = ROW, search = false, fit = true, expandIcon = "plain", outline = false,
         items = function() return v.items end, selected = function() return v.selected end,
         select = jump, expand = expand, secondary = more, page = v.page,
     }))
@@ -235,11 +235,6 @@ local STEP_MARK = {
     partial = "|TInterface\\RaidFrame\\ReadyCheck-Waiting:12|t", unverified = "|TInterface\\RaidFrame\\ReadyCheck-Waiting:12|t",
 }
 local STEP_STATE = { pass = "green", fail = "red", partial = "yellow", unverified = "yellow", pending = "blue" }
-
-local function colored(word, state)
-    local c = Card.STATE_TEXT[state] or Card.STATE_TEXT.grey
-    return ("|cff%02x%02x%02x%s|r"):format(c[1] * 255, c[2] * 255, c[3] * 255, word)
-end
 
 local function collect(cats, run)
     local rows, targets = {}, {}
@@ -280,13 +275,13 @@ local function collect(cats, run)
         if step then
             item.id = "step:" .. step.id
             local word = (STEP_MARK[step.verdict] and STEP_MARK[step.verdict] .. " " or "") .. step.word
-            item.title = "    " .. step.title .. "  " .. colored(word, STEP_STATE[step.verdict])
+            item.title = "    " .. step.title .. "  " .. Card.Colored(word, STEP_STATE[step.verdict])
             item.tip = L["%s (%s)"]:format(step.title, step.word)
             if entry.target then item.tip = item.tip .. "\n" .. L["Click to show this step."]
             else item.disabledReason = step.word end
         else
             item.id = "category:" .. c.id
-            item.title = c.title .. "  " .. colored(App.RowDetail(c), c.state)
+            item.title = c.title .. "  " .. Card.Colored(App.RowDetail(c), c.state)
             item.tip = App.CategoryLine(c)
             if entry.target then item.tip = item.tip .. "\n" .. L["Go to first open step: %s"]:format(c.title)
             else item.disabledReason = L["No open step. Use More for other actions."] end
