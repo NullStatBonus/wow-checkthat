@@ -270,7 +270,7 @@ for _, client in ipairs({ "era", "forever" }) do
         ns.Options.Open("about")
         T.eq(view.id, "about")
         T.eq(view.status, nil, "the shared About diagnostics renderer must load")
-        T.ok(about and about.copyControl and about.form.frame:IsVisible())
+        T.ok(about and not about.copyControl and about.form.frame:IsVisible())
         T.ok(about.cells[1][1]:IsVisible(), "library versions are shown immediately")
         T.ok(about.cells[1][4]:GetText():find("Matching",1,true))
         T.eq(view.status, nil)

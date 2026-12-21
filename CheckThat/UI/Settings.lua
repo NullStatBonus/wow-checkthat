@@ -152,7 +152,6 @@ function UI.Appearance(lib, sound)
 end
 
 function UI.About(lib)
-    local report = ns.Options.Advanced(4).args.report
     return function(body, width)
         if not body.about then
             body.about = assert(lib.NewAbout(body, width, ns.LibThatThatPins, {
@@ -163,7 +162,6 @@ function UI.About(lib)
                 libraries = L["Libraries"], libraryHelp = L["Compare the included versions with the ones loaded for this session."],
                 library = L["Library"], status = L["Status"], embedded = L["Embedded"], active = L["Active"],
                 missing = L["Missing"], older = L["Older"], newer = L["Newer"], matching = L["Matching"],
-                copyTitle = report.name, onCopy = report.func,
             }))
         end
         assert(body.about.Refresh(width))
