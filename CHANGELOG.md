@@ -2,9 +2,9 @@
 
 ## 1.7.2
 
-- Fixed: **Start run.** Home and the checklist now start the same selected plan. Both ask before replacing an unfinished run.
 - Changed: **Saved runs.** Home identifies the run being viewed and lets you return to your active run.
 - Changed: **Settings.** Commands and menus fit their labels. About lists the version and opens the debug report.
+- Fixed: **Start run.** Home and the checklist now start the same selected plan. Both ask before replacing an unfinished run.
 - Fixed: **Settings.** The window showed a name without a label. It now identifies the active profile after each switch.
 
 ## 1.7.1
