@@ -27,7 +27,7 @@ local function setup(client, saved)
     local ns = {}
     H.loadToc(ns, "CheckThat/CheckThat_" .. (client == "era" and "Vanilla" or "Camelot") .. ".toc")
     CheckThatDB = saved
-    local lib = assert(ns.LTTProvider(15, "NewTracker"))
+    local lib = assert(ns.LTTProvider(17, "NewTracker"))
     local original, view = lib.NewTracker
     H.stub(lib, "NewTracker", function(parent, options)
         view = assert(original(parent, options))
@@ -63,7 +63,7 @@ for _, client in ipairs({ "era", "forever" }) do
         passive(frame)
         chat:ClearFocus()
 
-        assert(view.Focus(1, true))
+        assert(view.Focus(1, "expand"))
         local key = assert(frame:GetScript("OnKeyDown"))
         key(frame, "W")
         T.eq(frame.calls.SetPropagateKeyboardInput[1], true, "movement passes while deliberately focused")
@@ -74,7 +74,7 @@ for _, client in ipairs({ "era", "forever" }) do
         passive(frame)
         chat:ClearFocus()
 
-        assert(view.Focus(1, true))
+        assert(view.Focus(1, "expand"))
         key(frame, "ENTER")
         T.eq(view.items[2].id, "step:cv.s0.1")
         T.eq(ns.Run.CurrentId(run), first, "expand does not change the run")

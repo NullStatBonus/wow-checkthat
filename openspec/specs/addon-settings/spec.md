@@ -6,7 +6,7 @@ The standalone settings window, its pages, controls and profile scope, shared wi
 ## Requirements
 
 ### Requirement: Standalone settings window follows the shared design
-The addon SHALL open a single resizable CheckThat window with Home, Plans, Appearance, Advanced, Profiles and About. These pages SHALL be reachable directly and from the game’s Settings window. The sidebar SHALL switch to a page selector when space is limited. If the shared library is unavailable, the existing Ace settings window MAY open supported pages other than Profiles.
+The addon SHALL open one native LTT settings window with Home, Plans, Appearance, Advanced, Profiles and About. Blizzard category launchers and slash routes SHALL open the same pages. A missing provider SHALL explain how to retry without rendering an alternate window.
 
 #### Scenario: Open a page directly
 - **WHEN** the player runs `/ct settings plans`
@@ -17,7 +17,7 @@ The addon SHALL open a single resizable CheckThat window with Home, Plans, Appea
 - **THEN** the window opens on Profiles
 
 ### Requirement: Controls follow the shared vocabulary
-Booleans SHALL be checkboxes, bounded numbers sliders at 1.5 Ace widths, colors native pickers, actions buttons. Body text SHALL be neutral #DDDDDD and secondary text grey. Disabled controls SHALL keep their values.
+The addon SHALL use LTT controls, adaptive layout, checkboxes, bounded sliders and commands. Disabled values SHALL remain intact.
 
 #### Scenario: Appearance slider
 - **WHEN** the player sets card scale

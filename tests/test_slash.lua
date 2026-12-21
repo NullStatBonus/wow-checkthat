@@ -5,6 +5,18 @@ local called = {}
 local deps = setmetatable({ verdict = function(c, n) called.verdict = { c, n }; return { "ok" } end }, { __index = function(_, k)
     return function(...) called[k] = { ... } end end })
 local function run(s) return ns.Slash.Run(s, deps) end
+test("an open note blocks commands that replace the step or record an answer", function()
+    H.stub(ns, "Card", { NoteOpen = function() return true end })
+    local function unexpected() error("the open draft must prevent dispatch") end
+    local blocked = setmetatable({}, { __index = function() return unexpected end })
+    for _, cmd in ipairs({ "next", "back", "undo", "pass", "partial almost", "fail", "skip",
+        "run first", "rerun failed", "start KeepThat", "end", "focus KeepThat era 1.0.0 test abcd1234",
+        "import", "reload" }) do
+        T.eq(ns.Slash.Run(cmd, blocked)[1], "Save or cancel the note first.", cmd)
+    end
+    T.ok(run("help")[1], "read-only commands are available")
+    T.ok(run("next extra")[1]:find("takes no arguments"), "usage remains available")
+end)
 test("bare command opens the card; settings pages validated", function()
     run(""); T.ok(called.card)
     run("settings plans"); T.eq(called.open[1], "plans")

@@ -43,10 +43,10 @@ class VisualAnchorDimensions(unittest.TestCase):
             root = Path(directory)
             addon = root / "FillTest"
             addon.mkdir()
-            libs = ROOT / "CheckThat" / "Libs"
-            for file in ("LibStub/LibStub.lua", "AceGUI-3.0/AceGUI-3.0.lua",
-                         "AceGUI-3.0/widgets/AceGUIContainer-ScrollFrame.lua"):
-                shutil.copy(libs / file, addon / Path(file).name)
+            # Keep this real third-party layout regression independent of CheckThat's renderer.
+            shutil.copy(ROOT / "CheckThat/Libs/LibStub/LibStub.lua", addon)
+            for file in ("AceGUI-3.0.lua", "AceGUIContainer-ScrollFrame.lua"):
+                shutil.copy(ROOT / "tests/fixtures/AceFill" / file, addon)
             toc = "LibStub.lua\nAceGUI-3.0.lua\nAceGUIContainer-ScrollFrame.lua\n"
             (addon / "FillTest_Vanilla.toc").write_text("## Interface: 11509\n" + toc)
             (addon / "FillTest_Camelot.toc").write_text("## Interface: 16001\n" + toc)

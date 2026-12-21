@@ -1,10 +1,7 @@
 local ns, test, T, finish, H = dofile("tests/harness.lua")()
 -- The card's layout and menu, driven through the real addon against the stub client.
-local st = H.stubClient()
+local st = H.stubClient({ client = "era", widgets = true, gameData = true, level8 = true, level9 = true })
 H.loadToc(ns, "CheckThat/CheckThat_Vanilla.toc")
--- Exercise the native fallback, including template failures and StaticPopup.
--- tests/test_card_ltt.lua drives the active provider on both clients.
-ns.LTTProvider = function() end
 CheckThatDB = nil
 ns.addon:OnInitialize(); ns.addon:OnEnable()
 ns.Card.HOLD = 0 -- most tests press results back to back; the pause tests turn it on (pausing)
@@ -27,20 +24,21 @@ test("a long step title stays one line in the collapsed card and two in the expa
     local run, plan, card = startRun()
     plan.sections[1].steps[1].title = LONG
     collapse(true)
-    T.eq(card.title.calls.SetWidth[1], 256, "collapsed width")
-    T.eq(card.title.calls.SetMaxLines[1], 1, "collapsed: one line")
-    T.eq(card.title.calls.SetWordWrap[1], false, "collapsed: no wrap, so the game cuts it with an ellipsis")
+    T.eq(card.title:GetWidth(), 256, "collapsed width")
+    T.eq(card.title:GetMaxLines(), 1, "collapsed: one line")
+    T.eq(card.title:CanWordWrap(), false, "collapsed: no wrap, so the game cuts it with an ellipsis")
     collapse(false)
-    T.eq(card.title.calls.SetWidth[1], 356, "expanded width")
-    T.eq(card.title.calls.SetMaxLines[1], 2, "expanded: two lines")
-    T.eq(card.title.calls.SetWordWrap[1], true)
+    T.eq(card.title:GetWidth(), 356, "expanded width")
+    T.eq(card.title:GetMaxLines(), 2, "expanded: two lines")
+    T.eq(card.title:CanWordWrap(), true)
 end)
 
 test("the collapsed card shows the full step title on hover", function()
     local run, plan, card = startRun()
     plan.sections[1].steps[1].title = LONG
     local shown
-    _G.GameTooltip = { SetOwner = function() end, SetText = function(_, t) shown = t end, Show = function() end, Hide = function() shown = nil end }
+    H.stub(_G, "GameTooltip", { IsOwned = function() return false end, SetOwner = function() end,
+        SetText = function(_, t) shown = t end, Show = function() end, Hide = function() shown = nil end })
     collapse(true)
     T.ok(card.titleHit.shown, "hover area over the title")
     card.titleHit.scripts.OnEnter(card.titleHit)
@@ -49,7 +47,6 @@ test("the collapsed card shows the full step title on hover", function()
     T.eq(shown, nil, "tooltip hides")
     collapse(false)
     T.ok(not card.titleHit.shown, "no hover area in the expanded card")
-    _G.GameTooltip = nil
 end)
 
 test("the header shows no step counter: the count under the category bar is the only one", function()
@@ -59,19 +56,29 @@ test("the header shows no step counter: the count under the category bar is the 
     collapse(false)
 end)
 
+-- Inspect host action descriptions here. test_card_ltt drives the mounted buttons on both clients.
 local function menuApi()
     local made = {}
-    _G.MenuUtil = { CreateContextMenu = function(owner, gen)
-        made.items = {}
-        gen(owner, { CreateButton = function(_, text, fn) made.items[#made.items + 1] = { text, fn } end })
-    end }
+    H.stub(ns.Review, "Menu", function(_, items) made.items = items; return true end)
     return made
 end
+local function capturePrompt()
+    H.stub(ns.Review, "Confirm", function(_, text, accept)
+        st.popup = { text = text, OnAccept = accept }
+        return true
+    end)
+end
+local function typeNote(card, text)
+    local input = card.notes.Field("note").inputs.value
+    input:SetText(text)
+    input:GetScript("OnTextChanged")(input, true)
+    return input
+end
 
-test("the card menu control shows while a run is active and says Menu with an arrow, so Run names only the step button", function()
+test("the card menu control shows while a run is active and says Menu, so Run names only the step button", function()
     local run, plan, card = startRun()
-    T.ok(card.headBtn.shown and card.headBtn.label.text == "Menu", "a visible Menu control")
-    T.ok(card.headBtn.arrow and card.headBtn.calls.SetHighlightTexture, "dropdown arrow and hover highlight")
+    T.ok(card.headBtn.shown and card.headBtn.ctCommand.GetText() == "Menu", "a visible Menu control")
+    T.ok(H.command(card.headBtn):IsEnabled())
     T.eq(card.head.text, "CheckThat", "the label is no longer a heading that hides the menu")
     local c = card.headBtn.calls.SetPoint
     T.ok(c[1] == "LEFT" and c[2] == card.head, "centered on the title line, not at a fixed offset")
@@ -82,11 +89,10 @@ end)
 test("the card menu lists Import, Settings, End run and Clear plan in that order", function()
     local run, plan, card = startRun()
     local made = menuApi()
-    card.headBtn.scripts.OnClick(card.headBtn)
+    H.command(card.headBtn):Click()
     local names = {}
     for i, item in ipairs(made.items) do names[i] = item[1] end
-    T.same(names, { "Import...", "Settings", "End run...", "Clear plan..." })
-    _G.MenuUtil = nil
+    T.same(names, { "Import...", "Settings", "End run...", "Clear plan...", "Results" })
 end)
 
 test("Settings in the card menu opens Home and preserves a run in progress", function()
@@ -95,16 +101,11 @@ test("Settings in the card menu opens Home and preserves a run in progress", fun
     ns.App.Verdict("skip"); ns.Card.Refresh()
     local current = run.current
     T.ok(run.order[current] ~= first)
-    local made, dialog = menuApi(), LibStub("AceConfigDialog-3.0")
-    T.finally(function() _G.MenuUtil = nil end)
-    local opened, selected
-    H.stub(dialog, "Open", function(_, app) opened = app end)
-    H.stub(dialog, "SelectGroup", function(_, app, page) selected = { app, page } end)
-    card.headBtn.scripts.OnClick(card.headBtn)
-    T.eq(made.items[2][1], "Settings")
+    local made, selected = menuApi()
+    H.stub(ns.Options, "Open", function(id) selected = id end)
+    H.command(card.headBtn):Click()
     made.items[2][2](card.headBtn)
-    T.eq(opened, "CheckThat")
-    T.same(selected, { "CheckThat", "home" })
+    T.eq(selected, "home")
     T.eq(ns.App.Current(), run)
     T.eq(ns.App.db.plans.KeepThat.plan, plan)
     T.eq(run.current, current)
@@ -119,7 +120,7 @@ test("Import in the card menu opens the import box and leaves the run alone", fu
     local opened
     local prompt = ns.Export.Prompt
     ns.Export.Prompt = function(title) opened = title end
-    card.headBtn.scripts.OnClick(card.headBtn)
+    H.command(card.headBtn):Click()
     made.items[1][2]()
     ns.Export.Prompt = prompt; _G.MenuUtil = nil
     T.eq(opened, "Import a plan", "the import box opened")
@@ -127,11 +128,10 @@ test("Import in the card menu opens the import box and leaves the run alone", fu
 end)
 
 test("Clear plan asks first, naming the plan, then ends the run and forgets the plan", function()
-    do local d = LibStub("AceConfigDialog-3.0"); d.frame.apps = {}; d.frame.closing = {} end -- the stub client has no settings window
     local run, plan, card = startRun("50% Plan")
     local made = menuApi()
-    card.headBtn.scripts.OnClick(card.headBtn)
-    st.popup = nil
+    H.command(card.headBtn):Click()
+    capturePrompt()
     made.items[4][2]()
     T.ok(st.popup and st.popup.text:find("50%% Plan", 1, true), "names the plan, with % kept safe for the dialog")
     T.ok(st.popup.text:find("results stay for export", 1, true), "says results are kept")
@@ -142,15 +142,12 @@ test("Clear plan asks first, naming the plan, then ends the run and forgets the 
     T.eq(ns.App.db.plans.KeepThat, nil, "the plan is forgotten")
     ns.Card.Refresh()
     T.eq(card.title.text, "Run ended"); T.ok(card.exportBtn.shown, "Export results stays")
-    _G.MenuUtil = nil
 end)
 
 test("Clear plan with no dialog changes nothing", function()
     local run, plan, card = startRun()
-    local popups = _G.StaticPopup_Show
-    _G.StaticPopup_Show = nil
+    H.stub(ns.Review, "Confirm", function() return false end)
     ns.Card.ConfirmClear()
-    _G.StaticPopup_Show = popups
     T.eq(run.endedAt, nil); T.ok(ns.App.db.plans.KeepThat)
 end)
 
@@ -159,10 +156,10 @@ local function importAgain() local f = io.open("build/keepthat.ct"); local s = f
 test("the start screen stays full width and keeps its text inside, even over a collapsed run", function()
     local run, plan, card = startRun()
     collapse(true)
-    T.eq(card.calls.SetWidth[1], 280, "a collapsed run is narrow")
+    T.eq(card:GetWidth(), 280, "a collapsed run is narrow")
     importAgain() -- a new plan takes focus: the start screen shows
     ns.Card.Refresh()
-    T.eq(card.calls.SetWidth[1], 380, "the start screen is full width")
+    T.eq(card:GetWidth(), 380, "the start screen is full width")
     T.ok(card.start.shown, "Start run is visible")
     T.eq(card.title.text, "KeepThat sample test plan", "the plan title is the heading")
     collapse(false)
@@ -177,8 +174,8 @@ test("the start screen shows the plan title, the step count under it, and the fu
     T.ok(n < all, "the sample plan has a step for the other client")
     ns.Card.Refresh()
     T.eq(card.title.text, rec.plan.title, "heading is the plan title")
-    T.eq(card.context.text, ("%d steps. Ready to test. Select Start run."):format(n), "count, status and instruction under it")
-    T.eq(card.title.calls.SetMaxLines[#card.title.calls.SetMaxLines], 2, "two lines at most")
+    T.eq(card.status.message:GetText():gsub("^.- · ", ""), ("%d steps. Ready to test. Select Start run."):format(n), "count, status and instruction under it")
+    T.eq(card.title:GetMaxLines(), 2, "two lines at most")
     local shown
     _G.GameTooltip = { SetOwner = function() end, SetText = function(_, t) shown = t end, Show = function() end, Hide = function() shown = nil end }
     T.ok(card.titleHit.shown, "hover area over the heading")
@@ -188,11 +185,11 @@ test("the start screen shows the plan title, the step count under it, and the fu
     for i = #rec.plan.sections, 2, -1 do table.remove(rec.plan.sections, i) end
     rec.plan.sections[1].steps = { rec.plan.sections[1].steps[1] }
     ns.Card.Refresh()
-    T.eq(card.context.text, "1 step. Ready to test. Select Start run.", "one step is singular")
+    T.eq(card.status.message:GetText():gsub("^.- · ", ""), "1 step. Ready to test. Select Start run.", "one step is singular")
     ns.App.db.currentByChar = {}; ns.App.db.plans = {}; ns.App.db.ui.pendingStart = nil; ns.App.db.ui.lastImport = nil
     ns.Card.Refresh()
     T.eq(card.title.text, "No plan yet", "no plan: heading")
-    T.eq(card.context.text, "Select Import a plan to try the built-in self-test or paste a plan string.", "no plan: body")
+    T.eq(card.status.message:GetText(), "Plan · Select Import a plan to try the built-in self-test or paste a plan string.", "no plan: body")
     T.ok(not card.titleHit.shown, "no hover area without a plan")
 end)
 
@@ -214,7 +211,6 @@ test("the ended screen offers Start screen while a plan is loaded and Import a p
     T.ok(card.exportBtn.shown and card.mainBtn.shown and not card.importAgain.shown, "plan loaded: Export results and Start screen")
     local run2 = assert(ns.App.Start("KeepThat"))
     ns.Card.Refresh()
-    do local d = LibStub("AceConfigDialog-3.0"); d.frame.apps = {}; d.frame.closing = {} end
     assert(ns.App.ClearPlan(run2.runId)); ns.Card.Refresh()
     T.ok(card.exportBtn.shown, "Export results stays first")
     T.ok(card.importAgain.shown and not card.mainBtn.shown, "plan cleared: Import a plan instead of Start screen")
@@ -223,7 +219,7 @@ test("the ended screen offers Start screen while a plan is loaded and Import a p
     local opened
     local prompt = ns.Export.Prompt
     ns.Export.Prompt = function(title) opened = title end
-    card.importAgain.scripts.OnClick()
+    H.command(card.importAgain):Click()
     ns.Export.Prompt = prompt
     T.ok(opened, "it opens the import box")
 end)
@@ -252,7 +248,7 @@ test("only a screenshot step asks the player to press Print Screen", function()
     T.ok(card.hint.shown and card.hint.text:find(hint, 1, true), "screenshot hint is visible")
     step.screenshot = nil
     ns.Card.Refresh()
-    T.ok(not card.hint.shown or not card.hint.text:find(hint, 1, true), "ordinary step has no screenshot hint")
+    T.ok(not card.hint.shown, "an ordinary step leaves no empty hint row")
 end)
 
 test("checks text names a fact check when the plan gives no label", function()
@@ -278,36 +274,10 @@ local function startCats(n, picks)
     ns.Card.Show()
     return run, _G.CheckThatCard
 end
-local function color(tex) local c = tex.calls.SetColorTexture; return { c[1], c[2], c[3] } end
-local function shownParts(seg) local n = 0; for _, t in ipairs(seg.parts) do if t.shown then n = n + 1 end end; return n end
 local function verdict(run, id, v)
     local _, ctx = ns.App.Current()
     ns.Run.Begin(run, ctx, id); ns.Run.Verdict(run, ctx, id, v); ns.Card.Refresh()
 end
-
-test("the tracker layout: none for one category, segments for two to eight, one bar beyond", function()
-    local function rows(n, picked)
-        local out = {}
-        for i = 1, n do out[i] = { id = "c" .. i, title = "C" .. i, state = "grey", picked = picked ~= false and true,
-            counts = { resolved = 0, total = 2, open = 2, pass = 0, fail = 0 } } end
-        return out
-    end
-    T.eq(ns.Card.Tracker(rows(1), "grey", { total = 2, resolved = 0 }, 356), nil)
-    local two = ns.Card.Tracker(rows(2), "grey", { total = 4, resolved = 0 }, 356)
-    T.eq(two.mode, "segments"); T.eq(#two.segs, 2); T.eq(two.segs[1].w, 177); T.eq(two.segs[2].x, 179)
-    local eight = ns.Card.Tracker(rows(8), "grey", { total = 16, resolved = 0 }, 356)
-    T.eq(#eight.segs, 8)
-    local last = eight.segs[8]
-    T.ok(last.x + last.w <= 356, "the last segment stays inside the card")
-    local nine = ns.Card.Tracker(rows(9), "red", { total = 18, resolved = 9 }, 356)
-    T.eq(nine.mode, "bar"); T.eq(nine.state, "red")
-    local nr = rows(9); for _, x in ipairs(nr) do x.counts.pass = 1; x.counts.fail = 1 end
-    local split = ns.Card.Tracker(nr, "red", { total = 18, pass = 9, fail = 9, resolved = 18, open = 0 }, 356)
-    T.eq(#split.parts, 2); T.eq(split.parts[1].state, "green"); T.eq(split.parts[1].w, 178); T.eq(split.parts[2].state, "red"); T.eq(split.parts[2].x, 178)
-    local r = rows(3); r[2].picked = false; r[2].state = "off"; r[2].counts = { resolved = 0, total = 0, open = 0, pass = 0, fail = 0 }
-    local segs = ns.Card.Tracker(r, "grey", { total = 4, resolved = 0 }, 356).segs
-    T.eq(#segs, 3, "an unpicked category keeps its place"); T.eq(#segs[2].parts, 0)
-end)
 
 test("the caption names the overall result in words", function()
     T.eq(ns.Card.Caption("red", { fail = 1, pass = 3, resolved = 4, total = 8 }), "1 failed · 3 of 8 passed")
@@ -321,88 +291,33 @@ test("the caption names the overall result in words", function()
     T.eq(ns.Card.Caption("grey", { pass = 0, resolved = 3, total = 3 }), "all skipped · 0 of 3 passed")
 end)
 
-test("the card shows one segment per category, colored by state, with the caption", function()
-    local run, card = startCats(3)
-    local shown = 0
-    for _, s in ipairs(card.segs) do if s.back.shown then shown = shown + 1 end end
-    T.eq(shown, 3); T.ok(card.segs[1].back.shown and card.segs[3].back.shown)
-    T.eq(card.barBack.shown, false, "the plain bar gives way to the segments")
-    T.eq(card.caption.text, "untested · 0 of 6 passed"); T.ok(card.catBtn.shown)
-    T.eq(shownParts(card.segs[1]), 0, "nothing colored at zero progress")
-    verdict(run, "s1a", "pass")
-    T.eq(shownParts(card.segs[1]), 1); T.eq(color(card.segs[1].parts[1])[2], 0.8, "the passed half is green")
-    T.eq(card.segs[1].parts[1].calls.SetSize[1], 59, "half of the 117 unit segment")
-    verdict(run, "s1b", "pass")
-    T.eq(card.segs[1].parts[1].calls.SetSize[1], 117, "all passed: the whole segment")
-    verdict(run, "s2a", "fail"); verdict(run, "s2b", "pass")
-    T.eq(shownParts(card.segs[2]), 2, "one failed and one passed: two colors in one segment")
-    T.eq(color(card.segs[2].parts[1])[2], 0.8, "green first"); T.eq(color(card.segs[2].parts[2])[1], 0.9, "red last")
-    T.eq(card.caption.text, "1 failed · 3 of 6 passed")
-    T.eq(card.segs[2].hit.tip, "Cat 2 (c2): failed, 1 passed, 1 failed, 0 open", "the tooltip says it in words")
-end)
-
-test("yellow shows a partial step, and blue stays for steps not yet tested", function()
-    local run, card = startCats(3)
-    verdict(run, "s1a", "partial")
-    T.eq(color(card.segs[1].parts[1])[1], 1); T.eq(color(card.segs[1].parts[1])[2], 0.82, "yellow: a partial result")
-    T.eq(card.caption.text, "1 partial · 0 of 6 passed")
-    verdict(run, "s2a", "pass")
-    T.eq(color(card.segs[2].parts[1])[2], 0.8, "green for the passed step"); T.eq(card.segs[2].back.calls.SetColorTexture[3], 0.3, "the track behind stays dim blue: a step is untested")
-    verdict(run, "s3a", "skip"); verdict(run, "s3b", "skip")
-    T.eq(shownParts(card.segs[3]), 0, "only skips: nothing colored")
-end)
-
-test("the content moves down by the caption row only when the tracker shows", function()
-    local run, card = startCats(3)
-    local with = card.title.calls.SetPoint
-    local run2, card2 = startCats(1)
-    local without = card2.title.calls.SetPoint
-    T.eq(with[5] - without[5], -12, "the title sits 12 lower (SetPoint takes the negative y)")
-end)
-
-test("one category keeps the plain bar and no caption", function()
-    local run, card = startCats(1)
-    T.eq(card.barBack.shown, true); T.eq(card.caption.shown, false); T.eq(card.catBtn.shown, false)
-    for _, s in ipairs(card.segs) do T.eq(s.back.shown, false) end
-end)
-
-test("more than eight categories show one bar colored by the overall state", function()
-    local run, card = startCats(9)
-    T.eq(card.barBack.shown, true)
-    for _, s in ipairs(card.segs) do T.eq(s.back.shown, false) end
-    verdict(run, "s1a", "fail"); verdict(run, "s2a", "pass")
-    T.eq(color(card.barParts[1])[2], 0.8, "green for the passed step"); T.eq(color(card.barParts[2])[1], 0.9, "red for the failed one")
-    T.ok(card.caption.text:find("1 failed", 1, true))
-end)
-
-test("nothing of the tracker is drawn at zero text opacity", function()
-    local run, card = startCats(3)
-    ns.addon.db.profile.card.textOpacity = 0
-    ns.Card.Refresh()
-    T.eq(card.segs[1].back.shown, false); T.eq(shownParts(card.segs[1]), 0)
-    ns.addon.db.profile.card.textOpacity = 100
-end)
-
-test("the collapsed card keeps the caption and the title moves down with it", function()
-    local run, card = startCats(3)
-    collapse(true)
-    T.eq(card.caption.shown, true); T.eq(card.catBtn.shown, false, "the Categories list is in the full card")
-    collapse(false)
-end)
-
-local function captureMenu()
-    local got = {}
-    _G.MenuUtil = { CreateContextMenu = function(owner, gen)
-        local root = { CreateButton = function(_, label, fn) got[#got + 1] = { label, fn } end }
-        gen(owner, root)
-    end }
-    return got
+for _, n in ipairs({1, 3, 8, 9}) do
+    test("progress with " .. n .. " categories keeps counts and actions together", function()
+        local run, card = startCats(n)
+        local bar = card.progress
+        T.eq(bar.label:GetText(), "0 / " .. 2*n .. " checked")
+        T.ok(not bar.fill:IsShown())
+        T.eq(card.catBtn:IsShown(), n > 1)
+        T.ok(card.totals.frame:IsVisible() and card.summary:IsVisible())
+        verdict(run, "s1a", "pass")
+        T.eq(bar.label:GetText(), "1 / " .. 2*n .. " checked")
+        T.ok(bar.fill:IsVisible())
+        T.ok(math.abs(bar.fill:GetWidth() - bar.frame:GetWidth() / (2*n)) < 0.01)
+        verdict(run, "s1b", "fail")
+        T.eq(bar.label:GetText(), "2 / " .. 2*n .. " checked")
+        T.ok(card.totals.buttons[1].title:GetText():find("1 failed", 1, true))
+        collapse(true)
+        T.ok(not card.totals.frame:IsVisible() and not card.catBtn:IsVisible())
+        T.ok(bar.frame:IsVisible())
+        collapse(false)
+    end)
 end
+
 test("the Categories control opens the Categories window and closes it again", function()
     local run, card = startCats(3)
-    card.catBtn.scripts.OnClick(card.catBtn)
+    H.command(card.catBtn):Click()
     T.eq(_G.CheckThatCategories:IsShown(), true)
-    card.catBtn.scripts.OnClick(card.catBtn)
+    H.command(card.catBtn):Click()
     T.eq(_G.CheckThatCategories:IsShown(), false)
 end)
 
@@ -459,9 +374,9 @@ test("rerun asks first and reopens only when the player accepts", function()
     local run, card = startCats(2)
     verdict(run, "s1a", "pass")
     local dialog
-    _G.StaticPopup_Show = function() end
+    capturePrompt()
     ns.Card.ConfirmRerun("c1", 1, "Cat 1")
-    dialog = _G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM
+    dialog = st.popup
     T.ok(dialog.text:find("Rerun Cat 1? This reopens 1 completed step. Earlier", 1, true), dialog.text)
     T.eq(run.steps.s1a.verdict, "pass", "asking changes nothing")
     local said = {}
@@ -470,40 +385,40 @@ test("rerun asks first and reopens only when the player accepts", function()
     T.eq(run.steps.s1a.verdict, "pending"); T.eq(said[1], "Reopened 1 step in Cat 1.")
     verdict(run, "s1a", "pass"); verdict(run, "s1b", "pass")
     ns.Card.ConfirmRerun("c1", 2, "Cat 1")
-    T.ok(_G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM.text:find("reopens 2 completed steps", 1, true))
-    _G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM.OnAccept()
+    T.ok(st.popup.text:find("reopens 2 completed steps", 1, true))
+    st.popup.OnAccept()
     T.eq(said[2], "Reopened 2 steps in Cat 1."); ns.Slash.Print = print0
 end)
 test("rerun confirmation rejects changed IDs, verdicts and attempts even at the same count", function()
-    _G.StaticPopup_Show = function() end
+    capturePrompt()
     local run = startCats(2)
     verdict(run, "s1a", "fail")
     ns.Card.AskRerun("failed")
-    local dialog = _G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM
+    local dialog = st.popup
     ns.App.Rerun("failed")
     verdict(run, "s1b", "fail")
     dialog.OnAccept()
     T.eq(run.steps.s1b.verdict, "fail", "replacement failed ID must stay")
     ns.Card.AskRerun("c1")
-    dialog = _G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM
+    dialog = st.popup
     ns.Run.ResetRecord(run.steps.s1b, "skip")
     dialog.OnAccept()
     T.eq(run.steps.s1b.verdict, "skip", "changed verdict must stay")
     ns.Card.AskRerun("c1")
-    dialog = _G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM
+    dialog = st.popup
     ns.App.Rerun("c1")
     verdict(run, "s1b", "skip")
     dialog.OnAccept()
     T.eq(run.steps.s1b.verdict, "skip", "new attempt with the same verdict must stay")
     ns.Card.AskRerun("c1")
-    dialog = _G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM
+    dialog = st.popup
     local _, ctx = ns.App.Current()
     ns.Run.Begin(run, ctx, "s1a")
     dialog.OnAccept()
     T.eq(run.steps.s1b.verdict, "skip", "new pending attempt must not be discarded")
     T.ok(run.steps.s1a.attempts[#run.steps.s1a.attempts])
     ns.Card.AskRerun("c1")
-    dialog = _G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM
+    dialog = st.popup
     verdict(run, "s2a", "pass")
     dialog.OnAccept()
     T.eq(run.steps.s1b.verdict, "pending", "unrelated category changes allow confirmed scope")
@@ -512,25 +427,25 @@ end)
 test("the Reopened chat line escapes a colored category title once (#349)", function()
     local run = startCats(2)
     verdict(run, "s1a", "pass")
-    _G.StaticPopup_Show = function() end
+    capturePrompt()
     local title = "|cffffd100Cat 1|r" -- as App.RerunCount returns it
     ns.Card.ConfirmRerun("c1", 1, title)
     local said = {}
     local print0 = ns.Slash.Print; ns.Slash.Print = function(m) said[#said + 1] = m end
     T.finally(function() ns.Slash.Print = print0 end)
-    _G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM.OnAccept()
+    st.popup.OnAccept()
     T.eq(said[1], "Reopened 1 step in |cffffd100Cat 1|r.")
-    T.ok(_G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM.text:find("||cffffd100Cat 1||r", 1, true))
+    T.ok(st.popup.text:find("||cffffd100Cat 1||r", 1, true))
 end)
 test("rerun failed asks about the failed steps and says nothing when none failed", function()
     local run = startCats(2)
     local said = {}
     local print0 = ns.Slash.Print; ns.Slash.Print = function(m) said[#said + 1] = m end
-    _G.StaticPopup_Show = function() end
+    capturePrompt()
     ns.Card.AskRerun("failed"); T.eq(said[1], "No step has failed or is unverified.")
     verdict(run, "s1a", "fail")
     ns.Card.AskRerun("failed")
-    local dialog = _G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM
+    local dialog = st.popup
     T.ok(dialog.text:find("Rerun the 1 failed or unverified step? Earlier", 1, true), dialog.text)
     dialog.OnAccept(); T.eq(run.steps.s1a.verdict, "pending"); T.eq(said[2], "Reopened 1 failed or unverified step.")
     ns.Slash.Print = print0
@@ -544,10 +459,9 @@ test("the start screen lists categories as checkboxes, all checked, and starts w
     local card = _G.CheckThatCard
     T.ok(card.picks[1].check.shown and card.picks[3].check.shown); T.eq(card.picks[1].label.text, "Cat 1: 2 steps")
     -- clearing the second checkbox
-    card.picks[2].check.GetChecked = function() return false end
-    card.picks[2].check.scripts.OnClick(card.picks[2].check)
+    card.picks[2].control.control:Click()
     T.eq(ns.App.db.ui.cleared.KeepThat.c2, true)
-    card.start.scripts.OnClick(card.start)
+    H.command(card.start):Click()
     local run = ns.App.Current()
     T.eq(run.selected.c1, true); T.eq(run.selected.c2, nil); T.eq(run.steps.s2a.verdict, "deselected")
 end)
@@ -559,33 +473,30 @@ test("with every category cleared, Start run is off and the card says why", func
     ns.App.db.ui.cleared = { KeepThat = { c1 = true, c2 = true } }
     ns.Card.Show(); ns.Card.Refresh()
     local card = _G.CheckThatCard
-    T.eq(card.start.calls.SetEnabled[1], false); T.eq(card.pickNote.text, "Select at least one category.")
+    T.eq(H.command(card.start):IsEnabled(), false); T.eq(card.pickNote.text, "Select at least one category.")
     ns.App.db.ui.cleared = nil
 end)
 
 test("a rerun question belongs to the run it was asked in", function()
     local run, card = startCats(2)
     verdict(run, "s1a", "pass")
-    _G.StaticPopup_Show = function() end
+    capturePrompt()
     ns.Card.ConfirmRerun("c1", 1, "Cat 1")
-    local dialog = _G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM
+    local dialog = st.popup
     local other = startCats(2)                      -- another run takes the card
     dialog.OnAccept()
     T.eq(run.steps.s1a.verdict, "pass", "nothing was reopened in the first run")
     T.eq(other.steps.s1a.verdict, "pending", "or in the second")
 end)
 
-test("the opacity setting reaches the overall bar and hides the tracker at zero at once", function()
-    local run, card = startCats(9)
-    T.eq(card.barBack.shown, true)
-    ns.addon.db.profile.card.textOpacity = 0
-    ns.Card.ApplyAppearance()
-    T.eq(card.barBack.shown, false, "no redraw call from the test: the setting path alone hides it")
-    ns.addon.db.profile.card.textOpacity = 50
-    ns.Card.ApplyAppearance()
-    T.eq(card.barBack.shown, true); T.eq(card.barBack.calls.SetAlpha[1], 0.5)
-    ns.addon.db.profile.card.textOpacity = 100
-    ns.Card.ApplyAppearance()
+test("the progress bar and totals follow text opacity immediately", function()
+    local _, card = startCats(9)
+    for _, value in ipairs({0, 50, 100}) do
+        ns.addon.db.profile.card.textOpacity = value
+        ns.Card.ApplyAppearance()
+        T.ok(math.abs(card.progress.frame:GetAlpha() - value/100) < 1/255)
+        T.ok(math.abs(card.totals.frame:GetAlpha() - value/100) < 1/255)
+    end
 end)
 
 test("the opacity settings reach an open picker before a run is drawn (#355)", function()
@@ -595,12 +506,12 @@ test("the opacity settings reach an open picker before a run is drawn (#355)", f
     ns.Card.Show(); ns.Card.Refresh()
     local card = _G.CheckThatCard
     rawset(card, "drawn", false) -- a fresh login: no run step or summary drawn yet
-    card.chooseBtn.scripts.OnClick(card.chooseBtn)
-    local pk = _G.CheckThatPicker
-    T.finally(function() ns.addon.db.profile.card.textOpacity = 100; ns.Card.ApplyAppearance(); pk:Hide() end)
+    H.command(card.chooseBtn):Click()
+    local pk = ns.Picker.window
+    T.finally(function() ns.addon.db.profile.card.textOpacity = 100; ns.Card.ApplyAppearance(); pk.frame:Hide() end)
     ns.addon.db.profile.card.textOpacity = 50
     ns.Card.ApplyAppearance()
-    T.eq(pk.rows[1].label.calls.SetAlpha[1], 0.5)
+    T.ok(math.abs(pk.scroll.frame:GetAlpha() - 0.5) < 1/255)
 end)
 
 test("with more than eight categories the card offers the picker, which pages and shares the picked set", function()
@@ -609,31 +520,30 @@ test("with more than eight categories the card offers the picker, which pages an
     ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil; ns.App.db.ui.cleared = nil
     ns.Card.Show(); ns.Card.Refresh()
     local card = _G.CheckThatCard
-    T.eq(card.chooseBtn.shown, true); T.eq(card.pickNote.text, "30 of 30 categories picked.")
-    card.chooseBtn.scripts.OnClick(card.chooseBtn)
-    local pk = _G.CheckThatPicker
-    pk.down.scripts.OnClick(pk.down); pk.down.scripts.OnClick(pk.down)
-    T.eq(pk.rows[1].label.text, "Cat 29: 2 steps", "a short last page keeps 14-row steps")
-    pk.up.scripts.OnClick(pk.up)
-    T.eq(pk.rows[1].label.text, "Cat 15: 2 steps")
-    pk:Hide()
-    T.ok(not card.picks[9] or not card.picks[9].check.shown, "no inline boxes above eight")
-    card.chooseBtn.scripts.OnClick(card.chooseBtn)
-    local win = _G.CheckThatPicker
-    T.eq(win:IsShown(), true); T.eq(win.rows[14].check.shown, true); T.eq(win.rows[15], nil)
-    T.eq(win.more.text, "Showing 1 to 14 of 30. Use the mouse wheel to see more.")
-    win.down.scripts.OnClick(win.down)
-    T.eq(win.rows[1].label.text, "Cat 15: 2 steps")
-    win.rows[1].check.GetChecked = function() return false end
-    win.rows[1].check.scripts.OnClick(win.rows[1].check)
-    T.eq(ns.App.db.ui.cleared.KeepThat.c15, true); T.eq(card.pickNote.text, "29 of 30 categories picked.")
+    T.eq(card.chooseBtn:IsShown(), true); T.eq(card.pickNote:GetText(), "30 of 30 categories picked.")
+    H.command(card.chooseBtn):Click()
+    local pk = ns.Picker.window
+    H.command(pk.down):Click(); H.command(pk.down):Click()
+    T.eq(pk.rows[1].label:GetText(), "Cat 29: 2 steps", "a short last page keeps 14-row steps")
+    H.command(pk.up):Click()
+    T.eq(pk.rows[1].label:GetText(), "Cat 15: 2 steps")
+    pk.frame:Hide()
+    T.ok(not card.picks[9], "no inline boxes above eight")
+    H.command(card.chooseBtn):Click()
+    local win = ns.Picker.window
+    T.eq(win.frame:IsShown(), true); T.eq(win.rows[14].check.frame:IsVisible(), true); T.eq(win.rows[15], nil)
+    T.eq(win.more:GetText(), "Showing 1 to 14 of 30. Use the mouse wheel to see more.")
+    H.command(win.down):Click()
+    T.eq(win.rows[1].label:GetText(), "Cat 15: 2 steps")
+    win.rows[1].check.control:Click()
+    T.eq(ns.App.db.ui.cleared.KeepThat.c15, true); T.eq(card.pickNote:GetText(), "29 of 30 categories picked.")
     for i = 1, 30 do ns.App.SetPick("KeepThat", "c" .. i, false) end
     ns.Card.Refresh()
-    T.eq(card.start.calls.SetEnabled[#card.start.calls.SetEnabled], false); T.eq(win.none.text, "Select at least one category.")
+    T.eq(H.command(card.start):IsEnabled(), false); T.ok(win.status.message:GetText():find("Select at least one category.", 1, true))
     ns.App.db.ui.cleared = nil
     ns.Card.Refresh()
-    card.start.scripts.OnClick(card.start)
-    T.eq(win:IsShown(), false, "Start run closes the picker")
+    H.command(card.start):Click()
+    T.eq(win.frame:IsShown(), false, "Start run closes the picker")
 end)
 
 test("a bound key records the same result as the button, only with a step on the card", function()
@@ -690,13 +600,13 @@ test("a plan with no step for this client says so on the start screen and turns 
     ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil
     ns.Card.Show(); ns.Card.Refresh()
     local card = _G.CheckThatCard
-    T.eq(card.context.text, "This plan is not for this game client. None of its steps run here.")
-    T.eq(card.start.calls.SetEnabled[1], false, "Start run is off")
+    T.eq(card.status.message:GetText():gsub("^.- · ", ""), "This plan is not for this game client. None of its steps run here.")
+    T.eq(H.command(card.start):IsEnabled(), false, "Start run is off")
     T.ok(not card.pickNote.shown, "no category note")
     T.ok(not (card.picks[1] and card.picks[1].check.shown), "no category boxes")
     H.stub(ns.App, "Client", function() return "forever-camelot" end)
     ns.Card.Refresh()
-    T.ok(card.context.text:find("Ready to test", 1, true)); T.eq(card.start.calls.SetEnabled[1], true)
+    T.ok(card.status.message:GetText():find("Ready to test", 1, true)); T.eq(H.command(card.start):IsEnabled(), true)
 end)
 
 test("with more than eight categories all cleared, the card start screen turns Start run off", function()
@@ -708,7 +618,7 @@ test("with more than eight categories all cleared, the card start screen turns S
     ns.App.db.ui.cleared = { KeepThat = off }
     ns.Card.Show(); ns.Card.Refresh()
     local card = _G.CheckThatCard
-    T.eq(card.start.calls.SetEnabled[1], false); T.eq(card.pickNote.text, "Select at least one category.")
+    T.eq(H.command(card.start):IsEnabled(), false); T.eq(card.pickNote.text, "Select at least one category.")
     ns.App.db.ui.cleared = nil
 end)
 
@@ -739,45 +649,32 @@ end
 test("listed actions are checkboxes the player ticks, saved on the attempt and never a result", function()
     local run, card = runPlan({ manual("a", { action = { kind = "manual", text = { "Walk in.", "Wait.", "Walk out." } } }), manual("b") })
     T.eq(card.acts[1].label.text, "Walk in."); T.eq(card.acts[3].label.text, "Walk out."); T.ok(card.acts[3].box.shown)
-    T.eq(card.acts[2].box.calls.SetChecked[1], false)
-    T.ok(card.acts[2].box.calls.Enable and not card.acts[2].box.calls.Disable, "an open step's boxes take clicks")
-    card.acts[2].box.scripts.OnClick(card.acts[2].box)
+    T.eq(card.acts[2].on, false)
+    T.ok(card.acts[2].control.control:IsEnabled(), "an open step's boxes take clicks")
+    card.acts[2].control.control:Click()
     local ticks = run.steps.a.attempts[1].ticks
     T.ok(ticks[1] == false and ticks[2] and ticks[3] == false, "only the second action is ticked")
-    T.eq(card.acts[2].box.calls.SetChecked[1], true, "the box shows the tick")
+    T.eq(card.acts[2].on, true, "the box shows the tick")
     card.acts[2].hit.scripts.OnClick(card.acts[2].hit)
     T.eq(run.steps.a.attempts[1].ticks[2], false, "a click on the label toggles it back")
     T.eq(run.steps.a.verdict, "pending", "ticks are no result")
     T.ok(card.pass.shown, "Pass needs no ticks")
-    card.acts[1].box.scripts.OnClick(card.acts[1].box)
+    card.acts[1].control.control:Click()
     ns.Card.Verdict("fail")
-    card.prevBtn.scripts.OnClick()
-    T.ok(card.acts[1].box.calls.Disable, "a finished step shows its ticks read-only")
-    T.eq(card.acts[1].box.calls.SetChecked[1], true)
-    card.acts[2].box.scripts.OnClick(card.acts[2].box)
+    H.command(card.prevBtn):Click()
+    T.ok(not card.acts[1].control.control:IsEnabled(), "a finished step shows its ticks read-only")
+    T.eq(card.acts[1].on, true)
+    card.acts[2].control.control:Click()
     T.eq(run.steps.a.attempts[1].ticks[2], false, "a finished attempt does not change")
 end)
 
-test("without the checkbox template an action shows a text box with [ ] and [x]", function()
-    local real = _G.CreateFrame
-    _G.CreateFrame = function(kind, name, parent, template, ...)
-        if template == "UICheckButtonTemplate" then error("no such template") end
-        return real(kind, name, parent, template, ...)
-    end
-    local ok, err = pcall(function()
-        local card = _G.CheckThatCard
-        for _, r in ipairs(card.acts) do r.box:Hide(); r.label:Hide(); r.hit:Hide() end
-        card.acts = {}
-        local run = runPlan({ manual("a", { action = { kind = "manual", text = { "One.", "Two." } } }) })
-        T.eq(card.acts[1].box.mark.text, "[ ]")
-        card.acts[1].box.scripts.OnClick(card.acts[1].box)
-        T.eq(card.acts[1].box.mark.text, "[x]"); T.ok(run.steps.a.attempts[1].ticks[1])
-    end)
-    _G.CreateFrame = real
-    local card = _G.CheckThatCard
-    for _, r in ipairs(card.acts) do r.box:Hide(); r.label:Hide(); r.hit:Hide() end
-    card.acts = {}
-    assert(ok, err)
+test("steps use shared checkboxes for ticks and preserve attempt ownership", function()
+    local run, card = runPlan({ manual("a", { action = { kind = "manual", text = { "Walk.", "Wait." } } }), manual("b") })
+    local check = card.acts[1].control
+    T.ok(check and check.control:IsVisible())
+    check.control:Click()
+    T.ok(run.steps.a.attempts[1].ticks[1])
+    T.eq(run.steps.a.verdict, "pending")
 end)
 
 test("Expect as a list shows checkboxes that never record a result, and single-item Do shows a checkbox", function()
@@ -791,7 +688,7 @@ test("Expect as a list shows checkboxes that never record a result, and single-i
     T.ok(card.exActs[2] and card.exActs[2].box.shown, "Expect item 2 renders a checkbox")
     T.eq(card.exActs[1].label.text, "The question closes.")
     T.eq(card.exActs[2].label.text, "Nothing is asked inside.")
-    card.exActs[1].box.scripts.OnClick(card.exActs[1].box)
+    card.exActs[1].control.control:Click()
     T.eq(run.steps["a"].verdict, "pending", "ticking Expect never records a verdict")
     T.ok(card.exActs[1].on, "Expect checkbox stays ticked")
     ns.App.Verdict("pass"); ns.Card.Refresh()
@@ -826,15 +723,15 @@ test("a background result updates visible progress without consuming the current
         verify = { "assertions" }, auto = true, background = true,
         assertions = { { kind = "log", source = "debug", contains = "bg-hit" } } }
     local run, card = runPlan({ bg, manual("fg") })
-    card.addNote.scripts.OnClick()
-    card.note:SetText("draft")
-    local initial = card.barFill.calls.SetWidth[1]
+    H.command(card.addNote):Click()
+    typeNote(card, "draft")
+    local initial = card.progress.label:GetText()
     kt("bg-hit")
     T.eq(ns.Card.AutoSettle(), nil, "no foreground result")
     T.eq(run.steps.bg.verdict, "pass")
-    T.ok(card.barFill.calls.SetWidth[1] > initial, "visible progress increases")
+    T.ok(card.progress.label:GetText() ~= initial, "visible progress increases")
     T.eq(card.title.text, "Step fg")
-    T.eq(card.note:GetText(), "draft")
+    T.eq(card.notes.Field("note").inputs.value:GetText(), "draft")
 end)
 
 test("hidden card polls until a background prerequisite loads", function()
@@ -874,9 +771,9 @@ end)
 test("Setup folds to one line, opens by itself the first time and keeps the player's choice", function()
     local run, card = runPlan({ manual("a", { setup = "Stand at the Deadmines entrance. Open the question." }), manual("b", { setup = "Stand still." }) },
         { preamble = "Use a level 20 character." })
-    T.ok(card.fold.shown); T.eq(card.fold.label.text, "- Setup: Stand at the Deadmines entrance.")
+    T.ok(card.fold.shown); T.eq(card.fold.ctCommand.GetText(), "- Setup: Stand at the Deadmines entrance.")
     T.ok(card.context.shown and card.context.text:find("Before you start: Use a level 20 character.", 1, true), "the preamble is inside the fold")
-    card.fold.scripts.OnClick(card.fold)
+    H.command(card.fold):Click()
     T.ok(not card.context.shown, "closed by a click")
     ns.App.db.ui.setupSeen.ids[run.runId .. "/a"] = true
     card.setupOpen = {} -- what a reload forgets
@@ -889,9 +786,9 @@ end)
 test("the note is one Add note line until the player opens it", function()
     local _, card = runPlan({ manual("a"), manual("b") })
     T.ok(card.addNote.shown); T.ok(not card.note.shown)
-    card.addNote.scripts.OnClick(card.addNote)
-    T.ok(card.note.shown and card.noteLabel.shown, "the box opens")
-    card.note:SetText("slow"); ns.Card.Verdict("pass")
+    H.command(card.addNote):Click()
+    T.ok(card.note.shown and card.noteActions.shown, "the box opens")
+    typeNote(card, "slow"); ns.Card.Verdict("pass")
     T.ok(card.addNote.shown and not card.note.shown, "the next step starts closed again")
 end)
 
@@ -929,9 +826,9 @@ test("an automatic result stays on screen and fades to the next step; a result p
     T.eq(card2.title.text, "Auto")
     local queued = st.timers; st.timers = {}
     for _, fn in ipairs(queued) do fn() end
-    T.ok(card2.calls.SetAlpha, "the card faded")
+    T.ok(#queued > 0, "the hold schedules a fade")
     T.eq(card2.title.text, "Step b", "the next step shows when the pause ends")
-    T.eq(card2.calls.SetAlpha[1], 1, "at full opacity")
+    T.eq(card2:GetAlpha(), 1, "at full opacity")
 end)
 
 test("the results window says the results include the character and realm (#250)", function()
@@ -992,12 +889,12 @@ test("a step that does not apply says why, and a step passed at run start says s
         local card = _G.CheckThatCard
         T.eq(card.title.text, "Step n", "the card passed over both")
         T.eq(run.steps.m.verdict, "inapplicable")
-        card.prevBtn.scripts.OnClick()
-        T.eq(card.recorded.text, "Does not apply: This step needs a Mage.")
+        H.command(card.prevBtn):Click()
+        T.eq(card.status.message:GetText(), "Result · Does not apply: This step needs a Mage.")
         T.ok(not card.redo.shown, "no Redo: a rerun checks the step again")
-        T.eq(card.barFill.calls.SetWidth[1], 178, "progress leaves the step out: one of two steps resolved")
-        card.prevBtn.scripts.OnClick()
-        T.eq(card.recorded.text, "Recorded: Pass (checked by CheckThat when the run started)")
+        T.eq(card.progress.label:GetText(), "1 / 2 checked", "progress leaves the step out: one of two steps resolved")
+        H.command(card.prevBtn):Click()
+        T.eq(card.status.message:GetText(), "Result · Recorded: Pass (checked by CheckThat when the run started)")
     end)
     env.UnitClass = real
     assert(ok, err)
@@ -1005,7 +902,9 @@ end)
 
 test("the title uses the card's title font, or the stock large font without CreateFont", function()
     local card = _G.CheckThatCard
-    T.eq(card.titleFont, "GameFontHighlightLarge", "the fake client has no CreateFont")
+    T.eq(card.titleFont, "CheckThatCardTitle")
+    H.stub(_G, "CreateFont", nil)
+    T.eq(ns.Card.TitleFont(), "GameFontHighlightLarge")
 end)
 
 test("an automatic unverified result does not pause the card: the step stays open for the player", function()
@@ -1092,7 +991,7 @@ test("a result the player records pauses the card too: one result word, who reco
     H.stub(ns.Sound, "Cue", function(name) cues[#cues + 1] = name end)
     H.stub(ns.addon.db.profile, "debug", true)
     local run, card = runPlan({ manual("a", { action = { kind = "manual", text = { "Walk in.", "Walk out." } } }), manual("b") })
-    card.addNote.scripts.OnClick(card.addNote); card.note:SetText("slow door")
+    H.command(card.addNote):Click(); typeNote(card, "slow door")
     ns.Card.Verdict("fail")
     T.eq(run.steps.a.verdict, "fail"); T.eq(select(3, ns.App.Current()).id, "b", "the run moved on")
     T.eq(card.title.text, "Step a", "the card still shows the recorded step")
@@ -1120,8 +1019,8 @@ test("each result word has its own color, and an automatic result plays its own 
     for _, v in ipairs({ "pass", "partial", "fail", "skip" }) do
         ns.Card.Verdict(v)
         seen[#seen + 1] = card.result.text
-        local c = card.result.calls.SetTextColor
-        seen[#seen + 1] = c and table.concat({ c[1], c[2], c[3] }, ",")
+        local r,g,b = card.result:GetTextColor()
+        seen[#seen + 1] = ("%.2g,%.2g,%.2g"):format(r,g,b)
         ns.Card.EndHold(); ns.Card.Refresh()
     end
     T.same(seen, { "Passed", "0.6,1,0.6", "Partial", "1,0.67,0", "Failed", "1,0.4,0.4", "Skipped", "0.67,0.67,0.67" })
@@ -1150,6 +1049,7 @@ end)
 test("the title font is the large font two points larger with an outline when the client has CreateFont", function()
     local set
     local obj = { CopyFontObject = function() end, SetFont = function(_, path, size, flags) set = { path, size, flags } end }
+    H.stub(_G, "CheckThatCardTitle", nil)
     H.stub(_G, "CreateFont", function(name) _G[name] = obj; return obj end)
     H.stub(_G, "GameFontHighlightLarge", { GetFont = function() return "Fonts\\FRIZQT__.TTF", 16 end })
     T.finally(function() _G.CheckThatCardTitle = nil end)
@@ -1162,13 +1062,14 @@ end)
 test("each result button explains its result on hover and hides the tooltip on leave", function()
     local run, plan, card = startRun()
     local shown
-    H.stub(_G, "GameTooltip", { SetOwner = function() end, SetText = function(_, t) shown = t end, Show = function() end, Hide = function() shown = nil end })
+    H.stub(_G, "GameTooltip", { IsOwned = function() return true end, SetOwner = function() end, SetText = function(_, t) shown = t end, Show = function() end, Hide = function() shown = nil end })
     local want = { pass = "The step worked as expected.", partial = "The step mostly worked, with a small problem.",
         fail = "The step did not work as expected.", skip = "You cannot test this step now." }
     for k, text in pairs(want) do
-        T.eq(card[k].text, ({ pass = "Pass", partial = "Partial", fail = "Fail", skip = "Skip" })[k], "the label stays short")
-        card[k].scripts.OnEnter(card[k]); T.eq(shown, text, k)
-        card[k].scripts.OnLeave(card[k]); T.eq(shown, nil, k .. " tooltip hides")
+        T.eq(card[k].ctCommand.GetText(), ({ pass = "Pass", partial = "Partial", fail = "Fail", skip = "Skip" })[k], "the label stays short")
+        local button = H.command(card[k])
+        button:GetScript("OnEnter")(button); T.eq(shown, text, k)
+        button:GetScript("OnLeave")(button); T.eq(shown, nil, k .. " tooltip hides")
     end
 end)
 
@@ -1194,7 +1095,7 @@ end)
 test("the ended screen's second button says Start screen, and its text leads with /reload", function()
     local run, plan, card = startRun()
     ns.App.End(run.runId); ns.Card.Refresh()
-    T.eq(card.mainBtn.text, "Start screen")
+    T.eq(card.mainBtn.ctCommand.GetText(), "Start screen")
     T.ok(card.context.text:find("^Type /reload or log out to save this run%. Select Export results to copy a results string to share%."), card.context.text)
 end)
 

@@ -1,8 +1,7 @@
 local ns, test, T, finish, H = dofile("tests/harness.lua")()
 -- Loads the real Ace libraries and checks the settings pages against AceConfig's own validator.
-local st = H.stubClient({ client = "era" })
+local st = H.stubClient({ client = "era", widgets = true, gameData = true, level8 = true, level9 = true })
 H.loadToc(ns, "CheckThat/CheckThat_Vanilla.toc")
-do local d = LibStub("AceConfigDialog-3.0"); d.frame.apps = {}; d.frame.closing = {} end
 CheckThatDB = nil
 ns.addon:OnInitialize()
 
@@ -89,31 +88,10 @@ test("each login names the profile in use", function()
     ns.addon:OnEnable()
     T.eq(said[1], "Profile in use: Default.")
 end)
-test("the Blizzard Profiles launcher bypasses Ace and uses the registered root ID", function()
-    local seen, parent, launcher, opened, deferred = {}, {}, nil, {}, nil
-    H.stub(ns.Adapter, "After", function(_, fn) deferred = fn; return true end)
-    H.stub(ns.Options, "Open", function(key) opened[#opened+1] = key end)
-    H.stub(_G, "Settings", {
-        GetCategory = function(id) if id == 712 then return parent end end,
-        RegisterCanvasLayoutSubcategory = function(root, frame, title)
-            if root == parent and title == "Profiles" then launcher = frame end
-            return {}
-        end,
-    })
-    ns.Options.RegisterPanels({ AddToBlizOptions = function(_, app, name, parentName, key)
-        seen[#seen+1] = key
-        return nil, key == "home" and 712 or 813
-    end })
-    T.eq(table.concat(seen, ","), "home,plans,appearance,advanced,about")
-    T.ok(launcher and not launcher:IsShown())
-    T.same(opened, {})
-    launcher:Show()
-    launcher:Hide()
-    assert(deferred)()
-    T.same(opened, {}, "a page closed in the same frame stays closed")
-    launcher:Show()
-    deferred()
-    T.same(opened, {"profiles"})
+test("the Blizzard destinations include Profiles once, with Home first", function()
+    local ids = {}
+    for _, page in ipairs(ns.Options.PAGES) do ids[#ids+1] = page[1] end
+    T.same(ids, {"home","plans","appearance","advanced","profiles","about"})
 end)
 test("/ct settings profiles opens the Profiles page", function()
     local opened
@@ -247,6 +225,13 @@ end)
 test("the login self-check setting says what it runs, in plain words", function()
     local g = ns.Options.Advanced(4)
     T.eq(g.args.loginCheck.name, "Run addon self-checks after login")
+    local toggle = g.args.loginCheck
+    local original = ns.addon.db.profile.loginCheck
+    toggle.set(nil, true)
+    T.eq(toggle.get(), true, "the setting reflects an enabled login check")
+    toggle.set(nil, false)
+    T.eq(toggle.get(), false, "the setting reflects a disabled login check")
+    toggle.set(nil, original)
     T.ok(g.args.loginCheckHelp.name:find("runs the self-checks that your imported plans name", 1, true), g.args.loginCheckHelp.name)
 end)
 -- Categories on Home
@@ -355,88 +340,11 @@ test("a stale Settings confirmation cannot delete a newly selected run or plan",
     T.eq(ns.App.db.plans.KeepThat, replacement)
 end)
 
-test("the shared shell mounts only the active LTT Profiles descriptor and never falls back to Ace for it", function()
-    local hosts, opens, legacy, profileCalls = {}, {}, {}, 0
-    local dialog = LibStub("AceConfigDialog-3.0")
+test("only the active LTT shell receives registered settings pages", function()
+    T.eq(LibStub("AceConfigDialog-3.0", true), nil)
+    T.eq(LibStub("AceGUI-3.0", true), nil)
     local registry = LibStub("AceConfigRegistry-3.0")
-    local profile = {id = "profiles", title = "Profiles", render = function() end}
-    local frame = CreateFrame("Frame", nil, UIParent)
-    frame:Hide()
-    local provider = {}
-    local view = {
-        frame = frame,
-        Open = function(id) opens[#opens + 1] = id; frame:Show(); return true end,
-        Close = function() frame:Hide() end,
-    }
-    function provider.NewSettingsWindow(host)
-        hosts[#hosts + 1] = host
-        return view
-    end
-    function provider.NewProfilesPage(host)
-        T.eq(host.read, ns.Settings.ReadProfiles)
-        T.eq(host.apply, ns.Settings.ApplyProfile)
-        profileCalls = profileCalls + 1
-        return profile
-    end
-    local active = true
-    H.stub(ns, "LTTProvider", function(minor, ...)
-        if not active then return nil end
-        T.eq(minor, (...) == "NewProfilesPage" and 16 or 14)
-        for i = 1, select("#", ...) do
-            if not provider[select(i, ...)] then return nil end
-        end
-        return provider
-    end)
-    H.stub(dialog, "Open", function(_, app) legacy[#legacy + 1] = app end)
-    H.stub(dialog, "SelectGroup", function(_, app, page) legacy[#legacy + 1] = app .. "/" .. page end)
-    H.stub(ns.Adapter, "CloseGameSettings", function() end)
-    local replies = {}
-    H.stub(ns.Slash, "Print", function(text) replies[#replies+1] = text end)
-    local registered = registry:GetOptionsTable("CheckThat")
-    ns.Options.Open("profiles")
-    ns.Options.Open("appearance")
-    T.eq(#hosts, 1, "reuse the active settings shell")
-    T.eq(profileCalls, 1)
-    local host = hosts[1]
-    T.eq(host.app, "CheckThat")
-    T.eq(registry:GetOptionsTable("CheckThat"), registered, "the registered tree is reused")
-    T.eq(host.scope(), ns.addon.db:GetCurrentProfile())
-    T.ok(host.recovery and type(host.recovery.report) == "function")
-    local ids = {}
-    for _, page in ipairs(host.pages) do
-        ids[#ids + 1] = page.id
-        if page.id == "profiles" then
-            T.eq(page, profile)
-            T.eq(page.path, nil)
-        end
-    end
-    T.same(ids, { "home", "plans", "appearance", "advanced", "profiles", "about" })
-    T.same(opens, { "profiles", "appearance" })
-    T.eq(#legacy, 0)
-    view.Close()
-    host.fallback("profiles")
-    T.eq(#legacy, 0)
-    T.eq(#replies, 1)
-    local factory = provider.NewProfilesPage
-    provider.NewProfilesPage = nil
-    ns.Options.Open("profiles")
-    T.eq(#replies, 2)
-    T.eq(#opens, 2)
-    ns.Options.Open("home")
-    T.eq(opens[3], "home", "other pages remain usable")
-    provider.NewProfilesPage = factory
-    ns.Options.Open("profiles")
-    T.eq(opens[4], "profiles", "same provider table can regain support")
-    T.eq(profileCalls, 2)
-    host.fallback("plans", "legacy page")
-    T.same(legacy, { "CheckThat", "CheckThat/plans" })
-    ns.Options.Open("home")
-    active = false
-    ns.Options.Open("profiles")
-    T.eq(#replies, 3)
-    ns.Options.Open("about")
-    T.ok(not frame:IsShown(), "a missing provider closes the previous shared shell")
-    T.same(legacy, { "CheckThat", "CheckThat/plans", "CheckThat", "CheckThat/about" })
+    T.eq(registry:GetOptionsTable("CheckThat")("dialog", "LibThatThat-1.0"), ns.Options.Tree())
 end)
 
 finish()

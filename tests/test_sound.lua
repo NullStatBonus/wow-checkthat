@@ -1,7 +1,7 @@
 local ns, test, T, finish, H = dofile("tests/harness.lua")()
 -- Result sounds (#229), through the real addon against the stub client: each path plays its sound once, the setting
 -- turns them off, and a client without PlaySoundFile records results as before.
-local st = H.stubClient({ client = "era" })
+local st = H.stubClient({ client = "era", widgets = true, gameData = true, level8 = true, level9 = true })
 H.loadToc(ns, "CheckThat/CheckThat_Vanilla.toc")
 CheckThatDB = nil
 ns.addon:OnInitialize(); ns.addon:OnEnable()

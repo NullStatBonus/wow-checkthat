@@ -39,10 +39,23 @@ for _, client in ipairs({ "era", "forever" }) do
             return about
         end)
         T.finally(function() if view then view.Close() end end)
+        local launch, createLauncher = nil, lib.NewSettingsLauncher
+        H.stub(lib, "NewSettingsLauncher", function(...)
+            launch = assert(createLauncher(...))
+            return launch
+        end)
         local register, launcher = Settings.RegisterCanvasLayoutSubcategory
         H.stub(Settings, "RegisterCanvasLayoutSubcategory", function(parent, frame, name)
             if name == "Profiles" then launcher = frame end
             return register(parent, frame, name)
+        end)
+        local writes, rawCalls, attempts = {}, {}, 0
+        local apply = assert(ns.Settings.ApplyProfile)
+        H.stub(ns.Settings, "ApplyProfile", function(op, key, from)
+            attempts = attempts + 1
+            local ok, reason = apply(op, key, from)
+            if ok then writes[#writes + 1] = { op, key, from } end
+            return ok, reason
         end)
         ns.addon:OnInitialize()
         local function tick()
@@ -66,7 +79,6 @@ for _, client in ipairs({ "era", "forever" }) do
         db:SetProfile("Copy fixture")
         db.profile.card.scale = 120
         db:SetProfile(baseline)
-        local writes, rawCalls, attempts = {}, {}, 0
         for _, method in ipairs({ "SetProfile", "CopyProfile", "ResetProfile", "DeleteProfile" }) do
             local originalMethod = db[method]
             H.stub(db, method, function(self, ...)
@@ -74,21 +86,13 @@ for _, client in ipairs({ "era", "forever" }) do
                 return originalMethod(self, ...)
             end)
         end
-        local apply = assert(ns.Settings.ApplyProfile)
-        H.stub(ns.Settings, "ApplyProfile", function(op, key, from)
-            attempts = attempts + 1
-            local ok, reason = apply(op, key, from)
-            if ok then writes[#writes + 1] = { op, key, from } end
-            return ok, reason
-        end)
-        local dialog = LibStub("AceConfigDialog-3.0")
-        local opens, originalOpen = 0, dialog.Open
-        H.stub(dialog, "Open", function(...)
-            opens = opens + 1
-            return originalOpen(...)
-        end)
+
+        T.eq(LibStub("AceConfigDialog-3.0", true), nil)
+        T.eq(LibStub("AceGUI-3.0", true), nil)
         assert(launcher, "Profiles has a Blizzard launcher"):Show()
         tick()
+        T.ok(not ns.Options.IsOpen(), "showing the launcher never steals focus")
+        assert(launch.Activate("profiles"))
         T.ok(view and view.frame:IsVisible(), "the actual LTT shell opens")
         T.eq(ns.Options.IsOpen(), true)
         T.eq(view.id, "profiles")
@@ -123,7 +127,6 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(attempts, 0, "changed assignment, owner, unavailable store and close block every write")
         T.eq(#rawCalls, 0)
         T.eq(#writes, 0)
-        T.eq(opens, 0)
         launcher:Hide()
         ns.Slash.Run("settings profiles", { open = ns.Options.Open })
         T.eq(view.profiles, profiles, "slash and the Blizzard launcher share the same controls")
@@ -208,8 +211,6 @@ for _, client in ipairs({ "era", "forever" }) do
             "CopyProfile", "ResetProfile", "DeleteProfile" })
         T.eq(prompts, 8)
         T.eq(attempts, 7, "each accepted action reaches the store once")
-        T.eq(opens, 0)
-        T.ok(not dialog.popup or not dialog.popup:IsShown())
         db.profile.card.scale = 135
         T.eq(app.plans, plans)
         T.eq(app.runs, runs)
@@ -233,7 +234,6 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(#writes, 7)
         T.eq(#rawCalls, 7)
         T.eq(profiles.input:GetText(), "")
-        T.eq(opens, 0)
         T.eq(view.status, nil, "the shared appearance renderer must load")
         T.eq(view.pane, nil, "custom appearance releases the Ace pane")
         local scale = assert(appearance.rows[3])
@@ -273,7 +273,7 @@ for _, client in ipairs({ "era", "forever" }) do
         view.Retry()
         T.eq(view.status, nil, "explicit retry recovers the same page")
         view.Close()
-        T.eq(view.pane, nil, "the pooled Ace widgets are released")
+        T.eq(view.pane, nil, "no Ace pane mounted")
         T.eq(ns.Options.IsOpen(), false)
         local first = view
         ns.Options.Open("profiles")
@@ -281,27 +281,37 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(db:GetCurrentProfile(), baseline)
         view.Close()
         T.eq(view.pane, nil)
-        T.eq(opens, 0)
+        local ids = {}
+        T.ok(config.native and not config.fallback)
+        for _, page in ipairs(config.pages) do
+            ids[#ids+1] = page.id
+            T.ok(page.render and not page.path, page.id)
+            T.ok(ns.Options.Open(page.id))
+            T.eq(view.status, nil, page.id .. " renders without recovery")
+        end
+        T.same(ids, {"home", "plans", "appearance", "advanced", "profiles", "about"})
+        local factory = lib.NewProfilesPage
+        H.stub(lib, "NewProfilesPage", nil)
+        ns.Options.Open("profiles")
+        T.ok(not view.profiles, "no substitute profile form")
+        T.ok(ns.Options.Open("home"))
+        lib.NewProfilesPage = factory
+        T.ok(ns.Options.Open("profiles"))
+        T.ok(view.profiles, "same provider regains Profiles")
         local provider = ns.LTTProvider
         local unavailable = {}
         H.stub(ns.Slash, "Print", function(message) unavailable[#unavailable + 1] = message end)
         H.stub(ns, "LTTProvider", function() return nil end)
         ns.Options.Open("profiles")
         T.ok(not first.frame:IsVisible(), "missing provider closes the shared shell")
-        T.eq(dialog.OpenFrames.CheckThat, nil, "no legacy Profiles window")
-        T.eq(opens, 0)
         T.ok(#unavailable > 0)
         ns.Options.Open("appearance")
-        local originalDialog = assert(dialog.OpenFrames.CheckThat)
-        T.ok(originalDialog.frame:IsVisible() and ns.Options.IsOpen(), "ordinary Ace fallback remains usable")
-        originalDialog:Hide()
-        opens = 0
+        T.eq(ns.Options.IsOpen(), false, "older-only providers have no second renderer")
+        T.eq(#unavailable, 2)
         ns.LTTProvider = provider
         ns.Options.Open("profiles")
         T.ok(view.frame:IsVisible(), "restored provider reopens the shared shell")
         T.eq(view.pane, nil)
-        T.eq(dialog.OpenFrames.CheckThat, nil)
-        T.eq(opens, 0)
     end)
 end
 

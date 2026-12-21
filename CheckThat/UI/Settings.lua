@@ -5,18 +5,7 @@ local L = ns.L
 local UI = {}
 ns.SettingsUI = UI
 
-local function description(value)
-    return { create = function(parent)
-        local frame = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-        frame:SetJustifyH("LEFT")
-        frame:SetJustifyV("TOP")
-        frame:SetText(value)
-        return { frame = frame, Refresh = function(width)
-            frame:SetWidth(width)
-            return frame:GetStringHeight()
-        end }
-    end }
-end
+local function description(value) return { description = value } end
 
 function UI.Appearance(lib)
     return function(body, width, view)
@@ -50,33 +39,19 @@ function UI.Appearance(lib)
 end
 
 function UI.About(lib)
-    return function(body, width, view)
-        if not body.form then
-            local args = ns.Options.About(6).args
-            local ordered = {}
-            for _, widget in pairs(args) do ordered[widget.order] = widget end
-            local rows = {}
-            for _, widget in ipairs(ordered) do
-                if widget.type == "header" then rows[#rows + 1] = { heading = widget.name }
-                elseif widget.name ~= " " then rows[#rows + 1] = description(widget.name) end
-            end
-            rows[#rows + 1] = { create = function(parent, reflow)
-                local frame = CreateFrame("Frame", nil, parent)
-                local about = assert(lib.NewAbout(frame, width, ns.LibThatThatPins, {
-                    libraries = L["Show versions and providers"], embedded = L["Embedded"], active = L["Active"],
-                    missing = L["Missing"], older = L["Older"], newer = L["Newer"], matching = L["Matching"],
-                    available = L["Available"], unavailable = L["Unavailable"],
-                }))
-                about.toggle:HookScript("OnClick", reflow)
-                return { frame = frame, Refresh = function(w)
-                    about.title:SetWidth(w); about.detail:SetWidth(w); about.toggle:SetWidth(w)
-                    assert(about.Refresh())
-                    return about.height
-                end }
-            end }
-            body.form = assert(lib.NewForm(body, rows, view.Refresh))
-            body.form.frame:SetPoint("TOPLEFT")
-        end
-        return body.form.Refresh(width)
+    local args = ns.Options.About(6).args
+    local function lines(...)
+        local result = {}
+        for i = 1, select("#", ...) do result[i] = args[select(i, ...)].name end
+        return table.concat(result, "\n")
     end
+    return lib.NewFeaturePage({
+        { id = "home", title = L["CheckThat"], description = lines("version", "what") },
+        { id = "plans", title = args.h_cmds.name, description = lines("cmd_ct", "cmd_import", "cmd_start") },
+        { id = "advanced", title = args.h_help.name, description = lines("cmd_debug", "cmd_log", "helpAppearance", "helpRuns", "helpDiagnostics", "commandHelp") },
+    }, ns.LibThatThatPins, {
+        libraries = L["Show versions and providers"], embedded = L["Embedded"], active = L["Active"],
+        missing = L["Missing"], older = L["Older"], newer = L["Newer"], matching = L["Matching"],
+        available = L["Available"], unavailable = L["Unavailable"],
+    })
 end

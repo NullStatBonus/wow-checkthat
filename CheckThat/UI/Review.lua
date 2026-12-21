@@ -23,7 +23,7 @@ end
 
 -- Record a point on drag stop only. Hiding, Escape or a profile change cancels the move.
 function Review.Movable(frame, field, place)
-    local lib = ns.LTTProvider(14, "NewMove")
+    local lib = ns.LTTProvider(17, "NewMove")
     if not lib then return false end
     local function owner() return ns.addon.db.profile.card end
     local function point()
@@ -31,10 +31,17 @@ function Review.Movable(frame, field, place)
         if p then return {p, rp, x, y} end
     end
     local session, temporary
+    local function escape(self, key)
+        if session and key == "ESCAPE" and not A.InCombat() then
+            self:SetPropagateKeyboardInput(false)
+            if moving then moving() end
+        end
+    end
     local move = lib.NewMove({
         owner = owner, locked = function() return owner().locked or A.InCombat() or false end,
         preview = function()
             if not field then temporary = point() end
+            frame:SetScript("OnKeyDown", escape)
             frame:SetPropagateKeyboardInput(true)
             frame:EnableKeyboard(true)
             frame:StartMoving()
@@ -53,6 +60,7 @@ function Review.Movable(frame, field, place)
         end,
         finish = function()
             moving, session = nil, nil
+            frame:SetScript("OnKeyDown", nil)
             frame:EnableKeyboard(false)
             if field == "pos" then ns.Card.PlaceSecure() end
         end,
@@ -67,13 +75,6 @@ function Review.Movable(frame, field, place)
     end)
     frame:SetScript("OnDragStop", function() if session then move.Done(session) end end)
     frame:HookScript("OnHide", cancel)
-    frame:SetScript("OnKeyDown", function(self, key)
-        if session and key == "ESCAPE" and not A.InCombat() then
-            self:SetPropagateKeyboardInput(false)
-            cancel()
-        end
-    end)
-    frame:EnableKeyboard(false)
     return true
 end
 
@@ -114,7 +115,7 @@ end
 
 function Review.Menu(owner, items)
     if visible(Review.menu) then Review.menu.Close(); return true end
-    local lib = ns.LTTProvider(14, "NewActionMenu", "NewPanel")
+    local lib = ns.LTTProvider(17, "NewActionMenu", "NewPanel")
     if not lib or A.InCombat() then return false end
     watchCombat()
     local menu = Review.menu
@@ -139,7 +140,7 @@ for _, key in ipairs({ "pending", "pass", "partial", "fail", "skip", "unverified
 end
 
 local function provider()
-    return ns.LTTProvider(14, "NewWindow", "NewPanel", "NewStatus", "NewDataTable", "NewScrollArea",
+    return ns.LTTProvider(17, "NewWindow", "NewPanel", "NewStatus", "NewDataTable", "NewScrollArea",
         "NewControl", "NewActionMenu")
 end
 function Review.Available() return provider() ~= nil end

@@ -2,15 +2,53 @@ local ns, test, T, finish, H = dofile("tests/harness.lua")()
 -- These flows check what is recorded, step after step: the card's pause after an automatic result (tests/test_card.lua) is off.
 -- Loads every file the TOC lists (real Ace3 libraries included) against a stub client, then drives the
 -- addon the way a player would. Catches load errors, typos and bad TOC order.
-local st = H.stubClient({ client = "era" })
+local st = H.stubClient({ client = "era", widgets = true, gameData = true, level8 = true, level9 = true })
 local function press(frame)
     local b = H.command(frame)
     b.scripts.OnClick(b)
 end
 
+-- Observe the mounted LTT controls. Each import reuses this draft field.
+local paste, picker, choices
+local function importPrompt()
+    ns.Card.ImportPrompt()
+    T.ok(ns.Export.IsOpen() and paste.edit:HasFocus())
+    return paste
+end
+local function submitPlan(text)
+    local input = importPrompt()
+    input.SetDraft(text)
+    input.submit:Click()
+    T.ok(not ns.Export.IsOpen(), "import submitted")
+end
+local function choosePlan(index)
+    picker.buttons[1]:Click()
+    picker.menu.buttons[index]:Click()
+    T.ok(not ns.Export.IsOpen(), "selected a plan")
+end
+local function draft(card, value)
+    press(card.addNote)
+    local field = assert(card.notes.Field("note"))
+    T.ok(field.Focus())
+    T.ok(field.InsertLink(value))
+end
+
 test("smoke: the whole TOC loads against a stub client", function()
     H.loadToc(ns, "CheckThat/CheckThat_Vanilla.toc")
     T.ok(ns.addon, "AceAddon created")
+    T.eq(LibStub("AceGUI-3.0", true), nil)
+    local lib = LibStub("LibThatThat-1.0")
+    local multiline, control = lib.NewMultiline, lib.NewControl
+    lib.NewMultiline = function(parent, o)
+        local view = assert(multiline(parent, o))
+        if o.mode == "paste" then paste = view end
+        return view
+    end
+    lib.NewControl = function(parent, o)
+        local view = assert(control(parent, o))
+        if o.kind == "dropdown" and o.title == "Choose a plan" then picker, choices = view, o.choices end
+        return view
+    end
 end)
 
 test("smoke: enable, import, run, export and settings through the real addon", function()
@@ -73,7 +111,6 @@ test("smoke: enable, import, run, export and settings through the real addon", f
     T.ok(pcall(reg.ValidateOptionsTable, reg, ns.Options.Build(), "CheckThat"), "options table is valid AceConfig")
 end)
 test("smoke: the card says who checks the step and shows live checks and navigation", function()
-    do local d = LibStub("AceConfigDialog-3.0"); d.frame.apps = {}; d.frame.closing = {} end
     _G.KeepThatDB = { global = { log = { "[blizzard] boot" } } }
     ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil
     local f = io.open("build/keepthat.ct"); local s = f:read("*a"); f:close()
@@ -105,7 +142,6 @@ test("smoke: the card says who checks the step and shows live checks and navigat
     T.ok(card.pass.shown and not card.redo.shown, "forward returns to the current step")
 end)
 test("smoke: importing a plan after a finished run restarts the flow", function()
-    do local d = LibStub("AceConfigDialog-3.0"); d.frame.apps = {}; d.frame.closing = {} end
     ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil
     ns.App.Start("KeepThat")
     for _ = 1, 20 do ns.Card.Refresh(); if not select(3, ns.App.Current()) then break end; ns.App.Verdict("skip") end
@@ -125,9 +161,7 @@ test("smoke: importing a plan after a finished run restarts the flow", function(
     ns.App.db.ui.pendingStart = nil; ns.Card.Refresh()
     T.ok(not _G.CheckThatCard.start.shown, "no Start button on the finished run")
     local f = io.open("build/dontdothat.ct"); local s = f:read("*a"); f:close()
-    ns.Card.ImportPrompt()
-    local box = _G.CheckThatTextBox
-    box.edit:SetText(s); box.ok.scripts.OnClick()
+    submitPlan(s)
     T.ok(_G.CheckThatCard.start.shown, "Start run is offered after importing a new plan")
     T.ok(not _G.CheckThatCard.resume.shown, "a finished run cannot be resumed")
     press(_G.CheckThatCard.start)
@@ -135,47 +169,62 @@ test("smoke: importing a plan after a finished run restarts the flow", function(
     T.eq(run.addon, "DontDoThat"); T.eq(ns.App.db.ui.pendingStart, nil)
     -- an unfinished run offers Resume when another plan is imported
     f = io.open("build/keepthat.ct"); s = f:read("*a"); f:close()
-    ns.Card.ImportPrompt(); box = _G.CheckThatTextBox
-    box.edit:SetText(s); box.ok.scripts.OnClick()
+    submitPlan(s)
     T.ok(_G.CheckThatCard.start.shown and _G.CheckThatCard.resume.shown, "Start and Resume offered")
     press(_G.CheckThatCard.resume)
     T.eq(ns.App.Current().addon, "DontDoThat", "resume returns to the unfinished run")
 end)
+-- Scroll children have no native coordinates in the offline client. The gallery
+-- measures a 190 x 22 copy button ending at x=1136 in the 1280 x 900 scene.
+local function placeCommand(card)
+    local anchor = card.secureAnchor
+    T.ok(anchor and anchor.ctCommand, "the copy command is the visual anchor")
+    local function center()
+        local viewport = card.viewport.frame
+        return (viewport:GetTop() + viewport:GetBottom()) / 2
+    end
+    H.stub(anchor, "GetRight", function() return 1136 end)
+    H.stub(anchor, "GetTop", function() return center()+11 end)
+    H.stub(anchor, "GetBottom", function() return center()-11 end)
+    ns.Card.PlaceSecure()
+    return anchor
+end
+
 test("smoke: the secure Run button is anchored to the screen only, never to the card", function()
     local sb = _G.CheckThatSecureButton
     local calls = {}
-    rawset(sb, "SetPoint", function(self, ...) calls[#calls + 1] = { ... } end)
-    rawset(_G.UIParent, "GetEffectiveScale", function() return 1 end)
+    H.stub(sb, "SetPoint", function(self, ...) calls[#calls + 1] = { ... } end)
     local card = _G.CheckThatCard
-    for _, c in ipairs(card.copies) do
-        rawset(c, "GetRight", function() return 300 end); rawset(c, "GetTop", function() return 100 end)
-        rawset(c, "GetBottom", function() return 80 end); rawset(c, "GetEffectiveScale", function() return 1 end)
-    end
     ns.App.Start("KeepThat")
     ns.Card.Show(); ns.Card.Refresh()
-    T.ok(#calls > 0, "button was placed")
+    local anchor = placeCommand(card)
+    T.ok(sb:IsShown() and #calls > 0, "button was placed")
     for _, c in ipairs(calls) do T.ok(c[2] == _G.UIParent, "anchor must be UIParent") end
+    local right = anchor.GetRight
+    anchor.GetRight = function() return nil end
+    ns.Card.PlaceSecure()
+    T.ok(not sb:IsShown() and card.clipped, "missing geometry cannot leave an old action on screen")
+    anchor.GetRight = right
+    ns.Card.PlaceSecure()
+    T.ok(sb:IsShown(), "the current command recovers once measured")
     -- a failing SetPoint is logged, never raised
     rawset(sb, "SetPoint", function() error("Cannot anchor protected frames to regions") end)
     T.ok(pcall(ns.Card.Refresh))
+    T.ok(not sb:IsShown() and card.clipped, "failed placement hides the protected action")
 end)
 test("smoke: importing a plan opens the window with a Start button", function()
     local f = io.open("build/dontdothat.ct"); local s = f:read("*a"); f:close()
-    do local d = LibStub("AceConfigDialog-3.0"); d.frame.apps = {}; d.frame.closing = {} end
     ns.App.db.currentByChar = {}            -- no active run
     ns.Card.Show(); _G.CheckThatCard:Hide()
-    ns.Card.ImportPrompt()
-    local box = _G.CheckThatTextBox
-    box.edit:SetText(s); box.ok.scripts.OnClick()
+    submitPlan(s)
     T.ok(_G.CheckThatCard.shown, "card opened after import")
     T.eq(ns.App.db.ui.lastImport, "DontDoThat")
     -- the import screen offers the plans used before, and picking one reopens it without pasting
     ns.App.db.ui.lastImport = nil; _G.CheckThatCard:Hide()
-    ns.Card.ImportPrompt()
-    local b = _G.CheckThatTextBox
-    T.ok(b.choices and #b.choices >= 2, "the self-test and the recent plans offered")
-    T.eq(b.choices[1].id, ns.App.BUILTIN, "the self-test comes first")
-    b.onChoose(b.choices[2].id)
+    importPrompt()
+    T.ok(#choices >= 2, "the self-test and the recent plans offered")
+    T.eq(choices[1].id, ns.App.BUILTIN, "the self-test comes first")
+    choosePlan(2)
     T.ok(_G.CheckThatCard.shown); T.eq(ns.App.db.ui.lastImport, "DontDoThat")
 end)
 test("smoke: choosing the built-in self-test imports it without pasting", function()
@@ -183,32 +232,41 @@ test("smoke: choosing the built-in self-test imports it without pasting", functi
     local dbg = ns.addon.db.profile.debug; ns.addon.db.profile.debug = true; ns.App.db.log.entries = {}
     T.finally(function() ns.addon.db.profile.debug = dbg end)
     _G.CheckThatCard:Hide()
-    ns.Card.ImportPrompt()
-    local b = _G.CheckThatTextBox
-    T.eq(b.title:GetText(), "Import a plan")
-    local logged = false
-    for _, e in ipairs(ns.App.db.log and ns.App.db.log.entries or {}) do if tostring(type(e) == "table" and e.msg or e):find("import window: plain window, AceGUI failed", 1, true) then logged = true end end
-    T.ok(logged, "the log says why the plain window opened")
-    T.eq(b.choices[1].text, "CheckThat self-test (built-in)")
-    b.onChoose(b.choices[1].id)
-    T.eq(b.edit:GetText(), "", "the string never shows in the box")
+    local field = importPrompt()
+    T.eq(choices[1].title, "CheckThat self-test (built-in)")
+    choosePlan(1)
+    T.eq(field.edit:GetText(), "", "the string never shows in the box")
+    T.eq(rawget(_G, "CheckThatTextBox"), nil, "no alternate import form")
     T.ok(_G.CheckThatCard.shown, "the card opens"); T.eq(ns.App.db.ui.lastImport, "CheckThat")
     T.ok(_G.CheckThatCard.start.shown, "with Start run")
     T.eq(_G.CheckThatCard.title:GetText(), "CheckThat self-test")
-    ns.Card.ImportPrompt(); b = _G.CheckThatTextBox
+    importPrompt()
     local n = 0
-    for _, ch in ipairs(b.choices) do if ch.text:find("self%-test") then n = n + 1 end end
+    for _, ch in ipairs(choices) do if ch.title:find("self%-test") then n = n + 1 end end
     T.eq(n, 1, "listed once after it is imported")
-    b:Hide()
+    field.Cancel()
 end)
 
 test("smoke: a note stays with its step attempt", function()
     ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil
     ns.App.Start("KeepThat"); ns.Card.Show(); ns.Card.Refresh()
     local card = _G.CheckThatCard
-    card.note:SetText("note for step one")
+    local first = select(3, ns.App.Current()).id
+    draft(card, "note for step one")
+    T.eq(ns.Card.Go(1), false, "the open editor protects the draft")
+    T.eq(select(3, ns.App.Current()).id, first)
+    T.eq(ns.Adapter.KeyboardFocus():GetText(), "note for step one")
+    ns.Adapter.KeyboardFocus():ClearFocus() -- typing in chat leaves the note editor open
+    T.eq(ns.Slash.Run("next", {card=ns.Card.Show})[1], "Save or cancel the note first.")
+    T.eq(select(3, ns.App.Current()).id, first)
+    card.noteButtons.buttons.save:Click()
+    T.eq(card.noteValue, "note for step one")
     ns.Card.Go(1)
-    T.eq(card.note:GetText(), "", "moving to another step clears the draft")
+    T.ok(select(3, ns.App.Current()).id ~= first)
+    T.eq(card.noteValue, nil)
+    press(card.addNote)
+    T.eq(ns.Adapter.KeyboardFocus():GetText(),"","moving to another step clears the draft")
+    card.noteButtons.buttons.cancel:Click()
 end)
 test("smoke: a reload request on the last step tells the player to type /reload on the results screen", function()
     ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil
@@ -236,12 +294,15 @@ test("smoke: the Run button is built out of combat only and hidden by a state dr
     st.setCombat(false)
     ns.Card.Refresh()
     T.ok(card.secure, "built after combat")
-    local cond = card.secure.drivers.visibility
-    T.ok(cond and cond:find("[combat] hide", 1, true), "hidden for the whole of combat")
+    placeCommand(card)
+    T.ok(card.secure:IsShown(),"the command is available")
+    st.setCombat(true); st.resolveDrivers()
+    T.ok(not card.secure:IsShown(),"hidden for the whole of combat")
+    st.setCombat(false); st.resolveDrivers()
+    T.ok(card.secure:IsShown(),"the same action returns after combat")
 end)
 
 test("smoke: an auto step passes by itself, shows its countdown and waits while the card is hidden", function()
-    do local d = LibStub("AceConfigDialog-3.0"); d.frame.apps = {}; d.frame.closing = {} end
     _G.KeepThatDB = { global = { log = { "[blizzard] boot" } } }
     local p = { kind = "plan", ct = 1, addon = "KeepThat", title = "Auto",
         logs = { debug = { global = "KeepThatDB", path = "global.log", format = "strings" } },
@@ -285,7 +346,6 @@ test("smoke: an auto step passes by itself, shows its countdown and waits while 
     T.eq(card.ticking, true, "showing the card restarts the loop")
 end)
 test("smoke: an auto step records nothing in combat, behind a Start screen or with the UI hidden, and keeps a typed note", function()
-    do local d = LibStub("AceConfigDialog-3.0"); d.frame.apps = {}; d.frame.closing = {} end
     _G.KeepThatDB = { global = { log = { "[blizzard] boot" } } }
     local function plan(n)
         local steps = {}
@@ -312,10 +372,14 @@ test("smoke: an auto step records nothing in combat, behind a Start screen or wi
     T.eq(calls, 0, "no protected SetAttribute in combat")
     st.setCombat(false)
     -- a typed note is kept
-    card.note:SetText("slow but fine"); log("line 2")
+    draft(card, "slow but fine")
+    T.eq(ns.Card.AutoSettle(), nil, "typing a note is not evidence")
+    T.eq(card.noteValue, nil, "an incomplete check must not commit a draft")
+    T.eq(ns.Adapter.KeyboardFocus():GetText(), "slow but fine")
+    log("line 2")
     ns.Card.AutoSettle()
     local run = select(1, ns.App.Current())
-    T.eq(run.steps["g.2"].attempts[1].note, "slow but fine"); T.eq(card.note:GetText(), "", "box cleared like after a click")
+    T.eq(run.steps["g.2"].attempts[1].note, "slow but fine"); T.eq(card.noteValue,nil,"box cleared like after a click")
     -- the game UI is hidden: the card is shown but not visible
     card.IsVisible = function() return false end
     log("line 3")
@@ -326,9 +390,17 @@ test("smoke: an auto step records nothing in combat, behind a Start screen or wi
     T.eq(ns.Card.AutoSettle(), nil, "nothing recorded behind the Start screen"); T.eq(verdict("g.3"), "pending")
     ns.App.db.ui.pendingStart = nil
     T.ok(ns.Card.AutoSettle(), "records once the run is showing again"); T.eq(verdict("g.3"), "pass")
+    draft(card, "before hiding")
+    ns.Card.Toggle()
+    T.ok(not card:IsShown(), "Toggle closed the card")
+    T.eq(verdict("g.4"), "pending", "close alone records nothing")
+    log("line 4")
+    T.ok(ns.Card.AutoSettle(), "the closed card still receives evidence")
+    T.eq(run.steps["g.4"].attempts[1].note, "before hiding")
+    ns.Card.Toggle()
+    T.ok(card:IsShown() and not ns.Card.NoteOpen())
 end)
 test("smoke: after an automatic unverified result the card stops promising automatic recording", function()
-    do local d = LibStub("AceConfigDialog-3.0"); d.frame.apps = {}; d.frame.closing = {} end
     _G.KeepThatDB = { global = { log = { "[blizzard] boot" } } }
     local p = { kind = "plan", ct = 1, addon = "KeepThat", title = "T", logs = { debug = { global = "KeepThatDB", path = "global.log", format = "strings" } },
         sections = { { id = "s", title = "S", steps = {
@@ -352,7 +424,6 @@ test("smoke: after an automatic unverified result the card stops promising autom
     T.ok(not card.checks.text:find("records the result in"), "no countdown on the retry")
 end)
 test("smoke: a note from another step is not saved by an automatic result", function()
-    do local d = LibStub("AceConfigDialog-3.0"); d.frame.apps = {}; d.frame.closing = {} end
     _G.KeepThatDB = { global = { log = { "[blizzard] boot" } } }
     local p = { kind = "plan", ct = 1, addon = "KeepThat", title = "N", logs = { debug = { global = "KeepThatDB", path = "global.log", format = "strings" } },
         sections = { { id = "s", title = "S", steps = {
@@ -362,13 +433,15 @@ test("smoke: a note from another step is not saved by an automatic result", func
     assert(ns.App.ImportPlan(assert(ns.Codec.Encode(p)))); ns.App.Start("KeepThat")
     ns.Card.Show()
     local card = _G.CheckThatCard
-    card.note:SetText("belongs elsewhere"); card.noteKey = "another/step/1"   -- a collapsed refresh left it behind
+    draft(card, "belongs elsewhere")
+    card.noteButtons.buttons.save:Click()
+    T.eq(card.noteValue, "belongs elsewhere")
+    card.noteKey = "another/step/1" -- a collapsed refresh left it behind
     KeepThatDB.global.log[#KeepThatDB.global.log + 1] = "one"
     ns.Card.AutoSettle()
     T.eq(select(1, ns.App.Current()).steps["n.1"].attempts[1].note, nil)
 end)
 test("smoke: the Run button shows only with a step that has commands, and is hidden again if the game shows it", function()
-    do local d = LibStub("AceConfigDialog-3.0"); d.frame.apps = {}; d.frame.closing = {} end
     _G.KeepThatDB = { global = { log = { "[blizzard] boot" } } }
     local drivers = {}
     local realRegister, realRelease = _G.RegisterStateDriver, _G.UnregisterStateDriver
@@ -384,6 +457,7 @@ test("smoke: the Run button shows only with a step that has commands, and is hid
     ns.Card.Show()
     local card = _G.CheckThatCard
     local s = card.secure
+    placeCommand(card)
     local function hiddenLines() local n = 0; for _, e in ipairs(ns.App.db.log.entries) do if tostring(type(e) == "table" and e.msg or e):find("run button hidden", 1, true) then n = n + 1 end end; return n end
     local function logged() return hiddenLines() > 0 end
     local function gameShows() s:Show() end                                  -- what the combat state driver does
@@ -429,21 +503,27 @@ test("smoke: End run from the card menu asks first, then closes the run and show
     local card = _G.CheckThatCard
     T.ok(card.headBtn.shown, "the card menu is on the title while a run is active")
     ns.App.Verdict("skip"); ns.Card.Refresh()
-    st.popup = nil
-    -- A missing menu and confirmation provider still has the native path.
-    local lib = LibStub("LibThatThat-1.0")
-    H.stub(lib, "NewActionMenu", nil)
-    H.stub(lib, "NewConfirmation", nil)
-    H.stub(ns.Adapter, "ContextMenu", function() return false end)
+    local ask, summary = ns.Adapter.Confirm
+    H.stub(ns.Adapter,"Confirm",function(text,...)
+        summary=text
+        return ask(text,...)
+    end)
     press(card.headBtn)
-    T.ok(st.popup and st.popup.text:find("End this run%?"), "asks first")
-    T.eq(run.endedAt, nil, "nothing ends before the answer")
-    -- a confirmation that outlives its run ends nothing
-    local stale = st.popup.OnAccept
-    local run2 = ns.App.Start("KeepThat")
-    stale(); T.eq(run2.endedAt, nil, "the new run is untouched")
-    st.popup = nil
-    ns.Card.ConfirmEnd(); st.popup.OnAccept()
+    local menu=assert(ns.Review.menu)
+    T.ok(menu.frame:IsVisible())
+    menu.buttons[3]:Click()
+    local question=assert(ns.Review.confirm)
+    T.ok(question.frame:IsVisible() and summary:find("End this run%?"),"asks first")
+    T.eq(run.endedAt,nil,"nothing ends before the answer")
+    question.cancel:Click()
+    T.eq(run.endedAt, nil, "Cancel keeps the same run")
+    ns.Card.ConfirmEnd()
+    local stale = question.confirm:GetScript("OnClick")
+    local run2=assert(ns.App.Start("KeepThat"))
+    stale(question.confirm)
+    T.eq(run2.endedAt,nil,"the new run is untouched")
+    ns.Card.ConfirmEnd()
+    question.confirm:Click()
     T.ok(run2.endedAt, "confirmed: the run ended")
     ns.Card.Refresh()
     T.eq(card.title.text, "Run ended")

@@ -16,11 +16,21 @@ class CheckLtt(unittest.TestCase):
         for name in ("LICENSE", "CHANGELOG.md"):
             shutil.copyfile(check_ltt.ROOT.parent / name, self.root.parent / name)
 
+    def test_ship_only_shared_presentation(self):
+        path = self.root / "UI/Card.lua"
+        original = path.read_text()
+        for call in ('LibStub("AceGUI-3.0")', "LibStub('AceConfigDialog-3.0', true)", 'StaticPopup_Show("RESET")',
+                     'CreateFrame("EditBox", nil, UIParent)', 'CreateFrame("Button", nil, UIParent, "UIPanelButtonTemplate")'):
+            with self.subTest(call=call):
+                path.write_text(original + "\n" + call + "\n")
+                with self.assertRaisesRegex(ValueError, "presentation"):
+                    check_ltt.check(self.root)
+
     def test_pinned_bytes_and_registered_module_hashes(self):
         check_ltt.check(self.root)
-        ace = self.root / "Libs/AceGUI-3.0/AceGUI-3.0.lua"
+        ace = self.root / "Libs/AceDB-3.0/AceDB-3.0.lua"
         ace.write_bytes(ace.read_bytes() + b"\n")
-        with self.assertRaisesRegex(ValueError, "Stale metadata for AceGUI"):
+        with self.assertRaisesRegex(ValueError, "Stale metadata for AceDB"):
             check_ltt.check(self.root)
 
     def test_pinned_file_cannot_be_rewritten_even_if_valid_lua(self):

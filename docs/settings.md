@@ -8,9 +8,9 @@
 
 ## Opening settings
 
-During an active run, choose **Menu → Settings** on the test card. Home opens. Close settings to return to the same step. Your results stay in place. If a client has no usable menu API, clicking **Menu** asks to end the run. Use `/ct settings` instead.
+During an active run, choose **Menu → Settings** on the test card. Home opens. Close settings to return to the same step. Your results stay in place. If the menu is unavailable, type `/ct settings`.
 
-You can also type `/ct settings` to open Home, jump to a page with `/ct settings <page>`, or go to **Esc → Options → AddOns → CheckThat**. The shared window uses a sidebar at normal widths and a page selector when narrow. Drag its title area to move it or use the lower corner to resize it. If a page cannot load, choose **Retry** or select another page. The normal settings dialog remains available for other pages if the shared presentation cannot open. Profiles requires the shared Profiles control.
+You can also type `/ct settings` to open Home, jump to a page with `/ct settings <page>`, or choose **Open settings** under **Esc → Options → AddOns → CheckThat**. The shared window uses a sidebar at normal widths and a page selector when narrow. Drag its title area to move it or use the lower corner to resize it. If a page cannot load, choose **Retry** or select another page. Retry displays the page again and keeps your saved choices. If the whole window is unavailable, check that the full CheckThat folder is installed and reload the interface.
 
 ## Settings pages
 

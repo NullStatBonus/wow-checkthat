@@ -1,12 +1,12 @@
 local _, test, T, finish, H = dofile("tests/harness.lua")()
 local major = "LibThatThat-1.0"
-local embeddedMinor = 16
+local embeddedMinor = 17
 
 local function checkReport(ns, minor, status)
     local pin = ns.LibThatThatPins[1]
     T.eq(pin.minor, embeddedMinor)
     local line = assert(ns.Log.Report():match("LibThatThat%-1%.0 [^\n]+"))
-    T.ok(line:find("embedded=16 active=" .. minor .. " status=" .. status, 1, true), line)
+    T.ok(line:find("embedded=17 active=" .. minor .. " status=" .. status, 1, true), line)
     T.ok(line:find("embeddedRevision=" .. pin.revision, 1, true), line)
     T.ok(line:find("embeddedSHA256=" .. pin.sha256, 1, true), line)
     T.ok(line:find("activeSource=unknown", 1, true), line)
@@ -15,7 +15,7 @@ end
 
 for _, client in ipairs({ "era", "forever" }) do
     for _, first in ipairs({ "peer", "embedded" }) do
-        for _, peerMinor in ipairs({ 13, 14, 15, 16, 17 }) do
+        for _, peerMinor in ipairs({ 13, 14, 15, 16, 17, 18 }) do
             test(client .. " " .. first .. " first with peer minor " .. peerMinor, function()
                 T.finally(H.snapshot())
                 H.stubClient({ client = client, widgets = true, gameData = true, level8 = true, level9 = true })

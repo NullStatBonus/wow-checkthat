@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.7.0
+
+- New: **Category controls.** Use the plus button to see steps. Select the title to go to the first open step. Select More to see actions.
+- New: **Command copy.** Select a command to open its full text for copying.
+- Changed: **Progress.** The card shows one progress bar for the run. Select the totals to review results.
+- Changed: **Notes.** Save or cancel an open note before you change steps.
+- Changed: **Settings.** Open the same pages from the game settings, the card or a slash command.
+- Fixed: **Run button.** The button could stay in its old position when CheckThat could not locate the new command.
+- Fixed: **Category list.** A display error could replace the list with different controls. Select Retry to restore the list.
+
 ## 1.6.0
 
 - New: **Results window.** Filter checks and read the note for a step without leaving your current run.

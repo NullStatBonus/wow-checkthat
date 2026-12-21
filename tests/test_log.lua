@@ -103,21 +103,21 @@ test("library diagnostics read the active providers afresh and identify only emb
         return versionReport(pins)
     end)
     H.stub(LibStub.libs, pin.major, lib)
-    H.stub(LibStub.minors, pin.major, 16)
+    H.stub(LibStub.minors, pin.major, pin.minor)
     ns.Log.Bind({ entries = { { t = 0, msg = "[legacy] evidence" } } }, function() return false end)
     local function row(active, status)
         local report = ns.Log.Report()
         T.ok(report:find("[0] [legacy] evidence", 1, true), "old report history remains")
         local line = assert(report:match("LibThatThat%-1%.0 [^\n]+"), "LTT diagnostics")
-        T.ok(line:find("embedded=16 active=" .. active .. " status=" .. status, 1, true), line)
+        T.ok(line:find("embedded=" .. pin.minor .. " active=" .. active .. " status=" .. status, 1, true), line)
         T.ok(line:find("embeddedRevision=" .. pin.revision, 1, true), line)
         T.ok(line:find("embeddedSHA256=" .. pin.sha256, 1, true), line)
         T.ok(line:find("activeSource=unknown", 1, true), line)
         T.ok(not line:find("activeSHA256=", 1, true))
     end
-    row("16", "matching")
-    LibStub.minors[pin.major] = 17
-    row("17", "newer")
+    row(pin.minor, "matching")
+    LibStub.minors[pin.major] = pin.minor + 1
+    row(pin.minor + 1, "newer")
     T.eq(calls, 2, "use the current helper on every report")
     LibStub.minors[pin.major] = 13
     row("13", "older")
