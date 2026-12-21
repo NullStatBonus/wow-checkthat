@@ -31,7 +31,7 @@ for _, client in ipairs({ "era", "forever" }) do
         end)
         H.stub(lib, "NewForm", function(parent, rows, ...)
             local form = assert(createForm(parent, rows, ...))
-            if rows[2] and rows[2].heading == "Size and opacity" then appearance = form end
+            if rows[1] and rows[1].heading == "Size and opacity" then appearance = form end
             return form
         end)
         H.stub(lib, "NewFeaturePage", function() error("About descriptions must not navigate") end)
@@ -249,6 +249,11 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(profiles.input:GetText(), "")
         T.eq(view.status, nil, "the shared appearance renderer must load")
         T.eq(view.pane, nil, "custom appearance releases the Ace pane")
+        T.eq(view.tabs.buttons[1].title:GetText(), "Card")
+        T.eq(view.tabs.buttons[2].title:GetText(), "Sound")
+        view.tabs.buttons[2]:Click()
+        T.eq(view.status, nil)
+        view.tabs.buttons[1]:Click()
         local scale = assert(appearance.rows[3])
         local input = scale.inputs.value
         input:SetText("160")
@@ -269,6 +274,10 @@ for _, client in ipairs({ "era", "forever" }) do
         about.toggle:Click()
         T.ok(about.detail:IsShown(), "the diagnostics list expands")
         T.eq(view.status, nil)
+        T.eq(view.tabs.buttons[2].title:GetText(), "CLI")
+        view.tabs.buttons[2]:Click()
+        T.ok(not about.toggle:IsVisible())
+        T.eq(view.status, nil, "CLI renders")
         local appearancePage
         for _, page in ipairs(config.pages) do
             if page.id == "appearance" then appearancePage = page; break end
@@ -317,7 +326,7 @@ for _, client in ipairs({ "era", "forever" }) do
                     T.eq(runs.frame:IsVisible(), i == 1)
                 end
                 local debugForm, reports = view.form, 0
-                local report = debugForm.rows[4].buttons[1]
+                local report = debugForm.rows[3].buttons[1]
                 local output = ns.Export.Show
                 H.stub(ns.Export, "Show", function() reports = reports + 1 end)
                 report:Click()

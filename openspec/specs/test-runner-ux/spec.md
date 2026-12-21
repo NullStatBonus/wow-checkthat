@@ -372,7 +372,7 @@ The card SHALL use shared controls for the outcome strip, status and checked cou
 - **THEN** the strip keeps the caption
 
 ### Requirement: The start flow offers categories
-The Home page and the card start screen SHALL list each category of the chosen plan with a checkbox in plan order, all checked, with its step count. Start run SHALL be off, with a line saying why, when none is checked. A plan with one category SHALL show no list. The card start screen SHALL list up to eight categories inline. A plan with more SHALL show a Choose categories button that opens a window with the same checkboxes, fourteen rows at a time, scrolling with the mouse wheel and with page buttons. The Home page SHALL list twenty-four categories at a time with page buttons when the plan has more. Both lists SHALL change the same picked set.
+The Plans page and the card start screen SHALL list each category of the chosen plan with a checkbox in plan order, all checked, with its step count. Start run SHALL be off, with a line saying why, when none is checked. A plan with one category SHALL show no list. The card start screen SHALL list up to eight categories inline. A plan with more SHALL show a Choose categories button that opens a window with the same checkboxes, fourteen rows at a time, scrolling with the mouse wheel and with page buttons. The Plans page SHALL list twenty-four categories at a time with page buttons when the plan has more. Both lists SHALL change the same picked set.
 
 #### Scenario: Pick two
 - **WHEN** the tester clears two checkboxes and selects Start run
@@ -384,11 +384,11 @@ The Home page and the card start screen SHALL list each category of the chosen p
 
 #### Scenario: Thirty categories on the card
 - **WHEN** a plan has thirty categories and the tester selects Choose categories
-- **THEN** a window lists fourteen with page buttons, and a box cleared there is also cleared on Home
+- **THEN** a window lists fourteen with page buttons, and a box cleared there is also cleared on Plans
 
 #### Scenario: Thirty categories on Home
 - **WHEN** a plan has thirty categories
-- **THEN** Home lists twenty-four, and Next page shows the other six
+- **THEN** Plans lists twenty-four, and Next page shows the other six
 
 ### Requirement: A Categories window lists every category
 The movable Categories window SHALL show the category title, state in words, and passed, failed and open counts. Use a boxed plus or minus for expansion and More for category actions. The window SHALL show up to 14 rows. A longer list SHALL support wheel scrolling and page buttons with a visible range. Escape SHALL close only the top layer.

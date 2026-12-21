@@ -669,7 +669,9 @@ end
 
 test("a copyable command serves as its own instruction", function()
     local _, card = runPlan({ manual("a", { action = { kind = "copy-slash", text = "/reload" } }) })
-    T.ok(card.rows[2].label:IsVisible() and not card.rows[2].body:IsVisible())
+    T.ok(not card.rows[2].label:IsVisible() and not card.rows[2].body:IsVisible())
+    T.eq(card.copies[1].commandLabel:GetText(), "Command")
+    T.eq(card.copies[1].copyLabel:GetText(), "Copy")
     T.eq(card.copies[1].ctCommand.GetText(), "/reload")
     T.ok(card.copies[1]:IsVisible())
 end)

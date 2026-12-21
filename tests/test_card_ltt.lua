@@ -120,11 +120,14 @@ for _, client in ipairs({"era", "forever"}) do
         for _, b in ipairs({card.headBtn, card.catBtn, card.fold, card.addNote}) do
             T.eq(controls[b].emphasis, "quiet")
         end
-        for _, b in ipairs({card.prevBtn, card.nextBtn, card.collapse, card.close}) do
+        for _, b in ipairs({card.prevBtn, card.nextBtn, card.collapse}) do
             T.eq(controls[b].emphasis, "quiet")
             T.eq(b:GetWidth() * b:GetScale(), 24)
             T.eq(b:GetHeight() * b:GetScale(), 22)
         end
+        T.eq(card.close:GetText(), "×")
+        T.eq(card.close:GetWidth(), 24)
+        T.ok(card.close:GetTop() <= card:GetTop())
         T.eq(card.prevBtn.ctCommand.GetText(), "<")
         T.eq(card.nextBtn.ctCommand.GetText(), ">")
         T.eq(card.collapse.ctCommand.GetText(), "-")

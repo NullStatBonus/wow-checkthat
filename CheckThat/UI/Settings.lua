@@ -7,7 +7,7 @@ ns.SettingsUI = UI
 
 local function description(value) return { description = value } end
 
-function UI.Appearance(lib)
+function UI.Appearance(lib, sound)
     return function(body, width, view)
         if not body.form then
             local args = ns.Options.Appearance(3).args
@@ -21,16 +21,17 @@ function UI.Appearance(lib)
                     set = function(value) return ns.Settings.Set(key, value) end,
                 }
             end
-            body.form = assert(lib.NewForm(body, {
-                description(L["Set size, opacity and position here. The card background is black."]),
+            body.form = assert(lib.NewForm(body, sound and {
+                description(L["Sound samples do not change result sounds. The game's sound effects volume applies."]),
+                row("card.sound"),
+                { create = function(parent) return assert(ns.Sound.NewPicker(parent)) end },
+            } or {
                 { heading = L["Size and opacity"] },
+                description(L["Resize the card or dim its black background and text independently."]),
                 row("card.scale"), row("card.background-opacity"), row("card.text-opacity"),
                 { heading = L["Position"] }, description(args.posHelp.name), row("card.locked"),
                 { actions = { { title = args.reset.name, run = function() ns.Settings.ResetPosition() end } } },
                 description(args.resetHelp.name),
-                { heading = L["Sound"] }, row("card.sound"),
-                description(L["Sound samples do not change result sounds. The game's sound effects volume applies."]),
-                { create = function(parent) return assert(ns.Sound.NewPicker(parent)) end },
             }, view.Refresh))
             body.form.frame:SetPoint("TOPLEFT")
         end
@@ -41,15 +42,11 @@ end
 function UI.About(lib)
     local args, report = ns.Options.About(6).args, ns.Options.Advanced(4).args.report
     local rows = { { heading = args.version.name }, description(args.what.name) }
-    for _, key in ipairs({ "h_cmds", "cmd_ct", "cmd_import", "cmd_start", "cmd_debug", "cmd_log",
-        "h_help", "helpAppearance", "helpRuns", "helpDiagnostics", "commandHelp" }) do
-        local item = args[key]
-        rows[#rows + 1] = item.type == "header" and { heading = item.name } or description(item.name)
-    end
-    local about, form
+    local about, form, area
     return function(body, width, view)
         if not about then
-            about = assert(lib.NewAbout(body, width, ns.LibThatThatPins, {
+            area = CreateFrame("Frame", nil, body)
+            about = assert(lib.NewAbout(area, width, ns.LibThatThatPins, {
                 libraries = L["Show versions and providers"], embedded = L["Embedded"], active = L["Active"],
                 missing = L["Missing"], older = L["Older"], newer = L["Newer"], matching = L["Matching"],
                 available = L["Available"], unavailable = L["Unavailable"],
@@ -59,8 +56,40 @@ function UI.About(lib)
             form = assert(lib.NewForm(body, rows))
         end
         assert(about.Refresh(width))
-        local y = about.height + 8
-        form.frame:SetPoint("TOPLEFT", 0, -y)
-        return y + form.Refresh(width)
+        form.frame:SetPoint("TOPLEFT")
+        local y = form.Refresh(width) + 8
+        area:SetSize(width, about.height)
+        area:SetPoint("TOPLEFT", 0, -y)
+        return y + about.height
+    end
+end
+
+function UI.CLI(lib)
+    local commands = {}
+    for _, item in ipairs(ns.Options.Commands()) do commands[#commands+1] = { item[2], item[3] } end
+    commands[#commands+1] = { "/ct status", L["Check settings."] }
+    commands[#commands+1] = { "/ct get <key>", L["Read a value."] }
+    commands[#commands+1] = { "/ct set <key> <value>", L["Change a setting."] }
+    local topics = {
+        { "/ct help appearance", L["Card settings and valid values."] },
+        { "/ct help runs", L["Importing plans, verdicts and exports."] },
+        { "/ct help diagnostics", L["Recording, copying and clearing diagnostic reports."] },
+    }
+    local function list(entries)
+        return { create = function(parent) return assert(lib.NewCommandList(parent, entries)) end }
+    end
+    return function(body, width, view)
+        if not body.form then
+            body.form = assert(lib.NewForm(body, {
+                { heading = L["Commands"] },
+                description(L["Enter commands in chat. Replace text in angle brackets with your own value."]),
+                list(commands),
+                { heading = L["Find the right command"] },
+                description(L["Use topic help for more options and examples."]),
+                list(topics),
+            }, view.Refresh))
+            body.form.frame:SetPoint("TOPLEFT")
+        end
+        return body.form.Refresh(width)
     end
 end

@@ -87,6 +87,9 @@ for _, client in ipairs({ "era", "forever" }) do
         previous.buttons[1]:Click()
         T.eq(view.items[1].id, "category:c2")
         T.eq(view.frame:IsKeyboardEnabled(), false)
+        T.eq(filter.frame:GetWidth(),120)
+        T.ok(filter.frame:GetTop() < ns.Tracker.window.close:GetBottom())
+        T.ok(ns.Tracker.window.more:GetTop() < view.frame:GetBottom() - 10)
         local menu = filter.menu
         filter = filter.buttons[1]
         filter:Click()
@@ -225,9 +228,9 @@ for _, client in ipairs({ "era", "forever" }) do
         T.ok(not picker.frame:IsShown() and CheckThatCard:IsShown())
     end)
 
-    test(client .. " Home, checklist and category picker ask before replacing an active run", function()
+    test(client .. " Plans, checklist and category picker ask before replacing an active run", function()
         local ns = setup(client)
-        local g = ns.Options.Home(1).args
+        local g = ns.Options.Plans(2).args
         local run = assert(ns.App.Start("KeepThat"))
         ns.Card.Show()
         g.pick.set(nil, "KeepThat")

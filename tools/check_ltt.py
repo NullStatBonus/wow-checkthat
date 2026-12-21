@@ -9,12 +9,12 @@ import ltt_inventory
 
 ROOT = Path(__file__).resolve().parents[1] / "CheckThat"
 PREFIX = "Libs/LibThatThat-1.0/"
-PIN = "757cc5959e206fa3923fb1a540867615f191afed"
+PIN = "b27671ad6d76c054833a7c480273b68111f86b7d"
 CHECKSUMS = {
     "Libs/LibStub/LibStub.lua": "26401bc42c26d1d1b6f7ad9410aa464edcbe4d32d74ebadeeecd8c0110236f7d",
-    PREFIX + "LibThatThat-1.0.lua": "b3bc4dea4e5a07567d585a13d65e5084d1bc09e3b3885b782c54723487c6b1b3",
+    PREFIX + "LibThatThat-1.0.lua": "537e16ed7e29a04aeab934dfba47fce78071599c109a9ea2c9da874663b022c6",
     PREFIX + "LICENSE": "97c6dbe62f6bdf1e6ef47d2a4a62d23536352e3b8361056fe184a61510d24e36",
-    PREFIX + "Versions.lua": "f1e30c55d69c6180cb941817b185bb8dc5670b688e8a5f25c464fa66f3d09dab",
+    PREFIX + "Versions.lua": "453d6fac2ca7e370ee5f50c4ef1d692b1df95bc8330c1f05d9816cd7b41917b2",
 }
 
 

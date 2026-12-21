@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.3
+
+- Changed: **Windows.** Keep past runs on Home and plan selection and start controls on Plans.
+- Changed: **Settings.** Use the compact category picker, highlighted command rows and spaced tracker footer.
+- Changed: **Close.** Use the shared slate button with a crimson hover.
+
 ## 1.7.2
 
 - Changed: **Checklist.** The progress bar and verdict buttons show outcome colors again. The tracker indents checks below each category. Results shows a colored verdict on each row. Save a note with the checkmark or Enter, or discard edits with × or Escape.

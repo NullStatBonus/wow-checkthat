@@ -37,10 +37,48 @@ local function headerAction(label, run, tip)
     return ns.Command(card, label, 24, 22, run, tip, { emphasis = "quiet" })
 end
 
+local function accent(frame, side)
+    local line = frame:CreateTexture(nil, "ARTWORK")
+    line:SetColorTexture(1, .79, .39, 1)
+    line:SetPoint("BOTTOMLEFT")
+    if side then line:SetPoint("TOPLEFT"); line:SetWidth(3)
+    else line:SetPoint("BOTTOMRIGHT"); line:SetHeight(2) end
+    return line
+end
+
 local function copyBox(parent)
-    return textAction(parent, L["Copy"], 190, "left", function(button)
+    local row = textAction(parent, L["Copy"], 268, "left", function(button)
         if button.value then ns.Export.Show(L["Copy"], button.value, nil, "quick") end
     end)
+    row.fill = row:CreateTexture(nil, "BACKGROUND")
+    row.fill:SetPoint("TOPLEFT"); row.fill:SetPoint("BOTTOMRIGHT", 74, 0)
+    row.fill:SetColorTexture(.1, .075, .045, 1)
+    row.edge = accent(row, true)
+    local label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    label:SetText(L["Command"]); label:SetTextColor(1, .79, .39)
+    label:SetPoint("LEFT", 9, 0)
+    local copy = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    copy:SetText(L["Copy"]); copy:SetTextColor(.65, .85, .95)
+    copy:SetPoint("RIGHT", -4, 0)
+    function row.Layout(value)
+        row.value = value
+        row.ctCommand.SetText(value)
+        local text = row.ctCommand.buttons[1].title
+        local function wrap()
+            text:ClearAllPoints()
+            text:SetPoint("LEFT", row, "LEFT", 17 + label:GetStringWidth(), 0)
+            text:SetWidth(math.max(60, 238 - label:GetStringWidth() - copy:GetStringWidth()))
+            text:SetWordWrap(true); text:SetNonSpaceWrap(true); text:SetMaxLines(0)
+            text:SetTextColor(1, .94, .81)
+        end
+        wrap()
+        local height = math.max(38, text:GetStringHeight() + 12)
+        row.ctCommand.Resize(268, height)
+        wrap()
+        return height
+    end
+    row.commandLabel, row.copyLabel = label, copy
+    return row
 end
 
 -- The secure button is protected: the game refuses to anchor it to the card's regions or child frames.
@@ -62,7 +100,8 @@ function Card.PlaceSecure()
             or top > upper or bottom < lower then return false end
         local scale = anchor:GetEffectiveScale() / UIParent:GetEffectiveScale()
         secure:ClearAllPoints()
-        secure:SetPoint("LEFT", UIParent, "BOTTOMLEFT", (right + 8) * scale, ((top + bottom) / 2) * scale)
+        secure:SetScale(scale)
+        secure:SetPoint("LEFT", UIParent, "BOTTOMLEFT", right + 8, (top + bottom) / 2)
         return true
     end
     local ok, positioned = pcall(place)
@@ -89,12 +128,17 @@ function Card.ApplyAppearance()
     card.paint.fill:SetAlpha(bg)
     card.paint.edge(bg, bg > 0)
     local ta = (c.textOpacity or 100) / 100
+    card.close:SetAlpha(ta)
     for _, f in ipairs(card.texts or {}) do f:SetAlpha(ta) end
-    for _, key in ipairs({"headBtn", "catBtn", "fold", "addNote", "prevBtn", "nextBtn", "collapse", "close",
+    for _, key in ipairs({"headBtn", "catBtn", "fold", "addNote", "prevBtn", "nextBtn", "collapse",
             "pass", "partial", "fail", "skip", "undo"}) do
         card[key].ctCommand.SetOpacity(bg, ta, ta, bg)
     end
-    for _, copy in ipairs(card.copies) do copy.ctCommand.SetOpacity(bg, ta, ta, bg) end
+    for _, copy in ipairs(card.copies) do
+        copy.ctCommand.SetOpacity(bg, ta, ta, bg)
+        copy.fill:SetAlpha(bg); copy.edge:SetAlpha(bg)
+        copy.commandLabel:SetAlpha(ta); copy.copyLabel:SetAlpha(ta)
+    end
     if ns.Tracker then ns.Tracker.ApplyAppearance() end
     if ns.Picker then ns.Picker.Appearance() end -- also before a run is drawn (#355)
     -- Nothing is drawn at zero: redraw so a hidden or shown tracker follows the setting at once.
@@ -102,7 +146,7 @@ function Card.ApplyAppearance()
 end
 
 local INNER = 356
-local GREY, BODY = { 0.67, 0.67, 0.67 }, { 0.87, 0.87, 0.87 }
+local GREY, BODY = { .67, .67, .67 }, { 1, .94, .81 }
 local AMBER, GREEN, RED = { 1, 0.67, 0 }, { 0.6, 1, 0.6 }, { 1, 0.4, 0.4 }
 local blindNow -- set below: does the step read the Lua error list while CheckThat cannot see errors?
 
@@ -234,7 +278,7 @@ function Card.StartPicked()
 end
 
 local function build()
-    local lib = assert(ns.LTTProvider(17, "NewPanel", "NewControl", "NewForm",
+    local lib = assert(ns.LTTProvider(17, "NewPanel", "NewControl", "NewForm", "NewCloseButton",
         "NewInlineActions", "NewProgress", "NewScrollArea", "NewStatus", "NewMove"))
     local root, paint = lib.NewPanel(UIParent, {0, 0, 0})
     card = assert(root)
@@ -252,8 +296,7 @@ local function build()
     -- Header: where we are, and the controls that always stay in the same place.
     card.head = fs("GameFontHighlightSmall", GREY, 120); card.head:SetPoint("TOPLEFT", 12, -9)
     card.headBtn = textAction(card, L["Menu"], 68, "left", Card.RunMenu, true)
-    card.close = headerAction("×", Card.Hide, L["Close"])
-    card.close:SetPoint("TOPRIGHT", -6, -3)
+    card.close = assert(lib.NewCloseButton(card, {onClose = Card.Hide, inset = 2}))
     card.collapse = headerAction("-", function() cfg().collapsed = not cfg().collapsed; Card.Refresh() end)
     card.collapse:SetPoint("RIGHT", card.close, "LEFT", -2, 0)
     card.nextBtn = headerAction(">", function() Card.Go(1) end, L["Next"])
@@ -283,7 +326,7 @@ local function build()
 
     local titleFont = Card.TitleFont()
     card.titleFont = titleFont
-    card.title = fs(titleFont, { 1, 1, 1 }, INNER)
+    card.title = fs(titleFont, BODY, INNER)
     -- Over the collapsed title: shows the full text on hover and passes a drag on to the card.
     card.titleHit = CreateFrame("Frame", nil, content)
     card.titleHit:EnableMouse(true); card.titleHit:RegisterForDrag("LeftButton")
@@ -320,7 +363,7 @@ local function build()
     card.redo:SetPoint("BOTTOMLEFT", 12, 12)
 
     card.copies = {}
-    for i = 1, 4 do card.copies[i] = copyBox(content); card.copies[i]:SetWidth(190) end
+    for i = 1, 4 do card.copies[i] = copyBox(content) end
     Card.EnsureSecure()
     card:HookScript("OnHide", function()
         if ns.Review then ns.Review.Cancel() end
@@ -411,7 +454,15 @@ function Card.EnsureSecure()
     if card.secure then return card.secure end
     if A.InCombat() then return nil end
     local s = CreateFrame("Button", "CheckThatSecureButton", UIParent, "SecureActionButtonTemplate,UIPanelButtonTemplate")
-    s:SetSize(56, 24); s:SetText(L["Run"])
+    s:SetSize(60, 26)
+    local face = s:CreateTexture(nil, "ARTWORK")
+    face:SetAllPoints()
+    face:SetColorTexture(.18, .23, .28, 1)
+    accent(s, false)
+    local label = s:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    label:SetPoint("CENTER")
+    label:SetText(L["Run"])
+    label:SetTextColor(1, .94, .81)
     s:SetFrameStrata("HIGH")
     s:SetAttribute("type", "macro")
     s:SetAttribute("useOnKeyDown", false)
@@ -1067,7 +1118,9 @@ function refreshCard()
     local copies = App.Copyables(step, ctx.plan)
     local acts = type(step.action.text) == "table" and step.action.text or nil
     local doRow, exRow = card.rows[2], card.rows[3]
-    place(doRow.label, 12, y + 2); setText(doRow.label, L["Do"], GREY)
+    if acts or viewing or not copies[1] or step.action.text ~= copies[1] then
+        place(doRow.label, 12, y + 2); setText(doRow.label, L["Do"], GREY)
+    end
     if acts then
         local ticks = (open or lastA or {}).ticks or {}
         for i, t in ipairs(acts) do
@@ -1088,11 +1141,9 @@ function refreshCard()
     if not viewing then
         for k, e in ipairs(card.copies) do
             if copies[k] then
-                e.value = copies[k]
-                e.ctCommand.SetText(copies[k])
-                place(e, 66, y); e:Show()
+                place(e, 12, y); e:Show()
                 firstCopy = firstCopy or e
-                y = y + 26
+                y = y + e.Layout(copies[k]) + 6
             end
         end
     end

@@ -32,9 +32,10 @@ local function shell(v)
     win:SetSize(WIDTH, 80)
     win:SetMovable(true); win:EnableMouse(true); win:SetClampedToScreen(true); win:RegisterForDrag("LeftButton")
     assert(ns.Review.Movable(win, v.position, v.owner.ApplyPosition))
-    v.close = assert(lib.NewCloseButton(win, {onClose = v.owner.Hide, inset = -3}))
+    v.close = assert(lib.NewCloseButton(win, {onClose = v.owner.Hide}))
     v.title = label(win, "GameFontHighlight", WIDTH - 54)
     v.title:SetText(v.titleText)
+    v.title:SetTextColor(1, .94, .81)
     place(v.title, win, 12, 9)
     v.status = assert(lib.NewStatus(win))
     -- Nonvisual layout group. Hide the entire binding, including any partially
@@ -217,7 +218,7 @@ local function bind(lib)
         select = jump, expand = expand, secondary = more, page = v.page,
     }))
     v.filter = v.filter or assert(lib.NewControl(v.body, {
-        kind = "dropdown", width = 146, emphasis = "secondary", align = "right",
+        kind = "dropdown", width = 120, emphasis = "quiet", align = "right",
         choices = {{id = "all", title = L["All checks"]}, {id = "open", title = L["Open"]},
             {id = "review", title = L["Needs review"]}},
         get = function() return v.filterId end,
@@ -305,6 +306,12 @@ function v.render(lib, bg, ink)
     v.items, v.byId, v.revision = {}, {}, run and run.revision
     v.rows.frame:SetAlpha(ink)
     v.menu.SetOpacity(bg, ink, ink)
+    if not v.divider then
+        v.divider = v.body:CreateTexture(nil, "ARTWORK")
+        v.divider:SetSize(WIDTH - 24, 1)
+        v.divider:SetColorTexture(.22, .26, .30, 1)
+    end
+    v.divider:Hide()
     v.filter.SetOpacity(bg, ink, ink)
     v.caption:SetShown(not not cats)
     v.filter.frame:SetShown(not not cats)
@@ -313,12 +320,12 @@ function v.render(lib, bg, ink)
     if cats then
         v.caption:SetText(Card.Caption(overall, sum))
         place(v.caption, v.body, 12, 35)
-        place(v.filter.frame, v.body, WIDTH - 158, 29)
+        place(v.filter.frame, v.body, WIDTH - 132, 32)
         assert(v.filter.Refresh())
-        top = math.max(64, 39 + v.caption:GetStringHeight())
+        top = math.max(40 + v.filter.frame:GetHeight(), 43 + v.caption:GetStringHeight())
         visible = collect(cats, run)
     end
-    local footer = v.total and v.total > visible and 58 or 10
+    local footer = v.total and v.total > visible and 80 or 10
     local limit = math.min(MAX_HEIGHT, UIParent:GetHeight() / v.frame:GetScale() - 24) - top - footer
     local ok, height = v.rows.Refresh(WIDTH - 24, math.max(ROW, math.floor(limit)), v.fromTop or v.lastOffset ~= v.offset)
     assert(ok)
@@ -333,9 +340,12 @@ function v.render(lib, bg, ink)
     end
     place(v.rows.frame, v.body, 12, top)
     if v.total > visible then
-        paging(v, v.total, visible, top + height)
-        place(v.up, v.body, WIDTH - 180, top + height + 22)
-        place(v.down, v.body, WIDTH - 94, top + height + 22)
+        local y = top + height + 22
+        paging(v, v.total, visible, y)
+        place(v.divider, v.body, 12, y - 10)
+        v.divider:SetShown(bg > 0)
+        place(v.up, v.body, WIDTH - 180, y + 22)
+        place(v.down, v.body, WIDTH - 94, y + 22)
     end
     setHeight(top + height + footer)
 end

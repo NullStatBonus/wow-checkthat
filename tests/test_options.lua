@@ -104,7 +104,7 @@ test("plans page lists and removes plans; runs stay", function()
     local g = ns.Options.Plans(2)
     T.ok(g.args.list.name():find("DontDoThat"))
     T.ok(g.args.list.name():find("DontDoThat: .+ %(%d+ steps, ID " .. ns.App.db.plans.DontDoThat.digest:gsub("%p", "%%%0") .. "%)"), "steps and ID, no digest jargon: " .. g.args.list.name())
-    ns.Options.state.remove = "DontDoThat"
+    g.args.pick.set(nil, "DontDoThat")
     g.args.remove.func()
     T.ok(ns.App.db.plans.DontDoThat == nil)
     T.ok(ns.App.Current(), "run still resolves its plan from the store")
@@ -118,17 +118,25 @@ test("removing a plan clears its Start screen, refreshes the card and logs it (#
     H.stub(ns.Card, "Refresh", function() refreshed = refreshed + 1 end)
     H.stub(ns.addon.db.profile, "debug", true)
     local g = ns.Options.Plans(2)
-    ns.Options.state.remove = "DontDoThat"
+    T.eq(g.args.pick.get(), "DontDoThat")
     g.args.remove.func()
     T.ok(ns.App.db.plans.DontDoThat == nil)
-    T.eq(ui.pendingStart, nil); T.eq(ui.lastImport, nil); T.eq(ns.Options.Home(1).args.pick.get(), nil)
+    T.eq(ui.pendingStart, nil); T.eq(ui.lastImport, nil); T.eq(ns.Options.Plans(2).args.pick.get(), nil)
     T.eq(refreshed, 1, "the card redraws at once")
     local logged
     for _, e in ipairs(ns.Log.Entries()) do if e.msg:find("plan removed DontDoThat", 1, true) then logged = true end end
     T.ok(logged, "the debug log says the plan was removed")
 end)
-test("home start button needs an imported plan", function()
-    local g = ns.Options.Home(1)
+test("Home leads with Past runs and leaves all plan controls on Plans", function()
+    local home, plans = ns.Options.Home(1).args, ns.Options.Plans(2).args
+    T.ok(home.h_runs.order < home.h_run.order)
+    for _, key in ipairs({"start", "pick", "import", "cat1", "remove"}) do
+        T.eq(home[key],nil)
+        T.ok(plans[key])
+    end
+end)
+test("Plans start button needs an imported plan", function()
+    local g = ns.Options.Plans(2)
     H.stub(ns.App.db, "plans", {})
     T.ok(g.args.start.disabled())
     g.args.pick.set(nil, "RemovedPlan")
@@ -246,7 +254,7 @@ test("the login self-check setting says what it runs, in plain words", function(
     toggle.set(nil, original)
     T.ok(g.args.loginCheckHelp.name:find("runs the self-checks that your imported plans name", 1, true), g.args.loginCheckHelp.name)
 end)
--- Categories on Home
+-- Categories on Plans
 local function stp(id) return { id = id, title = id, action = { kind = "manual", text = "t" }, expect = "e", verify = { "player" } } end
 local function importCats(n)
     local p = { kind = "plan", ct = 1, addon = "KeepThat", title = "Cats", sections = {} }
@@ -254,9 +262,9 @@ local function importCats(n)
     assert(ns.App.ImportPlan(assert(ns.Codec.Encode(p))))
     ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil; ns.App.db.ui.cleared = nil
 end
-test("Home and the card share a pending plan and reset category paging only after import succeeds", function()
+test("Plans and the card share a pending plan and reset category paging only after import succeeds", function()
     importCats(30)
-    local app, g = ns.App, ns.Options.Home(1).args
+    local app, g = ns.App, ns.Options.Plans(2).args
     local nextPlan = { kind = "plan", ct = 1, addon = "CheckThat", title = "Second", sections = {} }
     for i=1,30 do nextPlan.sections[i] = { id = "c"..i, title = "New "..i, steps = { stp("t"..i) } } end
     local paste, choose
@@ -316,7 +324,7 @@ test("Home identifies the viewed run and returns to active progress, Start asks 
     T.eq(live.steps.s1a.verdict, "skip")
     local accept, message
     H.stub(ns.Adapter, "Confirm", function(text, yes) message,accept = text,yes; return true end)
-    g.start.func()
+    ns.Options.Plans(2).args.start.func()
     T.ok(message:find("active run", 1, true))
     T.eq(app.Current(), live)
     importCats(2)
@@ -333,9 +341,9 @@ test("Home identifies the viewed run and returns to active progress, Start asks 
     accept()
     T.eq(app.Current(), fresh, "an answer cannot start a second run")
 end)
-test("home lists one checkbox per category in plan order, all checked, hidden for one category", function()
+test("Plans lists one checkbox per category in plan order, all checked, hidden for one category", function()
     importCats(3)
-    local g = ns.Options.Home(1)
+    local g = ns.Options.Plans(2)
     T.eq(g.args.cat1.name(), "Cat 1: 2 steps"); T.eq(g.args.cat3.name(), "Cat 3: 2 steps")
     T.eq(g.args.cat1.hidden(), false); T.eq(g.args.cat4.hidden(), true, "no fourth category")
     T.eq(g.args.cat2.get(), true)
@@ -345,9 +353,9 @@ test("home lists one checkbox per category in plan order, all checked, hidden fo
     importCats(1)
     T.eq(g.args.cat1.hidden(), true, "one category needs no choice")
 end)
-test("home pages more than 24 categories and picks each of them", function()
+test("Plans pages more than 24 categories and picks each of them", function()
     ns.Options.state.catPage = nil
-    local g = ns.Options.Home(1)
+    local g = ns.Options.Plans(2)
     importCats(24)
     T.ok(g.args.pickNext.hidden(), "one full page has no next button")
     importCats(30)
@@ -364,9 +372,9 @@ test("home pages more than 24 categories and picks each of them", function()
     importCats(3)
     T.eq(g.args.pickPage.hidden(), true)
 end)
-test("home starts a run with the checked categories and refuses none", function()
+test("Plans starts a run with the checked categories and refuses none", function()
     importCats(3)
-    local g = ns.Options.Home(1)
+    local g = ns.Options.Plans(2)
     g.args.cat1.set(nil, false); g.args.cat3.set(nil, false)
     T.eq(g.args.start.disabled(), false)
     g.args.start.func()

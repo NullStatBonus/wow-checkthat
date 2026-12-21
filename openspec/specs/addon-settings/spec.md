@@ -210,7 +210,7 @@ The addon SHALL use a single settings window with Home, Plans, Appearance, Advan
 
 ### Requirement: Start and inspect the intended run
 
-CheckThat SHALL use one pending plan for Home, the checklist and the category picker. A visual start action SHALL ask before replacing an unfinished run and recheck the selection on acceptance. The explicit slash start command keeps its contract.
+CheckThat SHALL use one pending plan for Plans, the checklist and the category picker. A visual start action SHALL ask before replacing an unfinished run and recheck the selection on acceptance. The explicit slash start command keeps its contract.
 
 #### Scenario: Change the plan while a run is active
 - **WHEN** a successful import replaces the selected plan
@@ -224,3 +224,11 @@ CheckThat SHALL use one pending plan for Home, the checklist and the category pi
 #### Scenario: Inspect settings
 - **WHEN** the player opens Home or About
 - **THEN** actions and menu triggers fit their content and only real destinations are interactive
+
+### Requirement: Consistent settings and window actions
+CheckThat SHALL use the shared Close button for addon windows, explain Settings sections, and present Enable debug recording, Show debug report and Clear recording in order. Home SHALL show past runs. Plans SHALL hold plan selection and start actions. Command rows SHALL distinguish commands and their Run action.
+
+#### Scenario: Review the controls
+- **WHEN** a player opens Advanced and inspects Debug
+- **THEN** the recording toggle precedes report and clear actions
+- **AND** closing Settings leaves the selected profile intact
