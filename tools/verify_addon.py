@@ -10,7 +10,7 @@ import tempfile
 import corpus_scan
 import ct
 
-REPORT_FORMAT = 18
+REPORT_FORMAT = 20
 # Reviewed 71542 census refresh retained the exact 71427 GameRule enum and fixtures.
 # Only offline model-only pilot verification can accept this provenance.
 ARCHIVED_PILOT_BUILDS = {"forever": dict(census="1.60.1.71542", values="1.60.1.71427", gaps="1.60.1.71427")}
@@ -18,6 +18,26 @@ ARCHIVED_PILOT_BUILDS = {"forever": dict(census="1.60.1.71542", values="1.60.1.7
 
 def writer_version(value):
     return value if isinstance(value, str) and re.fullmatch(r"[0-9]{1,5}(?:[.][0-9]{1,5}){2}", value) else "unknown"
+
+
+def attempt_writer(attempt):
+    """The version that both opened and finished an attempt: unknown without provenance, mixed across versions."""
+    rev = attempt.get("formatRev")
+    if not ct.is_num(rev) or rev < 10:  # an older CheckThat finished it and wrote no finishedWriter
+        return "unknown"
+    start = writer_version(attempt.get("writerVersion"))
+    return joint_writer([start, writer_version(attempt.get("finishedWriter", attempt.get("writerVersion")))])
+
+
+def joint_writer(writers):
+    if "unknown" in writers:
+        return "unknown"
+    return writers[0] if len(set(writers)) == 1 else "mixed"
+
+
+def covered(attempt):
+    rev = attempt.get("formatRev")
+    return ct.is_num(rev) and rev >= 10 and "errorCoverage" not in attempt
 
 
 def approximate_calls(calls):
@@ -113,7 +133,7 @@ def diagnostic_steps(checks, linked):
 
 def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=True, unreadable=0, conflicts=0,
            strict=(), blocks=None, seed_ok=True, pins=None, diagnostic=None, controls=None,
-           faults=None, fault_results=None, clients=None):
+           faults=None, fault_results=None, clients=None, require_writer=None, require_coverage=False):
     if clients is not None and (not clients or set(clients) - ct.CLIENT_ALIAS.keys()):
         raise ValueError("expected at least one supported client")
     cases = ct.scenario_report(got, required)
@@ -143,8 +163,6 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
             for api, counts in block["measuredCalls"].items():
                 measured.setdefault(api, Counter()).update(counts)
         checks = confidence[cl]
-        if checks.get("expectedAbsent") or checks.get("unverifiedAbsences"):
-            report["format"] = 19
         seed = seeds[cl]
         provenance = builds[cl]
         build = provenance["census"]
@@ -184,12 +202,24 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
         evidence = ct.drift_evidence({flavor: predicted}, runs, plan, version, {cl: build}, pending_by_run=pending_by_run)
         states = {sid: [] for sid in steps}
         matched = Counter()
+        attempts = {}  # run -> step -> the attempt that drift_evidence matched
         for row in evidence["rows"]:
             states.setdefault(row["step"], []).append(row["status"])
             if row["status"] == "matched" and row["step"] in steps:
                 matched[row["run"]] += 1
+                tried = runs[row["run"]]["steps"][row["step"]].get("attempts") or []
+                attempts.setdefault(row["run"], {})[row["step"]] = next((a for a in reversed(tried) if a.get("verdict")), {})
         writers = sorted({writer_version(runs[rid].get("writerVersion"))
                           for rid, count in matched.items() if count == len(steps)})
+        attempt_writers = sorted({joint_writer([attempt_writer(a) for a in attempts[rid].values()])
+                                  for rid, count in matched.items() if count == len(steps)})
+        failures = []
+        if require_writer and require_writer not in attempt_writers:
+            failures.append(f"no finished run has every matched attempt written by CheckThat {require_writer}")
+        if require_coverage:
+            weak = sorted({sid for found in attempts.values() for sid, a in found.items() if not covered(a)})
+            if weak:
+                failures.append("matched attempts without confirmed Lua error coverage: " + ", ".join(weak))
         step_conflicts = {sid for sid in steps if any(ct.evidence_conflict(s) for s in states[sid])}
         unresolved = [sid for sid in steps if "matched" not in states[sid] or sid in step_conflicts]
         categories = list(dict.fromkeys(steps[sid] for sid in unresolved))
@@ -233,7 +263,7 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
         attributed = current_calls(got["measuredCalls"][cl]) and (block is None or current_calls(block["measuredCalls"]))
         live = (current and attributed and not unreadable and not conflicts and probe["status"] == "matched"
                 and "sessionBuild" not in probe and probe.get("build") == build
-                and evidence["complete"] and not unresolved)
+                and evidence["complete"] and not unresolved and not failures)
         observations = step_observations(runs, plan, report["planDigest"], version, flavor, steps, unresolved)
         workflow = dict(executed=sum(c["status"] in ("failed", "unverified", "verified") for c in scenarios),
                         checked=verified, conditional=conditional, blocked=blocked,
@@ -247,9 +277,11 @@ def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=
         report["clients"][cl] = dict(workflow=workflow, observations=observations, scenarios=scenarios, required=len(scenarios), exercised=verified,
                                      confidence=checks, strictFailures=strict_count, measuredCalls=measured, seeds=seed, builds=provenance,
                                      alignedBuilds=current, attributedCalls=attributed, probe=probe, evidence=states, unresolved=unresolved,
-                                     completeRunWriters=writers, categories=categories, pendingSteps=resume, pendingEnd=pending_end, pendingCalibration=calibration,
+                                     completeRunWriters=writers, completeAttemptWriters=attempt_writers, categories=categories, pendingSteps=resume, pendingEnd=pending_end, pendingCalibration=calibration,
                                      openConflicts=sorted(retry), unlinked=missing, unknownSteps=extra, offlineBlock=block,
                                      offlinePassed=offline, verified=offline and live)
+        if failures:
+            report["clients"][cl]["requirementFailures"] = failures
         if observed != build:
             report["clients"][cl]["probeConflicts"] = {
                 sid: sorted(statuses) for sid, statuses in probe_conflicts.items()}
@@ -1370,6 +1402,12 @@ def run(a, pins=None):
         raise ValueError("; ".join(issues))
     if a.offline_only and a.probe:
         raise ValueError("--offline-only cannot compare --probe")
+    require_writer = getattr(a, "require_attempt_writer", None)
+    require_coverage = getattr(a, "require_error_coverage", False)
+    if require_writer is not None and writer_version(require_writer) == "unknown":
+        raise ValueError("--require-attempt-writer needs a version such as 1.2.3")
+    if a.offline_only and (require_writer or require_coverage):
+        raise ValueError("--offline-only has no live attempts to check")
     faults = corpus_scan.author_faults(a.faults, a.addon, required) if getattr(a, "faults", None) is not None else None
     readings = {} if a.offline_only else probes(a.probe)
     skipped = []
@@ -1393,7 +1431,8 @@ def run(a, pins=None):
     report = assess(compiled, a.expect_version, required, got, seeds["clients"], builds,
                     readings, runs, faults=faults, fault_results=fault_results, controls=controls,
                     diagnostic=diagnostic, replay=flow == 0, unreadable=len(skipped), blocks=blocks,
-                    conflicts=0 if a.offline_only else ct.revision_conflicts(a.dest), strict=failures, seed_ok=seeds["ok"], pins=pins)
+                    conflicts=0 if a.offline_only else ct.revision_conflicts(a.dest), strict=failures, seed_ok=seeds["ok"], pins=pins,
+                    require_writer=require_writer, require_coverage=require_coverage)
     for client, row in report["clients"].items():
         row["measurementInventory"] = inventories[client]
         for warning in restriction_warnings(row):
@@ -1438,6 +1477,9 @@ def first_cause(report):
     for cl, c in report["clients"].items():
         if not c["offlinePassed"]:
             return "%s did not meet the offline criteria, confidence %s (see the report)." % (cl, c["confidence"]["level"])
+    for cl, c in report["clients"].items():
+        if c.get("requirementFailures"):
+            return "%s: %s." % (cl, c["requirementFailures"][0])
     return "live evidence is missing or does not match (see the report)."
 
 

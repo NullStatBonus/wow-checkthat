@@ -114,4 +114,17 @@ test("only auto steps are called, and a step that reads a captured value is skip
     T.eq(calls, 1, "the player step and the step that reads {sum} are not called")
 end)
 
+
+test("login sends no test error: only /ct checkerrors does", function()
+    local sent = 0
+    local raise = ns.Adapter.RaiseTestError
+    H.stub(ns.Adapter, "RaiseTestError", function(msg) sent = sent + 1; return raise(msg) end)
+    boot("[KeepThat] entry.add=5", true)
+    ns.Adapter.After = function() end -- the card's own timer would reschedule itself without end
+    assert(ns.App.Start("KeepThat"))
+    addon:OnEnable()
+    T.eq(sent, 0)
+    ns.Slash.Run("checkerrors", {})
+    T.eq(sent, 1)
+end)
 finish()

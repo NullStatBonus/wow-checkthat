@@ -17,6 +17,7 @@ Quick fixes for the most common CheckThat errors and warnings.
 | `ct offline` fails on `--addons` or `tocs.<client>` | [`ct offline` TOC and `--addons` errors](#ct-offline-cannot-find-your-toc-or-tocsclient) |
 | `Globals read as nil in this run` lists your saved variable | [Nil-read report lists a saved variable](#globals-read-as-nil-in-this-run-lists-your-saved-variable) |
 | Step stays `unverified` in WoW or in the report | [Steps stuck `unverified`](#steps-stuck-unverified) |
+| CheckThat does not receive the test error, or coverage is not `confirmed` | [Error coverage](#checkthat-did-not-receive-the-test-error) |
 | No **Run** button on a step card in WoW | [Missing Run button in WoW](#missing-run-button-on-a-step-card-in-wow) |
 | A game value is `nil` in a test; `answered nothing` lines | [A value from the game is nil](#a-value-from-the-game-is-nil-in-a-test) |
 | `warning: ... Lua 5.1 reads \M as the letter M` | [Escape warning](#an-addon-file-has-an-escape-warning) |
@@ -154,6 +155,14 @@ If the game names CheckThat, save the report from `/ct log` before reloading. In
 2. Turn your addon's debug log on in the plan's setup step before running checked steps.
 3. Run `ct show <run> <step> --dest evidence` to inspect the exact check rule and new log lines captured for that attempt.
 4. For fact checks, confirm your addon calls `CheckThat.Report` while a run is open and that `logs.facts` points to `CheckThatDB` (`global.facts`).
+
+## CheckThat did not receive the test error
+
+**Symptom:** `/ct checkerrors` says that CheckThat did not receive the test error, or `/ct log` shows `coverage: unconfirmed` or `coverage: blocked`.
+
+**Cause:** Another addon's error handler can keep errors to itself. `unconfirmed` alone only means that no error has reached CheckThat yet in this session.
+
+**Fix:** Type `/ct checkerrors`. If CheckThat does not receive the test error, disable other error handling addons, type `/reload` and check again. Do not rely on "no Lua error" checks until it succeeds.
 
 ## Missing Run button on a step card in WoW
 

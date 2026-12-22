@@ -3,7 +3,7 @@
   "note": "Recorded upper bounds for CheckThat saved-variables size and background work (#438). Raising a budget is a reviewed change.",
   "budgets": {
     "saved_bytes_run1": 26000,
-    "saved_bytes_run2": 36000,
+    "saved_bytes_run2": 38000,
     "frames_idle": 36,
     "frames_after_run": 112,
     "events_idle": 10,

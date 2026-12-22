@@ -995,11 +995,11 @@ class Verification(unittest.TestCase):
                         self.runs, **kw)
 
     def test_absence_evidence_keeps_raw_reads_and_does_not_hide_other_gaps(self):
-        self.assertEqual(self.report()["format"], 18)
+        self.assertEqual(self.report()["format"], 20)
         self.got["nilReads"] = {"era": (11509, ["OptionalBags", "Typo"])}
         self.got["expectedAbsent"] = {"era": ["OptionalBags"]}
         report = self.report()
-        self.assertEqual(report["format"], 19)
+        self.assertEqual(report["format"], 20)
         era = report["clients"]["era"]
         self.assertEqual(era["confidence"]["nilReads"], ["OptionalBags", "Typo"])
         self.assertEqual(era["confidence"]["expectedAbsent"], ["OptionalBags"])
@@ -1371,7 +1371,7 @@ end)
         self.got["mockAnswers"] = {"era": {"UnitName": {"matched": 1, "unmatched": 1}},
                                   "forever": {"UnitName": {"matched": 1}}}
         result = self.report()
-        self.assertEqual(result["format"], 18)
+        self.assertEqual(result["format"], 20)
         self.assertFalse(result["offlinePassed"])
         self.assertFalse(result["clients"]["era"]["verified"])
         self.assertTrue(result["clients"]["forever"]["verified"])
@@ -1585,6 +1585,35 @@ end)
                             self.assertNotIn("private", guide)
                             self.assertNotIn("/ct focus", guide)
                             self.assertNotIn("/ct end", guide)
+
+    def test_attempt_writers_and_opt_in_requirements(self):
+        run = self.runs["era-private"]
+        run["writerVersion"] = "1.5.0"
+        attempts = [rec["attempts"][-1] for rec in run["steps"].values()]
+        def era(**kw):
+            return self.report(**kw)["clients"]["era"]
+        # The run's writer never stands in for an attempt's.
+        self.assertEqual(era()["completeAttemptWriters"], ["unknown"])
+        for attempt in attempts:
+            attempt.update(writerVersion="1.5.0", formatRev=10)
+        self.assertEqual(era()["completeAttemptWriters"], ["1.5.0"])
+        for change, want in ((dict(finishedWriter="1.6.0"), "mixed"), (dict(finishedWriter="unknown"), "unknown"),
+                             (dict(writerVersion="1.4.0"), "mixed"), (dict(formatRev=9), "unknown"), (dict(formatRev=None), "unknown")):
+            with self.subTest(change=change), patch.dict(attempts[0], change):
+                self.assertEqual(era()["completeAttemptWriters"], [want])
+                self.assertTrue(era()["verified"])
+                self.assertFalse(era(require_writer="1.5.0")["verified"])
+        self.assertTrue(era(require_writer="1.5.0", require_coverage=True)["verified"])
+        self.assertNotIn("requirementFailures", era())
+        report = self.report(require_writer="1.6.0")
+        self.assertFalse(report["verified"])
+        self.assertIn("1.6.0", v.first_cause(report))
+        for change in (dict(errorCoverage="unconfirmed"), dict(errorCoverage="blocked"), dict(formatRev=9)):
+            with self.subTest(change=change), patch.dict(attempts[0], change):
+                self.assertTrue(era()["verified"])
+                row = era(require_coverage=True)
+                self.assertFalse(row["verified"])
+                self.assertIn("error coverage", row["requirementFailures"][0])
 
     def test_complete_run_writers_exclude_incomplete_stale_and_split_attempts(self):
         run = self.runs["era-private"]

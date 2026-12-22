@@ -18,6 +18,7 @@ test("every export of a played run is written for the schema check", function()
         UnitName = function() return "Tester" end, GetRealmName = function() return "Realm" end }
     App.Init({}, env)
     T.ok(App.ImportPlan(assert(ns.Codec.Encode(plan()))))
+    ns.version = "9.0.0"
     App.Start("KeepThat")
     local out = {}
     local function snap() out[#out + 1] = ns.Run.Export((App.Current())) end
@@ -25,8 +26,12 @@ test("every export of a played run is written for the schema check", function()
     App.Begin(); App.Verdict("skip"); snap()
     App.Begin(); App.MacroRun("kt.1"); snap()                 -- a stale press on the step the card shows
     env.GetBuildInfo = function() return "1.15.7", "63001", "x", 11507 end
+    ns.version = "9.0.1" -- an update while the attempt is open
+    ns.Errors.Coverage = function() return "blocked" end
     App.Verdict("fail", "broken"); snap()
     T.eq(out[#out].steps["kt.2"].attempts[1].finishedBuild, "1.15.7.63001")
+    T.eq(out[#out].steps["kt.2"].attempts[1].finishedWriter, "9.0.1")
+    T.eq(out[#out].steps["kt.2"].attempts[1].errorCoverage, "blocked")
     App.Undo(); snap()
     App.Begin(); App.Verdict("pass"); snap()
     App.Rerun("failed"); snap()

@@ -8133,7 +8133,7 @@ class ReleaseWorkflow(unittest.TestCase):
             return dict(level="HIGH", passed=len(names), failed=0, scenarios=sorted(names), interactions=2,
                         unmodeledStubs=[], typedDefaults=[], guessedKeys=[], nilReads=[], freshSavedReads=[], handledErrors=0)
         seeds = dict(source="skipped", expected=len(cases), executed=len(cases), detected=len(cases), missed=[], cases=cases, confidence=clean(cases))
-        data = dict(format=18, addon="RowCheck", version="0.1.0", offlinePassed=True, verified=False, replayPassed=True,
+        data = dict(format=20, addon="RowCheck", version="0.1.0", offlinePassed=True, verified=False, replayPassed=True,
                     seededControlsPassed=True, strictFailures=0, unreadableRevisions=0, conflictingRevisions=0, clients={})
         for client in ct.CLIENT_ALIAS:
             scenario = dict(client=client, scenario="row.restore", status="verified", missingChecks=[], missingEvents=[],
@@ -10830,7 +10830,7 @@ class Results(unittest.TestCase):
         with open(os.path.join(ROOT, "docs", "results-format.md"), encoding="utf-8") as fh:
             page = fh.read()
         self.assertIn("Current: **ct %s, formatRev %s.**" % (major, rev), page)
-        self.assertTrue(re.search(r"^\| %s \| \d+\.\d+\.\d+ \|" % rev, page, re.M), "the revision table has a row for the current formatRev")
+        self.assertTrue(re.search(r"^\| %s \| (\d+\.\d+\.\d+) \|" % rev, page, re.M), "the revision table has a row for the current formatRev")
         self.assertEqual(int(major), ct.SUPPORTED_MAJOR, "ct.py reads the major the addon writes")
         with open(os.path.join(ROOT, "CheckThat", "CheckThat_Vanilla.toc"), encoding="utf-8") as fh:
             version = re.search(r"^## Version:\s*(\S+)", fh.read(), re.M).group(1)

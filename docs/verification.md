@@ -135,7 +135,7 @@ Keep a file named `NAME.review.json` next to `NAME.yaml`. It stays outside the g
 
 When an addon checks for a missing provider, [test its fallback](addon-tests.md#test-an-expected-absence) in a required scenario. The same plan's offline block can reuse that evidence for the matching client, build and TOC. Each negative control runs the probe again. Standalone offline runs get no such credit. Use `uncachedItems` to test a cold item cache without supplying mock answers.
 
-With absence evidence, `check-plan` report format 2 includes raw `nilReads` and the accepted or unverified names for each affected client. `verify-addon` format 19 includes the evidence in the confidence and scenario results. The handoff still requires the plan's own assertions and controls.
+With absence evidence, `check-plan` report format 2 includes raw `nilReads` and the accepted or unverified names for each affected client. `verify-addon` format 19 and later include the evidence in the confidence and scenario results. The handoff still requires the plan's own assertions and controls.
 
 Give CI the same command. Supply all plans for one addon in import order to check the whole journey. Use `--expect-version VERSION` for a fixed target, `--ui-source` for verified local UI code or `--hooks FILE` for one plan's trusted replay hooks. The check creates missing imports in `build/`. Recompile stale ones explicitly with `ct compile plans/NAME.yaml -o build/NAME.ct`. Rerun after edits to plans, reviews, tests, hooks, addon or toolkit. An import digest covers the compiled plan only.
 
