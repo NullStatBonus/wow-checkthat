@@ -304,6 +304,7 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
                     end
                     font=font or (frames.fonts or {})[rawget(f,"template")]
                     n.wrap=recorded.wordWrap
+                    if kind=="EditBox" then n.wrap=slot(s,"MultiLine",false) end
                     if n.wrap==nil then n.wrap=slot(s,"WordWrap",kind=="FontString" and slot(s,"MaxLines")~=1) end
                     n.text=tostring(text)
                     n.font=font and font[1] or "Fonts\\FRIZQT__.TTF"

@@ -56,7 +56,7 @@ A row can be selected in Lua and still be hidden below the scroll area. [Preview
 
 - **Guided step card.** Walks through one step at a time with copyable commands, a combat-safe **Run** button (or optional auto-updating `CT` macro), undo/back/next, and reload-safe progress.
 - **Automatic evidence checks.** Background checks can finish while you play. CheckThat verifies debug log lines (including timed sequences and captured values), typed addon facts (`CheckThat.Report`), entry points (`CheckThat.Entry`), live game state, Lua errors, and blocked actions.
-- **Categories and results.** Use `/ct tracker` to expand a category with **+**, jump to its first open step with the title or choose **More** for reruns. Select the totals on the card to [review results](docs/features.md#categories-and-the-tracker).
+- **Categories and results.** Use `/ct tracker` to expand a category with **+**, jump to its first open step with the title or choose **More** for reruns. Choose **Menu → Results** on the card to [review results](docs/features.md#categories-and-the-tracker).
 
 ## Essential commands
 
