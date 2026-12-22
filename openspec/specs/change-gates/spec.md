@@ -140,18 +140,26 @@ The gate SHALL warn, without blocking, when `CheckThat/Core/Slash.lua` changed a
 - **THEN** no stamp exists afterwards
 
 ### Requirement: Push and tag need a current stamp
-Except for the protected feature push in the optional Git hook, the gate SHALL block `git push` and `git tag` unless `build/verify.json` records the tree of `HEAD` and the change rules pass for `HEAD`. Files that are staged but not committed are not sent, so they MUST NOT count for a push or tag that runs without a commit.
+The gate SHALL block `git push` and `git tag` when the change rules fail for `HEAD`. It SHALL also block them unless `build/verify.json` records the tree of `HEAD`, except for a push that the line plainly sends only to working branches on `origin` (`feature/`, `feat/`, `fix/`, `docs/`, `perf/`, `refactor/`, `test/`, `chore/`, `build/`, `ci/`). A push to `main`, a push that can send a tag and a push the hook cannot read SHALL need the stamp. Files that are staged but not committed are not sent, so they MUST NOT count for a push or tag that runs without a commit.
 
 #### Scenario: Edit after verification
 - **WHEN** a file changed and was committed after the last `make verify`
-- **THEN** `git push` is blocked and the message says to run `make verify`
+- **THEN** `git push origin main` and `git tag v1` are blocked and the message says to run `make verify`
 
 #### Scenario: Staged files at push
 - **WHEN** the stamp is for `HEAD`, a file that a rule would deny is staged but not committed, and the agent runs `git push`
 - **THEN** the push is not blocked
 
+#### Scenario: Working branch
+- **WHEN** no stamp exists, the change rules pass and the agent runs `git push -u origin fix/example`
+- **THEN** the push is not blocked
+
+#### Scenario: Push that may reach more than a working branch
+- **WHEN** no stamp exists and the line is `git push origin :`, `git push --follow-tags`, `git switch main && git push` or `git config remote.origin.push HEAD:main && git push`
+- **THEN** the push is blocked
+
 ### Requirement: Agent sessions run the gate
-In a Claude Code session in this repository, a Bash command that runs `git commit` SHALL be blocked when the change rules give a `deny`. A command that runs `git push` or `git tag` SHALL be blocked when those rules give a `deny` or the stamp is not current. The block message MUST list each failed rule. When the hook cannot follow what a command line does, it SHALL judge the working copy as `git add -A` would stage it, on a temporary index, in the repository the step most likely runs in (the session repository when unsure). It MUST NOT pass such a line unjudged, fail on it, or change the real index. A command line that only reads (`git log --grep push`, `git stash push`, `git fetch origin tag v1.3.0`) SHALL pass without a judgment.
+In a Claude Code session in this repository, a Bash command that runs `git commit` SHALL be blocked when the change rules give a `deny`. A command that runs `git push` or `git tag` SHALL be blocked when those rules give a `deny`, or when it needs the stamp and the stamp is not current. The block message MUST list each failed rule. When the hook cannot follow what a command line does, it SHALL judge the working copy as `git add -A` would stage it, on a temporary index, in the repository the step most likely runs in (the session repository when unsure). It MUST NOT pass such a line unjudged, fail on it, or change the real index. A command line that only reads (`git log --grep push`, `git stash push`, `git fetch origin tag v1.3.0`) SHALL pass without a judgment.
 
 #### Scenario: Blocked commit
 - **WHEN** the agent runs `git commit -m "x"` and a rule denies
@@ -242,24 +250,23 @@ The gate SHALL warn, without blocking, for each line of an archived `design.md` 
 - **THEN** no `design.md` is read for G10
 
 ### Requirement: Optional git hooks run the gate
-The repository SHALL provide `pre-commit` and `pre-push` hooks in `.githooks/` and a `make hooks` target that sets `core.hooksPath` to them. The `pre-commit` hook SHALL run the change rules on what the commit records. The `pre-push` hook SHALL, for each ref the push sends, run the change rules on its commit and require a verification stamp for its tree unless the single protected feature push exception applies.
+The repository SHALL provide `pre-commit` and `pre-push` hooks in `.githooks/` and a `make hooks` target that sets `core.hooksPath` to them. The `pre-commit` hook SHALL run the change rules on what the commit records. The `pre-push` hook SHALL, for each ref the push sends, run the change rules on its commit and require a verification stamp for its tree unless the remote ref is a working branch.
 
 #### Scenario: Terminal commit with an active change
 - **WHEN** `make hooks` ran and a commit made in a terminal holds an active OpenSpec change
 - **THEN** git refuses the commit with the G1 message
 
 #### Scenario: Push without a stamp
-- **WHEN** `make hooks` ran and `git push` sends a commit outside the exception whose tree has no verification stamp
+- **WHEN** `make hooks` ran and `git push` sends a commit to `main`, a tag or another branch that is not a working branch, and its tree has no verification stamp
 - **THEN** git refuses the push and names the ref and the stamp problem
 
 #### Scenario: Deleted ref
 - **WHEN** the push only deletes a remote ref
 - **THEN** the `pre-push` hook passes
 
-#### Scenario: One protected feature branch
-- **WHEN** Git sends only the current non-release feature branch to the same branch on the canonical origin, based on current main, with a verified mandatory PR and a strict GitHub Actions test requirement
-- **THEN** the Git hook MAY defer the full suite to the PR while still enforcing the local change rules
-- **AND** tags, releases, direct pushes to main, mixed updates, ambiguous destinations and unconfirmed protection SHALL retain the stamp requirement
+#### Scenario: Working branch and tag together
+- **WHEN** one push sends `fix/example` and a tag, and no stamp exists
+- **THEN** git refuses the push and names only the tag
 
 ### Requirement: One integration document revision per pull request
 The gate SHALL allow the integration document revision to remain at the PR base or increase by one. Each document SHALL supply exactly one positive integer revision.
@@ -271,3 +278,10 @@ The gate SHALL allow the integration document revision to remain at the PR base 
 #### Scenario: Repeated increment
 - **WHEN** the base is doc 8 and the staged document uses doc 10
 - **THEN** the gate blocks the change and identifies the permitted revisions
+
+### Requirement: A release comes from main
+The release workflow SHALL stop before its tests when the pushed tag is not on `main`.
+
+#### Scenario: Tag on a branch
+- **WHEN** a tag is pushed for a commit that `main` does not contain
+- **THEN** the workflow fails and publishes nothing

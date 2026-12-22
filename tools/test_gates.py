@@ -764,7 +764,7 @@ class HookParser(HookBase, unittest.TestCase):
             command = message % body
             want = [("commit", {"all": False, "paths": [], "include": False}, os.path.abspath("/s"))]
             self.assertEqual(gates.git_steps(command, "/s"), want, body)
-            self.assertEqual(gates.git_steps(command + " && git push", "/s"), want + [("push", None, os.path.abspath("/s"))], body)
+            self.assertEqual(gates.git_steps(command + " && git push", "/s"), want + [("push", [""], os.path.abspath("/s"))], body)
         # a quoted substitution that is no heredoc keeps its own quotes
         self.assertEqual(gates.git_actions('echo "$(echo "a; git push")"; git tag v1'), {"tag"})
         self.assertEqual(gates.git_actions('echo "$(git log -1 --format="%s (%h)")" && git push'), {"push"})
@@ -1198,6 +1198,44 @@ class HookStamp(HookBase, unittest.TestCase):
             gates.stamp(r.dir, 0, 0)
         self.assertEqual(self.run_hook("git push", r.dir)[0], 0)
         self.assertEqual(self.run_hook("git commit -m x", r.dir)[0], 0)
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_only_a_push_that_plainly_goes_to_a_working_branch_needs_no_stamp(self):
+        r = Repo(self)
+        r.write(".gitignore", "build/\n")
+        r.commit()
+        r.git("checkout", "-qb", "perf/x")
+        free = ("git push", "git push origin", "git push -u origin perf/x", "git push -u origin HEAD", "git push --force-with-lease origin perf/x",
+                "git push origin HEAD:refs/heads/fix/y", "git push origin --delete fix/y", "git push origin :fix/y",
+                "git commit --allow-empty -m x && git push", "git -C . push", "git push -u origin refactor/y:refactor/y", "git push origin fix/a+b", "git push origin perf/x:refs/heads/fix/y")
+        kept = ("git push origin main", "git push origin HEAD:main", "git push origin perf/x main", "git push origin perf/x:release/2",
+                "git push origin v1", "git push origin refs/tags/v1", "git push origin :", "git push origin +:", "git push origin fix/tagged", "git push origin v1:fix/new",
+                "git config remote.origin.push HEAD:main && git push", "git push --tags", "git push --follow-tags", "git push --all", "git push --mirror",
+                "git push --no-verify", "git push fork perf/x", 'git push origin "$B"', "git push origin perf/$B", "git push && git tag v1", "git tag v1",
+                "git -c push.followTags=true push", "GIT_DIR=x git push", "echo main | xargs git push origin perf/x", "timeout 60 git push",
+                "git switch main && git push", "git switch main && git push origin HEAD", "gh release create v1")
+        r.git("tag", "fix/tagged")
+        r.git("config", "push.followTags", "false")
+        r.git("config", "remote.other.push", "HEAD:main")
+        for command in free:
+            self.assertEqual(self.run_hook(command, r.dir)[0], 0, command)
+        r.git("config", "--unset", "push.followTags")
+        for command in kept:
+            rc, _, err = self.run_hook(command, r.dir)
+            self.assertEqual(rc, 2, command)
+            self.assertIn("no verification stamp", err, command)
+        for key, value in (("push.followTags", "true"), ("push.default", "upstream"), ("remote.origin.push", "HEAD:main"),
+                           ("remote.pushDefault", "backup"), ("branch.perf/x.pushRemote", "backup")):
+            r.git("config", key, value)
+            self.assertEqual(self.run_hook("git push", r.dir)[0], 2, key)
+            r.git("config", "--unset", key)
+        r.write("openspec/changes/add-thing/proposal.md", "x\n")
+        r.commit()
+        rc, _, err = self.run_hook("git push", r.dir)
+        self.assertEqual(rc, 2)
+        self.assertIn("G1:", err)
+        r.git("checkout", "-q", "--detach")
+        self.assertIn("no verification stamp", self.run_hook("git push origin HEAD", r.dir)[2])
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_commit_and_push_in_one_command_need_a_stamp_for_the_new_tree(self):
@@ -1658,7 +1696,7 @@ class HookPolicy(HookBase, unittest.TestCase):
         self.assertEqual(gates.git_steps('wc -c "git push"'), [])
         # pushd inside a subshell does not leak to popd outside it
         steps = gates.git_steps("(pushd /tmp/a && true); popd; git push", cwd="/tmp/root", isdir=lambda _: True)
-        self.assertEqual(steps, [("push", None, os.path.abspath("/tmp/root"))])
+        self.assertEqual(steps, [("push", [""], os.path.abspath("/tmp/root"))])
 
 
 class MakeVerify(unittest.TestCase):
@@ -1729,98 +1767,31 @@ class MakeVerify(unittest.TestCase):
 
 
 class GitHooks(unittest.TestCase):
-    origin = "https://github.com/NullStatBonus/wow-checkthat.git"
-
-    def feature(self):
-        r = Repo(self)
-        r.git("remote", "add", "origin", self.origin)
-        r.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        r.git("checkout", "-qb", "feature/example")
-        r.write("Makefile", "build:\n")
-        r.write(".github/workflows/ci.yml", "gate: ${{ needs.windows.result }}\n")
-        r.commit()
-        r.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        r.write("tools/x.py", "x = 1\n")
-        r.commit()
-        sha = r.git("rev-parse", "HEAD").strip()
-        line = "refs/heads/feature/example %s refs/heads/feature/example %s" % (sha, "0" * 40)
-        return r, line
-
-    def protection(self, r):
-        return {"branches/main": {"commit": {"sha": r.git("rev-parse", "origin/main").strip()}},
-                "rules/branches/main": [{"type": "pull_request", "ruleset_id": 7},
-                                        {"type": "required_status_checks", "ruleset_id": 7}],
-                "rulesets/7": {"enforcement": "active", "bypass_actors": [], "rules": [
-                    {"type": "pull_request"}, {"type": "required_status_checks", "parameters": {
-                        "strict_required_status_checks_policy": True,
-                        "required_status_checks": [{"context": "test", "integration_id": 15368}]}}]}}
-
-    @unittest.skipUnless(shutil.which("make") and shutil.which("conftest"), "needs make and conftest")
-    def test_only_verified_feature_push_can_defer_full_run(self):
-        r, line = self.feature()
-        info = self.protection(r)
-        with mock.patch.dict(os.environ, {"GATE_BASE": ""}), mock.patch.object(
-                gates, "github_read", side_effect=info.__getitem__), mock.patch("sys.stderr", io.StringIO()):
-            self.assertEqual(gates.pre_push(r.dir, [line], "origin", self.origin), 0)
-            self.assertFalse(os.path.exists(os.path.join(r.dir, gates.STAMP)))
-            r.write("openspec/changes/active/proposal.md", "unfinished")
-            self.assertNotEqual(gates.pre_push(r.dir, [line], "origin", self.origin), 0)
-            r.git("rm", "-qrf", "openspec/changes/active")
-            for lines, remote, url in [
-                ([line, line], "origin", self.origin), ([line], "elsewhere", self.origin),
-                ([line], "origin", self.origin + ".other"), ([line.replace("feature/example", "main")], "origin", self.origin),
-                ([line.replace("feature/example", "release/2")], "origin", self.origin),
-                ([line.replace("heads/feature/example", "tags/v1")], "origin", self.origin),
-                ([line.replace("feature/example", "feature/other", 1)], "origin", self.origin),
-                (["bad ref"], "origin", self.origin)]:
-                with self.subTest(lines=lines, remote=remote, url=url):
-                    self.assertNotEqual(gates.pre_push(r.dir, lines, remote, url), 0)
-            info["branches/main"]["commit"]["sha"] = "0" * 40
-            self.assertNotEqual(gates.pre_push(r.dir, [line], "origin", self.origin), 0)
-            info.clear()
-            info.update(self.protection(r))
-            old = line.split()[1]
-            r.write(".github/workflows/ci.yml", "changed")
-            r.commit()
-            self.assertNotEqual(gates.pre_push(r.dir, [line], "origin", self.origin), 0)
-            line = line.replace(old, r.git("rev-parse", "HEAD").strip())
-            self.assertNotEqual(gates.pre_push(r.dir, [line], "origin", self.origin), 0)
-
-    def test_feature_protection_rejects_weak_missing_or_ambiguous_rules(self):
-        r, _ = self.feature()
-        base = r.git("rev-parse", "origin/main").strip()
-        for fault in ("bypass", "disabled", "no-pr", "no-check", "stale", "wrong-app", "wrong-name",
-                      "unrelated", "unknown", "timeout"):
-            info = self.protection(r)
-            rule = info["rulesets/7"]
-            params = rule["rules"][1]["parameters"]
-            if fault == "bypass":
-                rule["bypass_actors"].append({"actor_type": "RepositoryRole"})
-            elif fault == "disabled":
-                rule["enforcement"] = "evaluate"
-            elif fault == "no-pr":
-                rule["rules"].pop(0)
-            elif fault == "no-check":
-                params["required_status_checks"] = []
-            elif fault == "stale":
-                params["strict_required_status_checks_policy"] = False
-            elif fault == "wrong-app":
-                params["required_status_checks"][0].pop("integration_id")
-            elif fault == "wrong-name":
-                params["required_status_checks"][0]["context"] = "different"
-            elif fault == "unrelated":
-                info["rules/branches/main"].pop()
-            elif fault == "unknown":
-                rule.pop("bypass_actors")
-            side_effect = subprocess.TimeoutExpired("gh", 6) if fault == "timeout" else info.__getitem__
-            with self.subTest(fault=fault), mock.patch.object(gates, "github_read", side_effect=side_effect):
-                self.assertFalse(gates.protected_main(base))
-
     def pre_push(self, r, lines):
         err = io.StringIO()
         with mock.patch("sys.stderr", err):
             rc = gates.pre_push(r.dir, lines)
         return rc, err.getvalue()
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_working_branch_needs_the_rules_and_no_stamp(self):
+        r = Repo(self)
+        r.write("tools/x.py", "x = 1\n")
+        r.commit()
+        sha = r.git("rev-parse", "HEAD").strip()
+        line = "refs/heads/%s " + sha + " %s " + "0" * 40
+        work = line % ("fix/a", "refs/heads/fix/a")
+        self.assertEqual(self.pre_push(r, [work]), (0, ""))
+        for target in ("refs/heads/main", "refs/heads/release/2", "refs/heads/plugin", "refs/tags/v1", "refs/tags/fix/a"):
+            rc, err = self.pre_push(r, [work, line % ("fix/a", target)])
+            self.assertEqual(rc, 1, target)
+            self.assertIn("STAMP:", err, target)
+        r.write("openspec/changes/active/proposal.md", "unfinished")
+        r.commit()
+        rc, err = self.pre_push(r, [work.replace(sha, r.git("rev-parse", "HEAD").strip())])
+        self.assertEqual(rc, 1)
+        self.assertIn("G1:", err)
+        self.assertNotIn("STAMP:", err)
 
     def test_a_deleted_ref_sends_nothing_to_judge(self):
         r = Repo(self)

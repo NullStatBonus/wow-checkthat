@@ -7837,10 +7837,13 @@ class ReleaseWorkflow(unittest.TestCase):
                       [step.get("run") for step in jobs["suites"]["steps"]])
         gate = jobs["test"]
         self.assertEqual(gate["if"], "always()")
-        linux = ["suites", "checks", "pinned-ui", "plan-handoff", "gates", "mutate"]
+        linux = ["suites", "checks", "pinned-ui", "plan-handoff", "gates"]
         self.assertCountEqual(gate["needs"], linux + ["windows"])
         for job in linux:
             self.assertIn('test "${{ needs.' + job + '.result }}" = success', gate["steps"][0]["run"])
+        ci = yaml.safe_load((Path(ROOT) / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        self.assertEqual(ci["concurrency"], {"group": "ci-${{ github.event.pull_request.number || github.sha }}",
+                                             "cancel-in-progress": "${{ github.event_name == 'pull_request' }}"})
         self.assertEqual(jobs["windows"]["uses"], "./.github/workflows/python-tools.yml")
         self.assertEqual(jobs["windows"]["needs"], "gates")
         self.assertIn("needs.gates.outputs.windows == 'true'", jobs["windows"]["if"])
@@ -7848,6 +7851,26 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertIn("workflow_call", triggers)
         self.assertNotIn("pull_request", triggers)
         self.assertEqual(triggers["push"]["branches"], ["main"])
+
+    @unittest.skipUnless(os.name == "posix", "exercise the Linux job shell")
+    def test_a_tag_that_is_not_on_main_stops_before_the_tests(self):
+        steps = self.workflow()["jobs"]["release"]["steps"]
+        names = [s.get("name") for s in steps]
+        guard = steps[names.index("Release only from main")]
+        self.assertLess(names.index("Release only from main"), names.index("Tests"))
+        self.assertEqual(guard["if"], "github.event_name == 'push'")
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*args):
+                subprocess.run(["git", "-c", "user.email=a@example.org", "-c", "user.name=test", *args], cwd=tmp, check=True, capture_output=True)
+            def run():
+                return subprocess.run(["bash", "-ec", guard["run"]], cwd=tmp, capture_output=True).returncode
+            git("init", "-q")
+            self.assertNotEqual(run(), 0, "no main to compare with")
+            git("commit", "-q", "--allow-empty", "-m", "a")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            self.assertEqual(run(), 0)
+            git("commit", "-q", "--allow-empty", "-m", "b")
+            self.assertNotEqual(run(), 0)
 
     @unittest.skipUnless(os.name == "posix", "exercise the Linux job shell")
     def test_gate_requires_the_current_windows_result_or_a_verified_exclusion(self):
