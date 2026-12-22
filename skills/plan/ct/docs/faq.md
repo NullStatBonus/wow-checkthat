@@ -16,10 +16,17 @@ Looking for a specific error message or CLI fix (`ct doctor`, `ct test`, `ct off
 
 ## Categories, tracker & card UI
 
-- **What happens when a plan has many categories?** A plan with more than 8 categories shows one overall bar on the card. Its start screen has a **Choose categories** button that opens a paged list, and Home pages its list 24 at a time. Use `/ct tracker` to see each category.
+- **What happens when a plan has many categories?** A plan with more than 8 categories shows one overall bar on the card. Its start screen has a **Choose categories** button that opens a paged checklist, with All, None and Start run. Home pages its list 24 at a time. Use `/ct tracker` to see each category.
 - **What do the tracker colors mean?** Blue means untested (also while some steps have results). Yellow means partial or unverified. Red means fail, green means pass, and grey means all skipped. ([Details](features.md#categories-and-the-tracker))
 - **Why is a title cut off with `...`?** A long plan or step title ends with `...` and shows in full when you hover over it.
-- **Can I use key bindings for verdicts?** Yes. Pass, Partial, Fail, and Skip have optional key bindings under **Key Bindings → AddOns → CheckThat**. No key is set by default, and keys work only while the card shows a step.
+- **Can I use key bindings for verdicts?** Yes. Pass, Partial, Fail, and Skip have optional key bindings under **Key Bindings → AddOns → CheckThat**. No key is set by default. They work while the card shows a step with Settings, Results, copy windows and confirmations closed.
+- **Can I read past results without opening that run?** On Home, choose a run under Past runs and select **View results**. Review the verdicts, filter and export there. The active card keeps its step.
+- **Why does a page or newer control look different?** CheckThat bundles its shared library. If a needed control is unavailable, its original dialog can still open for supported pages. Profiles requires the shared Profiles control. Check **Settings → About → Show versions and providers** and include the version details when reporting the problem.
+
+## Profiles
+
+- **Why can I not delete a profile?** Only unused named profiles can be deleted. Default, personal character profiles and profiles assigned to any character are protected.
+- **Will changing profiles affect my run?** Profile changes affect settings. Plans, runs, results, retention and debug recording remain available across profiles.
 
 ## Combat, Run button & CT macro
 
@@ -47,5 +54,5 @@ Looking for a specific error message or CLI fix (`ct doctor`, `ct test`, `ct off
 
 1. Turn on debug logging with `/ct debug on` (or in **Settings → Advanced**).
 2. Reproduce the issue.
-3. Run `/ct log` to open the copyable debug report (remove any character or realm name you prefer not to share).
+3. Run `/ct log`, then press Ctrl+A and Ctrl+C to copy the read-only debug report. Remove any private information before you share it.
 4. Open an issue on [GitHub Issues](https://github.com/NullStatBonus/wow-checkthat/issues) with your WoW client (Classic Era or WoW Forever), CheckThat version (`/ct version`), steps to reproduce, and the debug report.

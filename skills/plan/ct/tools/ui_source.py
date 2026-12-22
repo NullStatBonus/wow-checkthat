@@ -1,22 +1,25 @@
 """Set up pinned level 9 Blizzard UI sources and check new models against a trusted baseline."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import csv
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
 import coverage as cov
 import corpus_scan as corpus
+import ct
 
 ROOT = Path(__file__).resolve().parents[1]
 REMOTE = "https://github.com/Gethe/wow-ui-source.git"
 PINS = {
     "era": ("wus-classic_era", "7ad9be457306c17e91c6a4dac64a4c118342c41d"),
-    "forever": ("wus-forever", "28a0b3411eda620d36866662e04400b8d27cdd2f"),
+    "forever": ("wus-forever", "d3c9f5a2632e742b0314bd01ac547abf30d4b8f5"),
 }
 
 
@@ -56,9 +59,8 @@ def verify_checkout(path, pin, build):
 
 
 def verified_pins(clients=None):
-    """Verify selected local UI checkouts, or both for two-client verification."""
-    pins = {}
-    for client in PINS if clients is None else clients:
+    """Verify selected local UI checkouts, defaulting to every configured pin."""
+    def verify(client):
         _, pin = PINS[client]
         key = "CT_UI_SOURCE_" + client.upper()
         source = os.environ.get(key)
@@ -71,8 +73,9 @@ def verified_pins(clients=None):
             raise ValueError(f"{key}: {exc}") from exc
         except (OSError, subprocess.CalledProcessError) as exc:
             raise ValueError(f"{key}: could not verify checkout at {source}") from exc
-        pins[client] = pin
-    return pins
+        return pin
+
+    return ct.by_client(PINS if clients is None else clients, verify)
 
 
 def check_layouts(build):
@@ -99,7 +102,7 @@ def require_source(client, rows):
     count = sum(source == "Blizzard UI Lua" for _, source in rows.values())
     if not count:
         raise ValueError(f"{client}: no Blizzard UI Lua providers loaded")
-    print(f"{client}: {count} Blizzard UI Lua providers")
+    return f"{client}: {count} Blizzard UI Lua providers"
 
 
 def source_losses(before, after):
@@ -277,7 +280,7 @@ def report_calls(out, client, root, files, event_scope=None, verified=None, *, c
         for key in sorted(refs, key=lambda k: (-len(refs[k]), k)):
             writer.writerow([*key, len(refs[key]), "|".join(refs[key])])
     gap_evidence(out, client, root, files, unresolved, refs, event_scope, verified, catalog_scope=catalog_scope)
-    print(f"{client}: {len(refs)} active gaps referenced in loaded UI files")
+    return f"{client}: {len(refs)} active gaps referenced in loaded UI files"
 
 
 def prepare(client, build, helpers):
@@ -292,7 +295,7 @@ def prepare(client, build, helpers):
         path = build / folder
         checkout(path, pin, surface["build"])
     rows = cov.probe(client, sorted(cov.inventory_names(surface)), env=dict(os.environ, **{key: str(path)}))
-    require_source(client, rows)
+    print(require_source(client, rows))
     verified = cov.verified_loads(client, path, {("api", name) for name in helpers if ("api", name) in rows})
     for name in helpers:
         matches = [(category, kind, source) for (category, label), (kind, source) in rows.items() if label == name]
@@ -341,6 +344,7 @@ def main():
     modes.add_argument("--prepare", choices=PINS, help="prepare one pinned client and check level 9 providers")
     parser.add_argument("--helper", action="append", default=[], help="show a census name with --prepare (repeatable)")
     modes.add_argument("--base", type=Path, help="trusted pre-change checkout with matching censuses")
+    modes.add_argument("--toolkit", metavar="ZIP", help="also verify the packaged toolkit against the same pinned checkouts")
     args = parser.parse_args()
     if args.helper and not args.prepare:
         parser.error("--helper needs --prepare")
@@ -351,35 +355,64 @@ def main():
         prepare(args.prepare, build, args.helper)
         return 0
     build.mkdir(exist_ok=True)
-    env = {}
-    for client, (folder, pin) in PINS.items():
+
+    def setup(client):
+        folder, pin = PINS[client]
         name = Path("tools/clients") / (client + ".json")
         version = json.loads((ROOT / name).read_text())["build"]
         if base and json.loads((base / name).read_text())["build"] != version:
             raise ValueError(f"{client}: baseline needs build {version}")
         checkout(build / folder, pin, version)
+        return version
+
+    env = {}
+    for client, version in ct.by_client(PINS, setup).items():
+        folder, pin = PINS[client]
         env["CT_UI_SOURCE_" + client.upper()] = str(build / folder)
         print(f"{client}: verified {version} at {pin}")
     check_templates(build)
     check_layouts(build)
     os.environ.update(env)
+    if args.toolkit:
+        # The packaged runner validates these pins itself. It needs no generated inventory.
+        cmd = [sys.executable, "tools/verify_toolkit.py", "--ui-source", args.toolkit]
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            package = pool.submit(subprocess.run, cmd, cwd=ROOT, env=dict(os.environ), check=True)
+            status = verify_inventory(build, base)
+            package.result()
+    else:
+        status = verify_inventory(build, base)
+    if status:
+        return status
+    settings = build / "ui-source.env"
+    settings.write_text("".join(f"{key}={value}\n" for key, value in env.items()))
+    print(f"Use CT_ENV={settings} with ct offline or ct test at level 9")
+    return 0
+
+
+def verify_inventory(build, base):
+    from window_report import verify
+    verify({client: pin for client, (_, pin) in PINS.items()})
     for module, case in (("blizzlua", "logout cancellation and browser dispatch"),
+                         ("uisource", "Blizzard auction categories"),
                          ("idle", "pinned group manager")):
         subprocess.run(["luajit", "tests/run.lua", f"tests/test_level9_{module}.lua", case],
                        cwd=ROOT, env=dict(os.environ, CT_UI_SOURCE_ALLOW_TESTS="1"), check=True)
     out = build / "coverage-ui"
     ui_files = {}
-    if cov.main(["--inventory", "--out", str(out), "--top", "0"], ui_files=ui_files):
+    selection = [option for client in PINS for option in ("--client", client)]
+    if cov.main(["--inventory", "--out", str(out), "--top", "0", *selection], ui_files=ui_files):
         return 1
-    failed = False
-    for client in PINS:
+
+    def inspect(client):
         with (out / (client + "-inventory.csv")).open() as stream:
             rows = {(r["category"], r["name"]): (r["class"], r["source"]) for r in csv.DictReader(stream)}
-        require_source(client, rows)
+        messages = [require_source(client, rows)]
         scope = json.loads((out / f"{client}.json").read_text())["inventoryScope"]
-        report_calls(out, client, build / PINS[client][0] / "Interface/AddOns", ui_files[client], scope["eventGaps"],
-                     {("api", name): result for name, result in scope["verifiedAfterLoad"].items()},
-                     catalog_scope=scope["catalogEventGaps"])
+        messages.append(report_calls(out, client, build / PINS[client][0] / "Interface/AddOns", ui_files[client],
+                                     scope["eventGaps"], {("api", name): result for name, result in scope["verifiedAfterLoad"].items()},
+                                     catalog_scope=scope["catalogEventGaps"]))
+        failures = []
         if base:
             # Compare the same optional methods on both pins, including a
             # baseline where the panel was absent from the login census.
@@ -391,20 +424,24 @@ def main():
             if before.keys() != after.keys():
                 raise ValueError(f"{client}: baseline inventory differs")
             source = cov.probe(client, sorted(before), root=base, env=os.environ)
-            require_source(client, source)
+            messages.append(require_source(client, source))
             if source.keys() != before.keys():
                 raise ValueError(f"{client}: incomplete baseline probe")
             for key in source_losses(source, rows):
-                print(f"{client}: {key} source regression from {source.get(key)} to {rows.get(key)}")
-                failed = True
+                failures.append(f"{client}: {key} source regression from {source.get(key)} to {rows.get(key)}")
             for key in overlaps(source, after, before):
-                print(f"{client}: {key[1]} already supplied by {source[key][1]}")
-                failed = True
+                failures.append(f"{client}: {key[1]} already supplied by {source[key][1]}")
+        return messages, failures
+
+    failed = False
+    for messages, failures in ct.by_client(PINS, inspect).values():
+        for line in messages + failures:
+            print(line)
+        failed |= bool(failures)
+    if failed:
+        return 1
     write_support_scope(out)
-    settings = build / "ui-source.env"
-    settings.write_text("".join(f"{key}={value}\n" for key, value in env.items()))
-    print(f"Use CT_ENV={settings} with ct offline or ct test at level 9")
-    return int(failed)
+    return 0
 
 
 if __name__ == "__main__":

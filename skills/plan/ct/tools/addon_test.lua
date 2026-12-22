@@ -18,6 +18,9 @@ local Runner = dofile(here .. "/tools/entry_runner.lua")
 local f = assert(io.open(arg[1], "r"))
 local job = assert(Json.Decode(f:read("*a")))
 f:close()
+if job.surfaces then
+    dofile(here .. "/tests/surface_data.lua").install(job.surfaces, here, { job.client })
+end
 package.loaded["checkthat.staticSnapshot"] = job.staticSnapshot
 package.loaded["checkthat.bundledSnapshot"] = job.bundledSnapshot
 
@@ -28,7 +31,7 @@ local LOAD_ORDER = { early = true, late = true, missing = true } -- when CheckTh
 local tests = {}
 -- The test file's `...`: fields are only added, never removed or changed in meaning.
 -- client and interface say which client this run of the file is for, so a file can pick its mocks before it registers tests.
-local ct = { API = 8, client = job.client, interface = job.interface } -- 8: castResult; 7: scenario, delayedServer, ctx.settle, behavioral coverage; 6: ctx behavioral primitives; 5: predicts option; 4: failOnError; 3: ctx.character/state; 2: ctx.addonSent/level
+local ct = { API = 9, client = job.client, interface = job.interface } -- 9: optional ctx.capture; 8: castResult; 7: scenario, delayedServer, ctx.settle, behavioral coverage; 6: ctx behavioral primitives; 5: predicts option; 4: failOnError; 3: ctx.character/state; 2: ctx.addonSent/level
 function ct.test(name, options, fn)
     if fn == nil then fn, options = options, nil end
     if type(name) ~= "string" or name == "" then error("ct.test: the first value is the test's name", 2) end
@@ -121,7 +124,10 @@ local function scenarioCalls(calls, run)
         end
         for _, name in ipairs(run.guessedKeys or {}) do add("guessedKeys", name) end
         for _, name in ipairs(run.nilReads or {}) do
-            if not run.freshSavedReads[name] then add("nilReads", name) end
+            if not run.freshSavedReads[name] and not (run.absenceEvidence and run.absenceEvidence[name]) then add("nilReads", name) end
+        end
+        for name, proved in pairs(run.absenceEvidence or {}) do
+            if not proved then add("unverifiedAbsences", name) end
         end
     end
     if next(evidence) then return evidence end
@@ -157,6 +163,7 @@ if not ok then out.error = "the test file raised " .. tostring(err); finish(1) e
 if #tests == 0 then out.error = "the test file registers no test (ct.test)"; finish(1) end
 
 local seen, failed, empty, warned, seenHandled, seenGuessed = {}, false, {}, {}, {}, {}
+local expected = {}
 for _, t in ipairs(tests) do
     local forClient = true -- a test with clients runs only on those clients
     if t.options.clients and job.client then
@@ -185,12 +192,14 @@ for _, t in ipairs(tests) do
         if optDeps == nil then optDeps = job.optionalDeps end
         if optDeps == nil then optDeps = true end
         local checks = job.checkScenarios and t.options.scenario and {}
+        spec.absenceRules = checks and job.absenceRules and job.absenceRules[t.options.scenario]
         local sequence = job.eventSequences and job.eventSequences[t.options.scenario]
         local matched = sequence and {}
         local calls = checks and { measuredCalls = {}, chosenDefaults = {}, mockAnswers = {} } or out
         local review = job.checkpoints and job.checkpoints[t.options.scenario]
         local observer = review and dofile(here .. "/tools/plan_observer.lua")(here, review)
-        local rok, r = pcall(Runner.run, spec, { uiSource = job.uiSource, eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
+        local visual = job.visual and (not job.visual.verify or review) and assert(loadfile(here .. "/tools/visual/capture.lua"))(here, Json, job.visual, t.name, review, t.options.scenario)
+        local rok, r = pcall(Runner.run, spec, { visual = visual, prepare = visual and visual.prepare, uiSource = job.uiSource, eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early", observer = observer,
             testCallbacks = callbacks, gapTrace = trace, testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true })
         local res = { name = t.name, ok = false, matchedEvents = matched }
@@ -210,7 +219,16 @@ for _, t in ipairs(tests) do
             elseif r.uiSourceProviders then
                 out.uiSourceProviders = math.min(out.uiSourceProviders or r.uiSourceProviders, r.uiSourceProviders)
             end
-            for _, n in ipairs(r.nilReads or {}) do seen[n] = seen[n] ~= false and r.freshSavedReads[n] == true end
+            for _, n in ipairs(r.nilReads or {}) do
+                seen[n] = seen[n] ~= false and r.freshSavedReads[n] == true
+                if r.absenceEvidence and r.absenceEvidence[n] then
+                    res.expectedAbsent = res.expectedAbsent or {}
+                    res.expectedAbsent[n] = spec.absenceRules[n].check
+                    expected[n] = expected[n] ~= false
+                else
+                    expected[n] = false
+                end
+            end
             for _, e in ipairs(r.emptyCalls or {}) do
                 if empty[e.name] then
                     empty[e.name].count = empty[e.name].count + e.count
@@ -263,6 +281,7 @@ for _, t in ipairs(tests) do
     end
 end
 out.freshSavedReads = seen
+if job.absenceRules then out.expectedAbsent = expected; out.format = 4 end
 for n in pairs(seen) do out.nilReads[#out.nilReads + 1] = n end
 table.sort(out.nilReads)
 for _, e in pairs(empty) do out.emptyCalls[#out.emptyCalls + 1] = e end

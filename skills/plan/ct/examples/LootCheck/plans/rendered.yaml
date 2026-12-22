@@ -1,0 +1,68 @@
+ct: 2
+kind: plan
+addon: LootCheck
+title: Track a drop
+purpose: feature
+preamble: Install LootCheck beside CheckThat. Use one character with the game in English and start out of combat. Keep the LootCheck window clear of other windows.
+logs:
+  facts:
+    global: CheckThatDB
+    path: global.facts
+    format: strings
+    cap: 100
+requirements:
+  loaded:
+    text: LootCheck is loaded
+    probe: addon-loaded
+    name: LootCheck
+sections:
+- id: loot
+  title: Restore a tracked drop
+  requires: [loaded]
+  steps:
+  - id: loot.track
+    title: Track Emberglass Blade
+    call: { addon: LootCheck, entry: choose }
+    visual:
+      target: LastDrop
+      at: before
+      checks:
+      - { id: DropHit, kind: receivesPointer }
+      input: { id: TrackClick, kind: click, at: center, callbacks: 1 }
+    action: { kind: manual, text: Click Emberglass Blade at the end of the list (press Last first if the drop is out of view). }
+    expect: The card records the tracked drop and advances automatically.
+    verify: [assertions]
+    auto: true
+    timeout: 120
+    assertions:
+    - { kind: fact, source: facts, addon: LootCheck, key: version, op: eq, value: 100, label: LootCheck 0.1.0 }
+    - { kind: fact, source: facts, addon: LootCheck, key: selected, op: eq, value: 8112, label: Emberglass Blade tracked }
+  - id: loot.reload
+    title: Reload with the drop tracked
+    call: { addon: LootCheck, entry: prepareReload }
+    visual: { exclude: native-only }
+    action: { kind: reload, text: Press Run to reload the game. }
+    expect: The card returns and advances automatically.
+    reload: after_action
+    verify: [assertions]
+    auto: true
+    timeout: 60
+    assertions:
+    - { kind: fact, source: facts, addon: LootCheck, key: restored, op: eq, value: 8112, label: Emberglass Blade restored }
+  - id: loot.visible
+    title: Check the tracked drop after reload
+    visual:
+      target: TrackedName
+      at: after
+      checks:
+      - { id: TrackedText, kind: text, equals: Emberglass Blade }
+      - { id: TrackedFits, kind: fits }
+      - { id: TrackedPainted, kind: painted }
+    call: { addon: LootCheck, entry: position }
+    action: { kind: manual, text: Look at the bottom of the list without scrolling. }
+    expect: The full name Emberglass Blade and its gold bookmark are visible at the bottom. Press Pass.
+    verify: [player, assertions]
+    notes: Judge the name and bookmark on screen.
+    assertions:
+    - { kind: fact, source: facts, addon: LootCheck, key: selected, op: eq, value: 8112, label: Emberglass Blade still tracked }
+    - { kind: fact, source: facts, addon: LootCheck, key: offset, op: between, value: [349, 351], label: List scrolled to the last drop }

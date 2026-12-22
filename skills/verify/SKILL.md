@@ -7,6 +7,10 @@ description: Review open or finished CheckThat (CT) runs against their plans. Se
 
 Report what a run recorded against what its plan asked. Report only. Never edit a plan, never run the game, never put raw saved variables in Git.
 
+## Rendered plan evidence
+
+For `ct: 2`, read the rendered card report beside the reviewed import. Match the exact plan, scenario, client and input fingerprint. Report failed or incomplete browser observations separately from Lua outcomes and player checks. Neither the synthetic profile nor an interactive browser session satisfies a pending in-game judgment. See `docs/visual-setup.md` under the tools root for Playwright and agent setup. Never share a private session URL or screenshots without permission.
+
 ## 0. Locate the tools
 
 The tools root holds `tools/ct.py`, `tools/sv2json.lua`, `CheckThat/Model/Json.lua` and `CheckThat/Model/Plan.lua`. A path counts as the root only when all four exist under it.

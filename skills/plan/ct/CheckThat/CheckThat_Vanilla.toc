@@ -1,7 +1,7 @@
 ## Interface: 11509
 ## Title: CheckThat
 ## Notes: Walks you through an addon's in-game test plan and records evidence for review.
-## Version: 1.5.0
+## Version: 1.7.1
 ## Author: NullStatBonus
 ## SavedVariables: CheckThatDB
 ## OptionalDeps: BugGrabber
@@ -45,4 +45,6 @@ UI\Sound.lua
 UI\Card.lua
 UI\Tracker.lua
 UI\Picker.lua
+UI\Review.lua
+UI\Settings.lua
 Options\Options.lua

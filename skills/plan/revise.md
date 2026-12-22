@@ -26,7 +26,7 @@ Inspect each step with `$PY $CT/tools/ct.py show <run> <step> --dest <evidence>`
 ## 3. Edit only plan faults and keep step IDs put
 
 - **Step ids stay put.** A step id is a key (`ct.py diff` and `trend` track steps by id). Never renumber or rename an existing id: append new steps with new ids and retire steps by removing them.
-- Re-run the handoff gate in `SKILL.md` (`validate --addon-src`, `compile`, `replay-flow`, `lines`, `offline`).
+- Re-run the handoff gate in `SKILL.md`, including `ct check-plan --visual` for `ct: 2`.
 - Replay the revised plan against the real failing run:
 
 ```sh
@@ -48,7 +48,7 @@ State which plan version the run used and which plan version you now hand over.
 
 ## 4. Next steps and summary
 
-Update the review file and keep stable IDs. Recompile and repeat `ct check-plan` on the affected set after any change. Use the smallest route from the current evidence. Never reuse earlier captures across runs or ask for a second trip to confirm an already recorded result.
+Update the review file and keep stable IDs. Recompile and repeat `ct check-plan` on the affected set after any change. For `ct: 2`, include `--visual` and use the same private media. Inspect each client's rendered results. Use the smallest route from the current evidence. Never reuse earlier captures across runs or ask for a second trip to confirm an already recorded result.
 
 Tell the author what to do next:
 - **Addon faults only (plan unchanged):** fix the addon, `/reload`, then `/ct rerun failed` in the same run.

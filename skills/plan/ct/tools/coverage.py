@@ -26,6 +26,8 @@ import subprocess
 import sys
 import tempfile
 
+import ct
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 USAGE = os.path.join(HERE, "clients", "usage.json")
@@ -461,7 +463,8 @@ def _event_report(client, surface, manifest, weights, rows):
     references = {}
     # The generated lists only show registration. ExpansionTrial consumes an optional fifth field.
     expansion = "UPDATE_EXPANSION_LEVEL"
-    if (surface["build"] == manifest["build"] == {"era": "1.15.9.71313", "forever": "1.60.1.71427"}.get(client)
+    if (surface["build"] == manifest["build"]
+            and (client, surface["build"]) in {("era", "1.15.9.71313"), ("forever", "1.60.1.71427"), ("forever", "1.60.1.71542")}
             and catalog.get(expansion) == {"documented": False}):
         catalog[expansion] = {"required": 4, "payload": 5}
         references[expansion] = "https://warcraft.wiki.gg/wiki/Event:UPDATE_EXPANSION_LEVEL"
@@ -683,7 +686,7 @@ def report(client, families, result, prev, top_rows):
 
 def main(argv=None, *, ui_files=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--client", choices=("era", "forever"), action="append")
+    p.add_argument("--client", choices=ct.CLIENT_ALIAS, action="append")
     events = p.add_mutually_exclusive_group()
     events.add_argument("--event-types", metavar="CTProbe.lua", help="compare passive callback types for one --client")
     events.add_argument("--event-session", metavar="CTProbe.lua", help="compare only the latest listening window")
@@ -695,7 +698,6 @@ def main(argv=None, *, ui_files=None):
     p.add_argument("--min-families", type=int, default=3, help="the release bar counts names at least this many families use")
     args = p.parse_args(argv)
     if args.event_types is not None or args.event_session is not None:
-        import ct
         latest = args.event_session is not None
         option = "--event-session" if latest else "--event-types"
         if len(args.client or []) != 1 or args.check_base or args.inventory:
@@ -716,11 +718,15 @@ def main(argv=None, *, ui_files=None):
             p.error("Missing or invalid CTProbe event types for " + surface["build"])
         print(json.dumps(dict(client=client, build=surface["build"], **event_result), sort_keys=True))
         return int(incomplete or any(s != "matched" for group in event_result["events"].values() for s in group.values()))
+    clients = args.client or ct.CLIENT_ALIAS
     if args.check_base is not None:
-        failed = False
-        for client in args.client or ("era", "forever"):
+        def compare(client):
             before = standalone_inventory(client, args.check_base)
             after = standalone_inventory(client, ROOT)
+            return before, after
+
+        failed = False
+        for client, (before, after) in ct.by_client(clients, compare).items():
             losses = inventory_losses(before, after)
             print(f"{client}: {len(after)} APIs, {len(losses)} regressions, {dict(Counter(after.values()))}")
             for category, name in losses:
@@ -736,7 +742,10 @@ def main(argv=None, *, ui_files=None):
     if args.inventory:
         with open(os.path.join(HERE, "clients", "measured-values.json"), encoding="utf-8") as f:
             measured = json.load(f)["clients"]
-    for client in args.client or ("era", "forever"):
+
+    def scan(client):
+        lines = []
+        files = {} if ui_files is not None else None
         # Static interaction hints have no delivery or fidelity weight.
         scanned = doc["usage"].get(client) or {}
         usage = {k: v for k, v in scanned.items() if k not in ("tableCalls", "hookCandidates")}
@@ -745,16 +754,14 @@ def main(argv=None, *, ui_files=None):
             with open(os.path.join(HERE, "clients", client + ".json"), encoding="utf-8") as f:
                 surface = json.load(f)
             inventory = inventory_names(surface)
-            all_classes = probe(client, names + sorted(inventory.difference(names)),
-                                ui_files=ui_files.setdefault(client, {}) if ui_files is not None else None)
+            all_classes = probe(client, names + sorted(inventory.difference(names)), ui_files=files)
             with open(os.path.join(ROOT, "tests", "fixtures", "CTProbe", client + "-inventory.json"), encoding="utf-8") as f:
                 capture = json.load(f)
-            captures[client] = (surface["build"], capture)
             deferred = deferred_features(surface["build"], inventory, capture)
             scope = {"active": {}, "deferred": {}, "byGate": Counter(deferred.values()), "modelScope": {}}
             totals = write_inventory(os.path.join(args.out, client + "-inventory.csv"), surface, inventory,
                                      all_classes, scanned, deferred, scope["modelScope"])
-            print(f"{client} reviewed active models:", dict(scope["modelScope"]["active"]))
+            lines.append(f"{client} reviewed active models: {dict(scope['modelScope']['active'])}")
             path = os.environ.get("CT_UI_SOURCE_" + client.upper())
             empty = {key for key in inventory if key not in deferred
                      and all_classes.get(key) == ("defaulted", "blizzard-ui (nothing)")}
@@ -762,14 +769,15 @@ def main(argv=None, *, ui_files=None):
             scope["verifiedAfterLoad"] = {name: result for (_, name), result in verified.items()}
             scope["activeGaps"] = active_gaps(inventory, all_classes, deferred, verified)
             scope["gapWork"] = gap_work(scope["activeGaps"])
-            print(f"{client} active gaps:", {k: sum(v.values()) for k, v in sorted(scope["activeGaps"].items())})
-            print(f"{client} gap work:", scope["gapWork"])
+            counts_by_kind = {k: sum(v.values()) for k, v in sorted(scope["activeGaps"].items())}
+            lines.append(f"{client} active gaps: {counts_by_kind}")
+            lines.append(f"{client} gap work: {scope['gapWork']}")
             for group, counts in totals.items():
                 off = Counter(all_classes[key][0] for key in deferred if (key[0] in CALLS) == (group == "calls"))
                 scope["deferred"][group] = off
                 scope["active"][group] = counts - off
-                print(f"{client} active {group} ({sum(counts.values()) - sum(off.values())}), deferred {sum(off.values())}: {dict(counts - off)}")
-                print("%s inventory %s (%d): %s" % (client, group, sum(counts.values()), dict(counts)))
+                lines.append(f"{client} active {group} ({sum(counts.values()) - sum(off.values())}), deferred {sum(off.values())}: {dict(counts - off)}")
+                lines.append("%s inventory %s (%d): %s" % (client, group, sum(counts.values()), dict(counts)))
             classes = {key: all_classes[key] for key in names}
         else:
             classes = probe(client, names)
@@ -793,16 +801,25 @@ def main(argv=None, *, ui_files=None):
         with open(path, "w", encoding="utf-8") as f:
             json.dump(result, f, indent=1, sort_keys=True)
         t = result["target"]
-        print("%s: release bar: %s of %d names used by %d or more families answer modeled or measured (%d short)"
-              % (client, pct(t["substantive"]), t["names"], t["minFamilies"], len(t["gaps"])))
-        print(report(client, doc["families"].get(client, 0), result, prev, uncovered(usage, classes, args.top)))
+        lines.append("%s: release bar: %s of %d names used by %d or more families answer modeled or measured (%d short)"
+                     % (client, pct(t["substantive"]), t["names"], t["minFamilies"], len(t["gaps"])))
+        lines.append(report(client, doc["families"].get(client, 0), result, prev, uncovered(usage, classes, args.top)))
         if prev:
             changed = [(k, prev["items"].get(k), v) for k, v in result["items"].items() if prev.get("items", {}).get(k) != v]
             if changed:
-                print("  changed since the last run:")
+                lines.append("  changed since the last run:")
                 for k, old, new in changed[:50]:
-                    print("    %-60s %s -> %s" % (k.replace("\t", " "), old, new))
+                    lines.append("    %-60s %s -> %s" % (k.replace("\t", " "), old, new))
+        return lines, files, (surface["build"], capture) if args.inventory else None
+
+    for client, (lines, files, evidence) in ct.by_client(clients, scan).items():
+        for line in lines:
+            print(line)
         print()
+        if evidence:
+            captures[client] = evidence
+            if ui_files is not None:
+                ui_files[client] = files
     if captures:
         write_revision_evidence(args.out, captures)
     return 0

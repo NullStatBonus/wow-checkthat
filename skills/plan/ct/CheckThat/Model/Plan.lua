@@ -9,8 +9,9 @@ Plan.CLIENT_ALIAS = { era = "classic-era", forever = "forever-camelot" }
 -- The highest plan revision this version reads. A plan says the revision it needs in "needs" (ct.py compile writes it when a plan
 -- uses a key added after revision 1); a plan without "needs" is revision 1, the format as of 0.21.0. Raise this with each addition
 -- to the plan format, and add the key to PLAN_NEEDS in tools/ct.py, so an older CheckThat refuses the plan instead of skipping a check.
+-- 6: format 2 portable visual requirements (#1029)
 -- 5: 1-item Do/Expect lists (#441), background steps (#444), read-only UI/CVar/tooltip/taint probes (#478), suite & snapshot (#479)
-Plan.REV = 5 -- 2: commands (#244); 3: within, money/bag-free-slots/item-count/frame-text (#59, #67); 4: bind-location, in-combat, player call, capture (#67, #225)
+Plan.REV = 6 -- 2: commands (#244); 3: within, money/bag-free-slots/item-count/frame-text (#59, #67); 4: bind-location, in-combat, player call, capture (#67, #225)
 Plan.ACTIONS = { manual = true, ["copy-slash"] = true, ["secure-macro"] = true, reload = true, ["wait-event"] = true }
 Plan.VERIFY = { player = true, assertions = true, reviewer = true }
 -- Runner-shipped slash allow list for the addons CheckThat knows. Any other addon's commands come from the addon itself
@@ -481,6 +482,58 @@ local function checkCaptures(plan, errs)
     end
 end
 
+-- Visual requirements are portable data; only the browser verifier interprets them.
+local function visualId(v)
+    return isStr(v) and #v <= 64 and v:match("^[A-Za-z][A-Za-z0-9_%-]*$")
+end
+
+local function denseList(v, min, max)
+    if type(v) ~= "table" or #v < min or (max and #v > max) then return false end
+    local n = 0
+    for k in pairs(v) do
+        if not isNum(k) or k % 1 ~= 0 or k < 1 or k > #v then return false end
+        n = n + 1
+    end
+    return n == #v
+end
+
+local function shape(v, allowed)
+    if type(v) ~= "table" then return false end
+    for k in pairs(v) do if not allowed[k] then return false end end
+    return true
+end
+
+local function visualProblem(v)
+    if type(v) ~= "table" then return "requires a visual object" end
+    if v.exclude ~= nil then
+        if shape(v, { exclude = true }) and (v.exclude == "nonvisual" or v.exclude == "native-only") then return end
+        return "invalid visual exclusion"
+    end
+    if not shape(v, { target = true, at = true, subject = true, checks = true, input = true })
+        or not visualId(v.target) or (v.at ~= "before" and v.at ~= "after")
+        or (v.subject ~= nil and v.subject ~= "self" and v.subject ~= "uniqueTextChild")
+        or not denseList(v.checks, 1, 16) then return "invalid visual target or checks" end
+    local seen, pointer = {}, false
+    for _, c in ipairs(v.checks) do
+        if type(c) ~= "table" or not visualId(c.id) or seen[c.id] then return "invalid or duplicate visual check id" end
+        seen[c.id] = true
+        if c.kind == "text" then
+            if not shape(c, { id = true, kind = true, equals = true }) or not isStr(c.equals) or #c.equals > 256
+                or ns.Json.Decode(ns.Json.Encode(c.equals)) ~= c.equals then return "invalid visual text check" end
+        elseif c.kind == "centered" then
+            if not shape(c, { id = true, kind = true, withinPixels = true }) or not isCount(c.withinPixels)
+                or c.withinPixels > 32 then return "invalid visual centered check" end
+        elseif c.kind == "fits" or c.kind == "painted" or c.kind == "receivesPointer" then
+            if not shape(c, { id = true, kind = true }) then return "invalid visual check" end
+            if c.kind == "receivesPointer" then pointer = true end
+        else return "unknown visual check kind" end
+    end
+    local input = v.input
+    if input ~= nil and (not shape(input, { id = true, kind = true, at = true, callbacks = true })
+        or not visualId(input.id) or seen[input.id] or input.kind ~= "click" or input.at ~= "center" or input.callbacks ~= 1
+        or v.at ~= "before" or (v.subject ~= nil and v.subject ~= "self") or not pointer) then return "invalid visual input" end
+end
+
 -- Returns a list of error strings (empty when valid).
 function Plan.Validate(plan, addonCommands)
     local errs = {}
@@ -491,6 +544,9 @@ function Plan.Validate(plan, addonCommands)
         if type(needs) ~= "number" or needs < 1 or needs % 1 ~= 0 then return { "needs is not a plan revision number" } end
         if needs > Plan.REV then return { ("needs plan revision %d; this version reads up to %d"):format(needs, Plan.REV) } end
     end
+    if plan.ct == 1 and needs and needs > 5 then return { "plan format 1 supports up to revision 5" } end
+    if plan.ct == 2 and needs ~= 6 then return { "plan format 2 requires revision 6" } end
+    if plan.ct == 2 and not denseList(plan.sections, 1) then return { "plan format 2 requires a sections list" } end
     -- Text shown by the game is not Markdown: reject backticks and ** (use native color codes instead).
     local function md(s) return type(s) == "string" and (s:find("`", 1, true) or s:find("**", 1, true)) end
     local function checkText(box, key, where)
@@ -568,7 +624,7 @@ function Plan.Validate(plan, addonCommands)
         end
     end
     if plan.kind ~= "plan" then errs[#errs + 1] = "kind must be plan" end
-    if plan.ct ~= 1 then errs[#errs + 1] = "unsupported plan format version" end
+    if plan.ct ~= 1 and plan.ct ~= 2 then errs[#errs + 1] = "unsupported plan format version" end
     if not isStr(plan.addon) then errs[#errs + 1] = "addon missing" end
     if not isStr(plan.title) then errs[#errs + 1] = "title missing" end
     if isStr(plan.addon) and (#plan.addon > Plan.ADDON_MAX or not plan.addon:match(Plan.ADDON_NAME)) then
@@ -597,6 +653,7 @@ function Plan.Validate(plan, addonCommands)
     local seen, secIds = {}, {}
     for _, sec in ipairs(plan.sections) do
         if type(sec) ~= "table" or type(sec.steps) ~= "table" then errs[#errs + 1] = "section without a steps list"; return errs end
+        if plan.ct == 2 and not denseList(sec.steps, 0) then return { "plan format 2 requires a steps list" } end
         if not isStr(sec.id) then errs[#errs + 1] = "section without an id"
         elseif isStr(sec.id) and sec.id:lower() == "failed" and not declared then errs[#errs + 1] = "section id failed is reserved for /ct rerun failed (each section is a category)"
         elseif secIds[sec.id] then errs[#errs + 1] = "duplicate section id " .. sec.id
@@ -606,6 +663,10 @@ function Plan.Validate(plan, addonCommands)
         for _, st in ipairs(sec.steps) do
             if type(st) ~= "table" then errs[#errs + 1] = "step is not a table"; return errs end
             local w = "step " .. tostring(st.id)
+            if plan.ct == 2 then
+                local why = visualProblem(st.visual)
+                if why then errs[#errs + 1] = w .. ": " .. why end
+            elseif st.visual ~= nil then errs[#errs + 1] = w .. ": visual requires plan format 2" end
             textField(errs, w, "setup", st.setup)
             for _, k in ipairs({ "requires", "clients", "assertions" }) do listField(errs, w, k, st[k]) end
             if type(st.action) == "table" then listField(errs, w, "commands", st.action.commands) end

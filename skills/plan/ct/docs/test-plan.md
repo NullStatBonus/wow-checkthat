@@ -1,4 +1,10 @@
-# CheckThat's own in-game test plan
+# CheckThat — In-game test plan
+
+![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
+
+**[Overview](../README.md)** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
+
+---
 
 These are CheckThat's own manual release checks, not a template for other addons. To write a test plan for your addon, see [Write a plan](authoring-plans.md).
 
@@ -15,7 +21,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 ## 2. Settings window
 
 1. **Open the window.** Type `/ct settings`.
-   Check: a window titled CheckThat opens at about 600 by 460 with a tree: Home, Plans, Appearance, Advanced, About, Profiles.
+   Check: a window titled CheckThat opens with Home, Plans, Appearance, Advanced, Profiles and About in that order. Narrow the window to use the page selector.
    Log: none; on screen only.
 2. **Game Settings entries.** Open Esc, Options, AddOns, CheckThat.
    Check: CheckThat and its five pages are listed and open.
@@ -26,12 +32,21 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 4. **Zero opacity.** Set Background opacity to 0.
    Check: no background or border is drawn. The text stays readable.
    Log: none; on screen only.
-5. **New profile.** Needs `/ct debug on`. On Profiles (`/ct settings profiles`), type `Test` in New and press Enter.
+5. **New profile.** Needs `/ct debug on`, the Default profile, and no saved profile named `Test`. In Profiles (`/ct settings profiles`), enter `Test` in New and press Enter.
    Check: chat says "Profile changed. Profile in use: Test." The card has the default size and opacity.
-   Log: `profile changed to Test`.
-6. **Back to Default.** Choose Default in Existing profiles.
-   Check: chat names Default, and the card looks as it did before check 5.
-   Log: `profile changed to Default`; saved variable `profileKeys` names Default for this character.
+   Log: one `profile changed to Test`.
+6. **Cancel switch.** With Test active and the Default switch question open, press Escape.
+   Check: the question closes. Test remains active.
+   Log: no `profile changed to Default`.
+7. **Back to Default.** With the Default switch question open again, select Switch profile.
+   Check: chat names Default. The card looks as it did before check 5.
+   Log: one `profile changed to Default`; saved variable `profileKeys` names Default for this character.
+8. **Delete unused profile.** With Default active, open Delete a Profile.
+   Check: Test is listed. Default, personal profiles and profiles in use by other characters are absent.
+   Log: `profileKeys` and `profiles` are unchanged.
+9. **Confirm deletion.** With the Test deletion question open, select Delete Profile.
+   Check: Test disappears from Existing Profiles. Default remains active.
+   Log: one `profile deleted Test`; Test is absent from `profiles` after reload.
 
 ## 3. Run
 
@@ -39,11 +54,15 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
    Check: chat says "Debug recording is on."
    Log: `[ct] debug on`.
 2. **Import opens the window.** Type `/ct import` and choose "CheckThat self-test (built-in)" at the top of the "Choose a plan" list. Then type `/ct start CheckThat`.
-   Check: the window opens at once with the plan title as its heading, "N steps. Ready to test. Select Start run." under it, and a Start run button. After you select Start run (or type `/ct start CheckThat`) the card shows "Turn debug recording on" (the card records its result by itself once you type the command) with a copy box, a progress bar and Pass, Partial, Fail, Skip and Undo at the bottom.
+   Check: the window opens at once with the plan title as its heading, "N steps. Ready to test. Select Start run." under it, and a Start run button. After you select Start run (or type `/ct start CheckThat`) the card shows "Turn debug recording on" (the card records its result by itself once you type the command) with a copyable command, a progress bar and Pass, Partial, Fail, Skip and Undo at the bottom.
    Log: `[ct] run started`.
 3. **Choose a plan.** Type `/ct import` again, open the "Choose a plan" list, then press Escape.
-   Check: the import window is titled "Import a plan" and looks like the report window (title bar, scroll box, same frame). The list shows "CheckThat self-test (built-in)" first and only once. Escape closes the window and the run stays where it was.
-   Log: no `import window: plain window` line; when there is one, its error says why the AceGUI window did not open. The unit tests cover the order and the single entry.
+   Check: the editable import window is titled "Import a plan" and has a plan selector. The list shows "CheckThat self-test (built-in)" first and only once. Escape closes the list. The import window stays open and the current step stays selected.
+   Log: no new `imported plan` or `run started` entry.
+
+   **Resize a draft.** With a long plan string in the paste box, drag the bottom-right corner down.
+   Check: the box grows below the selector. Your text stays in place. Import and Cancel stay below the box.
+   Log: no new `imported plan` or `run started` entry. Close the import window with Cancel before the next check.
 4. **Run button.** Open the second step and click Run. The button sits inside the card beside the first command.
    Check: chat shows a status line, and the card moves on by itself without Pass.
    Log: `[ct] status requested`, then `[ct] step self.secure pass auto evidence matched`.
@@ -56,7 +75,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 7. **Run in combat.** On a step with a Run button, start a fight with a training dummy and move to the next step with the card's > button.
    Check: the Run button is hidden during the fight. After the fight it shows again and runs the commands of the new step.
    Log: none; on screen only.
-8. **End run.** Start a run and give the first step a result. Click Menu in the card header and choose End run, then answer No. Choose End run again and answer Yes.
+8. **End run.** Start a run and give the first step a result. Click Menu in the card header and choose End run, then select Cancel. Choose End run again and answer Yes.
    Check: after No the run goes on unchanged. After Yes the card shows "Run ended" with Export results and Start screen, and its text starts with "Type /reload or log out to save this run." It has no Undo or Resume. Starting the plan again opens a new run.
    Log: `[ct] run ended`, and `/ct status run` ends with "(run ended)".
 9. **Long step title.** Start a run. Open the plan file and give the current step a title of more than 100 characters, or use a plan with one. Click the card's - button to minimize the card, then point at the title.
@@ -66,7 +85,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
    Check: the text stays inside the card and the Start run button shows at the left edge.
    Log: `[ct] imported plan`.
 11. **Import from the card menu.** Start a run. Click Menu in the card header and choose Import.... Press Escape.
-   Check: the Menu control shows a small arrow and lights up when you point at it. The menu lists Import, End run and Clear plan in that order. The paste box opens, and after Escape the run is unchanged.
+   Check: the Menu control highlights when you point at it. The menu lists Import, Settings, End run and Clear plan in that order, followed by Results when available. The paste box opens, and after Escape the run is unchanged.
    Log: none; on screen only.
 12. **Clear plan.** Start a run and give the first step a result. Click Menu and choose Clear plan.... Press Escape on the question. Choose Clear plan... again and answer Yes.
    Check: the question names the plan. After Escape the run goes on. After Yes the card shows "Run ended" with Export results and Import a plan, and the recent plans list in the import box no longer holds that plan. Export results still works.
@@ -107,7 +126,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
    Log: `[ct] resumed run <id>` names the second run.
 
 24. **A plan for an addon CheckThat does not know.** Install CTProbe from the CTProbe folder and log in. Type `/ct import`, paste `build/any-addon-commands.ct`, and look at the start screen. Select Start run and play the three steps.
-   Check: the start screen says "Run buttons: /ctp." and, on the next line, "No Run button, as the addon has not registered them: /help." The second step has a Run button, and clicking it prints a CTProbe "record status" line. The third step shows /help in a copy box with no Run button.
+   Check: the start screen says "Run buttons: /ctp." and, on the next line, "No Run button, as the addon has not registered them: /help." The second step has a Run button, and clicking it prints a CTProbe "record status" line. The third step lets you copy /help and has no Run button.
    Log: `[ct] plan commands offered: /ctp; not offered: /help`, then `[ct] plan command /ctp: SLASH_CTPROBE1 by CTProbe` and `[ct] plan command /help: SLASH_HELP1 secure`, and `/ct log` shows `Plan commands: offered /ctp; not offered /help`.
 
 25. **A step's cleanup.** In the self-test, play the "Record a Lua error" step: click Run.
@@ -120,6 +139,9 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 27. **Result buttons explain themselves.** On any step, point at Partial.
    Check: a tooltip says "The step mostly worked, with a small problem." It goes away when you move the pointer off the button.
    Log: none; on screen only.
+28. **Settings during a run.** With one result saved and another step open, choose **Menu → Settings**.
+   Check: Home opens. When you close it, the same step and the previous result remain on the card.
+   Log: none. Check on screen.
 
 ## 4. Evidence
 
@@ -196,24 +218,24 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 Import `build/selftest.ct` first (`/ct import`). It has 16 steps in five categories: Card and Run button, Log evidence, Facts, Unit checks and Lua errors.
 
 1. **Pick categories.** On the start screen, clear the "Lua errors" box and press Start run.
-   Check: the card shows five bar segments, the last one empty, and "untested · 0 of 14 passed". No Lua errors steps appear.
+   Check: the progress bar shows 14 checks in this run. No Lua errors steps appear.
    Log: `Categories: overall blue` and `  errors: off (not picked), 0 of 0 done` in the `/ct log` report.
 2. **Typed facts.** Type `/ct run self.typed`, then click Run on the card.
-   Check: the card records Pass by itself and the Facts bar segment stays blue and fills halfway.
+   Check: the card records Pass by itself and the progress count increases.
    Log: `[ct] step self.typed pass auto evidence matched`.
 3. **Unit checks.** Type `/ct run units`. On each of the next three steps ("Compare numbers", "Check text and a list", "Check every report of a fact") click Run. On "Count exactly" click Run once, then wait 20 seconds. A second click makes its checks fail at once. Wait for the last steps.
-   Check: the first three and the last three record Pass by themselves, "Count exactly" records Pass by itself when the 20 seconds are up, and the Unit checks segment turns green.
+   Check: the first three and the last three record Pass by themselves, "Count exactly" records Pass by itself when the 20 seconds are up, and the passed total increases.
    Log: `[ct] step self.compare pass auto evidence matched` (the same for `self.text`, `self.which`, `self.state`, `self.api.version`, `self.api.report`, `self.entry`) and `[ct] step self.exact pass auto evidence matched` and `[ct] step self.noerror pass auto evidence matched`.
 4. **Add the error category and record an error.** Type `/ct run errors`. Wait 10 seconds on "No Lua error", then click Run on "Record a Lua error".
-   Check: a fifth segment is in use, "No Lua error" passes by itself after 10 seconds, and the card records the second step by itself. The game may show its error window. That is expected. Do it once with BugGrabber loaded and once with it disabled.
+   Check: the run now includes Lua errors. "No Lua error" passes by itself after 10 seconds, and the card records the second step by itself. The game may show its error window. That is expected. Do it once with BugGrabber loaded and once with it disabled.
    Log: `[errors] recorded an error`, and `CheckThatDB.global.errors` ends with `CheckThat self-test error`. `[errors] handler current` without BugGrabber and `[errors] handler blocked` with it.
 5. **Colors and words.** Press Fail on one step in the Card and Run button category.
-   Check: its segment turns red, the caption reads "1 failed · 0 of 14 passed", and pointing at the segment says the category failed. The Categories window (`/ct tracker`) and the Home page list the same words.
+   Check: the failed total increases. The Categories window (`/ct tracker`) and Home both show the failure.
    Log: `Categories: overall red` in the `/ct log` report.
-6. **Rerun asks first.** Click the Categories control on the card. In the window, click the row of the red category and choose Rerun category. Press the No button, then choose it again and accept.
-   Check: nothing changes after No. After accepting the steps with a result are open again and the segment turns blue.
+6. **Rerun asks first.** Click the Categories control on the card. In the window, select **More** (•••) beside the failed category and choose **Rerun category**. Select Cancel, then choose it again and accept.
+   Check: Cancel keeps all results. Accept reopens only the steps with results in that category.
    Log: `[ct] rerun card: <n> steps reopened`.
-7. **Rerun failed steps.** Press Fail on a step in one category and on a step in another. Click a row in the Categories window and choose Rerun failed and unverified steps in all categories. Accept.
+7. **Rerun failed steps.** Press Fail on a step in one category and on a step in another. In Categories, select **More** (•••) and choose **Rerun failed and unverified steps in all categories**. Accept.
    Check: the question says "Rerun the 2 failed or unverified steps?". Both failed steps are open again, and every step that passed keeps its result.
    Log: `[ct] rerun failed: 2 steps reopened`.
 8. **Client error observation.** With BugGrabber disabled and the Lua errors category open, type `/ct selftest error`.
@@ -229,17 +251,17 @@ Import `build/selftest.ct` first (`/ct import`). It has 16 steps in five categor
     Check: the step records Fail (red) and the game stays responsive.
     Log: the failed attempt of `self.exact` in `CheckThatDB.global.runs` holds `excerpt` with the new fact lines (at most 20, each at most 200 characters), and `tools/ct.py report` prints them under the attempt. The outcome that failed also holds `rule`, `source`, `window`, `matched` and `hits` (each hit has `n` and `line`), and the report prints a `check` line and the lines that decided it, marked `>` in the excerpt. The run also holds `formatRev = 1` and `writerVersion` equal to the TOC version, and the finished attempt holds `formatRev`.
 
-12. **Take a category out.** Start the self-test with every category. In the Categories window (`/ct tracker`), click a row that has no result and choose Remove from run. Then click a row of a category you passed a step in.
+12. **Take a category out.** Start the self-test with every category. In the Categories window (`/ct tracker`), select **More** beside a category with no results. Choose **Remove from run**. Then open **More** beside a category with a passed step.
     Check: the first row turns grey and reads "not picked", and its steps no longer count. The second row has no Remove from run item.
     Log: `[ct] deselect <category>`.
 13. **Many categories.** Run `build/checkthat-0.16-picker.ct` with `build/checkthat-picker-fixture.ct` (see the plan's preamble). Or import any plan with more than eight categories. On the card start screen, press Choose categories, clear one box on page 2, then close the window and press Start run.
-    Check: the card says one category fewer is picked, the window shows 14 rows with the < and > buttons, and the run leaves out the cleared category.
+    Check: the card says one category fewer is picked, the window pages its 14 entries with Previous and Next, and the run leaves out the cleared category.
     Log: `CheckThatDB` run `selected` has no entry for the cleared category.
 14. **A key records a result.** Open Key Bindings, AddOns, CheckThat and set a key for Pass. Close the window, open a step on the card and press the key. Press it again after you hide the card with `/ct`.
     Check: the step passes and the card moves on. With the card hidden, a chat line says to open the checklist and no result is recorded.
     Log: `[ct] step <id> pass`.
 
-15. **Open the steps of a category.** Press the plus button at the left of a category row in the Categories window (`/ct tracker`). Click one of the steps that opened.
+15. **Open the steps of a category.** Press the plus button on a category row in the Categories window (`/ct tracker`). Click one of the steps that opened.
     Check: the steps list under the row, each with its result in words and a mark (passed, failed, open, not picked). The button turns into a minus. The card shows the step you clicked, and no result changes. A step of a category that is not picked shows "not picked" and a click on it does nothing. The minus button closes the list.
     Log: `[ct] tracker expand <category>`, `[ct] show step <id>` and `[ct] tracker collapse <category>`.
 
@@ -665,3 +687,100 @@ For these checks use the toolkit’s CTProbe folder, CheckThat and RowCheck. Use
 3. **Start after completion.** With all selected RowCheck cards answered, paste the same focus command.
    Check: A new run starts. The earlier results remain in history.
    Log: The saved runs have different IDs and the same plan digest.
+
+## 29. Optional browser review
+
+Use the [browser review example](addon-tests.md#optional-browser-review) with the matching toolkit. Use synthetic data only.
+
+1. Open the saved timeline and select the row restoration step.
+   Check: the selected row is in view and the client matches the chosen run.
+   Log: The selected run in `scenes.json` includes the restoration step and its scene.
+2. Open the private URL for a paused test and click the selection control.
+   Check: the scene shows the result of the selection.
+   Log: After the test resumes, `input.json` contains the click before the resume event.
+3. Click **Resume test**.
+   Check: the Lua assertions pass and the input recording replays the selection.
+   Log: Both the interactive command and the replay exit with code 0.
+
+## 30. Shared player windows
+
+Run this coordinated check on Classic Era and WoW Forever at 100% game UI scale. Use a character without an important active run. Type `/ct debug on`, then `/ct import` and paste `build/checkthat-picker-fixture.ct`. This check explicitly asks you to select **Start run**. Mark step 1 **Fail** on purpose and leave step 2 open. Skip the key check if you have no verdict key bound. Open settings from the card and keep the windows open where the next check needs them. Repeat the overlap check at 75% game UI scale.
+
+1. **Compact navigation.** Resize Settings to a narrow window.
+   Check: the page selector remains usable. Home, Plans, Appearance, Advanced, Profiles and About stay in order.
+   Log: on-screen check.
+2. **Draft cancellation.** In Appearance's Scale number field, type a different valid value. Press Escape.
+   Check: the saved value returns. Your checklist remains on the same step.
+   Log: no new `setting card.scale` line.
+3. **Sound sample.** With Silent selected under Sound cue, press Play.
+   Check: no sound plays and the result-sound setting stays as you left it.
+   Log: no sound line for preview.
+4. **Independent expansion.** In Categories, press the plus button on a category other than the current one.
+   Check: the steps expand. The window grows until it reaches its height limit. A scrollbar appears only if the rows no longer fit. The current card and its results stay in place.
+   Log: `tracker expand <category>`, no verdict or step change.
+5. **Result filtering.** Open Results from the card Menu. Select Needs review.
+   Check: the failed step appears with its full result available when selected. Passed and untouched steps are absent.
+   Log: run and attempt records do not change.
+6. **Keyboard focus.** Choose Focus actions in Results and press Right.
+   Check: focus moves to the next footer button without exporting or closing the window.
+   Log: no run result changes.
+7. **Release focus.** Press Escape with a footer action focused.
+   Check: focus leaves the buttons. Results stays open.
+   Log: no run result changes.
+8. **Overlap.** With Settings and Results still open, type `/ct log`.
+   Check: the report opens above both windows with readable text and reachable controls at each UI scale.
+   Log: on-screen check.
+9. **Input guard.** With the report open, press the verdict key.
+   Check: the active step keeps its result and the report stays open.
+   Log: no new step verdict.
+10. **Exact copy.** Use Ctrl+A then Ctrl+C in the report.
+    Check: when pasted into a local editor the report contains every line and the same text.
+    Log: retain the copied report for each scale and client.
+11. **Return.** Press Escape in the report window.
+    Check: Results returns with its filter and selected row.
+    Log: no new verdict.
+12. **Cancel destructive action.** Open the confirmation with `/ct log clear`. Select Cancel.
+    Check: the debug report still has its earlier lines. Results and the active run remain available.
+    Log: no clear or run change.
+13. **Provider report.** On **Settings → About**, select **Show versions and providers**.
+    Check: the addon and the embedded and active library versions appear.
+    Log: retain the matching `/ct log` library section.
+14. **Combat guard.** The picker fixture has no Run button. Use a command step when available, such as the first step of the built-in self-test. With Run visible, enter combat.
+    Check: Run is unavailable and returns after combat.
+    Log: no conflicting verdict or protected action.
+
+15. **Menu toggle.** With the card menu open, click **Menu** again.
+    Check: the menu closes. The current step and verdict controls stay in place.
+    Log: no new verdict or confirmation.
+16. **Movement.** With Categories open and no text field selected, press a movement key.
+    Check: your character moves. The current step stays selected.
+    Log: on-screen check.
+
+17. **Category actions.** On a category with an open step, select **More** (•••).
+    Check: the menu opens beside that row. Your current step and page stay the same.
+    Log: no new `show step` or verdict.
+18. **Dismiss.** Press Escape.
+    Check: the menu closes. Categories stays open.
+    Log: no new verdict.
+19. **Jump.** Select the title of that category.
+    Check: the card shows its first open step. Results stay intact.
+    Log: `show step <id>`.
+20. **Typing.** With Categories still open, type a short draft in chat.
+    Check: the text appears in chat. Discard the draft before the next check.
+    Log: no new verdict.
+21. **Note guard.** With an unsaved note on a manual step, type `/ct next`.
+    Check: CheckThat asks you to save or cancel. The step and draft stay in place.
+    Log: no new verdict or step change.
+22. **Dismiss the note.** Select **Cancel** in the note editor.
+    Check: the note editor closes. You can use the card again.
+    Log: no new verdict.
+23. **Command clipping.** On a long step with an allowed command, scroll the first command out of view.
+    Check: Run disappears. No button stays where the command used to be.
+    Log: no blocked action.
+24. **Command return.** Out of combat, scroll back to the first command.
+    Check: Run returns beside the correct command.
+    Log: no blocked action.
+
+Save the session at normal logout. One `/reload` at the end also works if the reviewer needs the data immediately.
+
+**Author evidence.** Use the packaged addon for both client runs. Record the ZIP runtime checksum and test with and without a peer library provider, including both load orders. Compare each copied report to its source snapshot, including Unicode and line breaks. Check settings, selected run, steps, attempts and captures before and after Cancel, reload and profile changes. For Profiles, inspect the six controls at wide and narrow sizes. Verify a single prompt and one operation per accepted Switch, Reset, Copy or Delete, and no changes on cancellation or stale confirmation. With only the Profiles helper missing, check that Profiles explains its unavailability and the other pages still open. With only an older provider available, check for a local error and no alternate settings window. Record any unverified opacity, font fit, focus, or overlap separately. The offline tests do not establish native appearance or keyboard behavior.

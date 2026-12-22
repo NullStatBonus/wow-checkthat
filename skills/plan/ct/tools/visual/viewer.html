@@ -1,0 +1,711 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'self'">
+<title>CheckThat · Visual review</title>
+<style>
+:root{color-scheme:dark;--bg:#10151b;--panel:#161e27;--stroke:#303d4c;--dim:#a3b1c2;--ink:#e6edf5;--accent:#5de0cb;--warn:#ffd07a;--bad:#ff9493;font:14px system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+*{box-sizing:border-box}
+body{margin:0;display:grid;grid-template-rows:auto minmax(220px,1fr) auto;height:100dvh}
+header,.bar,footer,.row{display:flex;align-items:center;gap:8px}
+header,footer{padding:13px 18px;background:var(--panel);flex-wrap:wrap}
+header,.bar{border-bottom:1px solid var(--stroke)}
+header strong{font-size:16px;margin-right:14px;white-space:nowrap}
+header strong span{color:var(--accent)}
+button,select,input{font:inherit;accent-color:var(--accent)}
+button,select,input[type=number]{border:1px solid #3a4a5d;background:#202c39;color:inherit;border-radius:6px;min-height:32px;padding:5px 10px}
+select{max-width:100%;text-overflow:ellipsis}
+button,select{cursor:pointer}
+button:hover:enabled,select:hover{background:#304458}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:disabled{cursor:default;opacity:.5}
+[hidden]{display:none!important}
+button[aria-pressed=true],#resume,#play{background:var(--accent);border-color:transparent;color:#102222;font-weight:650}
+button[aria-pressed=true]:hover:enabled,#resume:hover,#play:hover{background:#89eedc}
+#test{min-width:140px;flex:1}
+#mode{color:var(--accent);font-weight:650}
+main{display:grid;grid-template-columns:minmax(0,1fr) 304px;min-height:0}
+article{display:grid;grid-template-rows:auto 1fr;min-width:0;min-height:0}
+.bar{padding:8px 14px;flex-wrap:wrap}
+.grow{flex:1;min-width:0}
+#caption{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#viewport{overflow:auto;position:relative;background:radial-gradient(#26313c 1px,transparent 1px) 0 0/14px 14px,#090e13}
+#mat{position:relative;overflow:hidden}
+#scene{position:absolute;transform-origin:top left;box-shadow:0 0 0 1px #37475a}
+aside{background:var(--panel);border-left:1px solid var(--stroke);padding:16px;overflow:auto}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:0 0 12px}
+aside section+section{border-top:1px solid var(--stroke);padding-top:16px;margin-top:20px}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;font-size:13px;overflow-wrap:anywhere;margin:12px 0}
+dt{color:var(--dim)}dd{margin:0;font-variant-numeric:tabular-nums}
+#widget{width:100%}
+#issues button{width:100%;text-align:left;overflow-wrap:anywhere;margin:4px 0;font-size:13px}
+#issues .warning,summary{color:var(--warn)}
+summary{margin:12px 0;font-size:13px;cursor:pointer;overflow-wrap:anywhere}
+#issues .error,#error{color:var(--bad)}
+#summary{font-size:13px;color:var(--dim)}
+#live{flex-wrap:wrap}
+#interval{width:72px}
+footer{border-top:1px solid var(--stroke)}
+#seek{width:100%}
+#step{max-width:34vw}
+time{font:13px ui-monospace,monospace;white-space:nowrap;color:var(--dim)}
+@media(max-width:800px){main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(220px,1fr) minmax(100px,28vh)}aside{border-left:none;border-top:1px solid var(--stroke)}#step{max-width:90vw}body{min-height:650px}}
+/* Pixel comparisons use the full virtual viewport, independent of the inspector. */
+body.comparing{display:block;background:transparent;overflow:hidden}
+.comparing header,.comparing aside,.comparing footer,.comparing .bar{display:none}
+.comparing main,.comparing article,.comparing #viewport,.comparing #mat{display:block;overflow:visible;background:none}
+.comparing #scene{left:0!important;top:0!important;transform:none!important;box-shadow:none}
+</style>
+<style id="render">
+#scene{overflow:hidden;isolation:isolate;background:#18212b;color:white;user-select:none;font-family:Arial,sans-serif}
+#scene .node{box-sizing:border-box;display:flex;position:absolute;align-items:center;justify-content:center;line-height:1;overflow:hidden;white-space:pre;text-shadow:1px 1px 1px #000;pointer-events:none}
+#scene .label{position:relative;white-space:inherit;max-width:100%;max-height:100%;overflow:hidden;text-overflow:ellipsis}
+#scene .skin{background:linear-gradient(#972a23,#561513 65%,#681613);box-shadow:inset 0 0 0 1px #c49749,inset 0 0 0 3px #341809,inset 0 3px 5px #0009;border-radius:4px;color:#ffdc72}
+#scene .skin[aria-disabled=true]{background:#353234;box-shadow:inset 0 0 0 1px #776b5d;color:#b2adaa}
+#scene .field{background:#100e0e;box-shadow:inset 0 0 0 1px #9b875c}
+#scene .missing{background:repeating-linear-gradient(135deg,#473038 0 5px,#674451 5px 10px);color:#ffd59b;font:bold 13px sans-serif}
+#scene .node img{position:absolute;max-width:none}
+#scene .selected{box-shadow:inset 0 0 0 2px #49ffe0!important}
+#scene .interactive,#scene .hit-node{position:absolute;pointer-events:auto}
+</style>
+<style id="fonts"></style>
+</head>
+<body>
+<header>
+ <strong>Check<span>That</span></strong><span id="mode">Playback</span>
+ <select id="client" aria-label="Client"></select><select id="test" aria-label="Test"></select>
+ <div class="row" id="live" hidden>
+   <input type="number" aria-label="Seconds" id="interval" min="0" max="60" step="any" value="0.25">
+   <button id="advance">Advance (s)</button><button id="clock" aria-pressed="false">Run clock</button>
+   <button id="inspect" aria-pressed="false">Inspect</button><button id="resume">Resume test</button>
+ </div>
+ <button id="png">Save PNG</button>
+</header>
+<main>
+ <article>
+  <div class="bar">
+   <span class="grow" id="caption"></span><span id="error" role="alert"></span>
+   <select id="zoom" aria-label="Zoom"><option value="fit">Fit screen</option><option value="content" selected>Fit widgets</option>
+   <option value=".5">50%</option><option value=".75">75%</option><option value="1">100%</option><option value="1.5">150%</option><option value="2">200%</option></select>
+  </div>
+  <div id="viewport"><div id="mat"><div id="scene" tabindex="0" aria-label="Game UI"></div></div></div>
+ </article>
+ <aside>
+  <section><h2>Capture</h2><dl id="capture"></dl></section>
+  <section><h2>Widget inspector</h2><select id="widget" aria-label="Widget"></select><dl id="properties"></dl></section>
+  <section><h2>Render checks</h2><div id="summary" role="status"></div><div id="issues"></div></section>
+ </aside>
+</main>
+<footer>
+ <button id="play">Play</button><button id="prev" aria-label="Previous step">‹</button><button id="next" aria-label="Next step">›</button>
+ <input id="seek" class="grow" type="range" min="0" value="0" aria-label="Timeline">
+ <time id="time"></time><select id="step" aria-label="Checkpoint"></select>
+</footer>
+<script type="application/json" id="data">__CT_DATA__</script>
+<script>
+'use strict'
+const $ = id => document.getElementById(id)
+let data = JSON.parse($('data').textContent), run, scene, step, nodes, byId, selected, live, playback, clock
+const root = $('scene'), elements = new Map()
+const number = value => +value.toFixed(2)
+const rect = n => [n.x, n.y, n.w, n.h]
+const valid = n => [n.x,n.y,n.w,n.h].every(Number.isFinite) && n.w > 0 && n.h > 0
+const visible = n => n.shown !== false && (n.alpha ?? 1) > 0
+const control = n => /^(Button|CheckButton|EditBox|Slider)$/.test(n.kind)
+const order = (list, item) => list.split(' ').indexOf(item)
+const strata = n => order('WORLD BACKGROUND LOW MEDIUM HIGH DIALOG FULLSCREEN FULLSCREEN_DIALOG TOOLTIP',n.strata || 'MEDIUM')
+const layer = n => order('BACKGROUND BORDER ARTWORK OVERLAY HIGHLIGHT',n.layer || (control(n) ? 'ARTWORK' : 'BACKGROUND'))
+const sort = (a,b) => strata(a)-strata(b) || a.level-b.level || (a.stack||0)-(b.stack||0) || layer(a)-layer(b) || (a.sub||0)-(b.sub||0) || Number(!!a.tabFront)-Number(!!b.tabFront) || a.id-b.id
+const name = n => '#' + n.id + ' ' + (n.name || n.text || n.atlas || n.texture || n.kind)
+const error = e => { $('error').textContent = e.message || String(e) }
+const option = (value,label) => new Option(label,value)
+function facts(target, entries) {
+  target.replaceChildren()
+  for (const [key,value] of Object.entries(entries)) {
+    if (value == null || value === '') continue
+    const dt = document.createElement('dt'), dd = document.createElement('dd')
+    dt.textContent = key
+    dd.textContent = value
+    target.append(dt,dd)
+  }
+}
+function intersection([x,y,w,h],[a,b,c,d]) {
+  const l = Math.max(x,a), t = Math.max(y,b)
+  return [l,t,Math.max(0,Math.min(x+w,a+c)-l),Math.max(0,Math.min(y+h,b+d)-t)]
+}
+function bounds(n) {
+  return n.clip ? intersection(rect(n),n.clip) : rect(n)
+}
+// Treat every string from addon code as plain text. Preserve common WoW escapes.
+function markup(label, text) {
+  let color, line = String(text).replace(/\|H[^|]*\|h(.*?)\|h/g,'$1')
+  for (const part of line.split(/(\|\||\|c[\da-f]{8}|\|[rn]|\|T[^|]*\|t|\|A[^|]*\|a)/gi)) {
+    if (!part) continue
+    if (/^\|c[\da-f]{8}$/i.test(part)) color = '#' + part.slice(4)
+    else if (part === '|r') color = null
+    else {
+      const val = part === '||' ? '|' : part === '|n' ? '\n' : /^\|[AT]/.test(part) ? '◈' : part
+      if (color) {
+        const span = document.createElement('span')
+        span.style.color = color
+        span.textContent = val
+        label.append(span)
+      } else label.append(val)
+    }
+  }
+}
+function rgba([r,g,b,a=1]) {
+  return 'rgba('+[r*255,g*255,b*255,a].join(',')+')'
+}
+function asset(key,type) {
+  const url = data.assets?.[key]
+  return typeof url === 'string' && url.startsWith('data:'+type+'/') ? url : null
+}
+function clipStyle(s,n) {
+  const [x,y,w,h] = bounds(n)
+  s.visibility = !w || !h ? 'hidden' : ''
+  s.clipPath = 'inset('+[y-n.y,n.x+n.w-x-w,n.y+n.h-y-h,x-n.x].map(v=>Math.max(0,v)+'px').join(' ')+')'
+}
+function paint(n, fonts, styled) {
+  const el = document.createElement('div'), s = el.style
+  el.className = 'node'
+  el.dataset.id = n.id
+  el.dataset.kind = n.kind
+  if (n.name) el.dataset.name = n.name
+  if (control(n)) {
+    const role = {Button:'button',CheckButton:'checkbox',EditBox:'textbox',Slider:'slider'}[n.kind]
+    el.setAttribute('role',role)
+    el.setAttribute('aria-disabled',String(n.enabled === false))
+    if (role === 'checkbox') el.setAttribute('aria-checked',String(!!n.checked))
+    if (n.text || n.name) el.setAttribute('aria-label', n.text || n.name)
+    if (n.kind === 'EditBox') el.classList.add('field')
+    else if (n.text && !n.asset && !n.styled && !styled.has(n.id)) el.classList.add('skin')
+  }
+  if (interactive(n) && !separateHit(n)) el.classList.add('interactive')
+  Object.assign(s,{left:n.x+'px',top:n.y+'px',width:n.w+'px',height:n.h+'px',opacity:n.alpha ?? 1,
+    fontSize:(n.fontEstimate?.size || n.size || 12)+'px',textAlign:(n.align || 'CENTER').toLowerCase(),
+    justifyContent:({LEFT:'flex-start',RIGHT:'flex-end'})[n.align] || 'center',
+    alignItems:({TOP:'flex-start',BOTTOM:'flex-end'})[n.valign] || 'center'})
+  const lines = Math.floor(n.h/(n.size || 12))
+  if (n.fontEstimate) s.lineHeight=n.fontEstimate.lineHeight+'px'
+  if (n.wrap && lines >= 2) {
+    s.whiteSpace = 'pre-wrap'
+    if (n.fontEstimate) s.lineHeight=Math.min(n.fontEstimate.lineHeight,n.h/lines)+'px'
+  }
+  if (n.kind==='FontString' && n.intrinsicX!=null) s.width='max-content'
+  else if (n.clip) clipStyle(s,n)
+  const src = asset(n.asset,'image')
+  if (n.line) {
+    const [x1,y1,x2,y2,width]=n.line
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+    const line=document.createElementNS(svg.namespaceURI,'line')
+    svg.setAttribute('width',n.w)
+    svg.setAttribute('height',n.h)
+    for (const [key,val] of Object.entries({x1,y1,x2,y2,'stroke-width':width,stroke:rgba(n.color||[1,1,1,1])}))
+      line.setAttribute(key,val)
+    svg.append(line)
+    el.append(svg)
+  } else if (src) {
+    const img = document.createElement('img')
+    img.alt = ''
+    img.src = src
+    const [l,r,t,b] = n.uv || [0,1,0,1], u=Math.abs(r-l)||1, v=Math.abs(b-t)||1
+    Object.assign(img.style,{width:100/u+'%',height:100/v+'%',left:-100*Math.min(l,r)/u+'%',top:-100*Math.min(t,b)/v+'%'})
+    if (l>r || t>b) s.transform='scale('+(l>r?-1:1)+','+(t>b?-1:1)+')'
+    el.append(img)
+  } else if (n.texture || n.atlas || n.asset) {
+    el.classList.add('missing')
+    el.append('?')
+  } else if (n.kind === 'Texture' && n.color) s.backgroundColor = rgba(n.color)
+  if (n.text != null) {
+    if (n.color && n.enabled !== false) s.color = rgba(n.color)
+    const font = asset(n.fontAsset,'font')
+    if (font) {
+      if (!fonts.has(font)) fonts.set(font,'face'+fonts.size)
+      s.fontFamily = fonts.get(font)+',Arial,sans-serif'
+    }
+    const label=document.createElement('span')
+    label.className='label'
+    if (n.fontEstimate && s.whiteSpace==='pre-wrap') label.style.overflow='visible'
+    markup(label,n.text)
+    el.append(label)
+    if (control(n) && label.textContent) el.setAttribute('aria-label',label.textContent)
+  }
+  elements.set(n.id,el)
+  return el
+}
+
+const interactive=n=>(live || document.body.classList.contains("comparing")) && mouse(n)
+const separateHit=n=>!visible(n) || n.hitInsets?.some(v=>v!==0)
+function hitBounds(n) {
+  const [l,r,t,b]=n.hitInsets || [0,0,0,0]
+  const hit=[n.x+l,n.y+t,n.w-l-r,n.h-t-b]
+  return n.clip ? intersection(hit,n.clip) : hit
+}
+function hitArea(n) {
+  const [x,y,w,h]=hitBounds(n)
+  if (w<=0 || h<=0) return []
+  const el=document.createElement('div')
+  el.className='hit-node'
+  el.dataset.id=n.id
+  Object.assign(el.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'})
+  return [el]
+}
+
+// A calibrated font's typographic rectangle can extend beyond its CSS line
+// box even when the glyphs fit. Keep the actual horizontal range, and measure
+// the ink in each wrapped fragment for vertical clipping.
+function labelGeometry(n,label) {
+  const style=getComputedStyle(label)
+  const calibratedWrap=!!n.fontEstimate && style.whiteSpace==='pre-wrap'
+  const canvas=calibratedWrap && document.createElement('canvas').getContext('2d')
+  const scale=root.getBoundingClientRect().height/scene.height
+  const ranges=[], groups=new Set()
+  const walker=document.createTreeWalker(label,NodeFilter.SHOW_TEXT)
+  for (let text; (text=walker.nextNode());) {
+    const range=document.createRange()
+    range.selectNodeContents(text)
+    const fragments=[...range.getClientRects()]
+    if (!canvas) { ranges.push(...fragments); continue }
+    const font=getComputedStyle(text.parentElement)
+    canvas.font=font.fontSize+' '+font.fontFamily
+    const lines=new Map()
+    if (fragments.length===1) {
+      const r=fragments[0]
+      groups.add(r.top)
+      lines.set(r.top,{text:text.data,left:r.left,right:r.right,top:r.top,bottom:r.bottom})
+    }
+    let offset=0
+    for (const char of fragments.length>1 ? text.data : '') {
+      range.setStart(text,offset)
+      offset+=char.length
+      range.setEnd(text,offset)
+      const r=range.getBoundingClientRect()
+      const key=r.top
+      groups.add(key)
+      const line=lines.get(key)
+      if (line) { line.text+=char; line.left=Math.min(line.left,r.left); line.right=Math.max(line.right,r.right) }
+      else lines.set(key,{text:char,left:r.left,right:r.right,top:r.top,bottom:r.bottom})
+    }
+    for (const row of lines.values()) {
+      const m=canvas.measureText(row.text)
+      if (Number.isFinite(m.fontBoundingBoxAscent) && Number.isFinite(m.actualBoundingBoxAscent)) {
+        row.line=row.top
+        const baseline=row.top+m.fontBoundingBoxAscent*scale
+        row.top=baseline-m.actualBoundingBoxAscent*scale
+        row.bottom=baseline+m.actualBoundingBoxDescent*scale
+      }
+      if (row.text.trim()) ranges.push({...row,width:row.right-row.left,height:row.bottom-row.top})
+    }
+  }
+  const lineOverflow=calibratedWrap && groups.size*parseFloat(style.lineHeight)*scale>label.getBoundingClientRect().height+.5*scale
+  return {ranges,calibratedWrap,lineOverflow,lineCount:groups.size}
+}
+function alignCalibratedWrap(n,el,label) {
+  const lines=Math.floor(n.h/(n.size||12))
+  el.style.lineHeight=Math.min(n.fontEstimate.lineHeight,n.h/lines)+'px'
+  label.style.top=''
+  let geometry=labelGeometry(n,label)
+  if (!geometry.calibratedWrap || geometry.lineOverflow || !geometry.ranges.length) return
+  const scale=root.getBoundingClientRect().height/scene.height
+  const frame=el.getBoundingClientRect()
+  const extent=()=>[Math.min(...geometry.ranges.map(r=>r.top)),Math.max(...geometry.ranges.map(r=>r.bottom))]
+  let [top,bottom]=extent()
+  const extra=(bottom-top-frame.height)/scale
+  // Fit the calibrated ink within the declared lines without enlarging the slot.
+  // Correction is bounded by the excess in the calibrated font size. Extra
+  // lines and genuinely oversized fonts remain visible to overflow checks.
+  if (extra>0 && geometry.lineCount>1) {
+    const correction=extra/(geometry.lineCount-1)
+    const allowance=Math.max(0,n.fontEstimate.size-(n.size||12))
+    if (correction<=allowance+.001) {
+      const lineHeight=parseFloat(getComputedStyle(label).lineHeight)
+      el.style.lineHeight=(lineHeight-correction)+'px'
+      geometry=labelGeometry(n,label)
+      const rows=new Map()
+      for (const r of geometry.ranges) {
+        const line=rows.get(r.line)
+        rows.set(r.line,line ? [Math.min(line[0],r.top),Math.max(line[1],r.bottom)] : [r.top,r.bottom])
+      }
+      const ink=[...rows.entries()].sort((a,b)=>a[0]-b[0]).map(row=>row[1])
+      if (ink.some((row,i)=>i>0 && row[0]<ink[i-1][1]-.5*scale)) {
+        el.style.lineHeight=lineHeight+'px'
+        geometry=labelGeometry(n,label)
+      }
+      ;[top,bottom]=extent()
+    }
+  }
+  if (bottom-top>frame.height+.5*scale) return
+  const shift=top<frame.top ? frame.top-top : bottom>frame.bottom ? frame.bottom-bottom : 0
+  if (shift) label.style.top=shift/scale+'px'
+}
+function diagnostics() {
+  const errors=[], warnings=[], boxes=[]
+  const loadedFonts=new Set([...document.fonts].filter(face=>face.status==='loaded').map(face=>face.family))
+  const issue = (group,n,code,detail) => group.push({id:n.id,code,detail})
+  for (const n of nodes) {
+    if (!visible(n)) continue
+    const warn=(code,detail)=>issue(warnings,n,code,detail)
+    const fail=(code,detail)=>issue(errors,n,code,detail)
+    const note=n.approx?.split(', ').filter(s=>s!=='missing font' && s!=='missing texture').join(', ')
+    if (note) warn('approximation',note)
+    if (!valid(n)) {
+      if (!note && (n.text || n.texture || n.atlas || control(n))) warn('geometry','Unresolved geometry')
+      continue
+    }
+    const el=elements.get(n.id), label=el.querySelector('.label')
+    const [x,y,w,h]=bounds(n)
+    // A recycled scroll row outside the clip is intentionally invisible.
+    if (!w || !h) continue
+    if (el.classList.contains('missing') || [...el.querySelectorAll('img')].some(img=>img.complete&&!img.naturalWidth))
+      warn('texture','Unavailable artwork · '+(n.atlas || n.texture || n.asset))
+    if (label && n.text) {
+      const face=el.style.fontFamily.split(',')[0]
+      const fallback = (n.font || n.fontAsset) && (!asset(n.fontAsset,'font') || !loadedFonts.has(face))
+      if (fallback) warn('font','Substitute font · '+(n.font || n.fontAsset))
+      if (/\|[AT][^|]+\|[at]/.test(n.text)) warn('inline','Inline icon substitute')
+      // Integer scroll metrics can hide a clipped fraction of a glyph.
+      const {ranges,calibratedWrap,lineOverflow}=labelGeometry(n,label)
+      const box=label.getBoundingClientRect(), frame=el.getBoundingClientRect()
+      if (ranges.some(text=>text.width && (text.left < box.left-.001 || text.right > box.right+.001)) ||
+          label.scrollWidth > n.w+1 || (calibratedWrap ? lineOverflow || ranges.some(r=>r.top<frame.top-.5 || r.bottom>frame.bottom+.5) : label.scrollHeight > n.h+1))
+        (fallback ? warn : fail)('overflow','Text exceeds bounds')
+    }
+    const actionable=control(n) && (n.text || n.kind==='EditBox' || n.kind==='Slider')
+    if (actionable || (label && n.text)) {
+      if (x < -1 || y < -1 || x+w > scene.width+1 || y+h > scene.height+1)
+        fail('offscreen','Outside the viewport')
+      // An oversized text box does not imply cropped glyphs.
+      const left=n.x+(label ? label.offsetLeft : 0)
+      const right=left+(label ? label.offsetWidth : n.w)
+      const cropped=actionable ? w < n.w-1 : (left < x-1 || right > x+w+1)
+      if (n.clip && w < n.w-1 && cropped && !n.allowClip) fail('clipped','Horizontally clipped')
+      else if (h < n.h-1 && !n.allowClip) warn('partial','Partial scroll or clip boundary')
+    }
+    if (!actionable || n.allowOverlap) continue
+    // Only flag substantial intersections between peer controls. Tabs share borders.
+    for (const b of boxes) if (n.parent===b.parent && n.parentName===b.parentName && n.level===b.level && n.strata===b.strata) {
+      const [, ,dw,dh]=intersection(bounds(n),bounds(b))
+      if (dw>Math.min(n.w,b.w)*0.25 && dh>Math.min(n.h,b.h)*0.25)
+        fail('overlap','Overlaps '+name(b))
+    }
+    boxes.push(n)
+  }
+  return {errors,warnings}
+}
+function inspect(id) {
+  elements.get(selected)?.classList.remove('selected')
+  selected=id
+  const n=byId.get(id)
+  $('widget').value=n ? String(n.id) : ''
+  if (!live || $('inspect').getAttribute('aria-pressed')==='true') elements.get(id)?.classList.add('selected')
+  facts($('properties'),n ? {
+    Type:n.kind,Parent:n.parent != null ? '#'+n.parent : n.parentName,Name:n.name,Text:n.text,
+    Bounds:valid(n) ? rect(n).map(number).join(' · ') : 'Unresolved',
+    Clip:n.clip?.map(number).join(' · '),Shown:n.shown!==false,Opacity:n.alpha,Enabled:n.enabled,
+    Stack:[n.strata,n.level,n.stack,n.layer,n.sub].filter(v=>v!=null).join(' · '),
+    Texture:n.texture,Atlas:n.atlas,Font:n.font,Size:n.size,Color:n.color?.map(number).join(' · '),
+    'Estimated font size':n.fontEstimate && number(n.fontEstimate.size),
+    'Estimated line height':n.fontEstimate && number(n.fontEstimate.lineHeight),
+    Approximation:n.approx
+  } : {Select:'Choose a widget or click the scene.'})
+}
+function report() {
+  const {errors,warnings}=diagnostics()
+  $('summary').textContent=errors.length+' errors · '+warnings.length+' approximations or warnings'
+  const list=$('issues')
+  list.replaceChildren()
+  function add(container,issue,kind) {
+    const b=document.createElement('button')
+    b.className=kind
+    b.textContent=name(byId.get(issue.id))+' · '+issue.detail
+    b.onclick=()=>inspect(issue.id)
+    container.append(b)
+  }
+  for (const issue of errors) add(list,issue,'error')
+  const groups=new Map()
+  for (const issue of warnings) {
+    const key=issue.detail
+    if (!groups.has(key)) groups.set(key,[])
+    groups.get(key).push(issue)
+  }
+  for (const [name,group] of groups) {
+    if (group.length===1) { add(list,group[0],'warning');continue }
+    const details=document.createElement('details'), heading=document.createElement('summary')
+    heading.textContent=name+' ('+group.length+')'
+    details.append(heading)
+    details.ontoggle=()=>{
+      if (details.open && details.childElementCount===1)
+        for(const issue of group) add(details,issue,'warning')
+    }
+    list.append(details)
+  }
+}
+function zoom() {
+  if (!scene) return
+  const viewport=$('viewport'), W=viewport.clientWidth,H=viewport.clientHeight
+  let scale=+$('zoom').value
+  if (!scale) scale=Math.max(.05,Math.min((W-30)/scene.width,(H-30)/scene.height))
+  let cx=scene.width/2,cy=scene.height/2
+  if ($('zoom').value==='content') {
+    const shown=nodes.filter(n=>visible(n)&&valid(n))
+    const crop=shown.some(n=>n.text) ? n=>n.text : n=>n.texture || n.atlas || control(n)
+    const boxes=shown.filter(crop).map(bounds).filter(b=>b[2]&&b[3])
+    if (boxes.length) {
+      const x=Math.min(...boxes.map(b=>b[0])),y=Math.min(...boxes.map(b=>b[1]))
+      const w=Math.max(...boxes.map(b=>b[0]+b[2]))-x,h=Math.max(...boxes.map(b=>b[1]+b[3]))-y
+      scale=Math.max(.05,Math.min((W-40)/w,(H-40)/h,2))
+      cx=x+w/2; cy=y+h/2
+    }
+  }
+  const width=Math.max(W,scene.width*scale),height=Math.max(H,scene.height*scale)
+  Object.assign($('mat').style,{width:width+'px',height:height+'px'})
+  Object.assign(root.style,{transform:'scale('+scale+')',left:(width-scene.width*scale)/2+'px',top:(height-scene.height*scale)/2+'px'})
+  viewport.scrollTo(cx*scale-W/2,cy*scale-H/2)
+}
+function show(index,position=0) {
+  const next=data.runs[index]
+  if (run!==next) {
+    run=next
+    $('client').value=run.client
+    $('test').replaceChildren(...data.runs.flatMap((r,i)=>r.client===run.client?[option(i,r.name)]:[]))
+    $('test').value=index
+    $('step').replaceChildren(...run.steps.map((s,i)=>option(i,(i+1)+' · '+s.label)))
+    $('seek').max=run.steps.length-1
+  }
+  step=run.steps[position]
+  scene=run.scenes[step.scene]
+  nodes=scene.nodes.slice().sort(sort)
+  byId=new Map(nodes.map(n=>[n.id,n]))
+  const styled=new Set(nodes.filter(n=>n.panelSlice && visible(n) && asset(n.asset,'image')).map(n=>n.parent))
+  elements.clear()
+  const fonts=new Map()
+  root.style.width=scene.width+'px'
+  root.style.height=scene.height+'px'
+  root.replaceChildren(...nodes.filter(n=>n.shown!==false&&valid(n)).flatMap(n=>[
+    ...(visible(n)?[paint(n,fonts,styled)]:[]),
+    ...(interactive(n) && separateHit(n)?hitArea(n):[])
+  ]))
+  $('fonts').textContent=[...fonts].map(([url,font])=>'@font-face{font-family:'+font+';src:url("'+url.replace(/["\\\n\r]/g,'')+'")}').join('\n')
+  $('seek').value=$('step').value=position
+  $('time').textContent=Number(step.time).toFixed(3)+' s'
+  $('caption').textContent=step.label
+  $('prev').disabled=!position
+  $('next').disabled=position===run.steps.length-1
+  $('play').disabled=live || run.steps.length<2
+  $('widget').replaceChildren(option('','Select widget'),...nodes.filter(n=>visible(n)||n.id===selected).map(n=>option(n.id,name(n))))
+  facts($('capture'),{Client:run.client+' · '+run.build,Screen:scene.width+' × '+scene.height,
+    Widgets:elements.size+' visible · '+nodes.length+' total',Step:(position+1)+' / '+run.steps.length+' · '+step.kind,Source:run.file})
+  inspect(selected)
+  zoom()
+  return ready().then(report)
+}
+async function ready() {
+  root.getBoundingClientRect()
+  await Promise.all([...root.querySelectorAll('img')].map(async img=>{
+    const node=byId.get(Number(img.parentElement.dataset.id))
+    try { await img.decode() } catch { return }
+    // Linear filtering across a one-pixel strip pulls in its neighbor on the sheet.
+    const uv=node?.atlas && node.uv
+    if (uv && (Math.abs(uv[1]-uv[0])*img.naturalWidth===1 || Math.abs(uv[3]-uv[2])*img.naturalHeight===1))
+      img.style.imageRendering='pixelated'
+  }))
+  await document.fonts.ready
+  for (const n of nodes) {
+    const el=elements.get(n.id), label=el?.querySelector('.label')
+    if (n.fontEstimate && label && el.style.whiteSpace==='pre-wrap') alignCalibratedWrap(n,el,label)
+  }
+  // Keep an unbounded label on its own anchor when the loaded font differs from the estimate.
+  // Measure before writing layout and retain the original approximation in the evidence.
+  const labels=[]
+  for (const n of nodes) {
+    if (n.kind!=='FontString' || n.intrinsicX==null) continue
+    const el=elements.get(n.id)
+    if (el) labels.push([el,n,parseFloat(getComputedStyle(el).width)])
+  }
+  for (const [el,n,w] of labels) {
+    const x=n.x+(n.w-w)*n.intrinsicX
+    el.style.left=x+'px'
+    if (n.clip) clipStyle(el.style,{...n,x,w})
+  }
+}
+function init() {
+  live=!!data.live
+  $('live').hidden=!live
+  $('mode').textContent=live?'Live':'Playback'
+  $('client').replaceChildren(...[...new Set(data.runs.map(r=>r.client))].map(c=>option(c,c==='era'?'Classic Era':c==='forever'?'Forever':c)))
+  if (!data.runs.length) { error('No captures'); return }
+  const steps=data.runs[0].steps
+  return show(0,live?steps.length-1:Math.max(0,steps.findIndex(s=>s.kind==='checkpoint')))
+}
+function stop() {
+  clearTimeout(playback)
+  playback=null
+  $('play').textContent='Play'
+}
+function play() {
+  const i=+$('seek').value
+  if (i===run.steps.length-1) return stop()
+  $('play').textContent='Pause'
+  const next=run.steps[i+1]
+  playback=setTimeout(()=>{show(+$('test').value,i+1);play()},Math.max(150,(next.time-step.time)*1000))
+}
+$('play').onclick=()=>{
+  if (playback) return stop()
+  if ($('next').disabled) show(+$('test').value,0)
+  play()
+}
+$('client').onchange=e=>{
+  stop()
+  let index=data.runs.findIndex(r=>r.client===e.target.value&&r.name===run.name)
+  show(index<0?data.runs.findIndex(r=>r.client===e.target.value):index)
+}
+$('test').onchange=e=>{stop();show(+e.target.value)}
+function seek(pos) { stop(); show(+$('test').value,+pos) }
+$('step').onchange=e=>seek(e.target.value)
+$('seek').oninput=e=>seek(e.target.value)
+$('prev').onclick=()=>seek(+$('seek').value-1)
+$('next').onclick=()=>seek(+$('seek').value+1)
+$('widget').onchange=e=>inspect(+e.target.value)
+$('zoom').onchange=zoom
+new ResizeObserver(zoom).observe($('viewport'))
+
+async function png() {
+  await ready()
+  const clone=root.cloneNode(true)
+  clone.querySelector('.selected')?.classList.remove('selected')
+  clone.style.cssText='width:'+scene.width+'px;height:'+scene.height+'px;position:relative'
+  const rules=document.createElement('style')
+  rules.textContent=$('render').textContent+$('fonts').textContent
+  clone.prepend(rules)
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+scene.width+'" height="'+scene.height+'"><foreignObject width="100%" height="100%">'+new XMLSerializer().serializeToString(clone)+'</foreignObject></svg>'
+  const canvas=document.createElement('canvas'), img=new Image()
+  canvas.width=scene.width; canvas.height=scene.height
+  img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)
+  await img.decode()
+  canvas.getContext('2d').drawImage(img,0,0)
+  return canvas.toDataURL()
+}
+$('png').onclick=async()=>{
+  try {
+    const a=document.createElement('a')
+    a.download='checkthat-'+run.client+'-'+$('step').value+'.png'
+    a.href=await png()
+    a.click()
+  } catch(e) { error(e) }
+}
+// Keep server requests in input order, including rapid wheel and key events.
+let pending=Promise.resolve(), hoverTimer, hovered, down, focused
+function send(event) {
+  const request=pending.then(async()=>{
+    if (!live) throw Error('Live session ended')
+    const next=await window.ctSend(event)
+    $('error').textContent=''
+    if (next.done) {
+      live=false
+      $('mode').textContent='Resumed'
+      $('live').hidden=true
+      setClock(false)
+      return
+    }
+    data=next
+    await show(0,data.runs[0].steps.length-1)
+  })
+  pending=request.catch(e=>{setClock(false);error(e)})
+  return request
+}
+function dispatch(event) { send(event).catch(()=>{}) }
+function setClock(on) {
+  clearTimeout(clock)
+  $('clock').setAttribute('aria-pressed',String(on))
+  $('clock').textContent=on?'Pause clock':'Run clock'
+  clock=on ? setTimeout(()=>send({op:'advance',seconds:.125}).then(()=>setClock(live && !!clock),()=>{}),125) : null
+}
+function active() { return live && $('inspect').getAttribute('aria-pressed')!=='true' }
+function point(e) {
+  const box=root.getBoundingClientRect()
+  return {x:Math.floor((e.clientX-box.left)*scene.width/box.width),y:Math.floor((e.clientY-box.top)*scene.height/box.height)}
+}
+function hit(p,filter,pointer=false) {
+  for (let i=nodes.length-1;i>=0;i--) {
+    const n=nodes[i]
+    if ((pointer?n.shown===false:!visible(n)) || !valid(n) || !filter(n)) continue
+    const [x,y,w,h]=pointer?hitBounds(n):bounds(n)
+    if (x<=p.x && p.x<x+w && y<=p.y && p.y<y+h) return n
+  }
+}
+const mouse=n=>n.mouse || (control(n)&&n.mouse!==false)
+function pointerHit(e) {
+  const el=document.elementFromPoint(e.clientX,e.clientY)?.closest('#scene .interactive,#scene .hit-node')
+  const n=el && byId.get(Number(el.dataset.id))
+  return n && mouse(n) && n.enabled!==false ? n : null
+}
+root.addEventListener('pointerdown',e=>{
+  const p=point(e)
+  if (!active()) {inspect(hit(p,()=>true)?.id);return}
+  const n=pointerHit(e)
+  if (!n) return
+  clearTimeout(hoverTimer)
+  root.focus({preventScroll:true})
+  root.setPointerCapture(e.pointerId)
+  focused=n.id
+  down={...p,id:n.id,button:e.button===2?'RightButton':'LeftButton'}
+})
+root.addEventListener('pointerup',e=>{
+  if (!down || !active()) return
+  const prior=down, p=point(e)
+  down=null
+  const dx=p.x-prior.x,dy=p.y-prior.y
+  if (Math.abs(dx)+Math.abs(dy)>4) dispatch({...prior,op:'drag',dx,dy:-dy})
+  else if (pointerHit(e)?.id===prior.id) dispatch({...prior,op:'click'})
+})
+root.onpointercancel=()=>{down=null}
+root.oncontextmenu=e=>{if (active()) e.preventDefault()}
+root.onwheel=e=>{
+  if (!active() || !e.deltaY) return
+  const p=point(e), n=hit(p,n=>n.wheel,true)
+  if (!n) return
+  e.preventDefault()
+  dispatch({op:'scroll',id:n.id,delta:-Math.sign(e.deltaY),...p})
+}
+function hover(p) {
+  clearTimeout(hoverTimer)
+  if (!active() || down) return
+  hoverTimer=setTimeout(()=>{
+    if (!active() || down) return
+    const id=p && hit(p,mouse,true)?.id
+    if (id===hovered) return
+    if (id) dispatch({op:'hover',id,...p})
+    else if (hovered) dispatch({op:'leave',id:hovered})
+    hovered=id
+  },70)
+}
+root.onpointermove=e=>hover(point(e))
+root.onpointerleave=()=>hover()
+root.onkeydown=e=>{
+  if (!active() || e.altKey || e.ctrlKey || e.metaKey || !focused) return
+  e.preventDefault()
+  const n=byId.get(focused)
+  if (n?.kind==='EditBox' && e.key.length===1) dispatch({op:'type',id:focused,text:e.key})
+  else dispatch({op:'key',id:focused,key:e.key.replace(/^Arrow/,'').toUpperCase()})
+}
+$('inspect').onclick=e=>{
+  e.target.setAttribute('aria-pressed',String(active()))
+  inspect(selected)
+}
+$('advance').onclick=()=>{
+  if ($('interval').reportValidity()) dispatch({op:'advance',seconds:+$('interval').value})
+}
+$('clock').onclick=()=>setClock(!clock)
+$('resume').onclick=()=>{
+  setClock(false)
+  clearTimeout(hoverTimer)
+  dispatch({op:'resume'})
+}
+window.ctView={show,current:()=>({run,step,scene}),diagnostics,labelGeometry,send,idle:()=>pending,png,ready}
+init()
+</script>
+</body>
+</html>

@@ -62,7 +62,7 @@ When no recording exists for a call:
 
 ## Required plan check
 
-Read the foundation walkthrough and review file format in `$CT/docs/verification.md`. Write a sibling `NAME.review.json` for each plan. Record prerequisites, side effects and cleanup in the blueprint. Map each applicable card to a real named scenario check or an exact player-only judgment. Never convert missing tests to a player task.
+Read the foundation walkthrough and review file format in `$CT/docs/verification.md`. Write a sibling `NAME.review.json` for each plan. Record prerequisites, side effects and cleanup in the blueprint. Map each applicable card to a real named scenario check or an exact player-only judgment. A player verdict can keep diagnostic assertions without a scenario. Supply the exact observation in `live`. A `liveOnly` card receives no offline credit. Every required assertion still needs a scenario. Never convert missing tests to a player task.
 
 Exercise the addon in one stateful scenario per workflow. Start with `ctx.run("start")`. Use real callbacks, `ctx.slash`, `ctx.entry` and `ctx.reload` as needed. Observe effects independently of the assertion under test. Require a fault that breaks each critical workflow. Add missing tests and manifests when authorized. Otherwise report the gap. Keep intricate actions in optional feature plans.
 

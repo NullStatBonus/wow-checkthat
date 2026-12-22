@@ -27,12 +27,14 @@ What an addon that reports facts can rely on. It only grows: a released name, ar
 
 | Name | Contract | Since |
 | --- | --- | --- |
-| `CheckThat.API_VERSION` | Number, 4. Rises only when something is added. | 0.9.0 |
+| `CheckThat.API_VERSION` | Number, currently 5. Rises only when something is added. | 0.9.0 (5 since 1.4.0) |
 | `CheckThat.Entry(addon, name, fn)` | Returns true when it stores the entry, false otherwise. Never raises. An auto step with `call` runs it at step open, outside combat, and records `[addon] entry.<name>=<result>`. | 0.18.0 |
 | `CheckThat.OnRun(addon, fn)` | Returns true when it stores `fn`, false otherwise. Never raises. One function per addon. Calls `fn("start" or "end", info)` in `pcall` for the open run of the current character when its plan names the addon. `info` is a new table: `plan`, `digest`, `runId`, and for `end` a `reason` of `ended`, `replaced` or `deleted`; that list is closed. `end` comes once per change of the open run. A reload or logout sends no `end`: the run stays open, and `start` comes again after the reload. `digest` is the plan's 32-bit Adler-32 checksum in hex; when two different plans stored on one machine share it, the later one gets `-2` (then `-3`), so the same plan can have another digest on another machine. | 1.0.0 |
 | `CheckThat.ActiveRun(addon)` | The plan title of the current character's open run when its plan names the addon, else nil. Never raises. | 1.0.0 |
 | `CheckThat.Commands(addon, list)` | Returns true when it stores the addon's slash command prefixes (1 to 8, each one word after a slash), false otherwise. Never raises. A later call replaces the list. A denied command (`/run`, `/script`, `/dump`, `/console`, the debug tools) or another known addon's command makes the whole call return false. A plan for the addon may then offer these commands without the in-game ownership check. | 1.0.0 |
 | `CheckThat.Report(addon, key, value)` | Returns true when it records `[addon] key=value`, false otherwise. Never raises. Records only while a run is open. Limits: addon 32, key 48, string value 120 characters, 30 facts per addon per second, 300 lines kept. | 0.9.0 |
+| `CheckThat.Snapshot(addon, key, tbl)` | Optional API 5 method. Returns true when it stores a bounded in-memory copy, false otherwise. Never raises. At most 64 addon/key pairs, 64 entries per table and four levels of tables. Copies string, number and boolean leaves. A later call replaces that key. The raw snapshot is ephemeral and is not saved to runs or exports. | 1.4.0 |
+| `step.suite` | API 5 and plan revision 5. Runs up to 20 registered entries in order in frame-budgeted batches, pauses in combat and accepts an optional teardown entry in the same addon for each item. | 1.4.0 |
 | `CheckThatDB.global.facts` | Array of the recorded lines, readable as a `strings` log. | 0.9.0 |
 | `CheckThatDB.global.errors` | Array of Lua error lines recorded while a run is open, each `<time>.<counter> [<addon>] <message>` with the message cut to 200 characters, 100 kept, 30 a second. `<addon>` is read from `AddOns\<Name>\` in the message, else `?` (lines CheckThat adds itself say `CheckThat`). Readable as a quiet `strings` log. | 0.10.0, tag 0.12.0 |
 | `CheckThatDB.global.blocked` | Array of up to 50 lines, each `<time>.<counter> [<addon>] <EVENT> <function>`, for `ADDON_ACTION_BLOCKED`, `ADDON_ACTION_FORBIDDEN`, `MACRO_ACTION_BLOCKED` and `MACRO_ACTION_FORBIDDEN` while a run is open (10 a second; `macro` for a macro event). Readable as a quiet `strings` log. BugGrabber's copies of these events are not in `global.errors`. | 1.0.0 |
@@ -40,6 +42,10 @@ What an addon that reports facts can rely on. It only grows: a released name, ar
 | `CheckThatDB.global.runs[id].steps[sid].attempts[n].excerpt` | Table of source name to an array of at most 20 lines, each cut to 200 characters: the new lines of the log while a failed or unverified attempt was open. Added to the results string too. `ct` stays 1. | 0.13.0 |
 | Fact values | A fact value reads as `true` or `false` (boolean), a number when the text is a plain decimal or exponent number, else text. `0x10`, `nan` and `inf` stay text. | 0.10.0 |
 | `CheckThatDB.global.runs[id]` | Adds `categories` (list of id and title), `cat` (step id to category id) and `selected` (set of picked ids). A run without them reads as every section picked. Step verdict `deselected` is new. `ct` stays 1. | 0.10.0 |
+
+Check individual methods on the current `CheckThat` provider before calling them. Use the [optional bridge pattern](debug-logging.md#add-optionaldeps-checkthat-to-your-toc) for absent, late and older providers. `API_VERSION` identifies the contract for diagnostics and tests.
+
+For a CheckThat-only upgrade, replay the unchanged addon bridge, compiled plan and saved run with the same inputs. A revised bridge uses its matching plan and declared requirements. Include missing and contradictory evidence in both checks. See [log formats and clocks](debug-logging.md#formats-checkthat-reads).
 
 Key bindings are part of the contract too (#252). The names stay, so a key a player bound keeps working:
 
@@ -72,6 +78,12 @@ An independent [interface 11509 consumer](https://github.com/NullStatBonus/wow-c
 ## Fake client at offline level 9 (2026-12-05)
 
 A test mock takes precedence. Without one, check the fixture, stock provider and recorded inputs before relying on a default. Earlier levels keep their behavior unless a record specifies all levels.
+
+### Guarded global reads
+
+The [expected absence fixture](addon-tests.md#test-an-expected-absence) compares the selected build with the bundled client inventories. A client symbol must be absent here and known on another supported client. Forever builds 1.60.1.71427 and 1.60.1.71542 also support the historical `ContainerFrame_UpdateItems` probe. Neither pinned source tree defines that global. The [bag adapter contract](https://github.com/NullStatBonus/wow-keepthat/blob/70c29ea/docs/contracts.md#L44) records the missing update functions and the frame fallback. Recheck the exception on a build change.
+
+For optional providers the global must match a missing direct `OptionalDeps` entry on the active TOC. Two reviewed exports use different names. [EllesmereUIBags exports EUI_Bags](https://github.com/NullStatBonus/wow-keepthat/blob/70c29ea/docs/contracts.md#L200) and [DFLProfessionJournal exports DFLProfessionJournalNS](https://github.com/NullStatBonus/wow-keepthat/blob/70c29ea/docs/contracts.md#L94). This checks a standalone configuration. Test each installed integration separately.
 
 ### Character and `C_*` state models
 
@@ -291,6 +303,15 @@ The Forever censuses for 71309 and 71346 agree on 262 optional methods. The pinn
 - **M13 (measured in part):** `UnitGUID("player")` is 20 characters long. The world rectangle of Stormwind City, Orgrimmar, Ironforge and Thunder Bluff are the measured corner positions (top, left, width, height in yards): Stormwind City Era `-8278.85, 1380.97, 1344.27, 896.35` and Forever `-7995.83, 1722.92, 1737.50, 1158.34`; Orgrimmar `2273.88, -3680.60, 1402.60, 935.42`; Ironforge `-4569.24, -713.59, 790.63, 527.60`; Thunder Bluff `-850, 516.67, 1043.75, 695.83`. `C_Map.GetMapWorldSize` does not exist on Era and answers the width and height on Forever. Darnassus (1457) and Undercity (1458) are measured but not in the built-in tree; the bundled harvest has the maps. The continent rectangles stay chosen (gap M13). Replay checks six city rectangles within 0.001 yard. For Ironforge, Era omits `flags` and Forever returns zero. Missing target and unknown unit each return one nil from `C_Map.GetBestMapForUnit`.
 - **M14 (counted):** the `/ctp values` run recorded 5886 template outcomes with values across 589 function names on Era and 5446 across 583 names on Forever (`tools/clients/measured-values.json`). A function with a record answers it at level 9 (`tests/fake_measured.lua`); the typed default (0, false, `""`, nil) stays for a function with no record, so the rest stays chosen (gap M14).
 - **Idle calls (gap M15).** Replay compares all 72 recorded queries per client, including missing APIs and sparse return tuples. Both idle characters returned zero mastery and two languages. `UnitArmor` returned five values on Era and four on Forever. M15 uses the profile level and recorded rest, indoor and facing inputs. Synthetic rosters, quests, skill lines, bindings and macros supply the recorded counts. Only C5 checks binding commands and keys. The test supplies recorded combat statistics and facing as inputs. It checks the returned fields and arity, without deriving stats from equipment.
+- **Hidden templates (#1037, inferred).** A named frame created from a hidden XML template is already available by name and hidden when child and parent `OnLoad` handlers run. This lets a panel hide inactive children during setup without an `OnHide` before their first display. The simulator preserves a later `Show()` from the handler. This ordering follows addon usage and has no direct game capture.
+- **Auction categories (#1037, source).** Era 71313 loads `Blizzard_AuctionUI/Classic/Blizzard_AuctionData.lua`. Forever 71542 loads `Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionData.lua` followed by the Camelot file of the same name. The pinned scripts build `AuctionCategories` before the simulator sends `ADDON_LOADED`. Era lists axes directly under weapons. Forever puts one-handed axes inside a one-handed group. The scripts use simulated auction subclass responses. Neither the native subclass list nor its order has been verified in game.
+- **Auction windows (#1038, source and simulation).** With pinned UI sources, a level 9 auction session loads the Era Classic or Forever Shared and Camelot panel files in TOC order. The simulator reuses the existing bootstrap and shows the stock frame on open. A visible template receives its initial `OnShow` after its XML load handlers. This order follows the stock session window and addon tab setup. XML button text resolves through localized globals before `OnLoad`. The Era `CharacterFrameTabButtonTemplate` uses the stock resize scripts from `Blizzard_FrameXML/Classic/CharacterFrameTemplates.xml`. The simulator sends the Forever Auctioneer interaction after a successful open. The ordering of the two event families is inferred. Checks cover tab labels, selection, close and reopen. They do not establish native pixel sizes or server results.
+- **Era owner listings (inferred).** Classic `Blizzard_AuctionUI.lua` reads the bid amount and the remaining time band when it draws a listing. New simulated postings start at zero bids. The 2, 8 and 24 hour options in `AUCTION_DURATION_*` map to the initial `AUCTION_TIME_LEFT*` bands 2, 3 and 4. The simulation does not age the listing or settle it.
+- **Stock trainer, mail and merchant (#1039, source and simulation, gaps H4 and W24).** On Era 71313 and Forever 71542, the `Blizzard_TrainerUI` demand load creates the visible stock panel before the addon's `TRAINER_SHOW` handler runs. Both pins supply stock Lua and XML for the trainer, mail and merchant panels. The fixtures supply available services, prices, inbox rows, postage, items and stock counts. The [stock window tests](https://github.com/NullStatBonus/wow-checkthat/blob/main/tests/test_level9_stock_windows.lua) check one trainer purchase and balance change, an inbox refresh and Send Mail tab, and a merchant purchase with balance, inventory and stock changes. They also check close, reopen and reload. Service availability, mail delivery, live inventory and event timing remain unmeasured.
+- **Merchant item icons (#1039, pinned source, gap W11).** Opening the Era merchant refreshes the backpack. The Classic `ContainerFrameItemButtonTemplate` inherits a plain button with a lowercase `icon`. The stock texture helper falls back to this region when `Icon` is absent. On Forever, merchant and buyback buttons start without a profession overlay or custom `SetItemButtonBorder` method. The item button helper can create the overlay when needed and uses its base border logic by default. The simulations check the actual texture or border changes. Native drawing remains a game check.
+- **Stock editors (#1039, source and simulation, gaps H4 and W24).** On both pins, `MacroFrame_LoadUI()` loads `Blizzard_MacroUI` once. Typing into the stock editor marks it dirty. Closing saves the fixture macro once and reopening retains its text. Era has a no-op startup save function. Forever lacks it. The pinned Classic and Mainline `ColorPickerFrame` definitions set the simulated width to 365 and 388 with opacity, or 305 and 331 without it, respectively. Cancel passes the previous RGBA values to the callback. Okay calls the swatch callback with the selected RGB values. The [editor tests](https://github.com/NullStatBonus/wow-checkthat/blob/main/tests/test_level9_stock_editors.lua) use synthetic macro and color inputs. Native `OnColorSelect` delivery, RGB/HSV conversion and macro execution remain open.
+- **Frame resizing (#1035, inferred, gap W23).** Both pinned `Shared/Scroll/ScrollBox.lua` files account for reentrant `OnSizeChanged` delivery. Level 9 runs the script and any intrinsic handler in XML-defined order, then hooks, when explicit `SetWidth`, `SetHeight` or `SetSize` changes dimensions. Declarative XML sizes precede `OnLoad`. Equal sizes send no callback. A protected resize rejected in combat leaves the size intact. Lua and browser checks verify that a shrinking child leaves an adjacent button reachable. Native layout propagation and resize timing remain unmeasured.
+- **Dialog model and window boundaries (#1039, gaps W16 and W24).** The [window report](stock-windows.html) inventories the selected Era and Forever TOCs and checks simple stock dialog definitions through the simulated popup pool. Eligible text and button labels, hide and reopen are checked with synthetic arguments. Native geometry, button actions and server responses remain open. After the selected triggers, the Era bank and trade skill roots remain absent. The Forever bank and both quest, gossip and settings frames remain hidden at zero size. The backpack is visible at 192 × 281 on Era and zero size on Forever. Character and friends frames and direct `LFGParentFrame:Show()` have zero bounds on both. Forever profession entry points dispatch to supplied test hosts. Stock recipe and order controls remain open. These readings describe the simulator. Native window availability and control behavior remain unverified.
 - **Stock addon loading (gap H4).** Era 1.15.9.71313 had 25 of 38 queried addons. Forever 1.60.1.71309 had 30, lacked six and skipped two talent addons. Four Era and three Forever loads returned `false, "WRONG_GAME_TYPE"`. Level 9 replays availability, demand flags, initial state, load results and final state. The initially loaded list reflects those sessions. The probe counts of new frames and globals do not establish panel behavior. Unprobed addons retain the previous fallback.
 - **M16 (measured):** `C_Spell.RequestLoadSpellData(133)` answered `SPELL_DATA_LOAD_RESULT(133, true)` one frame later on Era (9 ms) and before the first `OnUpdate` on Forever. `C_QuestLog.RequestLoadQuestByID` does not exist on Era (and `QUEST_DATA_LOAD_RESULT` cannot be registered there); on Forever it answers nothing. The 71309 capture shows `QUEST_DATA_LOAD_RESULT(1, true)` before the first `OnUpdate`. On 71427 the quest response followed five updates. Level 9 captures the configured delay at request time. The pinned Blizzard callback listener can cancel one callback while the request is pending. Frame counts do not predict network latency. Aura, map and CVar events were not read (gap M16).
 - **M17 (measured):** atlas names are not case sensitive (upper, lower and mixed case answer the same table). `C_Texture.GetAtlasInfo` answers `bottomTexCoord`, `elementName`, `file` (a number), `height`, `leftTexCoord`, `rawSize`, `rightTexCoord`, `tilesHorizontally`, `tilesVertically`, `topTexCoord` and `width`, with no `filename`; the five atlases read are 128 by 128, so the fallback 16 by 16 is wrong when no recording is loaded (gap M17). A nil name raises `bad argument #1 to '?' (Usage: local info = C_Texture.GetAtlasInfo(atlas))`; a number and an empty string return zero values. Replay uses an explicit missing-atlas fixture for the negative lookup.
@@ -356,13 +377,53 @@ Forever 71346 `Blizzard_FrameXML/Bindings_Camelot.xml` calls `C_Debug.ToggleWind
 
 ### Secure hook permissions
 
-The pinned FrameScriptDocumentation and RestrictedActionsDocumentation explicitly set `SecureHooksAllowed=false` for 22 censused functions on Era 71313 and 23 on Forever 71346 and 71427. These include the global `Mixin` and the namespace member `C_RestrictedActions.CheckAllowProtectedFunctions`. The harness rejects a hook on the original client slot before replacing it. The error text is local. The pins do not establish dynamic `setsecurehookforbidden` behavior or reveal the client's error text. Regenerating Forever signatures from 71346 preserved all 71309 return, argument and array entries. Regeneration from 71427 changed only the build attribution.
+The pinned FrameScriptDocumentation and RestrictedActionsDocumentation explicitly set `SecureHooksAllowed=false` for 22 censused functions on Era 71313 and 23 on Forever 71346, 71427 and 71542. These include the global `Mixin` and the namespace member `C_RestrictedActions.CheckAllowProtectedFunctions`. The harness rejects a hook on the original client slot before replacing it. The error text is local. The pins do not establish dynamic `setsecurehookforbidden` behavior or reveal the client's error text. Regenerating Forever signatures from 71346 preserved all 71309 return, argument and array entries. Regeneration from 71427 changed only the build attribution.
 
 ### Legacy critter summon
 
 Forever 71346 lists `SummonRandomCritter`. Era 71313 omits it. The [historical API entry](https://warcraft.wiki.gg/wiki/API:SummonRandomCritter) describes a UI error after deprecation. Forever's shared SlashCommands uses `C_PetJournal.SummonRandomPet` for modern summons. The Forever event manifest specifies a numeric index and string for `UI_ERROR_MESSAGE`. Level 9 uses a supplied error and the existing event queue. CTProbe did not observe this call, its payload or its timing on Forever.
 
 ## Addon integration evidence
+
+### Player presentation and diagnostic records
+
+CheckThat 1.7.1 embeds [LibThatThat 1.0.17](https://github.com/NullStatBonus/wow-libthatthat/commit/c67ab344cae402b0512bc0e8d505df4f437d26a0), LibStub minor **17**. The pin is `c67ab344cae402b0512bc0e8d505df4f437d26a0`. The 382,215-byte runtime has SHA-256 `4b1cc7055a6ee2d61b7eb65f81a9f5832933bc9caa8498b9b67a475856e4f7f5`. Check the packaged bytes against `Libs/LibThatThat-1.0/Versions.lua`. About and `/ct log` report the bundled and active versions separately. LibStub keeps the first copy at an equal minor. An older private minor 17 keeps its smaller paste box. A player can still select, paste and import a plan.
+
+| Entry point | Shared presentation | CheckThat or game responsibility |
+| --- | --- | --- |
+| `/ct import`, `/ct export`, `/ct log` | `NewWindow`, `NewMultiline` in paste mode and native `NewCopyWindow` | Validate the full input before trimming. Preserve the draft on rejection. Prepare the export and diagnostic text locally. |
+| Card, note and Results | `NewPanel`, `NewCloseButton`, `NewForm`, `NewActions`, `NewProgress`, `NewList` and `NewDataTable` | Save the note on its own attempt. CheckThat owns verdicts and the secure Run button. Its parent and anchor remain on UIParent. |
+| Categories and Choose categories | `NewTracker`, `NewActionMenu`, `NewScrollArea` and `NewControl` | Track selections by ID. Expand and More keep the selected step. Retry rebuilds presentation only. |
+| Settings and Profiles | `NewSettingsRegistry`, `NewSettingsLauncher`, `NewSettingsWindow`, `NewFormPage` and `NewProfilesPage` | Blizzard provides the category entry. AceConfigRegistry holds option definitions. AceDB stores profiles. CheckThat applies accepted changes once. |
+
+Both TOCs load the same dependencies. AceAddon, AceEvent, CallbackHandler and AceConsole still handle startup, events and commands. LibDeflate handles encoded data. The package omits AceGUI, AceConfigDialog and AceDBOptions. A failed control cannot open a second renderer.
+
+#### Release comparison
+
+The baseline is the reviewed 1.6.0 tree at `d91cd26e1c`. Both simulated clients loaded the actual minor 16 and 17 files in each order at the TOC's library entry. The settings and tracker suites (`tests/test_options_ltt.lua` and `tests/test_tracker_cvn.lua`) passed all eight combinations. Each kept minor 17 active. These cases covered profile confirmation and category focus across reload. They do not test every installed addon.
+
+| Same inputs and counters | 1.6.0 | 1.7.0 candidate |
+| --- | ---: | ---: |
+| Files in `CheckThat/` | 92 | 60 |
+| Installed source bytes | 1,435,360 | 1,161,900 |
+| ZIP bytes, addon directory only | 421,435 | 340,433 |
+| Embedded LTT Lua bytes | 296,261 | 374,810 |
+| Host Lua lines outside `Libs/` | 11,187 | 10,448 |
+| Import and copy module lines | 243 | 84 |
+| Tracker and picker module lines | 863 | 526 |
+| Frames after login | 25 | 36 |
+| Frames after each of two 50-step runs | 78 | 112 |
+| Registered events, idle and active | 10 | 10 |
+
+The size comparison used sorted `CheckThat/` files with identical ZIP deflate settings. It excludes the packager's license and changelog. Verify the distribution archive separately. The frame comparison ran both trees through the same level 9 `tests/test_budgets.lua` instrumentation with `CT_PRINT_BUDGETS=1`, swapping the TOC and simulated client for Forever. The new controls cost 11 more frames at login and 34 more after the first run. Neither tree allocated further frames on the second run. The candidate had zero OnUpdate handlers on both clients. The baseline had zero on Era and two on Forever, above the single-handler idle budget there.
+
+[Repeat the player checks](test-plan.md#30-shared-player-windows) on both clients. The simulator supplied bounds for the secure button's command. Only the game can confirm final placement, combat restrictions, focus release, font fit and overlapping layers. The frame counts above exclude live refresh latency and retained memory. Record both in matched live sessions and investigate a 95th-percentile refresh above 110% of baseline or retained memory above 105%.
+
+#### Diagnostic compatibility
+
+On both simulated clients, one optional diagnostic writer keeps up to 300 entries in `CheckThatDB.global.log.entries`. New entries keep `msg` for existing log assertions and numeric `t` for timing. The optional `display` field adds the formatted local time, severity and area for review. Earlier readers can still match `msg`. Plain historical strings remain readable. A formatted time cannot establish an event interval. See [Debug logging](debug-logging.md) for the integration contract.
+
+The CLI, test bridge and evidence readers work independently of this presentation library. The toolkit still includes the addon files so that tests can load the complete addon as their subject.
 
 ### Measured from saved variables
 
@@ -509,3 +570,92 @@ Added for CTProbe v5 to v7 (source-reviewed 2026-11-27, #240):
 ## Level 9 implementation sources
 
 What `tests/harness.lua`, `tests/fake_typed.lua`, `tests/fake_defaults.lua`, `tests/fake_blizzard.lua`, `tests/fake_character.lua`, `tests/fake_capi.lua`, `tests/fake_capi_state.lua`, `tests/fake_widgetstate.lua`, `tests/fake_secure.lua`, `tests/fake_uisource.lua`, `tests/fake_recorded.lua`, `tests/fake_measured.lua`, `tests/fake_final.lua` and `tools/entry_runner.lua` add at level 9 (#385 to #393, #396, #399, #406, #408 to #410, #415). "Source" is Blizzard's UI source (wow-ui-source, classic_era 1.15.9 and forever 1.60.1). "Chosen" is neither measured nor documented; a census or CTProbe reading can replace it. A mock always wins. Level 8 and below keep their old answers unless a row states "All levels". Each such row names its gap in `tools/ctprobe/gaps.json` (for example gap U1).
+
+## Visual capture
+
+### Forever build 71542
+
+The clean 1.60.1.71542 census (interface 16001) listed 47,653 globals. The global function list, namespaces, widget methods, templates, enums and event signatures match 71427. The census adds `actionbook-encount-state` and omits six transient quest cache CVars. Differences in named frames and table contents can depend on the character and open windows. The [matching UI source](https://github.com/Gethe/wow-ui-source/tree/d3c9f5a2632e742b0314bd01ac547abf30d4b8f5) changes language controls and a subscription override. Regeneration gave the same inherited methods. The loaded `Mainline/ContainerFrame.lua` still creates `BackpackTokenFrame` under `UIParent` on line 2456. This supports the expected parent on 71542. The previous W13 observation remains a 71427 reading.
+
+Item, trait, console and query replays keep the original measurement build. The offline pilot can run on 71542 with the 71427 archives only when it consumes no measured calls and reports the build mismatch. Archived data earns no current measurement credit. Idle cursor, collection filter and console behavior on 71542 use the 71427 model pending new observations.
+
+### Era panel calibration
+
+Era 1.15.9.71313 recorded six clicks at 5120 × 1440, effective UI scale 0.90 and locale enUS. The viewport measured 3034.07 × 853.33 UI units. Both panel images measured 878 × 678 physical pixels. Chromium delivered all six saved positions to the same buttons in order. Lua replay confirmed the sequence.
+
+| Target | Game and browser receiver |
+| --- | --- |
+| Plain button | Plain button |
+| Overlap | Higher frame level |
+| Mouse disabled on cover | Lower button |
+| Transparent cover | Upper button |
+| Inset, left edge then center | Lower button then upper button |
+
+The Era Classic `SharedUIPanelTemplates.xml` sets the small font and the atlas sizes. Its stock resize function reads the label’s natural width, adds 24 units and adds twice the left side width of 35. Without these inputs the offline tab was only 24 units wide.
+
+| Width in UI units | Game | Lua | Chromium |
+| --- | ---: | ---: | ---: |
+| Sample tab | 150.30 | 151.48 | 151.48 |
+| Clipped label | 123.85 | 122.07 | 122.78 |
+
+The extracted media and the mounted installation supplied the same five resolved assets. The Friz file matched Forever byte for byte. Applying the [Forever estimate](#forever-panel-calibration) to Era left differences of up to three physical pixels in Lua and two in Chromium for these two widths. This sample does not establish general glyph accuracy.
+
+The tab ends use recorded regions of sheet 4707839. The two centers are **inferred** from the uniform strips on that sheet and the heights of the adjacent ends. The viewer samples one column at rows 1–42 and 45–80, counting from zero. It reports the estimate separately from the recorded atlas data. The first screenshot includes the game’s capture message. Exclude that overlay from visual judgments.
+
+### Forever panel calibration
+
+The 1.60.1.71542 fixture recorded seven clicks at 5120 × 1440 with effective UI scale 0.64. The UI viewport was 4266.67 × 1200. Both screenshots showed a 624 × 482 pixel panel. Cursor coordinates used the 768-unit vertical space, with the origin at the bottom left. For this capture, the browser replay used the recorded X and `768 - Y`.
+
+| Interaction | Native receiver | Browser replay |
+| --- | --- | --- |
+| Plain button | Plain button | Matched |
+| Overlapping buttons | Higher frame level | Matched |
+| Cover with mouse disabled | Lower button on both clicks | Matched twice |
+| Cover at zero alpha | Transparent upper button | Matched |
+| Button with a 36-unit left inset | Lower button near the edge, upper button in the center | Matched both |
+
+The screenshot showed the lower button through the transparent one. The scroll sample showed the bottom of the first line and the complete second line. The higher frame stratum painted over a higher frame level. The measured tab width was 78.33 UI units after the panel opened. The measured text width for “Clipped at right edge” was 123.33.
+
+The optional Chromium suite now replays the seven recorded positions through a live offline session. It compares each displayed receiver with the capture and checks the saved click count. Only anonymized coordinates and receiver IDs enter this test.
+
+The pinned Forever `SharedUIPanelTemplates.xml` assigns `GameFontNormalSmall` to the tab. The recorded font height is 10 UI units. Stock active sides measure 35 × 42 and 37 × 42. Inactive sides measure 35 × 36 and 37 × 36. The XML tiles `_uiframe-activetab-center` and `_uiframe-tab-center` horizontally. The original atlas list omitted names that start with an underscore. The corrected generator includes 128 more names across both source trees. A follow-up `C_Texture.GetAtlasInfo` capture on Forever 71542 supplied both centers. Each uses the first pixel column of its sheet, starting one pixel below the top. The active strip is 1 × 42 on file 4707839. The inactive strip is 1 × 36 on file 8168849. The renderer takes the width from both anchors and uses the recorded height. It isolates the single column so the next column cannot bleed into the fill.
+
+The final replay used the 71542 harness, its matching UI source and locally extracted 71542 assets. Lua’s tab width changed from 80.32 to 78.33 UI units, matching the game. For the clipped label, Lua’s estimate changed from 126.67 to 122.50. This leaves a difference of one physical pixel. Chromium measured 118.41 before calibration and 123.34 after it. The native width was 123.33.
+
+The browser uses an **inferred** Friz font size for the matching Forever font file and an explicit physical display. It rounds the requested line height to the nearest physical pixel and uses one additional pixel for the font size. This rule applies from 10 through 45 rounded physical pixels. Browser font sizing has no effect on the Lua getters or other font files.
+
+The calibration used 20 widths. Twelve came from the two Forever W7 captures at sizes 8, 12 and 24. Six came from the short and long widget samples at sizes 10, 12 and 20. The last two were the clipped label and the tab label. The pinned tab resize function adds 20 UI units of padding. The W7 line heights imply 1.2 and 1.85625 physical pixels per UI unit in those captures. The scale does not follow from a build number alone. At a browser device scale of 1.875, mean absolute error in rounded widths fell from 13.5 to 1.8 physical pixels. One long string still differed by 10 pixels. These are calibration results on the same samples used to choose the rule.
+
+A separate Chromium check on 71542 used 182 three-character strings at UI scale 0.99. Each contained one character from ASCII 32 through 122 between two uppercase X characters, at sizes 10 and 12. At 1.85625 physical pixels per UI unit, the estimate reduced mean absolute error from 2.17 to 0.21 physical pixels. The largest difference was two pixels. These string widths do not establish individual glyph advances or kerning.
+
+The same 182 widths are **inputs** to the Lua estimate. They remain independent checks only for Chromium. On Forever 71542 with an explicit screen height, the simulator uses these samples for plain Friz text at size 10 or 12 and a rounded line height of 10–45 physical pixels. For each character it subtracts two thirds of the width of `XXX` from the corresponding sample. It scales the sum to the target line height plus one pixel and rounds once. Exact recording matches take precedence. Other strings keep the prior fallback. Width, wrapping and truncation decisions based on the samples are **inferred**.
+
+Both Forever screenshots show gold tab ends over the darker background. When all six original background regions are visible, the viewer draws the two active side pieces last within their layer and sublevel. The two center strips keep their XML order. This is an **inferred** tie-break for the 71542 stock tab. It leaves addon textures, explicit selections and simulator draw layers alone.
+
+On the 624 × 482 physical-pixel panel, the measured tab area spans columns 181–293 and rows 373–425 from the top left, starting at zero. The mean absolute difference per RGB channel there fell from 19.11 to 10.76 on a 0–255 scale. Both screenshots show the same tab state. These measurements guided the change, so they provide no independent evidence for other widgets or builds.
+
+Keep tab art and exact text boundaries provisional ([#1031](https://github.com/NullStatBonus/wow-checkthat/issues/1031)). The game installation and extracted files supplied identical resolved font, button and arrow atlas assets when each was read for 71542. No Era input result follows from this measurement.
+
+### Anchor dimensions and calibrated text
+
+On Era 71313 and Forever 71542 the simulator resolves opposing anchors through parent and child frames before an addon reads their size. In the two-client AceGUI fixture, a 716 × 556 parent, its Fill pane and the nested scroll child report the same resolved dimensions before capture. An explicit size query such as `GetSize(true)` still reads the assigned dimensions. The pinned Forever auction list inherits a 20-unit row height from `AuctionHouseItemListLineTemplate`. Returning zero for its derived template made Blizzard's list request an invalid range. These are source and simulator checks. No new in-game dimensions were measured.
+
+Both pinned versions of `Blizzard_SharedXML/Shared/Scroll/ScrollBox.lua` call `HasBiaxalLayout()` on resize (#1048). Level 9 uses Blizzard’s linear list factory when loaded, including the late Era definition. The packaged view uses the existing mixin. Linear lists return `false` and biaxial lists return `true`. After initialization, resizing a stock list to 240 × 200 delivered one callback with those dimensions in both simulations. This check covers the source path, without a live client timing measurement.
+
+In Chromium the same 280 × 24 two-line label wraps at 100% and 75% with the calibrated font. Wrap eligibility uses nominal line height. Vertical fitting checks the actual glyph bounds. A clipped line, a third line or an unbreakable overlong word still fails. This checks the browser model. Check native font fit separately.
+
+### Visibility and hidden parents
+
+On Era 71313 and Forever 71542, `Blizzard_SharedXMLBase/FrameWatcher.lua` parents a shown observer to its target. The observer’s own `OnShow` and `OnHide` scripts follow the target’s visibility. Forwarding the same event from the target would call the observer twice.
+
+In both versions of `Blizzard_StaticPopup/StaticPopup.lua`, `StaticPopup_CollapseTable` checks each dialog’s own `IsShown()` flag. Hiding the parent leaves the dialog in the list. `StaticPopup_UpdateAll` updates hidden ordinary dialogs, so a timeout can still expire.
+
+### Overlapping controls
+
+The simulator compares frame strata, frame level, ancestor stacking and creation order. The renderer uses that same comparison for frame owners and draws each owner's regions by layer and sublevel. On both clients, an opaque peer test produced B, A, B before `A:Raise()`, after raising and after lowering. The parent and child center pixels, mouse focus and callbacks agreed. The test also checked higher frame levels and strata, stable widget IDs and unchanged scene reuse.
+
+An anchored scroll child uses its resolved rectangle with scroll offsets and viewport clipping. In the overlapping window check, the copy editor received the pointer above the log close button. Closing the copy window exposed the button again. The widget readings for gap W20 include initial frame levels. Native level changes during `Raise()` remain unmeasured.
+
+### Renderer limits
+
+Level 9 can supplement the missing auction tab definitions in visual runs only. The Era auction UI inherits CharacterFrameTabButtonTemplate. The Forever Mainline auction UI inherits PanelTabButtonTemplate through AuctionHouseFrameTabTemplate. Read only layout and artwork fields from the local XML. Use recorded atlas coordinates by client. Record absent image files and unresolved layout in the scene. The viewer estimates intrinsic label sizes and scroll child positions. Browser hits use the simulated frame stack and clipping. This evidence stays separate from the in-game verdict.

@@ -21,6 +21,7 @@ banner:SetSize(200, 32)
 banner:SetPoint("CENTER")
 local label = banner:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 label:SetPoint("CENTER")
+label:SetSize(180, 24)
 label:SetText("Sample alert")
 banner:Hide()
 ns.banner = banner
