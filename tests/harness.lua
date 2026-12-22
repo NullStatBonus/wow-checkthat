@@ -767,6 +767,28 @@ function H.widgetName(frame)
     if name == nil then name = rawget(frame, "name") end
     if type(name) == "string" then return name end
 end
+-- Level 9: a handler for a script the widget type lacks (OnClick on a plain Frame) fails in game, where a silent handler never runs offline.
+-- The census holds each type's scripts (HasScript, measured on both clients). A name it holds for no type, or a type it lacks, is not judged,
+-- nor is a stock or XML frame: the fake client builds some stock buttons as plain frames. Only the type a CreateFrame call named is certain.
+local function needsScript(self, method, ev)
+    local frames = rawget(self, "_frames8")
+    local lists = frames and frames.l9 and frames.scripts
+    local asked = lists and W[self] and W[self].createdAs
+    if not asked then return end
+    local known = frames.scriptOwners
+    if not known then
+        known = { types = {}, scripts = {} }
+        for kind, list in pairs(lists) do
+            known.types[kind:lower()] = kind
+            for _, name in ipairs(list) do known.scripts[name] = known.scripts[name] or {}; known.scripts[name][kind] = true end
+        end
+        frames.scriptOwners = known
+    end
+    local kind, owners = known.types[asked:lower()], known.scripts[ev]
+    if kind and owners and not owners[kind] then
+        error(('%s:%s(): %s doesn\'t have a "%s" script'):format(kind, method, H.widgetName(self) or "the frame", ev), 3)
+    end
+end
 -- The getters level 7 answers with the right types; below it they are the chainable stub. The rest of a frame stays as it was.
 local REAL = {
     GetName = H.widgetName,
@@ -811,7 +833,7 @@ local REAL = {
     GetTextColor = function(self) return getColor(self, colorSteps and self.kind == "FontString") end,
     GetScript = function(self, ev) return self.scripts[ev] end,
     -- SetScript replaces the handler and clears the hooks on it (wiki: ScriptRegion:HookScript)
-    SetScript = function(self, ev, fn) self.scripts[ev] = H.eventScript(self,ev,fn); self.hooks[ev] = nil end,
+    SetScript = function(self, ev, fn) if fn then needsScript(self, "SetScript", ev) end; self.scripts[ev] = H.eventScript(self,ev,fn); self.hooks[ev] = nil end,
     RegisterEvent = function(self, ev) if type(ev) == "string" then local e = rawget(self, "events"); if type(e) ~= "table" then e = {}; rawset(self, "events", e) end; e[ev] = true; return true end end,
     UnregisterEvent = function(self, ev) local e = rawget(self, "events"); if type(e) == "table" and ev ~= nil then e[ev] = nil; return true end end,
     GetAlpha = function(self) return W[self] and W[self].alpha or 1 end,
@@ -1334,6 +1356,7 @@ local function member(frames, k)
     if k == "SetScript" then return function(self, ev, fn) self.scripts[ev] = H.eventScript(self,ev,fn) end end
     if k == "HookScript" then
         return function(self, ev, fn)
+            if fn then needsScript(self, "HookScript", ev) end
             -- A client on the processor path has no OnTooltipSetItem script on its tooltip: registering the hook fails (measured; the message is not).
             if ev == "OnTooltipSetItem" and rawget(self, "lines") and frames.surface and frames.surface.tooltipHooks == "processor" then
                 error('Frame:HookScript(): GameTooltip doesn\'t have a "OnTooltipSetItem" script', 2)
@@ -3250,7 +3273,7 @@ function H.stubClient(opts)
         if name then _G[name] = frame end
         if st.frames.registerCreated then st.frames.registerCreated(frame) end
     end
-    local function createFrame(kind, name, parent, template, initial)
+    local function createFrame(kind, name, parent, template, initial, typed)
         if type(parent) == "string" then parent = rawget(_G, parent) end
         if st.frames.l9 then
             name = H.expandParent(name, parent)
@@ -3267,7 +3290,7 @@ function H.stubClient(opts)
             end
         end
         local f = stubFrame(st.frames, template, name, kind, parent, nil, st.frames.l9 and registerFrame, initial)
-        if st.frames.l9 then ws(f).sourceLocation = st.sourceLocation(3)
+        if st.frames.l9 then ws(f).sourceLocation, ws(f).createdAs = st.sourceLocation(3), typed and type(kind) == "string" and kind or nil
         elseif name then _G[name] = f end
         if st.setupCompactRaidGroup and template=="CompactRaidGroupTemplate" then st.setupCompactRaidGroup(f) end
         if st.setupGuildControlTemplate and (template=="BankTabPermissionTemplate" or template=="RankChangeTemplate") then
@@ -3277,7 +3300,7 @@ function H.stubClient(opts)
     end
     st.frameFactory = createFrame
     _G.CreateFrame = function(kind, name, parent, template)
-        return createFrame(kind, name, parent, template)
+        return createFrame(kind, name, parent, template, nil, true)
     end
     if st.frames.l9 and surface.functions.CreateFrameWithOptions then
         local function read(options, key, expected)
@@ -3321,7 +3344,7 @@ function H.stubClient(opts)
                 if count ~= #inherits then error("CreateFrameWithOptions(): invalid inherits", 0) end
             end
             return createFrame(kind, name, parent, #templates > 0 and table.concat(templates, ",") or nil,
-                { hidden = hidden, id = id })
+                { hidden = hidden, id = id }, true)
         end
     end
     _G.UIParent = stubFrame(st.frames, nil, "UIParent", "Frame")
@@ -5608,6 +5631,13 @@ do
         harvestCache = pkg.loaded["checkthat.harvestCache"]
     end
 end
+-- The caches here outlive the run that filled them. A closure that held this harness (H) would keep its whole fake client in memory until
+-- the process ends, so they call offBudget of the harness whose budget runs now (owner). With none, there is no budget to pause. The call
+-- is written out at each place: a helper would add a call that the script pays for.
+-- A cached provider can belong to a different harness instance than the runner. Only the owner of the active debug hook can suspend and
+-- restore its budget.
+local budgetState = package.loaded["checkthat.budgetState"] or {}
+package.loaded["checkthat.budgetState"] = budgetState
 -- One spelling per folder, so the harness the runner loads (here is "./tests") and a test's own (here is "tests") share one cache entry.
 local function normPath(p) p = tostring(p); while p:sub(1, 2) == "./" and #p > 2 do p = p:sub(3) end; return p end
 -- A recording's decoded JSON (a table), read once per process and shared by H.harvestData and H.recordedData; false when the file is
@@ -5622,7 +5652,8 @@ local function decodedFile(jns, path)
         if not f then harvestCache[key] = false; return false end
         local text = f:read("*a")
         f:close()
-        local ok, data, err = pcall(H.offBudget, jns.Json.Decode, text)
+        local owner, ok, data, err = budgetState.owner
+        if owner then ok, data, err = pcall(owner.offBudget, jns.Json.Decode, text) else ok, data, err = pcall(jns.Json.Decode, text) end
         if ok and type(data) == "table" then harvestCache[key] = data
         elseif ok and data == nil and type(err) == "string" and err:match("^json:") then harvestCache[key] = false
         elseif ok and data ~= nil then harvestCache[key] = false -- JSON that is not an object
@@ -5695,7 +5726,8 @@ local function lazyKeys(t, builders, has)
     return setmetatable(t, { __index = function(self, k)
         local build = builders[k]
         if not build then return nil end
-        local v, partial = H.offBudget(build)
+        local owner, v, partial = budgetState.owner
+        if owner then v, partial = owner.offBudget(build) else v, partial = build() end
         if partial then return v end
         builders[k] = nil
         rawset(self, k, v)
@@ -6632,10 +6664,6 @@ end
 -- budget to stubClient({ scriptBudget = n }) for timer callbacks. A coroutine the script starts has no hook, so its work is not counted.
 H.DEFAULT_BUDGET = 100000000
 local CALL_COST, COUNT_STEP = 20, 100
--- A cached provider can belong to a different harness instance than the runner.
--- Only the owner of the active debug hook can suspend and restore its budget.
-local budgetState = package.loaded["checkthat.budgetState"] or {}
-package.loaded["checkthat.budgetState"] = budgetState
 -- Level 9 (#400): the runner's own work for a load-on-demand addon (reading the TOC, the Lua 5.1 scan, compiling) is not the
 -- script's: while this is set the hook counts nothing. The addon's files run counted.
 H.budgetPaused = false
