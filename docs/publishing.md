@@ -45,7 +45,7 @@ Upload screenshots on CurseForge and Wago with the text from `docs/listing.md`: 
 The skills and the plan tools ship outside the addon package, in two forms:
 
 - **Claude Code plugin.** `.claude-plugin/marketplace.json` on `main` names the `checkthat` plugin with the `plugin` branch as its source. Each publish adds one commit to that branch with the built plugin (`checkthat <version>`). The plugin version is the addon version plus the commit it was built from (`1.0.0+3f9c2a1b7d4e`), so Claude Code sees every publish as an update. The branch is never force-pushed, so an earlier version stays reachable. The workflow creates the branch on the first release.
-- **Toolkit zip.** `CheckThat-toolkit-<version>.zip` on the GitHub release holds `ct-test-plan` and `ct-verify` for any agent.
+- **Toolkit zip.** `CheckThat-toolkit-<version>.zip` on the GitHub release holds `ct-test-plan`, `ct-verify` and `ct-write-tests` for any agent.
 
 ### Build the plugin and the toolkit
 
@@ -60,7 +60,7 @@ CI and the Release workflow run the extracted pilot with both pinned Blizzard UI
 The `row-offline` workflow artifact contains `build/row-offline/report.json` and, on success, the matching player guide and plan import. Inspect each client's scenario results, measured calls, seeded defects and outstanding live checks. A failed archive check holds back the toolkit and plugin. A tag can still publish the game addon. Full live verification requires [current client evidence](addon-tests.md#verify-both-clients).
 
 - Load the built plugin for one session with `claude --plugin-dir build/plugin`.
-- Its commands are `/checkthat:plan` and `/checkthat:verify`. The installed skills run as `/ct-test-plan` and `/ct-verify`.
+- Its commands are `/checkthat:plan`, `/checkthat:verify` and `/checkthat:write-tests`. The installed skills run as `/ct-test-plan`, `/ct-verify` and `/ct-write-tests`.
 - `make test` builds both and runs `claude plugin validate` on the plugin and the marketplace when `claude` is installed.
 - A tag, or a manual publish run with no tag, publishes both: the plugin to the `plugin` branch, which `.claude-plugin/marketplace.json` names, and the zip on the GitHub release.
 

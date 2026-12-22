@@ -1,0 +1,6 @@
+## Interface: 11509
+## Title: CTProbeSavedOdd
+## Notes: Companion of CTProbeSaved (#1060): infinity and not-a-number in a saved variables file of their own, because the game may not read that file back. Development probe, not shipped.
+## SavedVariables: CTProbeSavedOddValues
+
+CTProbeSavedOdd.lua

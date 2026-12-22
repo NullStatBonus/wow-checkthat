@@ -96,8 +96,33 @@ local function sizeOf(path)
     f:close()
     return n
 end
-local sizes = {}
-for _, file in ipairs(files) do sizes[file] = sizeOf(file) end
+-- A very large file runs in parts, side by side: "path@2/4" runs every fourth test of the file, from the second (tests/harness.lua reads
+-- CT_TEST_PART). One file used to keep the whole run waiting. A run by test name stays whole.
+local PART_BYTES = 90000
+local sizes, whole = {}, files
+files = {}
+for _, file in ipairs(whole) do
+    local size = sizeOf(file)
+    local parts = testName and 1 or math.min(8, math.ceil(size / PART_BYTES))
+    if parts <= 2 then files[#files + 1] = file; sizes[file] = size
+    else
+        for i = 1, parts do
+            local entry = ("%s@%d/%d"):format(file, i, parts)
+            files[#files + 1] = entry
+            sizes[entry] = size / parts
+        end
+    end
+end
+local function pathOf(entry) return (entry:gsub("@%d+/%d+$", "")) end
+local function outOf(entry) return pathOf(entry):match("[^/]+$") .. (entry:match("@%d+/%d+$") or ""):gsub("/", "-") end
+local function distinct(list)
+    local seen, n = {}, 0
+    for _, entry in ipairs(list) do
+        local path = entry:gsub("@.*", "")
+        if not seen[path] then seen[path] = true; n = n + 1 end
+    end
+    return n
+end
 table.sort(files, function(a, b)
     local sa, sb = sizes[a], sizes[b]
     if sa ~= sb then return sa > sb end
@@ -119,7 +144,7 @@ assert(tmp ~= "", "missing temporary directory")
 local calibrationFiles, level9Files = 0, 0
 for _, file in ipairs(files) do
     if file:match("/test_level9_") then level9Files = level9Files + 1 end
-    if file:match("_calibration%.lua$") then calibrationFiles = calibrationFiles + 1 end
+    if pathOf(file):match("_calibration%.lua$") then calibrationFiles = calibrationFiles + 1 end
 end
 -- A single wave can read the source concurrently without waiting for preparation.
 local prepare = calibrationFiles > jobs
@@ -141,12 +166,15 @@ end
 local script = tmp .. "/job.sh"
 local sf = assert(io.open(script, "w"))
 sf:write([[
-f=$1
+entry=$1
+f=${1%@*}
+unset CT_TEST_PART
+case "$entry" in *@*) export CT_TEST_PART="${entry##*@}" ;; esac
 unset CT_CALIBRATION_DIR
 case "$f" in
     *_calibration.lua) if [ "$3" = true ]; then export CT_CALIBRATION_DIR="$2"; fi ;;
 esac
-out="$2/$(basename "$f").out"
+out="$2/$(basename "$f")${CT_TEST_PART:+@$(echo "$CT_TEST_PART" | tr / -)}.out"
 if [ "$CT_UI_SOURCE_ALLOW_TESTS" != 1 ]; then
     unset CT_UI_SOURCE_ERA CT_UI_SOURCE_FOREVER
 fi
@@ -164,7 +192,7 @@ if [ -n "${CT_RUN_TESTNAME+x}" ]; then
 else
     luajit "$@" "$f" >"$out" 2>&1
 fi
-echo "$f $?"
+echo "$entry $?"
 ]])
 sf:close()
 local list = assert(io.open(tmp .. "/files.txt", "w"))
@@ -186,7 +214,7 @@ for line in p:lines() do
     elseif file then
         reported[file] = true
         code = tonumber(code)
-        local name = file:match("[^/]+$")
+        local name = outOf(file)
         local f = io.open(tmp .. "/" .. name .. ".out", "rb")
         local out = f and f:read("*a") or ""
         if f then f:close() end
@@ -208,7 +236,7 @@ os.execute("rm -rf " .. shq(tmp))
 
 -- A file that never reported (its job was killed, or xargs stopped before it) did not pass.
 local missing = {}
-for _, file in ipairs(files) do if not reported[file] then missing[#missing + 1] = file:match("[^/]+$") end end
+for _, file in ipairs(files) do if not reported[file] then missing[#missing + 1] = outOf(file) end end
 if #missing > 0 then
     print(("FAIL  %d test file(s) never reported a result: %s"):format(#missing, table.concat(missing, ", ")))
     for _, name in ipairs(missing) do failed[#failed + 1] = name end
@@ -222,5 +250,5 @@ if testName and ran == 0 and #failed == 0 then
     print(("no test matches '%s'"):format(testName))
     os.exit(1)
 end
-print(("\n%d test file(s), %d failed%s"):format(#files - skipped, #failed, skipped > 0 and (", %d skipped (no matching test)"):format(skipped) or ""))
+print(("\n%d test file(s), %d failed%s"):format(distinct(files) - skipped, distinct(failed), skipped > 0 and (", %d skipped (no matching test)"):format(skipped) or ""))
 os.exit(#failed == 0 and 0 or 1)

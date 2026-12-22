@@ -80,7 +80,7 @@ class RowCheckBounds(unittest.TestCase):
             builds, _ = verify_addon.calibration_sources()
             seeds = {c: dict(build=builds[c]["census"]) for c in required}
             fault = {"right-clip": corpus_scan.ROW_FAULTS["right-clip"]}
-            with patch.object(corpus_scan, "seeded_report", return_value=dict(ok=True, clients=seeds)), \
+            with patch.object(corpus_scan, "cached_seeded_report", return_value=dict(ok=True, clients=seeds)), \
                     patch.object(corpus_scan, "complete_seeds", return_value=True), \
                     patch.dict(corpus_scan.ROW_FAULTS, fault, clear=True):
                 self.assertEqual(verify_addon.run(args), 1)

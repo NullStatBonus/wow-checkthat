@@ -2481,9 +2481,14 @@ return function(env)
         if not i then return end
         for n = i, 1, -1 do if S.quests[n].header then return questRow(n) end end
     end
-    d.GetQuestGreenRange = function() return S.player.questTrivialRange or (client == "forever" and 4 or nil) end
+    -- Measured (CTProbeWidgets, gap I5): Era answered 5 at level 10, Forever C_QuestLog.GetTrivialRange 4 and the unit read 5 at level 2.
+    -- Other levels answer the same here.
+    d.GetQuestGreenRange = function() return S.player.questTrivialRange or (client == "forever" and 4 or 5) end
     d["C_QuestLog.GetTrivialRange"] = d.GetQuestGreenRange
-    d.UnitQuestTrivialLevelRange = function(u) local r = unitRec(u); return r and r.questTrivialRange end
+    d.UnitQuestTrivialLevelRange = function(u)
+        local r = unitRec(u)
+        return r and (r.questTrivialRange or u == "player" and 5 or nil)
+    end
     onUnit("UnitQuestTrivialLevelRangeScaling", function(r) return r.questTrivialRangeScaling or 0 end, 0)
     d.GetNumQuestWatches = function() return #watched() end
     d["C_QuestLog.GetNumQuestWatches"] = d.GetNumQuestWatches
@@ -14071,7 +14076,10 @@ return function(env)
         d.CanUpgradeToCurrentExpansion = function() return S.player.canUpgradeExpansion == true end
         d.DoesCurrentLocaleSellExpansionLevels = function() return S.player.regionSellsExpansions == true end
         d.GetExpansionLevel = function() return expansion() end
-        d.ClassicExpansionAtMost = function(n) local e = expansion(); return e ~= nil and tonumber(n) ~= nil and e <= tonumber(n) end
+        -- Forever runs on the current engine: published libraries (LibDualSpec) rely on AtLeast being true for every expansion there and
+        -- AtMost false. A test's player.expansion still decides. Not measured (chosen, gap I5).
+        local function current() return env.client == "forever" and S.player.expansion == nil end
+        d.ClassicExpansionAtMost = function(n) if current() then return false end local e = expansion(); return e ~= nil and tonumber(n) ~= nil and e <= tonumber(n) end
         d.GetAccountExpansionLevel = function() return S.player.accountExpansion or expansion() end
         d.GetServerExpansionLevel = function() return S.player.serverExpansion or expansion() end
         d.GetClientDisplayExpansionLevel = function() return S.player.displayExpansion or expansion() end
@@ -14083,7 +14091,7 @@ return function(env)
             if release ~= nil and info and info.releases then info = info.releases[release] end
             return copy(info)
         end
-        d.ClassicExpansionAtLeast = function(n) local e = expansion(); return e ~= nil and tonumber(n) ~= nil and e >= n end
+        d.ClassicExpansionAtLeast = function(n) if current() then return tonumber(n) ~= nil end local e = expansion(); return e ~= nil and tonumber(n) ~= nil and e >= n end
         local function expansionLevelCap(n)
             local fixture = S.player.expansionLevelCaps
             if fixture and fixture[n] then return fixture[n] end

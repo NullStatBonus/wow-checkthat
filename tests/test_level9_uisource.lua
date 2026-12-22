@@ -7973,7 +7973,7 @@ test("level 9 widget state: events, dragging, animations and ranges answer what 
         f:UnregisterEvent("PLAYER_LOGIN")
         local mid = { f:IsEventRegistered("PLAYER_LOGIN"), f:IsEventRegistered("BAG_UPDATE") }
         f:UnregisterAllEvents()
-        local d0 = f:IsDragging(); f:StartMoving(); local d1 = f:IsDragging(); f:StopMovingOrSizing(); local d2 = f:IsDragging()
+        f:SetMovable(true); local d0 = f:IsDragging(); f:StartMoving(); local d1 = f:IsDragging(); f:StopMovingOrSizing(); local d2 = f:IsDragging()
         local g = f:CreateAnimationGroup()
         local a1, a2 = g:CreateAnimation("Alpha"), g:CreateAnimation("Translation")
         a1:SetDuration(0.5); a1:SetOrder(1); a1:SetStartDelay(2)
@@ -7982,7 +7982,7 @@ test("level 9 widget state: events, dragging, animations and ranges answer what 
         return table.concat({ tostring(none), tostring(on), tostring(mid[1]), tostring(mid[2]), tostring(f:IsEventRegistered("BAG_UPDATE")),
             tostring(d0), tostring(d1), tostring(d2), select("#", g:GetAnimations()), a1:GetDuration(), a2:GetDuration(),
             sf:GetVerticalScrollRange(), sf:GetHorizontalScrollRange(), sf:GetVerticalScroll(), tostring(f:IsMouseOver()), tostring(f:IsForbidden()) }, ",")
-    end, FOREVER), "returned [false,true,false,true,false,false,true,false,2,0.5,0,240,0,50,false,false]")
+    end, FOREVER), "returned [false,true,false,true,false,false,true,false,2,0.5,0,0,0,50,false,false]")
 end)
 
 test("level 9 widget state: a stored value is the one the setter was given, nilable arguments and defaults included", function()
@@ -11955,6 +11955,7 @@ for _,client in ipairs({"era","forever"}) do
         local sizes={}
         box:RegisterCallback("OnSizeChanged",function(_,w,h) sizes[#sizes+1]={w,h} end,box)
         box:SetSize(240,200)
+        box:GetSize() -- the layout sends it
         T.same(sizes,{{240,200}})
     end)
 end
@@ -19380,18 +19381,18 @@ test("frame visibility transitions: descendants and reentrant parent scripts", f
     T.ok(c:IsShown() and not c:IsVisible())
     c:Hide(); c:Show()
     p:Show()
-    T.same(calls, {"p hide", "c hide", "g hide", "p show", "c show", "g show"})
+    T.same(calls, {"g hide", "c hide", "p hide", "g show", "c show", "p show"})
 
     calls = {}
     p:SetScript("OnHide", function() c:Hide() end)
     p:Hide()
-    T.same(calls, {"c hide", "g hide"})
+    T.same(calls, {"g hide", "c hide"})
     c:Show()
     p:Show()
     calls = {}
     p:SetScript("OnHide", function() p:Show() end)
     p:Hide()
-    T.same(calls, {"c hide", "g hide", "p show", "c show", "g show"})
+    T.same(calls, {"g hide", "c hide", "g show", "c show", "p show"})
 end)
 
 test("Era stock panel tab resizes from atlas sides and natural label width", function()

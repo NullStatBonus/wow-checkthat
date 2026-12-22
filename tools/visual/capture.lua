@@ -98,23 +98,9 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
         local y = point:find("BOTTOM") and 0 or point:find("TOP") and 1 or .5
         return r.l+x*r.w+(anchor[3] or 0)*z,screen.h-r.b-y*r.h-(anchor[4] or 0)*z
     end
-    -- The client places a scroll child without explicit anchors at its viewport's top left.
     for i, f in ipairs(frames) do
         ids[f] = epoch * 1000000 + i
-        local w = W[f]
-        local child = w and w.scrollChild
-        if child and W[child] then
-            local r, s = bounds(f), w.s9 or {}
-            if r then
-                local z = scale(child)
-                local anchored = bounds(child)
-                local h = anchored and anchored.h or (W[child].h or 0)*z
-                local x, y = r.l, r.b+r.h-h
-                if anchored then x, y = anchored.l, anchored.b end
-                memo[child] = {l=x-slot(s,"HorizontalScroll",0)*z, b=y+slot(s,"VerticalScroll",0)*z,
-                    w=anchored and anchored.w or (W[child].w or 0)*z, h=h}
-            end
-        end
+        if W[f] and W[f].scrollChild then bounds(W[f].scrollChild) end -- placed by its scroll frame, so it counts as anchored
     end
     -- Resolve missing XML atlas art and size in the observer's memo, leaving every live region untouched.
     local tabParts, tabArt, tabFront = {}, {}, {}
@@ -175,7 +161,8 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
             if kind then kind = controlKinds[kind:lower()] or kind end
             if w.buttonLabel then text = rawget(w.buttonLabel,"text") end
             if type(text) ~= "string" and type(text) ~= "number" then text = nil end
-            local anchored = s.points and #s.points > 0 or memo[f] or s.StartPoint
+            -- A stock frame that has only the place of its XML is no part of the picture until code moves it.
+            local anchored = s.points and #s.points > 0 and not w.xmlPlaced or memo[f] or s.StartPoint
             local visible = harness.visible(f)
             local art = tabArt[f]
             local part = tabParts[f]

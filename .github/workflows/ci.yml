@@ -87,6 +87,9 @@ jobs:
           base=$(mktemp -d)
           git archive HEAD^1 CheckThat tools tests | tar -xf - -C "$base"
           .venv/bin/python tools/coverage.py --check-base "$base"
+      # A release tag on this commit makes the packager stop without a zip ("Found future tag"). The release workflow packages tags.
+      - name: Drop tags on this commit from the checkout
+        run: git tag --points-at HEAD | xargs -r git tag -d
       - name: Package the player addon without uploads
         uses: BigWigsMods/packager@v2
         with:

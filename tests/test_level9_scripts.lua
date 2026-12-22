@@ -9,10 +9,10 @@ for _, client in ipairs({ W.ERA, W.FOREVER }) do
             local f = CreateFrame("Frame", "ScriptProbe")
             T.eq(f:HasScript("OnClick"), false)
             T.raises(function() f:SetScript("OnClick", noop) end, 'Frame:SetScript(): ScriptProbe doesn\'t have a "OnClick" script')
-            T.raises(function() CreateFrame("Frame"):HookScript("OnClick", noop) end, 'Frame:HookScript(): the frame doesn\'t have a "OnClick" script')
+            T.raises(function() CreateFrame("Frame"):HookScript("OnClick", noop) end, 'Frame:HookScript(): Doesn\'t have a "OnClick" script')
             T.eq(f:GetScript("OnClick"), nil)
             if CreateFrameWithOptions then
-                T.raises(function() CreateFrameWithOptions({ frameType = "Frame" }):SetScript("OnClick", noop) end, 'doesn\'t have a "OnClick" script')
+                T.raises(function() CreateFrameWithOptions({ frameType = "Frame" }):SetScript("OnClick", noop) end, 'Doesn\'t have a "OnClick" script')
             end
         end, client)
     end)
@@ -26,7 +26,7 @@ for _, client in ipairs({ W.ERA, W.FOREVER }) do
             local b = CreateFrame("Button")
             b.kind = "Frame" -- an addon's own field, not the widget type
             b:SetScript("OnClick", noop)
-            T.raises(function() CreateFrame("frame"):SetScript("OnClick", noop) end, 'doesn\'t have a "OnClick" script')
+            T.raises(function() CreateFrame("frame"):SetScript("OnClick", noop) end, 'Doesn\'t have a "OnClick" script')
             CreateFrame("Button", nil, nil, "UIPanelButtonTemplate"):HookScript("OnClick", noop)
             CreateFrame("Frame"):SetScript("OnNotMeasured", noop)
             CreateFrame("Frame"):SetScript("OnClick", nil)

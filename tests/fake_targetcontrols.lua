@@ -197,6 +197,8 @@ function cast:AdjustPosition()
     self:SetPoint("TOPLEFT",anchor,"BOTTOMLEFT",x,y)
 end
 bind("TargetSpellBarMixin",cast)
+-- TargetFrameMixin:CreateTargetofTarget keeps the frame it names <name>ToT. The census lists the key without that name.
+for _,f in ipairs({TargetFrame,FocusFrame}) do f.totFrame=_G[f:GetName().."ToT"] end
 if era then
     bind("TargetFrameMixin",target)
     bind("TargetOfTargetMixin",tot)

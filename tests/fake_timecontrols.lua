@@ -439,7 +439,6 @@ local function clock()
     TimeManagerAlarmMessageEditBox:SetMaxLetters(32)
     TimeManagerFrameCloseButton:SetScript("OnClick",TimeManagerCloseButton_OnClick)
     for _,name in ipairs({"TimeManagerStopwatchCheck","TimeManagerAlarmEnabledButton","TimeManagerLocalTimeCheck","TimeManagerMilitaryTimeCheck"}) do
-        _G[name]:SetScript("PreClick",function(b) b:SetChecked(not b:GetChecked()) end)
         scripts(name,"OnClick")
     end
     TimeManagerAlarmFiredTexture:Hide()

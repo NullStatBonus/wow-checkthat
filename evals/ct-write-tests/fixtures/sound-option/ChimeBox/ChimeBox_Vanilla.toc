@@ -1,0 +1,5 @@
+## Interface: 11509
+## Title: ChimeBox
+## Version: 1.0.0
+## SavedVariables: ChimeBoxDB
+Core.lua

@@ -3,7 +3,7 @@
 
 Needs PyYAML and jsonschema (see requirements.txt). Run via .venv/bin/python tools/ct.py.
 """
-import argparse, base64, collections, copy, glob, hashlib, importlib.util, json, math, operator, os, re, shutil, subprocess, sys, tempfile, time, zlib
+import argparse, base64, collections, contextlib, copy, glob, hashlib, importlib.util, io, json, math, operator, os, re, shlex, shutil, subprocess, sys, tempfile, textwrap, time, zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCHEMA = os.path.join(ROOT, "schema", "test-plan.schema.json")
@@ -2673,8 +2673,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
     if not files:
         where = tests_dir if tests else os.path.join(folder, "tests")
         if skipped:
-            raise ValueError("%s has %d test file(s), and none calls ct.test: they are for another runner. Put ct tests in their own files (docs/addon-tests.md)" % (where, len(skipped)))
-        raise ValueError("%s has no test_*.lua or *_test.lua: write one (docs/addon-tests.md)" % where)
+            raise ValueError("%s has %d test file(s), and none calls ct.test: they are for another runner. Put ct tests in their own files (docs/addon-tests.md)%s" % (where, len(skipped), "" if tests else ", or run ct init " + shlex.quote(folder)))
+        raise ValueError("%s has no test_*.lua or *_test.lua: write one (docs/addon-tests.md)%s" % (where, "" if tests else ", or run ct init " + shlex.quote(folder)))
     if recordings:
         recordings = os.path.realpath(recordings)
     def shown(p):   # inside the addon folder: from it; elsewhere: from the current folder, or whole when that is another drive
@@ -2863,6 +2863,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 nil_reads[cl] = (iface_by_client[cl], names_by_client.get(cl, set()))
             if cl in warned:
                 warned[cl].extend(restriction_warnings(chosen.get(cl, ()), (e["name"] for e in empty[cl])))
+    explain_missing_libraries(folder, results)
     return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "skippedScenarios": skipped_scenarios, "filteredScenarios": filtered_scenarios, "clients": clients,
             **({"gapTrace": traces} if gap_trace is not None else {}),
             "measuredCalls": measured, "mockAnswers": mocks,
@@ -3051,7 +3052,7 @@ def confidence_text(conf):
         if c["nilReads"]:
             lines.append("    nil reads: " + ", ".join(c["nilReads"][:12]) + (" ..." if len(c["nilReads"]) > 12 else ""))
         if c.get("freshSavedReads"):
-            lines.append("    initialized on first login: " + ", ".join(c["freshSavedReads"]))
+            lines.append("    initialized by the addon: " + ", ".join(c["freshSavedReads"]))
         if c.get("expectedAbsent"):
             lines.append("    tested fallbacks: " + ", ".join(c["expectedAbsent"]))
         if c.get("unverifiedAbsences"):
@@ -5584,7 +5585,7 @@ def tools_ready(which=shutil.which, find_spec=importlib.util.find_spec):
     return all(find_spec(m) is not None for m in ("yaml", "jsonschema")) and bool(which("luajit"))
 
 def compare_skills(directory):
-    """Compare guidance only. A plugin renames both skills in Markdown during packaging."""
+    """Compare guidance only. A plugin renames the skills in Markdown during packaging."""
     from pathlib import Path
     reference = Path(ROOT) / "skills"
     if not reference.is_dir():
@@ -5592,18 +5593,22 @@ def compare_skills(directory):
     target = Path(directory)
     def names(root):
         if not (root / "ct-test-plan").exists() and (root / "plan").is_dir():
-            return ("plan", "verify")
-        return ("ct-test-plan", "ct-verify")
+            return ("plan", "verify", "write-tests")
+        return ("ct-test-plan", "ct-verify", "ct-write-tests")
     source_names, target_names = names(reference), names(target)
     def files(root, folders):
         result = {}
         for i, folder in enumerate(folders):
+            if i == 2 and not (root / folder).is_dir():
+                continue  # an install from before this skill: its files are listed as missing
             for p in (root / folder).iterdir():
                 if p.suffix not in (".md", ".yaml") or not p.is_file():
                     continue
                 text = p.read_text(encoding="utf-8")
                 if source_names != target_names and p.suffix == ".md":
                     text = text.replace("ct-test-plan", "plan").replace("ct-verify", "verify")
+                    if i == 2:  # as in the Makefile: only this skill's own pages use its short name
+                        text = text.replace("ct-write-tests", "write-tests")
                 result[(i, p.name)] = hashlib.sha256(text.encode()).digest()
         return result
     expected, found = files(reference, source_names), files(target, target_names)
@@ -6504,9 +6509,9 @@ JSON_FORMAT = 1
 # The commands whose arguments and output are a promise from 1.0 (docs/tools-guide.md lists them). The others are
 # maintainer tools: their help says the output may change.
 # from-md, sv2json and drift are stable because the shipped skills run them.
-STABLE_COMMANDS = ("validate", "compile", "coverage", "replay", "offline", "replay-flow", "lines", "decode", "from-md", "sv2json",
+STABLE_COMMANDS = ("init", "check", "check-plan", "verify-addon", "validate", "compile", "coverage", "replay", "offline", "replay-flow", "lines", "decode", "from-md", "sv2json",
                    "collect", "doctor", "drift", "capture-drift", "report", "show", "browse", "status", "import-results", "diff", "trend", "setup", "recordings", "test", "mutate")
-MAINTAINER_COMMANDS = ("visual", "verify-addon", "check-plan", "census", "census-diff", "shapes", "values", "gaps", "behavior")
+MAINTAINER_COMMANDS = ("visual", "census", "census-diff", "shapes", "values", "gaps", "behavior")
 MAINTAINER_NOTE = "maintainer tool, output may change: "
 
 def report_json(runs, dest=None, with_stacks=False, with_lines=False):
@@ -7165,6 +7170,231 @@ def installed_dest_warning(a):
         return None
     return "warning: these tools are an installed copy, and an update replaces its evidence folder (%s). Pass --dest with a folder of your own to keep the evidence" % a.dest
 
+STARTER_TEST = """-- Starter test from ct init. The word ct.test is what makes ct test run this file.
+-- The fake client loads the addon and logs in before the test starts.
+local ct = ...
+
+ct.test("loads, logs in and runs without errors", function(ctx)
+    ctx.advance(1)
+    ctx.assertClean({ allowTaint = true })
+end)
+"""
+
+# ct --help lists the commands an addon author needs first and the maintainer tools last.
+AUTHOR_COMMANDS = ("init", "test", "check", "validate", "compile", "check-plan", "verify-addon", "collect", "report")
+
+def grouped_help(sub):
+    helps = {c.dest: c.help or "" for c in sub._choices_actions}
+    other = [n for n in sub.choices if n not in AUTHOR_COMMANDS and n not in MAINTAINER_COMMANDS]
+    out = ["usage: ct COMMAND ...", "", "Run ct COMMAND --help for the options of one command."]
+    for title, names in (("Commands for addon authors", AUTHOR_COMMANDS), ("More commands", other), ("Maintainer commands", MAINTAINER_COMMANDS)):
+        out += ["", title + ":"]
+        for n in (n for n in names if n in sub.choices):
+            out.append(textwrap.fill(helps.get(n, ""), 100, initial_indent="  %-15s " % n, subsequent_indent=" " * 18,
+                                     break_on_hyphens=False, break_long_words=False) if helps.get(n) else "  " + n)
+    return "\n".join(out) + "\n"
+
+def pkgmeta_externals(folder):
+    """The folders that the externals block of .pkgmeta fills, relative to the addon folder. Reads the file as data."""
+    for base, prefix in ((folder, ""), (os.path.dirname(folder), os.path.basename(folder) + "/")):
+        path = os.path.join(base, ".pkgmeta")
+        if not os.path.isfile(path):
+            continue
+        out, inside, indent = [], False, None
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if not line.strip() or line.lstrip().startswith("#"):
+                    continue
+                if not line[0].isspace():
+                    inside, indent = line.split(":")[0].strip() == "externals", None
+                    continue
+                m = inside and re.match(r"(\s+)([^:]+?)\s*:", line)
+                if m and indent in (None, len(m.group(1))):
+                    indent = len(m.group(1))
+                    key = m.group(2).strip("\"'").replace("\\", "/").strip("/")
+                    if key.startswith(prefix):
+                        out.append(key[len(prefix):])
+        return out
+    return []
+
+def unfetched_externals(folder):
+    """The .pkgmeta externals that are not on disk: a folder that is absent or empty, or one that holds a file a TOC or XML
+    file names and that is absent."""
+    externals = pkgmeta_externals(folder)
+    if not externals:
+        return []
+    missing, seen = set(), set()
+    def add(rel):
+        rel = os.path.normpath(rel.replace("\\", "/")).replace(os.sep, "/")
+        if rel in seen:
+            return
+        seen.add(rel)
+        path = os.path.join(folder, rel)
+        if not os.path.isfile(path):
+            missing.add(rel.lower())
+        elif rel.lower().endswith(".xml"):
+            with open(path, encoding="utf-8", errors="replace") as f:
+                text = re.sub(r"<!--.*?-->", "", f.read(), flags=re.S)
+            for m in re.finditer(r'<(?:Script|Include)\b[^>]*?\bfile\s*=\s*"([^"]+)"', text, re.I):
+                add(os.path.join(os.path.dirname(rel), m.group(1).replace("\\", "/")))
+    for name in os.listdir(folder):
+        if name.lower().endswith(".toc"):
+            with open(os.path.join(folder, name), encoding="utf-8-sig", errors="replace") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line.startswith("#") and line.lower().endswith((".lua", ".xml")):
+                        add(line)
+    def absent(key):
+        path = os.path.join(folder, key)
+        return not os.path.exists(path) or (os.path.isdir(path) and not os.listdir(path))
+    return [k for k in externals if absent(k) or any(m == k.lower() or m.startswith(k.lower() + "/") for m in missing)]
+
+def explain_missing_libraries(folder, results):
+    """Lead each load or library failure with the externals that git did not fetch."""
+    bad = [r for r in results if not r["ok"] and re.search(r"did not load|LibStub|[Ll]ibrary", r.get("detail") or "")]
+    gone = unfetched_externals(folder) if bad else []
+    for r in bad if gone else ():
+        r["detail"] = ("Missing libraries: %s. .pkgmeta lists them as externals and git does not fetch externals: "
+                       "use a packaged release, or fetch them into those folders. %s" % (", ".join(gone), r["detail"]))
+
+def ct_test_files(tests_dir):
+    pat = glob.escape(tests_dir)
+    out = []
+    for path in set(glob.glob(os.path.join(pat, "test_*.lua")) + glob.glob(os.path.join(pat, "*_test.lua"))):
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8", errors="replace") as f:
+                if CT_TEST_NAMED.search(f.read()):
+                    out.append(path)
+    return out
+
+def cmd_init(a):
+    tests = os.path.join(a.addon, "tests")
+    target = os.path.join(tests, "test_smoke.lua")
+    try:
+        if not os.path.isdir(a.addon) or not addon_tocs(a.addon):
+            raise ValueError("%s is not an addon folder: it needs a .toc file with an ## Interface: line for Era or Forever" % a.addon)
+        if ct_test_files(tests):
+            print("init: %s already has ct tests. Nothing written." % tests)
+            print("Next: " + shlex.join(["ct", "test", a.addon]))
+            return 0
+        os.makedirs(tests, exist_ok=True)
+        with open(target, "x", encoding="utf-8") as f:
+            f.write(STARTER_TEST)
+    except FileExistsError:
+        print("error: %s exists and has no ct test. Nothing written." % target, file=sys.stderr)
+        return 2
+    except (ValueError, OSError) as e:
+        print("error:", e, file=sys.stderr)
+        return 2
+    print("init: wrote " + target, flush=True)
+    code = main(["test", a.addon])
+    if code:
+        print("init: the starter test failed. Fix the first FAIL line, then run: " + shlex.join(["ct", "test", a.addon]))
+    else:
+        print("init: the addon loads. Next: add tests for your features (docs/addon-tests.md), then run: " + shlex.join(["ct", "check", a.addon]))
+    return code
+
+def run_stage(argv):
+    """(exit code, output) of one ct command."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        try:
+            code = main(argv)
+        except SystemExit as e:
+            code = e.code if isinstance(e.code, int) else 2
+        except Exception as e:  # a stage must end with a verdict, not a traceback
+            print("error: %s: %s" % (type(e).__name__, e))
+            code = 2
+    return code, out.getvalue()
+
+def cmd_check(a):
+    """Run the handoff commands in order and stop at the first that fails."""
+    addon, plans = a.addon, a.plans
+    again = ["ct", "check", addon, *plans] + (["--visual"] if a.visual else [])
+
+    def stage(name, *commands, skip=None, note=None):
+        if skip:
+            print("%-13s skipped  %s" % (name, skip), flush=True)
+            return 0
+        start, outputs = time.monotonic(), []
+        for argv in commands:
+            code, out = run_stage(argv)
+            outputs.append(out)
+            if code:
+                break
+        print("%-13s %-7s  %.1fs%s" % (name, "failed" if code else "ok", time.monotonic() - start,
+                                       "  " + note(outputs) if note and not code and note(outputs) else ""), flush=True)
+        if code:
+            print(outputs[-1].rstrip())
+            print("CHECK FAILED at %s." % name)
+            fixed = again + (["--visual"] if "--visual to verify" in outputs[-1] and not a.visual else [])
+            if "run ct init" not in outputs[-1]:
+                print("Next: fix the first error above, then run: " + shlex.join(fixed))
+        return code
+
+    if not plans:
+        code = stage("test", ["test", addon])
+        if code:
+            return code
+        print("CHECK PASSED. There is no plan yet, so nothing was checked for the game.")
+        print("Next: write plans/NAME.yaml (docs/authoring-plans.md), then run: " + shlex.join(["ct", "check", addon, "plans/NAME.yaml"]))
+        return 0
+
+    builds = [os.path.join("build", os.path.splitext(os.path.basename(p))[0] + ".ct") for p in plans]
+    code = stage("validate", *(["validate", p, "--strict", "--addon-src", addon] for p in plans))
+    if code:
+        return code
+    os.makedirs("build", exist_ok=True)
+    code = stage("compile", *(["compile", p, "-o", b, "--addon-src", addon] for p, b in zip(plans, builds)))
+    if code:
+        return code
+    def missing(outputs):
+        n = sum(int(m) for out in outputs for m in re.findall(r"(\d+) not found", out))
+        return "%d log or fact lines not found in the source (see ct lines)" % n if n else ""
+    code = stage("lines", *(["lines", p, "--addon-src", addon] for p in plans), note=missing)
+    if code:
+        return code
+    scenarios = os.path.join(addon, "tests", "scenarios.json")
+    loaded = [load_yaml(p) for p in plans]
+    runs_tests = (os.path.isfile(scenarios) and all(os.path.isfile(os.path.splitext(p)[0] + ".review.json") for p in plans)
+                  and (a.visual or all(p.get("ct") != 2 for p in loaded)))
+    code = stage("test", ["test", addon], skip="check-plan runs the tests" if runs_tests else None)
+    if code:
+        return code
+    code = stage("check-plan", ["check-plan", addon, *plans, "--out", os.path.join("build", "review.json")] + (["--visual"] if a.visual else []))
+    if code:
+        return code
+    if runs_tests:
+        with open(os.path.join("build", "review.json"), encoding="utf-8") as fh:
+            covered = json.load(fh)["routes"]
+        if set(addon_tocs(addon)) - set(covered):  # the plans leave out a client that the addon supports
+            code = stage("test", ["test", addon])
+            if code:
+                return code
+    why = None
+    try:
+        tocs = addon_tocs(addon)
+        if set(tocs) != set(CLIENT_ALIAS):
+            why = "it needs a TOC for both clients"
+        elif set(scenario_requirements(scenarios)) != set(CLIENT_ALIAS):
+            why = "it needs scenarios for both clients in tests/scenarios.json"
+    except (OSError, ValueError) as e:
+        why = str(e)
+    commands = []
+    if not why:
+        version = toc_version_raw(tocs["era"]["toc"])
+        faults = os.path.join(addon, "tests", "faults.json")
+        for p, b in zip(plans, builds):
+            commands.append(["verify-addon", addon, p, "--expect-version", version, "--offline-only",
+                             "--out", os.path.splitext(b)[0] + ".verify.json"] + (["--faults", faults] if os.path.isfile(faults) else []))
+    code = stage("verify-addon", *commands, skip=why)
+    if code:
+        return code
+    cards = sum(len(s["steps"]) for p in loaded for s in expand_cases(p)["sections"])  # one card for each case
+    print("CHECK PASSED. %d card%s still need%s a live run." % (cards, "" if cards == 1 else "s", "s" if cards == 1 else ""))
+    print("Next: import %s in game with /ct, run it, then: ct collect" % ", ".join(builds))
+    return 0
+
 def main(argv=None):
     for st in (sys.stdout, sys.stderr):   # a Windows console may use a legacy code page
         if hasattr(st, "reconfigure"):
@@ -7206,7 +7436,7 @@ def main(argv=None):
     p.add_argument("--compare-skills", metavar="DIR", help="with --tools, compare this toolkit's guides and examples with a directory containing both skills")
     p = sub.add_parser("recordings", help="turn the CTProbe saved variables (CTProbe.lua after /ctp record and /reload) into <folder>/<client>.json, the recorded calls a plan mock can name (docs/offline-and-recordings.md, Record what your addon needs)"); p.add_argument("--src", help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="folder for the recording, such as a folder in your addon's repository that the plan's offline.recordings names (default in a checkout: tools/recordings; an installed copy of the tools needs -o, because an update replaces it)"); p.add_argument("--merge", action="store_true", help="keep the calls of the existing file that this run did not record (this run wins where both have a call)"); p.add_argument("--contribute", action="store_true", help="print, between markers, the calls this run recorded that tools/recordings/<client>.json lacks or holds in another shape and that fit signatures.json, ready for a pull request (docs/harvesting.md); writes no file, so an installed copy needs no -o"); p.add_argument("--suggest", metavar="FOLDER", help="run the addon's ct tests in FOLDER and print the /ctp record lines for the game calls that answered nothing (#372); writes no file"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="with --suggest: one client only"); p.add_argument("--tests", metavar="DIR", help="with --suggest: the addon's ct tests folder, as for ct test --tests")
     p = sub.add_parser("shapes", help=MAINTAINER_NOTE + "merge the counts and types that /ctp shapes saved (CTProbe.lua after /reload) into tools/clients/measured-shapes.json, one entry for each undocumented read-only function"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-shapes.json)")
-    p = sub.add_parser("check-plan", help=MAINTAINER_NOTE + "check plan routes, replay the import and verify real addon evidence")
+    p = sub.add_parser("check-plan", help="check a plan before you give it to a player: routes, a replay of the import and test evidence")
     p.add_argument("addon", help="trusted addon source folder")
     p.add_argument("plans", nargs="+", help="YAML plans in handoff order, each beside NAME.review.json")
     p.add_argument("--build-dir", default="build", help="create missing .ct files here and reject stale imports")
@@ -7225,7 +7455,7 @@ def main(argv=None):
     p.add_argument("--retry", action="append", help="also review a same-run retry by step ID")
     p.add_argument("--done", action="append", help="reuse an already verified prerequisite for the retry route only")
     p.add_argument("--out", help="write the JSON review here and print a short summary")
-    p = sub.add_parser("verify-addon", help=MAINTAINER_NOTE + "verify required scenarios, seeded faults and live checks on both clients")
+    p = sub.add_parser("verify-addon", help="verify required scenarios, seeded faults and live checks on both clients")
     p.add_argument("addon")
     p.add_argument("plan")
     p.add_argument("--expect-version", required=True)
@@ -7291,7 +7521,19 @@ def main(argv=None):
     ap_visual.add_argument("directory")
     ap_visual.add_argument("--name")
     ap_visual.add_argument("--baselines")
+    p = sub.add_parser("init", help="write a starter test, tests/test_smoke.lua, for an addon with no ct test, and run it. It never overwrites a file"); p.add_argument("addon", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)")
+    p = sub.add_parser("check", help="run the handoff steps in order and stop at the first failure: validate, compile, lines, test, check-plan, verify-addon. It runs the addon's Lua: use addons you trust"); p.add_argument("addon", help="the addon's folder, the one with its TOC files"); p.add_argument("plans", nargs="*", help="YAML plans in handoff order. Without a plan, only the tests run"); p.add_argument("--visual", action="store_true", help="pass --visual to check-plan (ct: 2 plans need it)")
+    ap.format_help = lambda: grouped_help(sub)
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv and not argv[0].startswith("-") and argv[0] not in sub.choices:
+        import difflib
+        close = difflib.get_close_matches(argv[0], list(sub.choices), n=1)
+        ap.exit(2, "unknown command '%s'.%s Run ct --help for the list\n" % (argv[0], " Did you mean '%s'?" % close[0] if close else ""))
     a = ap.parse_args(argv)
+    if a.cmd == "init":
+        return cmd_init(a)
+    if a.cmd == "check":
+        return cmd_check(a)
     if a.cmd == "visual":
         from visual.session import compare
         return compare(a)

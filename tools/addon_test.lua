@@ -158,7 +158,13 @@ if factory then
         return fn
     end)
 end
+-- What the test file makes at its top level (globals, modules it requires) is shared by its tests, so a change to it counts.
+local present, made = { [_G] = {}, [package.loaded] = {} }, {}
+for from, names in pairs(present) do for name in pairs(from) do names[name] = true end end
 local ok, err = pcall(chunk, ct)
+for from, names in pairs(present) do
+    for name, value in pairs(from) do if not names[name] then made[#made + 1] = value end end
+end
 if not ok then out.error = "the test file raised " .. tostring(err); finish(1) end
 if #tests == 0 then out.error = "the test file registers no test (ct.test)"; finish(1) end
 
@@ -167,7 +173,39 @@ collectgarbage("setpause", 300)
 local HEAP_KB = 200 * 1024
 local seen, failed, empty, warned, seenHandled, seenGuessed = {}, false, {}, {}, {}, {}
 local expected = {}
-for _, t in ipairs(tests) do
+local Fork = dofile(here .. "/tools/fork_tests.lua")
+local CARRIED = { "ok", "steps", "interface", "build", "uiSourceProviders", "nilReads", "freshSavedReads", "absenceEvidence", "emptyCalls",
+    "handledErrors", "guessedKeys", "interactions", "warnings" }
+local shared, carries, roots = {}, false, {}
+for i, t in ipairs(tests) do roots[2 * i - 1], roots[2 * i] = t.fn, t.options end
+for _, value in ipairs(made) do roots[#roots + 1] = value end
+local function selected(t)
+    local forClient = not (t.options.clients and job.client)
+    for _, client in ipairs(t.options.clients or {}) do if client == job.client then forClient = true end end
+    return forClient and (not job.name or t.name == job.name or (not job.exactName and t.name:find(job.name, 1, true) ~= nil))
+end
+-- Equal options give equal loads. A function is equal only to itself.
+local function groupKey(v)
+    if type(v) == "string" then return "string:" .. #v .. ":" .. v end -- the length keeps two fixtures from giving one key
+    if type(v) ~= "table" then return type(v) .. ":" .. tostring(v) end
+    local parts = {}
+    for key, value in pairs(v) do parts[#parts + 1] = groupKey(key) .. "=" .. groupKey(value) end
+    table.sort(parts)
+    return "{" .. table.concat(parts, "\1") .. "}"
+end
+local function groupSize(index)
+    local key, n = groupKey(tests[index].options), 0
+    for j = index, #tests do if selected(tests[j]) and groupKey(tests[j].options) == key then n = n + 1 end end
+    return n
+end
+local function addCounts(into, from)
+    for key, value in pairs(from) do
+        if type(value) == "table" then into[key] = into[key] or {}; addCounts(into[key], value)
+        elseif type(value) == "number" then into[key] = (into[key] or 0) + value
+        else into[key] = value end
+    end
+end
+for index, t in ipairs(tests) do
     local forClient = true -- a test with clients runs only on those clients
     if t.options.clients and job.client then
         forClient = false
@@ -202,9 +240,45 @@ for _, t in ipairs(tests) do
         local review = job.checkpoints and job.checkpoints[t.options.scenario]
         local observer = review and dofile(here .. "/tools/plan_observer.lua")(here, review)
         local visual = job.visual and (not job.visual.verify or review) and assert(loadfile(here .. "/tools/visual/capture.lua"))(here, Json, job.visual, t.name, review, t.options.scenario)
-        local rok, r = pcall(Runner.run, spec, { visual = visual, prepare = visual and visual.prepare, uiSource = job.uiSource, eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
+        local options = { visual = visual, prepare = visual and visual.prepare, uiSource = job.uiSource, eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early", observer = observer,
-            testCallbacks = callbacks, gapTrace = trace, testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true })
+            testCallbacks = callbacks, gapTrace = trace, testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true }
+        local plain = Fork.available and not (checks or observer or visual or trace or sequence)
+        local rok, r
+        if plain and not shared[t] and not carries then
+            -- The tests from here on with these options share one load.
+            local key, group = groupKey(t.options), {}
+            for j = index, #tests do
+                if selected(tests[j]) and groupKey(tests[j].options) == key then group[#group + 1] = tests[j] end
+            end
+            if #group > 1 then
+                local own = { chosenDefaults = {}, mockAnswers = {}, measuredCalls = calls.measuredCalls and {} }
+                for k, v in pairs(own) do options[k] = v end
+                local done = Fork.run(group, job.out .. ".fork", function(forkPoint)
+                    options.forkPoint = forkPoint
+                    local fine, got = pcall(Runner.run, spec, options)
+                    local kept = { ran = fine, problem = not fine and tostring(got) or nil, calls = own, r = {} }
+                    if fine then for _, k in ipairs(CARRIED) do kept.r[k] = got[k] end end
+                    return kept
+                end, function(test) options.hooks.test, options.testName = test.fn, test.name end, roots, { [ct] = true, [_G] = true })
+                for test, result in pairs(done) do shared[test] = result end
+                for k in pairs(own) do options[k] = calls[k] end
+                options.forkPoint = nil
+            end
+        end
+        if shared[t] and not carries then
+            local got = shared[t]
+            rok, r = got.ran, got.ran and got.r or got.problem
+            for k, v in pairs(got.calls) do addCounts(calls[k], v) end
+            io.write(got.printed)
+        else
+            -- A test that leaves state for later ones has to run here, and so do the tests after it.
+            if plain and groupSize(index) > 1 then carries = true end
+            local watch = Fork.available and not carries
+            local before = watch and Fork.fingerprint(roots, { [ct] = true, [_G] = true })
+            rok, r = pcall(Runner.run, spec, options)
+            if watch and (not before or Fork.fingerprint(roots, { [ct] = true, [_G] = true }) ~= before) then carries = true end
+        end
         local res = { name = t.name, ok = false, matchedEvents = matched }
         if checks then
             res.fidelity = scenarioCalls(calls, rok and r)

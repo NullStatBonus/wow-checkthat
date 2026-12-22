@@ -217,4 +217,31 @@ test("run.lua fails and names a test file that never reports a result", function
     T.ok(not out:find("ok    test_vanish", 1, true), out)
 end)
 
+test("a very large test file runs in parts: each test runs once, a failure is kept and the file counts once", function()
+    local dir = io.popen("mktemp -d"):read("*l")
+    T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)
+    local function put(broken)
+        local f = assert(io.open(dir .. "/test_big.lua", "w"))
+        f:write("local _, test, T, finish = dofile('tests/harness.lua')()\n")
+        for i = 1, 10 do
+            f:write(("test('case %d', function() local f = io.open(%q, 'a'); f:write('<%d>'); f:close(); T.ok(%d ~= %d) end)\n")
+                :format(i, dir .. "/seen", i, i, broken))
+        end
+        f:write("finish()\n--" .. ("x"):rep(300000) .. "\n")
+        f:close()
+    end
+    put(0)
+    local env = "CT_TEST_DIR='" .. dir .. "' "
+    local out, code = run("-j 2", env)
+    T.eq(code, 0, out)
+    T.ok(out:find("test_big.lua@1-4", 1, true), out)
+    T.ok(out:find("1 test file(s), 0 failed", 1, true), out)
+    local seen = io.open(dir .. "/seen"):read("*a")
+    for i = 1, 10 do T.eq(select(2, seen:gsub("<" .. i .. ">", "")), 1, seen) end
+    put(7)
+    out, code = run("-j 2", env)
+    T.eq(code, 1, out)
+    T.ok(out:find("1 test file(s), 1 failed", 1, true), out)
+end)
+
 finish()

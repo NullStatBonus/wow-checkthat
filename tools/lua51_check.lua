@@ -274,6 +274,88 @@ function M.loadstring(text, name, mode)
     return compile(fixed(findings, drops, norm), name, mode)
 end
 
+-- LuaJIT stops at 65536 constants in one function, where the game's Lua 5.1 allows 262144. A data file with one very large table needs more.
+-- split returns the same code with each large table constructor built from parts, each in a function of its own. Lines stay where they were.
+-- It returns nil when it finds nothing to split, or when the file has more constants than the game allows.
+local PART = 180000 -- bytes: too short to hold 65536 different constants
+function M.split(text)
+    text = text:gsub("^\239\187\191", "") -- the code goes behind a new first line, where a byte order mark is an error
+    local distinct, count = {}, 0
+    for word in text:gmatch("[%w_.]+") do
+        if not distinct[word] then distinct[word] = true; count = count + 1 end
+    end
+    if count > 262144 then return nil end -- an upper bound of the constants; past it the game may refuse the file too
+    distinct = nil
+    local at, stack, big = 1, {}, {}
+    while true do
+        local s = text:find("[\"'%[%]{}(),;%-]", at)
+        if not s then break end
+        local c = text:sub(s, s)
+        at = s + 1
+        if c == '"' or c == "'" then
+            while true do
+                local e = text:find("[\\" .. c .. "]", at)
+                if not e then return nil end
+                at = e + 1
+                if text:sub(e, e) == c then break end
+                at = at + 1
+            end
+        elseif c == "-" or c == "[" then
+            local eq = text:match(c == "-" and "^%-%[(=*)%[" or "^(=*)%[", at)
+            if eq then
+                local _, e = text:find("]" .. eq .. "]", at, true)
+                if not e then return nil end
+                at = e + 1
+            elseif c == "-" and text:sub(at, at) == "-" then
+                at = text:find("\n", at, true) or #text + 1
+            end
+        elseif c == "{" or c == "(" then stack[#stack + 1] = { from = s, seps = {} }
+        elseif c == "}" or c == ")" then
+            local t = table.remove(stack)
+            if not t then return nil end
+            t.to = s
+            if c == "}" and s - t.from > PART then big[#big + 1] = t end
+        elseif (c == "," or c == ";") and stack[#stack] then
+            local t = stack[#stack]
+            t.seps[#t.seps + 1] = s
+        end
+    end
+    if #big == 0 or #stack > 0 then return nil end
+    -- Only a table with a key for every entry is split: its parts merge without counting positions.
+    local edits = {}
+    for _, t in ipairs(big) do
+        local from, start = t.from + 1, t.from + 1
+        local cuts, keyed, names = {}, true, {}
+        for i = 1, #t.seps + 1 do
+            local sep = t.seps[i] or t.to
+            local entry = text:sub(start, math.min(sep - 1, start + 4000)):gsub("%-%-%[(=*)%[.-%]%1%]", " "):gsub("%-%-[^\n]*", " ")
+            if entry:find("%S") and not entry:find("^%s*%[[^%[=]") and not entry:find("^%s*[%a_][%w_]*%s*=[^=]") then keyed = false; break end
+            -- A key that comes twice needs the game's own order of assignment (the second can be nil), so that table stays whole.
+            local name = entry:match("^%s*([%a_][%w_]*)%s*=[^=]")
+            name = name and '"' .. name .. '"' or (entry:match("^%s*%[%s*(.-)%s*%]%s*=") or ""):gsub("^'(.*)'$", '"%1"')
+            if name ~= "" and names[name] then keyed = false; break end
+            names[name] = true
+            if t.seps[i] and sep - from > PART then cuts[#cuts + 1] = sep; from = sep + 1 end
+            start = sep + 1
+        end
+        if keyed and #cuts > 0 then
+            edits[#edits + 1] = { t.from, "__ct_join({(function() return {" }
+            for _, cut in ipairs(cuts) do edits[#edits + 1] = { cut, "} end)(),(function() return {" } end
+            edits[#edits + 1] = { t.to, "} end)()})" }
+        end
+    end
+    if #edits == 0 then return nil end
+    table.sort(edits, function(a, b) return a[1] < b[1] end)
+    local out, last = { "local function __ct_join(p) local t = p[1]; for i = 2, #p do for k, v in next, p[i] do t[k] = v end end return t end " }, 1
+    for _, e in ipairs(edits) do
+        out[#out + 1] = text:sub(last, e[1] - 1)
+        out[#out + 1] = e[2]
+        last = e[1] + 1
+    end
+    out[#out + 1] = text:sub(last)
+    return table.concat(out)
+end
+
 local function readFile(path)
     local f = io.open(path, "rb")
     if not f then return nil end

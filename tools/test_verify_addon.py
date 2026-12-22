@@ -1,4 +1,6 @@
 """Offline and live verification use the same release criteria."""
+import contextlib
+import io
 import json
 import os
 import sys
@@ -1292,8 +1294,11 @@ end)
                    "--offline-only", "--out", str(out), "--faults", str(manifest)]
             builds = v.provenance()
             seeds = {c: dict(self.seeds[c], build=builds[c]["census"]) for c in ct.CLIENT_ALIAS}
-            with patch.object(v.corpus_scan, "seeded_report", return_value=dict(ok=True, clients=seeds)):
-                self.assertEqual(ct.main(cmd), 0)
+            with patch.object(v.corpus_scan, "cached_seeded_report", return_value=dict(ok=True, clients=seeds)):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    self.assertEqual(ct.main(cmd), 0)
+                self.assertEqual(err.getvalue().splitlines()[-1], "OFFLINE PASSED. 2 cards still need a live run.")
                 report = json.loads(out.read_text())
                 for row in report["clients"].values():
                     self.assertEqual(row["workflow"]["authorFaults"],
@@ -1304,7 +1309,10 @@ end)
                 spec = json.loads(manifest.read_text())
                 spec["faults"]["stuck-count"]["clients"] = ["era"]
                 manifest.write_text(json.dumps(spec))
-                self.assertEqual(ct.main(cmd), 1)
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    self.assertEqual(ct.main(cmd), 1)
+                self.assertIn("OFFLINE FAILED: era ", err.getvalue().rstrip().splitlines()[-1])
                 report = json.loads(out.read_text())
                 self.assertTrue(report["seededControlsPassed"])
                 era, forever = (report["clients"][key] for key in ("era", "forever"))
@@ -1463,7 +1471,7 @@ end)
                                    expect_version="0.1.0", offline_only=True, probe=[], hooks=None,
                                    jobs=1, out=out, handoff=None)
             with patch.object(ct, "replay_flow", return_value=(0, "")), \
-                    patch.object(v.corpus_scan, "seeded_report", return_value={"ok": True, "clients": seeds}):
+                    patch.object(v.corpus_scan, "cached_seeded_report", return_value={"ok": True, "clients": seeds}):
                 self.assertEqual(v.run(args), 1)
             report = json.loads(out.read_text())
             for row in report["clients"].values():
@@ -2432,7 +2440,7 @@ end)
             builds = v.provenance()
             seeds = {cl: dict(self.seeds[cl], build=builds[cl]["census"]) for cl in ct.CLIENT_ALIAS}
             out, folder = Path(d) / "report.json", Path(d) / "review"
-            with patch.object(v.corpus_scan, "seeded_report", return_value={"ok": True, "clients": seeds}):
+            with patch.object(v.corpus_scan, "cached_seeded_report", return_value={"ok": True, "clients": seeds}):
                 code = ct.main(["verify-addon", str(addon), str(addon / "plans/row.yaml"), "--expect-version", "0.1.0",
                                 "--offline-only", "--diagnostic-handoff", str(folder), "--out", str(out)])
             self.assertEqual(code, 1)

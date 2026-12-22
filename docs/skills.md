@@ -8,9 +8,9 @@
 
 **Visual testing** · [Setup and Playwright MCP commands](visual-setup.md) · [Open the tabbed guide locally](visual-setup.html) for Claude Code, Codex or agy.
 
-Two coding-agent skills help you draft CheckThat plans and review open and finished runs: **`ct-test-plan`** and **`ct-verify`**. They are plain `SKILL.md` folders separate from the in-game `/ct` commands.
+Three coding-agent skills help you. **`ct-test-plan`** drafts in-game test plans. **`ct-verify`** reviews open and finished runs. **`ct-write-tests`** writes offline tests. They are plain `SKILL.md` folders separate from the in-game `/ct` commands.
 
-Ask your agent in plain words: *"write a CheckThat test plan for this branch"*, or *"verify my CheckThat run"*.
+Ask your agent in plain words: *"write a CheckThat test plan for this branch"*, *"verify my CheckThat run"*, or *"write offline tests for this addon"*.
 
 ## `ct-test-plan`
 
@@ -41,9 +41,42 @@ Reviews open and finished runs by client, game build and plan. Keep foundation r
 
 For an existing addon, follow the [integration contract](agent-integration.md) with the toolkit from the same release tag or review commit. The contract gives the integration stamp procedure. Use [Verify an addon](verification.md) for required offline scenarios, faults and the remaining player checks.
 
+## `ct-write-tests`
+
+Writes and fixes [`ct test`](addon-tests.md) files for your addon.
+
+- It lists the behaviors a player can see, then writes one test for each.
+- It starts from `ct init` and drives the addon through events, slash commands and clicks.
+- It breaks a copy of the addon to prove that each test can fail.
+- It runs Classic Era and Forever and reads the confidence result.
+- It hands visual and live-only checks to `ct-test-plan`. An offline pass does not prove the game.
+
+## Measure a skill change
+
+This section is for work on the skills in a CheckThat checkout. The folder `evals/` holds fixed scenarios. `evals/run.py` runs one scenario with an agent command that you give. It never calls a model by itself.
+
+```sh
+.venv/bin/python evals/run.py --list
+.venv/bin/python evals/run.py ct-write-tests/kill-counter --out result.json -- my-agent "{prompt}"
+```
+
+Replace `my-agent` with your command. It can cost money and it runs with your permissions.
+
+- The script copies the addon and the skill into a new empty folder and runs your command there. This is not a sandbox.
+- It replaces `{prompt}`, `{prompt_file}` and `{workdir}` in the arguments. It also sets `CT_EVAL_PROMPT_FILE`, `CT_EVAL_WORKDIR` and `CT_EVAL_CT`.
+- `--workdir DIR` keeps the files in an empty folder of your choice. `--timeout SECONDS` stops a slow command (default 1800).
+- The JSON result has `passed`, `agent` (exit code, time, log file) and `score`.
+- Exit 0 means pass, 1 means fail, 2 means the run could not start or score.
+
+For `ct-write-tests`, the tests must pass on the addon on both clients. Then they run on broken copies of the addon. Each broken copy must make a test fail. The scenario also fails if the agent changes the addon.
+
+For `ct-test-plan`, the script scores each new or changed plan file with `evals/ct-test-plan/score.py` and checks the `expect` block of the scenario.
+
+One run shows one sample. Run a scenario more than once before you compare two versions of a skill.
+
 ## Compare installed guidance
 
-From a trusted checkout, run `.venv/bin/python tools/ct.py doctor --tools --compare-skills "$HOME/.codex/skills"`. Substitute the parent directory of both skills for another installation. For an extracted toolkit, use the directory containing `ct-test-plan` and `ct-verify`. For a plugin, use its `skills` directory.
+From a trusted checkout, run `.venv/bin/python tools/ct.py doctor --tools --compare-skills "$HOME/.codex/skills"`. Substitute the parent directory of both skills for another installation. For an extracted toolkit, use the directory containing `ct-test-plan` and `ct-verify`. This check does not compare `ct-write-tests`. For a plugin, use its `skills` directory.
 
 This read-only check compares the Markdown guides and YAML examples even when both copies have the same version. It accounts for the plugin's renamed skills and Windows line endings. Exit 0 means the tools are ready and the files match. Exit 1 indicates a difference or missing prerequisite. Exit 2 means the comparison could not run. Review different files before replacing a local copy.
 
@@ -55,7 +88,7 @@ This check needs Make. It compares installed files with the checkout's toolkit i
 
 ## Install
 
-Follow [Set up the tools](setup.md#2-install-the-checkthat-tools) to install via the **Toolkit zip** (`~/.claude/skills` for Claude Code, `~/.codex/skills` for Codex, `~/.gemini/config/skills` for Antigravity (`agy`), or any skills folder), the **Claude Code plugin** (`/checkthat:plan` and `/checkthat:verify`), or a **CheckThat checkout**, plus Python setup (`ct setup`) and `luajit` for offline commands (`ct test`, `ct offline`, `ct replay`, `ct replay-flow`, `ct drift`, and `ct coverage --harness`).
+Follow [Set up the tools](setup.md#2-install-the-checkthat-tools) to install via the **Toolkit zip** (`~/.claude/skills` for Claude Code, `~/.codex/skills` for Codex, `~/.gemini/config/skills` for Antigravity (`agy`), or any skills folder), the **Claude Code plugin** (`/checkthat:plan`, `/checkthat:verify` and `/checkthat:write-tests`), or a **CheckThat checkout**, plus Python setup (`ct setup`) and `luajit` for offline commands (`ct test`, `ct offline`, `ct replay`, `ct replay-flow`, `ct drift`, and `ct coverage --harness`).
 
 ### From a CheckThat checkout
 
@@ -72,7 +105,7 @@ make install-skill SKILL_DIR=<folder>   # any other agent that reads SKILL.md fo
 
 - Pass `BIN_DIR=$HOME/bin` (a folder on your `PATH`, outside the checkout) to link the `ct` launcher at the same time.
 - `SKILL_DIR` overrides `AGENT` when both are set.
-- Each run installs both `ct-test-plan` and `ct-verify` side by side (they must share the same parent folder so `ct-verify` finds the bundled tools) and creates a private Python environment with PyYAML and jsonschema.
+- Each run installs `ct-test-plan`, `ct-verify` and `ct-write-tests` side by side. They must share the same parent folder, so the other two skills find the bundled tools. The run also creates a private Python environment with PyYAML and jsonschema.
 - `ct-verify` reads saved variables with Python and needs no `luajit`. `ct replay` and the other fake-client commands need `luajit`.
 - Re-run `make install-skill` after updating your CheckThat checkout.
 

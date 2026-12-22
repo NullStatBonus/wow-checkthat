@@ -201,10 +201,12 @@ end
 
 -- XML assigns these mixins to the stock frames. Resolve at call time so that
 -- a late source installation also reaches the existing frames.
-for _,pair in ipairs({{MicroMenu,MicroMenuMixin},{MicroMenuContainer,MicroMenuContainerMixin}}) do
+-- MicroMenu inherits GridLayoutFrame, so it also has the methods of the layout mixins (SharedXML/LayoutFrame.xml).
+for _,pair in ipairs({{MicroMenu,BaseLayoutMixin},{MicroMenu,ResizeLayoutMixin},{MicroMenu,GridLayoutFrameMixin},
+        {MicroMenu,MicroMenuMixin},{MicroMenuContainer,MicroMenuContainerMixin}}) do
     local frame,mixin=pair[1],pair[2]
     if frame then
-        for key,fn in pairs(mixin) do
+        for key,fn in pairs(mixin or {}) do
             if type(fn)=="function" then
                 frame[key]=function(self,...)
                     if key=="Layout" and self==MicroMenu then

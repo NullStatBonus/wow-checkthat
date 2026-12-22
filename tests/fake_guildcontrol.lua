@@ -520,8 +520,10 @@ function st.setupGuildControlPopupFrame(f)
     end)
     for i=1,MAX_GUILDBANK_TABS do
         local b=_G["GuildBankTabPermissionsTab"..i]
-        b:SetID(i)
-        b:SetScript("OnClick",function(self) GuildBankTabPermissionsTab_OnClick(self:GetID()) end)
+        if b then -- Era has none
+            b:SetID(i)
+            b:SetScript("OnClick",function(self) GuildBankTabPermissionsTab_OnClick(self:GetID()) end)
+        end
     end
     GuildControlPopupAcceptButton:SetScript("OnClick",GuildControlPopupAcceptButton_OnClick)
     GuildControlPopupFrameRemoveRankButton:SetScript("OnClick",GuildControlPopupFrameRemoveRankButton_OnClick)

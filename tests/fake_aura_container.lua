@@ -85,11 +85,43 @@ local function buttonIcon(button)
         button:SetShown(aura ~= nil)
     end
 end
+-- Blizzard_CustomAuraButton.lua: an addon hands its regions to the button. The model keeps them; it writes no text, bar or
+-- animation (gap W23).
+local function elements(button)
+    local kept = {}
+    for _, name in ipairs({"ApplicationBar","ApplicationCount","DispelTypeText","DurationCooldown","DurationText","DurationBar",
+        "SpellName","CasterName"}) do
+        button["Set"..name] = function(_, element, options)
+            assert(type(element) == "table", "Set"..name..": expected a region")
+            kept[name] = {element, copy(options)}
+        end
+        button["Get"..name] = function() if kept[name] then return kept[name][1], copy(kept[name][2]) end end
+        button["Clear"..name] = function() kept[name] = nil end
+    end
+    for name, plural in pairs({DispelTypeTexture="DispelTypeTextures", PandemicRegion="PandemicRegions",
+        PandemicEnterAnimation="PandemicEnterAnimations", PandemicActiveAnimation="PandemicActiveAnimations",
+        PandemicLeaveAnimation="PandemicLeaveAnimations", AuraAssignedAnimation="AuraAssignedAnimations",
+        AuraShownAnimation="AuraShownAnimations"}) do
+        local list = {}
+        local function find(element) for i, row in ipairs(list) do if row[1] == element then return i end end end
+        button["Add"..name] = function(_, element, options)
+            assert(not find(element), "Display element has already been added.")
+            list[#list+1] = {element, copy(options)}
+        end
+        button["Remove"..name] = function(_, element) local i = find(element); if i then table.remove(list, i) end end
+        button["Clear"..plural] = function() for i = #list, 1, -1 do list[i] = nil end end
+        if name == "DispelTypeTexture" then
+            button.GetDispelTypeTextureCount = function() return #list end
+            button.GetDispelTypeTexture = function(_, i) if list[i] then return list[i][1], copy(list[i][2]) end end
+        end
+    end
+end
 local function batch(f, row)
     for _ = 1, row.batch do
         local button = CreateFrame("AuraButton", nil, f, row.templates)
         button.kind = "Button"
         row.display[button] = buttonIcon(button)
+        elements(button)
         if row.initializeFrame then securecallfunction(row.initializeFrame, button) end
         button:Hide()
         row.frames[#row.frames + 1] = button

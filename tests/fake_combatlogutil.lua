@@ -199,17 +199,7 @@ COMBATLOG=ChatFrame2
 local function log()
     local f=COMBATLOG
     if f==ChatFrame2 and not rawget(f,"historyBuffer") then
-        local m,write=ScrollingMessageFrameMixin,f.AddMessage
-        for _,key in ipairs({"GetNumMessages","GetMessageInfo","GetMaxLines","SetMaxLines","Clear","BackFillMessage",
-            "MarkDisplayDirty","PackageEntry","UnpackageEntry","GetScrollOffset","SetScrollOffset","GetMaxScrollRange","GetNumVisibleLines"}) do
-            f[key]=m[key]
-        end
-        f.historyBuffer=CreateCircularBuffer(C_CombatLog.GetMessageLimit())
-        f.scrollOffset,f.visibleLines=0,{}
-        function f:AddMessage(...)
-            m.AddMessage(self,...)
-            write(self,...)
-        end
+        st.keepHistory(f,C_CombatLog.GetMessageLimit())
     end
     return f
 end

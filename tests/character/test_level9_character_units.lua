@@ -3132,7 +3132,7 @@ for _, client in ipairs({ "era", "forever" }) do
         end
         if client=="forever" then
             local container,calls=BottomManagedFrameContainer,0
-            getmetatable(container).__index.Layout=function(self)
+            container.Layout=function(self)
                 T.eq(self,container)
                 calls=calls+1
             end
@@ -3484,7 +3484,7 @@ for _, client in ipairs({ "era", "forever" }) do
     test("voice button gaps: "..client.." headset follows matching streams, pending dots and connection failures",function()
         local st=menuClient(true)
         local kind,status=Enum.ChatChannelType.Communities,Enum.VoiceChatStatusCode
-        st.capi.set({voice={channels={{channelType=kind,clubId=4,streamId=8,channelID=22}}}})
+        st.capi.set({voice={enabled=true,channels={{channelType=kind,clubId=4,streamId=8,channelID=22}}}})
         local h=CreateFrame("Frame",nil,UIParent,"VoiceChatHeadsetTemplate")
         local b,dots=h.Button,h.PendingDots.PendingAnim
         T.ok(b:IsEventRegistered("VOICE_CHAT_CHANNEL_JOINED"))
@@ -3684,7 +3684,6 @@ for _, client in ipairs({ "era", "forever" }) do
         ChatConfigChatSettings_OnShow()
         local button = ChatConfigChatSettingsLeftCheckbox1Check
         T.eq(button:GetChecked(), false)
-        button:SetChecked(true)
         button:Click()
         T.eq(GetChatWindowMessages(4), "SAY")
         CURRENT_CHAT_FRAME_ID = 5

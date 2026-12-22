@@ -1,0 +1,4 @@
+## Interface: 16001
+## Title: PanelLater
+## Version: 1.0.0
+Core.lua

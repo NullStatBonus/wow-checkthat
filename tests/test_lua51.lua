@@ -3,6 +3,32 @@ local _, test, T, finish = dofile("tests/harness.lua")()
 local L = dofile("tools/lua51_check.lua")
 
 local function find(text) return L.checkText(text, "t.lua") end
+test("a table with more constants than LuaJIT allows loads in parts, with its lines and values", function()
+    local rows = { "local addon = ...\naddon.db = { -- a, b" }
+    for i = 1, 70000 do rows[#rows + 1] = ('[%d] = { name = "n%d, }", [2] = max(%d, 1) },'):format(i, i, i) end
+    rows[#rows + 1] = 'last = "x" }\naddon.line = debug.getinfo(1, "l").currentline'
+    local text = table.concat(rows, "\n")
+    local chunk, err = loadstring(text, "@big.lua")
+    T.eq(chunk, nil)
+    T.ok(err:find("65536 constants", 1, true), err)
+    local addon = {}
+    chunk = assert(loadstring(assert(L.split(text)), "@big.lua"))
+    setfenv(chunk, { max = math.max, debug = debug, next = next })
+    chunk(addon)
+    for _, i in ipairs({ 1, 9000, 70000 }) do T.same(addon.db[i], { name = "n" .. i .. ", }", [2] = i }) end
+    T.eq(addon.db.last, "x")
+    T.eq(addon.line, 70004)
+    T.eq(L.split("local t = { 1, 2 }"), nil)
+    local twice = { 'a = 1' }
+    for i = 1, 70000 do twice[#twice + 1] = '["k' .. i .. '"] = ' .. i end
+    T.ok(L.split("local t = {" .. table.concat(twice, ",") .. "}"), "each key once")
+    twice[#twice + 1] = '["a"] = nil'
+    T.eq(L.split("local t = {" .. table.concat(twice, ",") .. "}"), nil, "a key that comes twice")
+    local long = {}
+    for i = 1, 70000 do long[i] = "[[value" .. i .. "]]" end
+    T.eq(L.split("local t = {" .. table.concat(long, ",") .. "}"), nil, "long strings are positions, not keys")
+    T.ok(loadstring(assert(L.split("\239\187\191" .. text)), "@bom.lua"), "a byte order mark is dropped, as in the game")
+end)
 test("test dispatch keeps keys, receivers, definitions, lines and multireturn", function()
     local text = [==[
 local t, key = ...

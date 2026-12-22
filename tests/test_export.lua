@@ -2,8 +2,8 @@ local _, test, T, finish, H = dofile("tests/harness.lua")()
 
 local function setup(client)
     T.finally(H.snapshot())
-    H.stubClient({ client = client, widgets = true, gameData = true, level8 = true, level9 = true })
-    local host, seen = {}, {}
+    local st = H.stubClient({ client = client, widgets = true, gameData = true, level8 = true, level9 = true })
+    local host, seen = {}, { layout = function() H.reportSizes(st.frames) end } -- what the next frame does
     CheckThatDB = nil
     H.loadToc(host, client == "era" and "CheckThat/CheckThat_Vanilla.toc" or "CheckThat/CheckThat_Camelot.toc")
     host.addon:OnInitialize()
@@ -61,12 +61,14 @@ for _, client in ipairs({ "era", "forever" }) do
         local draft = string.rep("Plan draft ", 400)
         field.SetDraft(draft)
         window.frame:SetHeight(window.frame:GetHeight() + 80)
+        seen.layout()
         fits()
         T.eq(field.scroll:GetHeight(), height + 80)
         T.ok(field.edit:GetHeight() > field.scroll:GetHeight())
         T.ok(field.edit:HasFocus() and not field.Submit())
         T.eq(field.Draft(), draft)
         window.frame:SetSize(340, 270)
+        seen.layout()
         T.ok(window.body:GetHeight() >= window.scroll:GetHeight())
         T.eq(field.Draft(), draft)
         field.Cancel()

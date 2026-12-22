@@ -28,6 +28,8 @@ Each family contributes one unit per name it uses in a category. A name used by 
 
 The headline includes global and `C_*` APIs, widget methods, hooks, frames, tables, templates, enums, values and strings. **Calls alone** account for 16,063 of 16,067 weighted uses on Era (99.98%) and 16,392 of 16,393 on Forever (99.99%). Scripts, XML features, Lua features and events stay outside the headline.
 
+This number counts names that have an answer. It does not count behaviors. A covered name can still differ from the game in an order, a limit or an error. The [widget contracts](contracts/ui.md) say which behaviors are measured, come from source or are chosen. Report a difference as a bug.
+
 ## What triggers an event
 
 | Simulator listener check | Classic Era | Forever |

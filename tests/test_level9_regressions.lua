@@ -300,7 +300,7 @@ end
 -- The work is counted in rectangles computed (tests/fake_widgetstate.lua), not in seconds, so the result does not depend on the machine: one for each frame
 -- of the chain (23 of them), where reading every path took 2^22 steps.
 local before = package.loaded["checkthat.testWork"].rectsComputed
-local got = ok(9, f)
+local got = ok(9, f, nil, {}) -- its own client in this process, so the counter is ours
 local computed = package.loaded["checkthat.testWork"].rectsComputed - before
 T.ok(computed < 100, "two anchors to the same frame are read once, not once for each path (22 levels): " .. computed .. " rectangles computed")
 T.eq(got, "returned [0, 100]")
@@ -317,6 +317,12 @@ H.budgetFakeFree = true
 T.ok(H.budgeted(70000, work), "not counted: runs")
 -- the addon's own work still counts
 T.ok(not H.budgeted(70000, function() local t = {} for _ = 1, 20000 do t[#t + 1] = type(t) end end), "addon work trips")
+-- Blizzard's Lua counts for its caller: free for the fake client, charged to an addon.
+local util = assert(loadstring("return function() for _ = 1, 20000 do local x = 1 end end", "@Interface/AddOns/Blizzard_X/Util.lua"))()
+local fake = assert(loadstring("local util = ... return function() for _ = 1, 20 do util() end return true end", "@tests/fake_x.lua"))(util)
+local addon = assert(loadstring("local util = ... return function() for _ = 1, 20 do util() end return true end", "@MyAddon/Core.lua"))(util)
+T.ok(H.budgeted(70000, fake), "Blizzard code the fake client calls: runs")
+T.ok(not H.budgeted(70000, addon), "Blizzard code the addon calls: trips")
 end)
 
 test("fix/final-regress: a Spell object answers GetSpellSubtext, GetSpellTexture and GetSpellDescription (WhatsTraining)", function()

@@ -608,8 +608,6 @@ function st.setupLFGListing(f)
     f:Hide()
     local a,c,g=f.ActivityView,f.CategoryView,f.GroupRoleButtons
     local function dropdown(parent) return CreateFrame("DropdownButton",nil,parent,"WowStyle1DropdownTemplate") end
-    -- The harness dispatches Click scripts without native CheckButton toggling.
-    local function toggle(self) self:SetChecked(not self:GetChecked()) end
     if not era then
         a.VoiceChatDropdown,a.PlayStyleDropdown=dropdown(a),dropdown(a)
         a.BarComponents={a.BarMiddle}
@@ -622,7 +620,6 @@ function st.setupLFGListing(f)
     a.ScrollBar=CreateFrame("EventFrame",nil,a,"MinimalScrollBar")
     if not era then
         a.ListingSpacingY,a.ScrollBox.TopAnchorY=22,-45
-        a.LevelRangesCheckbox.Checkbox:SetScript("PreClick",toggle)
         a.LevelRangesCheckbox.Checkbox:SetScript("OnClick",LFGListingLevelRangesCheckboxMixin.OnClick)
     end
     LFGListingActivityView_OnLoad(a)
@@ -652,15 +649,18 @@ function st.setupLFGListing(f)
         _G[prefix.."OnLoad"](b)
     end
     local friendly=f.NewPlayerFriendlyButton.CheckButton
+    -- The census holds no type for these children; LFGListing.xml declares each as a CheckButton.
+    for _,b in ipairs({friendly,f.SoloRoleButtons.Tank.CheckButton,f.SoloRoleButtons.Healer.CheckButton,f.SoloRoleButtons.DPS.CheckButton}) do
+        b.kind="CheckButton"
+    end
+    if not era then a.LevelRangesCheckbox.Checkbox.kind="CheckButton" end
     local function check(self)
         if self.CheckButton:IsEnabled() then self.CheckButton:Click() end
     end
     f.NewPlayerFriendlyButton:SetScript("OnClick",check)
-    friendly:SetScript("PreClick",toggle)
     for _,key in ipairs({"Tank","Healer","DPS"}) do
         local role=f.SoloRoleButtons[key]
         role:SetScript("OnClick",check)
-        role.CheckButton:SetScript("PreClick",toggle)
         role.CheckButton:SetScript("OnClick",function(self,button)
             PlaySound(self:GetChecked() and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
             if self.onClick then self.onClick(self,button) end

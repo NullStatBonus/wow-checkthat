@@ -112,6 +112,8 @@ function st.setupPartyFrame(f)
     f:SetScript("OnEvent",f.OnEvent)
     f:SetScript("OnShow",f.OnShow)
     f:OnLoad()
+    -- PartyFrame starts shown, so its first OnShow fills the members before any addon loads.
+    if f:IsShown() then f:InitializePartyMemberFrames() end
 end
 function st.setupPartyBuffTooltip(f)
     if not f or rawget(f,"UpdateTooltip")==PartyMemberBuffTooltipMixin.UpdateTooltip then return end

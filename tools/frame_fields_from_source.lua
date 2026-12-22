@@ -11,6 +11,9 @@
 -- tools/clients/measured-gaps.json). `--parents` rebuilds only that key of the existing file, with no source checkout.
 --   luajit tools/frame_fields_from_source.lua era=<checkout> forever=<checkout> [-o tools/clients/frame-fields.json]
 --   luajit tools/frame_fields_from_source.lua --parents
+-- `--layout era=<checkout> forever=<checkout>` writes tools/clients/frame-layout.json instead: the <Size> and <Anchors> of the same frames and
+-- their parentKey children, { "format": 1, "clients": { client: { FrameName: { "z": [w, h], "a": [ [point, relative, relative point, x, y] ] (default values at the end are left out),
+-- "all": setAllPoints, "c": { parentKey = node } } } } }. "relative" is a name ("$parent..." too), "=path" for a relativeKey, or "" for the parent.
 local here = arg[0]:match("^(.*)/tools/[^/]*$") or "."
 local jns = {}
 assert(loadfile(here .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
@@ -19,6 +22,7 @@ local X = dofile(here .. "/tests/fake_xml.lua")
 local CTORS = { CreateFramePoolCollection = true, CreateFramePool = true, CreateTexturePool = true, CreateFontStringPool = true,
     CreateObjectPool = true, CreateDataProvider = true, CreateFromMixins = "{}", CreateSecureFramePoolCollection = "CreateFramePoolCollection" }
 local MAXDEPTH = 5
+local layoutOnly = false
 
 local function readAll(path)
     local f = io.open(path, "r"); if not f then return nil end
@@ -105,7 +109,7 @@ local function read(checkout, client)
         end
     end
     for _, text in ipairs(xml) do
-        for _, item in ipairs(X.items(X.parse(text))) do
+        for _, item in ipairs(X.items(X.parse(text), nil, layoutOnly)) do
             local d = item.def
             if item.kind == "widget" and d.name and not d.name:find("$", 1, true) then
                 if d.virtual then virtual[d.name] = virtual[d.name] or d else named[d.name] = named[d.name] or d end
@@ -144,9 +148,47 @@ local function read(checkout, client)
             end
         end
     end
+    -- The size and anchors of a frame: its templates' first, then its own; an anchor replaces the one with the same point.
+    local function layoutOf(d, into, depth)
+        if depth > MAXDEPTH then return end
+        for n in tostring(d.inherits or ""):gmatch("[^,%s]+") do
+            if n:match("^EditMode.*SystemTemplate$") then into.edited = true end
+            if virtual[n] then layoutOf(virtual[n], into, depth + 1) end
+        end
+        if d.size then into.z = { d.size[1], d.size[2] } end
+        if d.setAllPoints ~= nil then into.all = d.setAllPoints or nil end
+        for _, a in ipairs(d.anchors or {}) do
+            if a.point then
+                local rel, relPoint = a.relativeKey and "=" .. a.relativeKey or a.relativeTo or "", a.relativePoint or a.point
+                if rel == "$parent" or rel == "=$parent" then rel = "" end
+                local row = { a.point }
+                if a.x ~= 0 or a.y ~= 0 then row = { a.point, rel, relPoint, a.x, a.y }
+                elseif rel ~= "" or relPoint ~= a.point then row = { a.point, rel, relPoint } end
+                into.a = into.a or {}
+                local at = #into.a + 1
+                for i, old in ipairs(into.a) do if old[1] == row[1] then at = i end end
+                into.a[at] = row
+            end
+        end
+    end
+    local function layoutNode(defs, acc, depth, node)
+        local n = {}
+        for _, d in ipairs(defs) do layoutOf(d, n, 0) end
+        if n.edited then n.a, n.all, n.edited = nil, nil, nil end -- Edit Mode places this frame, not its XML
+        if depth < MAXDEPTH then
+            for k, l in pairs(acc.kids) do
+                if l[#l].type ~= "AnimationGroup" then
+                    local child = node(l, depth + 1)
+                    if next(child) then n.c = n.c or {}; n.c[k] = child end
+                end
+            end
+        end
+        return n
+    end
     local function node(defs, depth)
         local acc = { mixins = {}, kv = {}, kids = {}, mix = {}, mixSeen = {} }
         for _, d in ipairs(defs) do collect(d, acc, 0) end
+        if layoutOnly then return layoutNode(defs, acc, depth, node) end
         local n = { t = defs[#defs].intrinsicType and defs[#defs].type or defs[#defs].type, f = {}, c = {} }
         for k, v in pairs(acc.kv) do n.f[k] = v end
         local seen = {}
@@ -167,17 +209,19 @@ local function read(checkout, client)
         local d = named[name]
         if d then
             local n = node({ d }, 0)
+            if layoutOnly then out[name] = next(n) and n or nil; d = {} end
             -- the parent="..." of a top-level frame: its GetParent
             if d.parent and not tostring(d.parent):find("$", 1, true) then
                 if type(n) ~= "table" then n = { t = n } end
                 n.p = d.parent
             end
-            if type(n) == "table" then out[name] = n end
+            if type(n) == "table" and not layoutOnly then out[name] = n end
         elseif nestedDefs[name] then
             local n = node({ nestedDefs[name] }, 0)
             out[name] = type(n) == "table" and n or { t = n }
-            if nested[name] and nested[name].s and not out[name].s then out[name].s = nested[name].s end
-        elseif nested[name] then out[name] = nested[name]
+            if layoutOnly then out[name] = next(n) and n or nil
+            elseif nested[name] and nested[name].s and not out[name].s then out[name].s = nested[name].s end
+        elseif nested[name] and not layoutOnly then out[name] = nested[name]
         end
     end
     return out
@@ -272,6 +316,7 @@ local i = 1
 while arg[i] do
     if arg[i] == "-o" then path = arg[i + 1]; i = i + 2
     elseif arg[i] == "--parents" then parentsOnly = true; i = i + 1
+    elseif arg[i] == "--layout" then layoutOnly = true; path = here .. "/tools/clients/frame-layout.json"; i = i + 1
     elseif arg[i] == "--audit" then doAudit = true; i = i + 1
     elseif arg[i] == "--allow-dirty" then allowDirty = true; i = i + 1
     else
@@ -291,7 +336,7 @@ if next(out.commits) == nil then out.commits = nil end
 if parentsOnly then -- keep the source-derived nodes, rebuild only the measured parents
     out = assert(jns.Json.Decode(readAll(path) or ""), "no frame-fields.json to add the parents to")
 end
-addParents(out)
+if not layoutOnly then addParents(out) end
 local f = assert(io.open(path, "w"))
 local enc, encErr = jns.Json.Encode(out)
 assert(enc, encErr)

@@ -1,0 +1,263 @@
+{
+  "era": {
+    "build": "1.15.9.71313",
+    "later": {
+      "build": "1.15.9.71313",
+      "results": {
+        "order.childHideShowsParent": [[0, "first", "show", true, true], [0, "first", "acted"], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "first", "hide", true, true], [0, "second", "hide", true, true], [0, "parent", "hide", true, true], [0, "first", "show", true, true], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "end", true, true, true], [8, "first", "hide", true, false], [8, "second", "hide", true, false], [8, "parent", "hide", false, false]],
+        "order.childHidesNext": [[0, "first", "show", true, true], [0, "first", "acted"], [0, "second", "show", false, false], [0, "parent", "show", true, true], [0, "second", "hide", false, false], [0, "end", true, true, false], [8, "first", "hide", true, false], [8, "parent", "hide", false, false]],
+        "order.childHidesParent": [[0, "first", "show", true, true], [0, "first", "acted"], [0, "second", "show", true, false], [0, "parent", "show", false, false], [0, "first", "hide", true, false], [0, "second", "hide", true, false], [0, "parent", "hide", false, false], [0, "end", false, false, false]],
+        "order.load.hide": [[0, "template", "load", true, true], [0, "template", "hide", false, false], [0, "loaded"], [0, "made", false]],
+        "order.load.hideShow": [[0, "template", "load", true, true], [0, "template", "hide", false, false], [0, "template", "show", true, true], [0, "loaded"], [0, "template", "show", true, true], [0, "made", true]],
+        "order.load.plain": [[0, "template", "load", true, true], [0, "loaded"], [0, "template", "show", true, true], [0, "made", true]],
+        "order.outsideHideShow": [[0, "first", "show", true, true], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "shown"], [0, "first", "hide", true, false], [0, "second", "hide", true, false], [0, "parent", "hide", false, false], [0, "hidden"], [0, "first", "show", true, true], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "end", true, true, true], [8, "first", "hide", true, false], [8, "second", "hide", true, false], [8, "parent", "hide", false, false]],
+        "order.ownHide": [[0, "first", "show", true, true], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "parent", "acted"], [0, "first", "hide", true, false], [0, "second", "hide", true, false], [0, "parent", "hide", false, false], [0, "end", false, false, false]],
+        "order.ownHideShow": [[0, "first", "show", true, true], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "parent", "acted"], [0, "first", "hide", true, true], [0, "second", "hide", true, true], [0, "parent", "hide", true, true], [0, "first", "show", true, true], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "end", true, true, true], [8, "first", "hide", true, false], [8, "second", "hide", true, false], [8, "parent", "hide", false, false]],
+        "order.parentHideShowsChild": [[0, "first", "show", true, true], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "parent", "acted"], [0, "first", "hide", true, true], [0, "first", "show", true, true], [0, "end", true, true, true], [8, "first", "hide", true, false], [8, "second", "hide", true, false], [8, "parent", "hide", false, false]],
+        "order.parentHidesChild": [[0, "first", "show", true, true], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "parent", "acted"], [0, "first", "hide", false, false], [0, "end", true, false, true], [8, "second", "hide", true, false], [8, "parent", "hide", false, false]],
+        "order.plain": [[0, "first", "show", true, true], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "end", true, true, true], [8, "first", "hide", true, false], [8, "second", "hide", true, false], [8, "parent", "hide", false, false]],
+        "order.reparent": [[0, "first", "show", true, true], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "shown"], [0, "first", "hide", true, false], [0, "away"], [0, "first", "show", true, true], [0, "back"], [0, "end", true, true, true], [8, "second", "hide", true, false], [8, "first", "hide", true, false], [8, "parent", "hide", false, false]],
+        "scroll.anchorAfter": {
+          "atOnce": {"parent": true, "points": 1, "range": 0, "scroll": 0, "x": 5, "y": -7},
+          "later": {"parent": true, "points": 1, "range": 150, "scroll": 0, "x": 5, "y": -7}
+        },
+        "scroll.beyondRange": {
+          "atOnce": {"parent": true, "points": 1, "range": 0, "scroll": 500.00003051758, "x": 0, "y": 500},
+          "later": {"parent": true, "points": 1, "range": 150, "scroll": 500.00003051758, "x": 0, "y": 500}
+        },
+        "scroll.horizontal": {
+          "atOnce": {"parent": true, "points": 1, "range": 0, "scroll": 0, "x": -20, "y": 0},
+          "later": {"parent": true, "points": 1, "range": 0, "scroll": 0, "x": -20, "y": 0}
+        },
+        "scroll.ownAnchor": {
+          "atOnce": {"parent": true, "points": 1, "range": 0, "scroll": 30.000001907349, "x": 0, "y": 30},
+          "later": {"parent": true, "points": 1, "range": 150, "scroll": 30.000001907349, "x": 0, "y": 30}
+        },
+        "scroll.plain": {
+          "atOnce": {"parent": true, "points": 1, "range": 0, "scroll": 0, "x": 0, "y": 0},
+          "later": {"parent": true, "points": 1, "range": 150, "scroll": 0, "x": 0, "y": 0}
+        },
+        "scroll.vertical": {
+          "atOnce": {"parent": true, "points": 1, "range": 0, "scroll": 30.000001907349, "x": 0, "y": 30},
+          "before": {"parent": true, "points": 1, "range": 0, "scroll": 0, "x": 0, "y": 0},
+          "later": {"parent": true, "points": 1, "range": 150, "scroll": 30.000001907349, "x": 0, "y": 30}
+        }
+      }
+    },
+    "load": {
+      "ChatFrame1.ResizeButton": "ChatFrame1ResizeButton",
+      "ChatFrame1.ScrollBar": "nil",
+      "ChatFrame1.historyBuffer": "table",
+      "FocusFrame": "FocusFrame",
+      "FocusFrameToT": "FocusFrameToT",
+      "GENERAL_CHAT_DOCK": "GeneralDockManager",
+      "GENERAL_CHAT_DOCK.DOCKED_CHAT_FRAMES": "table",
+      "GENERAL_CHAT_DOCK.primary": "ChatFrame1",
+      "PartyFrame": "PartyFrame",
+      "PartyFrame.MemberFrame1": "Button",
+      "PartyFrame.MemberFrame4": "Button",
+      "PartyFrame.PartyMemberFramePool": "table",
+      "PartyMemberFrame1": "nil",
+      "PetFrame": "PetFrame",
+      "TargetFrameSpellBar": "TargetFrameSpellBar",
+      "TargetFrameSpellBar.Icon": "Texture",
+      "TargetFrameToT": "TargetFrameToT",
+      "ZoneAbilityFrame.SpellButtonContainer": "nil",
+      "docked": ["ChatFrame1", "ChatFrame2"],
+      "partyShown": true
+    },
+    "results": {
+      "attribute": [["shift-", "type", "1", "star"], ["ctrl-", "type", "1", "star"], ["shift-", "type", "2", "suffix"], ["", "unit", "3", "both"], ["", "spell", "1", "bare"], ["", "none", "1", "nil"]],
+      "click": [[0, "click", "LeftButton", false], [0, "inner"], [0, "disabled"], [0, "after"], [0, "pre", true], [0, "on", true], [0, "post", true], [0, "pre", false], [0, "on", false], [0, "post", false], [0, "end", true]],
+      "client": {
+        "C_QuestLog.GetTrivialRange": "missing",
+        "GetClassicExpansionLevel": "0",
+        "GetExpansionLevel": "0",
+        "GetQuestGreenRange": "5",
+        "GetServerExpansionLevel": "0",
+        "atLeast": ["true", "false", "false", "false", "false", "false", "false", "false", "false", "false", "false", "false", "false"],
+        "atMost": ["true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true"],
+        "chat": [{"buffer": {"value": 128}, "max": 128}, {"buffer": {"value": 300}, "max": 300}, {"buffer": {"value": 128}, "max": 128}, {"buffer": {"value": 128}, "max": 128}, {"buffer": {"value": 128}, "max": 128}, {"buffer": {"value": 128}, "max": 128}, {"buffer": {"value": 128}, "max": 128}, {"buffer": {"value": 128}, "max": 128}, {"buffer": {"value": 128}, "max": 128}, {"buffer": {"value": 128}, "max": 128}],
+        "level": 10,
+        "spellIcon": ["RIGHT", "TargetFrameSpellBar", "LEFT", -3.5, 1],
+        "strlenutf8": [3, 1]
+      },
+      "errors": {
+        "badAlpha": "bad argument #2 to '?' (Usage: self:SetAlpha(alpha))",
+        "badEvent": "Frame:RegisterEvent(): Frame:RegisterEvent(): Attempt to register unknown event \"CTPROBE_NO_SUCH_EVENT\"",
+        "badPoint": "Frame:SetPoint(): Invalid region point MIDDLE",
+        "badRelativePoint": "Frame:SetPoint(): Unknown region point MIDDLE",
+        "badScript": "Frame:SetScript(): Doesn't have a \"OnCTProbe\" script",
+        "badStrata": "bad argument #2 to '?' (Usage: self:SetFrameStrata(strata))",
+        "badTemplate": "CreateFrame(): Couldn't find inherited node \"CTProbeNoSuchTemplate\"",
+        "badType": "CreateFrame: Unknown frame type 'CTProbeNoSuchType'",
+        "cycle": "Action[SetPoint] failed because[Cannot anchor to a region dependent on it]: attempted from: Frame:SetPoint.\nRelative: [UIParent.0]\nDependent: [UIParent.0]",
+        "missingRelative": "Frame:SetPoint(): Couldn't find region named 'CTProbeNoSuchFrame'",
+        "nilPoint": "Frame:SetPoint(): Usage: (\"point\" [, region or nil] [, \"relativePoint\"] [, offsetX, offsetY]",
+        "nilWidth": "bad argument #2 to '?' (Usage: self:SetWidth(width))",
+        "selfAnchor": "Action[SetPoint] failed because[Cannot anchor to itself]: attempted from: Frame:SetPoint.",
+        "startMoving": "Frame:StartMoving(): Frame is not movable\nLua Taint: CTProbeWidgets",
+        "startSizing": "Frame:StartSizing(): Frame is not resizable\nLua Taint: CTProbeWidgets",
+        "textWithNoFont": "FontString:SetText(): Font not set\nLua Taint: CTProbeWidgets"
+      },
+      "label": [[0, "new", "none", "nil", "nil"], [0, "setText", "no error"], [0, "noFont", "label", "nil", "a"], [0, "normalFont", "label", "GameFontNormal", "a"], [0, "given", "no error"], [0, "givenLabel", "label", "GameFontNormal", "a"]],
+      "range.Slider": [[0, "new", 0, 0, 0], [0, "valueBeforeRange", 0, 0, 0], [0, "range", 0, 10], [0, "range0to10", 0, 0, 10], [0, "value", 10, false], [0, "above", 10, 0, 10], [0, "value", 0, false], [0, "below", 0, 0, 10], [0, "value", 8, false], [0, "inside", 8, 0, 10], [0, "same", 8, 0, 10], [0, "range", 0, 4], [0, "value", 4, false], [0, "narrower", 4, 0, 4], [0, "range", 0, 10], [0, "wider", 4, 0, 10], [0, "reversed", "Slider:SetMinMaxValues(): max must be >= min\nLua Taint: CTProbeWidgets"], [0, "value", 5, false], [0, "reversedValue", 5, 0, 10], [0, "value", 10, false], [0, "reversedAbove", 10, 0, 10], [0, "range", 3, 3], [0, "value", 3, false], [0, "empty", 3, 3, 3], [0, "emptyValue", 3, 3, 3]],
+      "range.StatusBar": [[0, "new", 0, 0, 0], [0, "valueBeforeRange", 0, 0, 0], [0, "range", 0, 10], [0, "range0to10", 0, 0, 10], [0, "value", 10, "nil"], [0, "above", 10, 0, 10], [0, "value", 0, "nil"], [0, "below", 0, 0, 10], [0, "value", 8, "nil"], [0, "inside", 8, 0, 10], [0, "same", 8, 0, 10], [0, "range", 0, 4], [0, "value", 4, "nil"], [0, "narrower", 4, 0, 4], [0, "range", 0, 10], [0, "wider", 4, 0, 10], [0, "range", 0, 0], [0, "value", 0, "nil"], [0, "reversed", 0, 0, 0], [0, "reversedValue", 0, 0, 0], [0, "reversedAbove", 0, 0, 0], [0, "range", 3, 3], [0, "value", 3, "nil"], [0, "empty", 3, 3, 3], [0, "emptyValue", 3, 3, 3]],
+      "size.allPoints": [[0, "acted"], [0, "size", 100, 50], [0, "read", 100, 50], [5, "later", 100, 50]],
+      "size.anchored": [[0, "acted"], [0, "size", 20, 30], [0, "read", 20, 30], [5, "later", 20, 30]],
+      "size.anchoredSame": [[0, "acted"], [0, "size", 10, 10], [0, "read", 10, 10], [5, "later", 10, 10]],
+      "size.anchoredThenRead": [[0, "beforeRead"], [0, "size", 20, 30], [0, "read1"], [0, "read2"], [0, "acted"], [0, "read", 20, 30], [5, "later", 20, 30]],
+      "size.anchoredWidthThenHeight": [[0, "acted"], [0, "size", 20, 30], [0, "read", 20, 30], [5, "later", 20, 30]],
+      "size.hidden": [[0, "acted"], [0, "size", 20, 30], [0, "read", 20, 30], [5, "later", 20, 30]],
+      "size.hiddenParent": [[0, "acted"], [0, "size", 20, 30], [0, "read", 20, 30], [5, "later", 20, 30]],
+      "size.inHandler": [[0, "acted"], [0, "size", 20, 10], [0, "nested"], [0, "size", 30, 10], [0, "nested"], [0, "read", 20, 10], [0, "size", 40, 10], [5, "later", 40, 10]],
+      "size.noAnchor": [[0, "acted"], [0, "read", 20, 30], [5, "later", 20, 30]],
+      "size.noAnchorThenPoint": [[0, "point"], [0, "acted"], [0, "size", 20, 30], [0, "read", 20, 30], [5, "later", 20, 30]],
+      "size.noAnchorTwice": [[0, "acted"], [0, "read", 40, 50], [5, "later", 40, 50]],
+      "size.parentGrows": [[0, "parent"], [0, "acted"], [0, "size", 200, 90], [0, "read", 200, 90], [5, "later", 200, 90]],
+      "text.hiddenSameFrame": [[0, "set", "a"], [0, "acted"], [5, "show"], [5, "changed", "a", false]],
+      "text.hiddenThenShown": [[0, "set", "a"], [0, "acted"], [5, "show"], [5, "changed", "a", false]],
+      "text.hiddenTwiceThenShown": [[0, "set", "a"], [0, "set", "b"], [0, "acted"], [5, "show"], [5, "changed", "b", false]],
+      "text.inHandler": [[0, "set", "a"], [0, "acted"], [0, "changed", "a", false], [0, "set", "z"], [0, "nested"], [1, "changed", "z", false]],
+      "text.insert": [[0, "acted"], [0, "changed", "xy", true]],
+      "text.maxLetters": [[0, "set", "abc"], [0, "long", "abc"], [0, "set", ""], [0, "insert", "abc"], [0, "set", "abcdef"], [0, "narrowed", "abcdef"], [0, "acted"], [0, "changed", "abcdef", false]],
+      "text.numeric": [[0, "set", ""], [0, "letters", ""], [0, "set", ""], [0, "mixed", ""], [0, "set", "abc"], [0, "set", ""], [0, "after", ""], [0, "acted"], [0, "changed", "", false]],
+      "text.one": [[0, "set", "a"], [0, "acted"], [0, "changed", "a", false]],
+      "text.sameText": [[0, "acted"], [0, "changed", "a", false]],
+      "text.setNumber": [[0, "set", "12"], [0, "acted"], [0, "changed", "12", false]],
+      "text.thereAndBack": [[0, "set", "b"], [0, "set", "a"], [0, "acted"], [0, "changed", "a", false]],
+      "text.twoInOneFrame": [[0, "set", "a"], [0, "set", "b"], [0, "acted"], [0, "changed", "b", false]]
+    }
+  },
+  "forever": {
+    "build": "1.60.1.71542",
+    "later": {
+      "build": "1.60.1.71619",
+      "results": {
+        "order.childHideShowsParent": [[0, "first", "show", true, true], [0, "first", "acted"], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "first", "hide", true, true], [0, "second", "hide", true, true], [0, "parent", "hide", true, true], [0, "first", "show", true, true], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "end", true, true, true], [8, "first", "hide", true, false], [8, "second", "hide", true, false], [8, "parent", "hide", false, false]],
+        "order.childHidesNext": [[0, "first", "show", true, true], [0, "first", "acted"], [0, "second", "show", false, false], [0, "parent", "show", true, true], [0, "second", "hide", false, false], [0, "end", true, true, false], [8, "first", "hide", true, false], [8, "parent", "hide", false, false]],
+        "order.childHidesParent": [[0, "first", "show", true, true], [0, "first", "acted"], [0, "second", "show", true, false], [0, "parent", "show", false, false], [0, "first", "hide", true, false], [0, "second", "hide", true, false], [0, "parent", "hide", false, false], [0, "end", false, false, false]],
+        "order.load.hide": [[0, "template", "load", true, true], [0, "template", "hide", false, false], [0, "loaded"], [0, "made", false]],
+        "order.load.hideShow": [[0, "template", "load", true, true], [0, "template", "hide", false, false], [0, "template", "show", true, true], [0, "loaded"], [0, "template", "show", true, true], [0, "made", true]],
+        "order.load.plain": [[0, "template", "load", true, true], [0, "loaded"], [0, "template", "show", true, true], [0, "made", true]],
+        "order.outsideHideShow": [[0, "first", "show", true, true], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "shown"], [0, "first", "hide", true, false], [0, "second", "hide", true, false], [0, "parent", "hide", false, false], [0, "hidden"], [0, "first", "show", true, true], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "end", true, true, true], [8, "first", "hide", true, false], [8, "second", "hide", true, false], [8, "parent", "hide", false, false]],
+        "order.ownHide": [[0, "first", "show", true, true], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "parent", "acted"], [0, "first", "hide", true, false], [0, "second", "hide", true, false], [0, "parent", "hide", false, false], [0, "end", false, false, false]],
+        "order.ownHideShow": [[0, "first", "show", true, true], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "parent", "acted"], [0, "first", "hide", true, true], [0, "second", "hide", true, true], [0, "parent", "hide", true, true], [0, "first", "show", true, true], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "end", true, true, true], [8, "first", "hide", true, false], [8, "second", "hide", true, false], [8, "parent", "hide", false, false]],
+        "order.parentHideShowsChild": [[0, "first", "show", true, true], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "parent", "acted"], [0, "first", "hide", true, true], [0, "first", "show", true, true], [0, "end", true, true, true], [8, "first", "hide", true, false], [8, "second", "hide", true, false], [8, "parent", "hide", false, false]],
+        "order.parentHidesChild": [[0, "first", "show", true, true], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "parent", "acted"], [0, "first", "hide", false, false], [0, "end", true, false, true], [8, "second", "hide", true, false], [8, "parent", "hide", false, false]],
+        "order.plain": [[0, "first", "show", true, true], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "end", true, true, true], [8, "first", "hide", true, false], [8, "second", "hide", true, false], [8, "parent", "hide", false, false]],
+        "order.reparent": [[0, "first", "show", true, true], [0, "second", "show", true, true], [0, "parent", "show", true, true], [0, "shown"], [0, "first", "hide", true, false], [0, "away"], [0, "first", "show", true, true], [0, "back"], [0, "end", true, true, true], [8, "second", "hide", true, false], [8, "first", "hide", true, false], [8, "parent", "hide", false, false]],
+        "scroll.anchorAfter": {
+          "atOnce": {"parent": true, "points": 1, "range": 0, "scroll": 0, "x": 5, "y": -7},
+          "later": {"parent": true, "points": 1, "range": 150, "scroll": 0, "x": 5, "y": -7}
+        },
+        "scroll.beyondRange": {
+          "atOnce": {"parent": true, "points": 1, "range": 0, "scroll": 500.00003051758, "x": 0, "y": 500},
+          "later": {"parent": true, "points": 1, "range": 150, "scroll": 500.00003051758, "x": 0, "y": 500}
+        },
+        "scroll.horizontal": {
+          "atOnce": {"parent": true, "points": 1, "range": 0, "scroll": 0, "x": -20, "y": 0},
+          "later": {"parent": true, "points": 1, "range": 0, "scroll": 0, "x": -20, "y": 0}
+        },
+        "scroll.ownAnchor": {
+          "atOnce": {"parent": true, "points": 1, "range": 0, "scroll": 30.000001907349, "x": 0, "y": 30},
+          "later": {"parent": true, "points": 1, "range": 150, "scroll": 30.000001907349, "x": 0, "y": 30}
+        },
+        "scroll.plain": {
+          "atOnce": {"parent": true, "points": 1, "range": 0, "scroll": 0, "x": 0, "y": 0},
+          "later": {"parent": true, "points": 1, "range": 150, "scroll": 0, "x": 0, "y": 0}
+        },
+        "scroll.vertical": {
+          "atOnce": {"parent": true, "points": 1, "range": 0, "scroll": 30.000001907349, "x": 0, "y": 30},
+          "before": {"parent": true, "points": 1, "range": 0, "scroll": 0, "x": 0, "y": 0},
+          "later": {"parent": true, "points": 1, "range": 150, "scroll": 30.000001907349, "x": 0, "y": 30}
+        }
+      }
+    },
+    "load": {
+      "ChatFrame1.ResizeButton": "ChatFrame1ResizeButton",
+      "ChatFrame1.ScrollBar": "Frame",
+      "ChatFrame1.historyBuffer": "table",
+      "FocusFrame": "FocusFrame",
+      "FocusFrameToT": "FocusFrameToT",
+      "GENERAL_CHAT_DOCK": "GeneralDockManager",
+      "GENERAL_CHAT_DOCK.DOCKED_CHAT_FRAMES": "table",
+      "GENERAL_CHAT_DOCK.primary": "ChatFrame1",
+      "PartyFrame": "PartyFrame",
+      "PartyFrame.MemberFrame1": "Button",
+      "PartyFrame.MemberFrame4": "Button",
+      "PartyFrame.PartyMemberFramePool": "table",
+      "PartyMemberFrame1": "nil",
+      "PetFrame": "PetFrame",
+      "TargetFrameSpellBar": "TargetFrameSpellBar",
+      "TargetFrameSpellBar.Icon": "Texture",
+      "TargetFrameToT": "TargetFrameToT",
+      "ZoneAbilityFrame.SpellButtonContainer": "Frame",
+      "docked": ["ChatFrame1", "ChatFrame2"],
+      "partyShown": true
+    },
+    "results": {
+      "attribute": [["shift-", "type", "1", "star"], ["ctrl-", "type", "1", "star"], ["shift-", "type", "2", "suffix"], ["", "unit", "3", "both"], ["", "spell", "1", "bare"], ["", "none", "1", "nil"]],
+      "click": [[0, "click", "LeftButton", false], [0, "inner"], [0, "disabled"], [0, "after"], [0, "pre", true], [0, "on", true], [0, "post", true], [0, "pre", false], [0, "on", false], [0, "post", false], [0, "end", true]],
+      "client": {
+        "C_QuestLog.GetTrivialRange": "4",
+        "GetClassicExpansionLevel": "0",
+        "GetExpansionLevel": "0",
+        "GetQuestGreenRange": "missing",
+        "GetServerExpansionLevel": "0",
+        "atLeast": ["true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true"],
+        "atMost": ["false", "false", "false", "false", "false", "false", "false", "false", "false", "false", "false", "false", "false"],
+        "chat": [{"buffer": {"value": 128}, "max": 128}, {"buffer": {"value": 128}, "max": 128}, {"buffer": {"value": 128}, "max": 128}, {"buffer": {"value": 128}, "max": 128}, {"buffer": {"value": 128}, "max": 128}, {"buffer": {"value": 128}, "max": 128}, {"buffer": {"value": 128}, "max": 128}, {"buffer": {"value": 128}, "max": 128}, {"buffer": {"value": 128}, "max": 128}, {"buffer": {"value": 128}, "max": 128}],
+        "level": 2,
+        "spellIcon": ["RIGHT", "TargetFrameSpellBar", "LEFT", -2, -5],
+        "strlenutf8": [3, 1],
+        "trivial": "5"
+      },
+      "errors": {
+        "badAlpha": "bad argument #2 to '?' (Usage: self:SetAlpha(alpha))",
+        "badEvent": "Frame:RegisterEvent(): Frame:RegisterEvent(): Attempt to register unknown event \"CTPROBE_NO_SUCH_EVENT\"",
+        "badPoint": "Frame:SetPoint(): Invalid region point MIDDLE",
+        "badRelativePoint": "Frame:SetPoint(): Unknown region point MIDDLE",
+        "badScript": "bad argument #2 to '?' (Usage: self:SetScript(scriptTypeName [, script]))",
+        "badStrata": "bad argument #2 to '?' (Usage: self:SetFrameStrata(strata))",
+        "badTemplate": "CreateFrame(): Couldn't find inherited node 'CTProbeNoSuchTemplate'\nLua Taint: CTProbeWidgets",
+        "badType": "CreateFrame(): Unknown frame type 'CTProbeNoSuchType'\nLua Taint: CTProbeWidgets",
+        "cycle": "Action[SetPoint] failed because[Cannot anchor to a region dependent on it]: attempted from: Frame:SetPoint.\nRelative: [UIParent.0]\nDependent: [UIParent.0]",
+        "missingRelative": "Frame:SetPoint(): Couldn't find region named 'CTProbeNoSuchFrame'",
+        "nilPoint": "Frame:SetPoint(): Usage: (\"point\" [, region or nil] [, \"relativePoint\"] [, offsetX, offsetY]",
+        "nilWidth": "bad argument #2 to '?' (Usage: self:SetWidth(width))",
+        "selfAnchor": "Action[SetPoint] failed because[Cannot anchor to itself]: attempted from: Frame:SetPoint.",
+        "startMoving": "Frame:StartMoving(): Frame is not movable\nLua Taint: CTProbeWidgets",
+        "startSizing": "Frame:StartSizing(): Frame is not resizable\nLua Taint: CTProbeWidgets",
+        "textWithNoFont": "FontString:SetText(): Font not set\nLua Taint: CTProbeWidgets"
+      },
+      "label": [[0, "new", "none", "nil", "nil"], [0, "setText", "no error"], [0, "noFont", "label", "nil", "a"], [0, "normalFont", "label", "GameFontNormal", "a"], [0, "given", "no error"], [0, "givenLabel", "label", "GameFontNormal", "a"]],
+      "range.Slider": [[0, "new", 0, 0, 0], [0, "valueBeforeRange", 0, 0, 0], [0, "range", 0, 10], [0, "range0to10", 0, 0, 10], [0, "value", 10, false], [0, "above", 10, 0, 10], [0, "value", 0, false], [0, "below", 0, 0, 10], [0, "value", 8, false], [0, "inside", 8, 0, 10], [0, "same", 8, 0, 10], [0, "range", 0, 4], [0, "value", 4, false], [0, "narrower", 4, 0, 4], [0, "range", 0, 10], [0, "wider", 4, 0, 10], [0, "reversed", "Slider:SetMinMaxValues(): max must be >= min\nLua Taint: CTProbeWidgets"], [0, "value", 5, false], [0, "reversedValue", 5, 0, 10], [0, "value", 10, false], [0, "reversedAbove", 10, 0, 10], [0, "range", 3, 3], [0, "value", 3, false], [0, "empty", 3, 3, 3], [0, "emptyValue", 3, 3, 3]],
+      "range.StatusBar": [[0, "new", 0, 0, 0], [0, "valueBeforeRange", 0, 0, 0], [0, "range", 0, 10], [0, "range0to10", 0, 0, 10], [0, "value", 10, "nil"], [0, "above", 10, 0, 10], [0, "value", 0, "nil"], [0, "below", 0, 0, 10], [0, "value", 8, "nil"], [0, "inside", 8, 0, 10], [0, "same", 8, 0, 10], [0, "range", 0, 4], [0, "value", 4, "nil"], [0, "narrower", 4, 0, 4], [0, "range", 0, 10], [0, "wider", 4, 0, 10], [0, "range", 0, 0], [0, "value", 0, "nil"], [0, "reversed", 0, 0, 0], [0, "reversedValue", 0, 0, 0], [0, "reversedAbove", 0, 0, 0], [0, "range", 3, 3], [0, "value", 3, "nil"], [0, "empty", 3, 3, 3], [0, "emptyValue", 3, 3, 3]],
+      "size.allPoints": [[0, "acted"], [0, "size", 100, 50], [0, "read", 100, 50], [5, "later", 100, 50]],
+      "size.anchored": [[0, "acted"], [0, "size", 20, 30], [0, "read", 20, 30], [5, "later", 20, 30]],
+      "size.anchoredSame": [[0, "acted"], [0, "size", 10, 10], [0, "read", 10, 10], [5, "later", 10, 10]],
+      "size.anchoredThenRead": [[0, "beforeRead"], [0, "size", 20, 30], [0, "read1"], [0, "read2"], [0, "acted"], [0, "read", 20, 30], [5, "later", 20, 30]],
+      "size.anchoredWidthThenHeight": [[0, "acted"], [0, "size", 20, 30], [0, "read", 20, 30], [5, "later", 20, 30]],
+      "size.hidden": [[0, "acted"], [0, "size", 20, 30], [0, "read", 20, 30], [5, "later", 20, 30]],
+      "size.hiddenParent": [[0, "acted"], [0, "size", 20, 30], [0, "read", 20, 30], [5, "later", 20, 30]],
+      "size.inHandler": [[0, "acted"], [0, "size", 20, 10], [0, "nested"], [0, "size", 30, 10], [0, "nested"], [0, "read", 20, 10], [0, "size", 40, 10], [0, "nested"], [0, "size", 50, 10], [5, "later", 50, 10]],
+      "size.noAnchor": [[0, "acted"], [0, "read", 20, 30], [5, "later", 20, 30]],
+      "size.noAnchorThenPoint": [[0, "point"], [0, "acted"], [0, "size", 20, 30], [0, "read", 20, 30], [5, "later", 20, 30]],
+      "size.noAnchorTwice": [[0, "acted"], [0, "read", 40, 50], [5, "later", 40, 50]],
+      "size.parentGrows": [[0, "parent"], [0, "acted"], [0, "size", 200, 90], [0, "read", 200, 90], [5, "later", 200, 90]],
+      "text.hiddenSameFrame": [[0, "set", "a"], [0, "acted"], [5, "show"], [5, "changed", "a", false]],
+      "text.hiddenThenShown": [[0, "set", "a"], [0, "acted"], [5, "show"], [5, "changed", "a", false]],
+      "text.hiddenTwiceThenShown": [[0, "set", "a"], [0, "set", "b"], [0, "acted"], [5, "show"], [5, "changed", "b", false]],
+      "text.inHandler": [[0, "set", "a"], [0, "acted"], [0, "changed", "a", false], [0, "set", "z"], [0, "nested"], [1, "changed", "z", false]],
+      "text.insert": [[0, "acted"], [0, "changed", "xy", true]],
+      "text.maxLetters": [[0, "set", "abc"], [0, "long", "abc"], [0, "set", ""], [0, "insert", "abc"], [0, "set", "abcdef"], [0, "narrowed", "abcdef"], [0, "acted"], [0, "changed", "abcdef", false]],
+      "text.numeric": [[0, "set", ""], [0, "letters", ""], [0, "set", ""], [0, "mixed", ""], [0, "set", "abc"], [0, "set", ""], [0, "after", ""], [0, "acted"], [0, "changed", "", false]],
+      "text.one": [[0, "set", "a"], [0, "acted"], [0, "changed", "a", false]],
+      "text.sameText": [[0, "acted"], [0, "changed", "a", false]],
+      "text.setNumber": [[0, "set", "12"], [0, "acted"], [0, "changed", "12", false]],
+      "text.thereAndBack": [[0, "set", "b"], [0, "set", "a"], [0, "acted"], [0, "changed", "a", false]],
+      "text.twoInOneFrame": [[0, "set", "a"], [0, "set", "b"], [0, "acted"], [0, "changed", "b", false]]
+    }
+  }
+}

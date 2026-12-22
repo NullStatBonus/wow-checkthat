@@ -1004,6 +1004,83 @@ class EmptyCalls(unittest.TestCase):
         self.assertEqual([n for n, _ in left], ["PlaySound", "UnitLevel", "C_Item.GetItemInfo", "GetQuestReward"])
 
 
+class SharedLoad(unittest.TestCase):
+    """Tests with equal options share one load (tools/fork_tests.lua). CT_FORK=0 loads the addon for each test, as before."""
+    TESTS = """local ct = ...
+local count, opts = 0, { savedVariables = { SharedDB = { n = 5 } } }
+local helper = require("helper")
+Made = { n = 0 }
+ct.test("first", function(ctx) assert(Loads == 1); Loads = 9; Leak = true; print("printed by first"); CreateFrame("Frame", "SharedLeak") end)
+ct.test("clean", function(ctx) assert(Loads == 1 and Leak == nil and SharedLeak == nil and SharedDB.n == 1); SharedDB.n = 7 end)
+ct.test("fails", function(ctx) assert(SharedDB.n == 1); error("on purpose") end)
+ct.test("other options", opts, function(ctx) assert(SharedDB.n == 5) end)
+ct.test("other options again", opts, function(ctx) assert(SharedDB.n == 5); ctx.reload(); assert(Loads == 1) end)
+ct.test("counts one", function(ctx) count = count + 1; assert(count == 1) end)
+ct.test("counts two", function(ctx) count = count + 1; assert(count == 2) end)
+ct.test("sees two", function(ctx) assert(count == 2 and Leak == nil) end)
+ct.test("changes a module", function(ctx) require("helper").n = 1 end)
+ct.test("sees the module", function(ctx) assert(helper.n == nil, "module changed") end)
+ct.test("changes a global of the file", function(ctx) Made.n = 1 end)
+ct.test("sees the global", function(ctx) assert(Made.n == 0, "global changed") end)
+"""
+
+    def test_results_match_a_load_for_each_test(self):
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(os.path.join(folder, "tests"))
+            for suffix, number in (("Vanilla", 11509), ("Camelot", 16001)):
+                Path(folder, "Shared_%s.toc" % suffix).write_text("## Interface: %d\n## SavedVariables: SharedDB\nCore.lua\n" % number)
+            Path(folder, "Core.lua").write_text("Loads = (Loads or 0) + 1\nSharedDB = SharedDB or { n = 1 }\n"
+                "local f = CreateFrame('Frame'); f:RegisterEvent('ADDON_LOADED')\n"
+                "f:SetScript('OnEvent', function() SharedDB = SharedDB or { n = 1 } end)\nprint('printed by the load')\n")
+            Path(folder, "tests", "test_shared.lua").write_text(self.TESTS)
+            Path(folder, "tests", "helper.lua").write_text("return {}\n")
+            got = {}
+            for mode in ("0", "1"):
+                with unittest.mock.patch.dict(os.environ, CT_FORK=mode):
+                    got[mode] = ct.addon_tests(folder)
+            self.assertEqual(got["0"]["results"], got["1"]["results"])
+            for key in ("nilReads", "handledErrors", "builds"):
+                self.assertEqual(got["0"][key], got["1"][key], key)
+            failed = [r["name"] for r in got["1"]["results"] if not r["ok"]]
+            self.assertEqual(failed, ["fails", "sees the module", "sees the global"] * 2)
+
+    def test_a_test_between_two_groups_can_change_what_the_next_one_reads(self):
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(os.path.join(folder, "tests"))
+            Path(folder, "One.toc").write_text("## Interface: 11509\n## SavedVariables: OneDB\nCore.lua\n")
+            Path(folder, "Core.lua").write_text("")
+            Path(folder, "tests", "test_one.lua").write_text(
+                "local ct = ...\nlocal count = 0\nct.test('first', function() assert(count == 0) end)\n"
+                "ct.test('own options', { savedVariables = { OneDB = {} } }, function() count = count + 1 end)\n"
+                "ct.test('reads it', function() assert(count == 1) end)\n")
+            self.assertEqual([r["ok"] for r in ct.addon_tests(folder)["results"]], [True, True, True])
+
+    def test_two_fixtures_never_share_a_load(self):
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(os.path.join(folder, "tests"))
+            Path(folder, "One.toc").write_text("## Interface: 11509\n## SavedVariables: OneDB\nCore.lua\n")
+            Path(folder, "Core.lua").write_text("")
+            Path(folder, "tests", "test_one.lua").write_text(
+                "local ct = ...\n"
+                "ct.test('a', { savedVariables = { OneDB = { a = 'b=string:c' } } }, function() assert(OneDB.a) end)\n"
+                "ct.test('b', { savedVariables = { OneDB = { ['a=string:b'] = 'c' } } }, function() assert(not OneDB.a) end)\n")
+            self.assertEqual([r["ok"] for r in ct.addon_tests(folder)["results"]], [True, True])
+
+    def test_each_kind_of_carried_state_ends_the_sharing(self):
+        for change, check in (('require("helper").n = 1', 'require("helper").n == nil'), ("Made.n = 1", "Made.n == 0"),
+                              ("Made.f = function() return 2 end", "Made.f() == 1"),
+                              ("getmetatable(Made).__index.deep = 1", "Made.deep == 0")):
+            with self.subTest(change), tempfile.TemporaryDirectory() as folder:
+                os.mkdir(os.path.join(folder, "tests"))
+                Path(folder, "One.toc").write_text("## Interface: 11509\nCore.lua\n")
+                Path(folder, "Core.lua").write_text("")
+                Path(folder, "tests", "helper.lua").write_text("return {}\n")
+                Path(folder, "tests", "test_one.lua").write_text(
+                    'local ct = ...\nrequire("helper")\nMade = setmetatable({ n = 0, f = function() return 1 end }, { __index = { deep = 0 } })\n'
+                    'ct.test("a", function() %s end)\nct.test("b", function() assert(%s) end)\n' % (change, check))
+                self.assertEqual([r["ok"] for r in ct.addon_tests(folder)["results"]], [True, False])
+
+
 class AddonTests(unittest.TestCase):
     """ct test (#273): a developer's own tests/test_*.lua run in the fake client for each client the addon has a TOC for."""
     parallel_methods = True
@@ -6832,15 +6909,19 @@ class CliErgonomics(unittest.TestCase):
             for name in ("ct-test-plan/offline.md", "ct-test-plan/example.yaml", "ct-verify/SKILL.md"):
                 self.assertIn(name, out)
             self.assertNotIn("old verification", out)
+            shutil.rmtree(root / "ct-write-tests")   # an install from before the skill existed
+            self.assertIn("ct-write-tests/SKILL.md (missing)", self.run_main(args)[1])
 
     def test_doctor_accepts_plugin_name_rewrites_and_windows_newlines(self):
         with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(ct, "tools_ready", return_value=True):
             root = Path(d)
-            for old, new in (("ct-test-plan", "plan"), ("ct-verify", "verify")):
+            for old, new in (("ct-test-plan", "plan"), ("ct-verify", "verify"), ("ct-write-tests", "write-tests")):
                 dest = root / new
                 shutil.copytree(Path(ROOT) / "skills" / old, dest)
                 for p in dest.glob("*.md"):
                     text = p.read_text(encoding="utf-8").replace("ct-test-plan", "plan").replace("ct-verify", "verify")
+                    if new == "write-tests":
+                        text = text.replace("ct-write-tests", "write-tests")
                     p.write_bytes(text.replace("\n", "\r\n").encode())
             args = ["doctor", "--tools", "--compare-skills", d]
             self.assertEqual(self.run_main(args)[0], 0)
@@ -7582,11 +7663,13 @@ class BuildPlugin(unittest.TestCase):
                 version = re.search(r"^## Version:\s*(\S+)", f.read(), re.M).group(1)
             sha = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
             self.assertEqual((manifest["name"], manifest["version"]), ("checkthat", version + "+" + sha), "the addon version plus the commit, so each publish is an update")
-            for src, dst in (("ct-test-plan", "plan"), ("ct-verify", "verify")):
+            for src, dst in (("ct-test-plan", "plan"), ("ct-verify", "verify"), ("ct-write-tests", "write-tests")):
                 for md in sorted(glob.glob(os.path.join(ROOT, "skills", src, "*.md"))):
                     base = os.path.basename(md)
                     with open(os.path.join(p, "skills", dst, base), encoding="utf-8") as a, open(md, encoding="utf-8") as b:
                         want = b.read().replace("ct-test-plan", "plan").replace("ct-verify", "verify")
+                        if dst == "write-tests":
+                            want = want.replace("ct-write-tests", "write-tests")
                         got = a.read()
                     self.assertEqual(got, want, dst + "/" + base)
                     self.assertNotIn("ct-test-plan", got); self.assertNotIn("ct-verify", got)
@@ -7709,7 +7792,7 @@ class BuildToolkit(unittest.TestCase):
                     self.assertTrue((launcher.external_attr >> 16) & 0o100, "the launcher keeps its exec bit")
                 z.extractall(skills)
             self.assertFalse(any(n.split("/")[1:2] == [".venv"] for n in names), "no private Python")
-            self.assertEqual(sorted({n.split("/")[0] for n in names}), ["ct-test-plan", "ct-verify"])
+            self.assertEqual(sorted({n.split("/")[0] for n in names}), ["ct-test-plan", "ct-verify", "ct-write-tests"])
             probe_root = "ct-test-plan/ct/tools/ctprobe/"
             probe_files = {n[len(probe_root):] for n in names if n.startswith(probe_root) and not n.endswith("/")}
             # No calibration loaders, companions, maintenance scripts, local caches or research instructions.
@@ -7754,7 +7837,7 @@ class BuildToolkit(unittest.TestCase):
             r = subprocess.run(["make", "build-toolkit", "TOOLKIT_DIR=" + os.path.join(d, "toolkit") + "/"], cwd=ROOT, capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertEqual(sorted(os.listdir(d)), ["CheckThat-toolkit-%s.zip" % self.version(), "toolkit"])
-            self.assertEqual(sorted(os.listdir(os.path.join(d, "toolkit"))), ["ct-test-plan", "ct-verify"])
+            self.assertEqual(sorted(os.listdir(os.path.join(d, "toolkit"))), ["ct-test-plan", "ct-verify", "ct-write-tests"])
 
     def test_every_output_holds_the_same_bundle(self):
         def tree(top):
@@ -7982,6 +8065,13 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertRegex(script, r"CONFTEST_SHA256=[0-9a-f]{64}\n")
         self.assertLess(script.index("sha256sum -c -"), script.index("tar -xzf"))
         self.assertIn("conftest --version", script)
+
+    def test_ci_packages_a_commit_that_already_has_its_release_tag(self):
+        import yaml
+        ci = yaml.safe_load((Path(ROOT) / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        steps = ci["jobs"]["checks"]["steps"]
+        package = next(i for i, s in enumerate(steps) if str(s.get("uses")).startswith("BigWigsMods/packager"))
+        self.assertIn("git tag --points-at HEAD", steps[package - 1].get("run", ""))
 
     def test_packaged_widgets_ignore_shell_and_settings_sources(self):
         import verify_toolkit
@@ -9668,6 +9758,125 @@ class ValuesImport(unittest.TestCase):
         toks = ct.probe_value_tokens()
         for t in ("player", "guid:target", "133", "6948", "1415", "HELPFUL", "uiScale", "19"):
             self.assertIn(t, toks)
+
+class AuthorCli(unittest.TestCase):
+    """ct for addon authors: grouped help, a short unknown-command line, init, check and the missing-library sentence."""
+    def work(self, name="HelloCT"):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        dest = os.path.join(d, name)
+        shutil.copytree(os.path.join(ROOT, "examples", name), dest)
+        old = os.getcwd(); os.chdir(d); self.addCleanup(os.chdir, old)
+        return dest
+
+    def ct(self, *argv):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            try:
+                code = ct.main(list(argv))
+            except SystemExit as e:
+                code = e.code
+        return code, buf.getvalue()
+
+    def test_help_lists_author_commands_first(self):
+        code, out = self.ct("--help")
+        self.assertEqual(code, 0)
+        self.assertLess(out.index("\n  init "), out.index("\n  test "))
+        self.assertLess(out.index("\n  report "), out.index("\n  decode "))
+        self.assertLess(out.index("\n  decode "), out.index("\n  census "))
+
+    def test_unknown_command_suggests_one_and_exits_2(self):
+        code, out = self.ct("tset")
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "unknown command 'tset'. Did you mean 'test'? Run ct --help for the list\n")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_init_writes_a_starter_test_once_for_each_client_layout(self):
+        for drop, passed in ((None, 2), ("_Camelot", 1), ("_Vanilla", 1)):
+            folder = self.work()
+            shutil.rmtree(os.path.join(folder, "tests"))
+            if drop:
+                os.remove(os.path.join(folder, "HelloCT%s.toc" % drop))
+            code, out = self.ct("test", folder)
+            self.assertEqual(code, 2)
+            self.assertIn("run ct init", out)
+            code, out = self.ct("init", folder)
+            self.assertEqual(code, 0, out)
+            self.assertIn("test: %d passed, 0 failed" % passed, out)
+            path = os.path.join(folder, "tests", "test_smoke.lua")
+            with open(path) as f:
+                first = f.read()
+            code, out = self.ct("init", folder)
+            self.assertEqual(code, 0)
+            self.assertIn("Nothing written", out)
+            with open(path) as f:
+                self.assertEqual(f.read(), first)
+
+    def test_init_does_not_overwrite_a_file_without_a_ct_test(self):
+        folder = self.work()
+        shutil.rmtree(os.path.join(folder, "tests")); os.mkdir(os.path.join(folder, "tests"))
+        path = os.path.join(folder, "tests", "test_smoke.lua")
+        with open(path, "w") as f:
+            f.write("-- mine\n")
+        code, out = self.ct("init", folder)
+        self.assertEqual(code, 2)
+        with open(path) as f:
+            self.assertEqual(f.read(), "-- mine\n")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_a_library_that_git_did_not_fetch_is_named_first(self):
+        folder = self.work()
+        with open(os.path.join(folder, ".pkgmeta"), "w") as f:
+            f.write("package-as: HelloCT\nexternals:\n  Libs/LibStub: https://example.invalid/libstub\n  Libs/Ace:\n    url: https://example.invalid/ace\n")
+        with open(os.path.join(folder, "embeds.xml"), "w") as f:
+            f.write('<Ui><Script file="Libs\\LibStub\\LibStub.lua"/></Ui>')
+        for toc in ("HelloCT_Vanilla.toc", "HelloCT_Camelot.toc"):
+            with open(os.path.join(folder, toc), "a") as f:
+                f.write("\nembeds.xml\n")
+        with open(os.path.join(folder, "Core.lua"), "a") as f:
+            f.write('\nLibStub("Ace")\n')
+        self.assertEqual(ct.unfetched_externals(folder), ["Libs/LibStub", "Libs/Ace"])
+        code, out = self.ct("test", folder, "--client", "era")
+        self.assertEqual(code, 1)
+        self.assertIn(": Missing libraries: Libs/LibStub, Libs/Ace. .pkgmeta lists them as externals and git does not fetch externals", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_check_stops_at_the_first_failure_and_names_the_next_command(self):
+        folder = self.work()
+        with open(os.path.join("HelloCT", "plans", "hello.yaml")) as f:
+            plan = f.read()
+        with open("bad.yaml", "w") as f:
+            f.write(plan + "\nnot_a_plan_key: 1\n")
+        code, out = self.ct("check", "HelloCT", "bad.yaml")
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"(?m)^validate +failed")
+        self.assertNotIn("compile", out)
+        self.assertTrue(out.rstrip().endswith("then run: ct check HelloCT bad.yaml"), out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_check_without_a_plan_runs_the_tests(self):
+        self.work()
+        code, out = self.ct("check", "HelloCT")
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"(?m)^test +ok")
+        self.assertIn("plans/NAME.yaml", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_check_runs_each_stage_once_and_ends_with_a_verdict(self):
+        self.work()
+        code, out = self.ct("check", "HelloCT", "HelloCT/plans/hello.yaml")
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"(?s)validate +ok.*compile +ok.*lines +ok.*test +skipped.*check-plan +ok.*verify-addon +ok")
+        self.assertIn("CHECK PASSED. 2 cards still need a live run.", out)
+        self.assertIn("ct collect", out)
+        self.assertTrue(os.path.isfile(os.path.join("build", "hello.ct")))
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_check_runs_the_tests_of_a_client_the_plan_leaves_out(self):
+        self.work()
+        real = ct.addon_tocs
+        with unittest.mock.patch.object(ct, "addon_tocs", lambda folder: dict(real(folder), other={})):
+            code, out = self.ct("check", "HelloCT", "HelloCT/plans/hello.yaml")
+        self.assertRegex(out, r"(?s)test +skipped.*check-plan +ok.*\ntest +ok")
 
 class StableCommands(unittest.TestCase):
     """#251: each command is stable or a maintainer tool, the docs list the stable ones, and every JSON file has format."""

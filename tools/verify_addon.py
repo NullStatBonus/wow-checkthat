@@ -1380,7 +1380,7 @@ def run(a, pins=None):
     got = ct.addon_tests(a.addon, jobs=a.jobs, force_errors=True, check_scenarios=required, require_ui_source=pins or ())
     blocks = verify_blocks(plan, root, reqs, {cl: tocs[cl] for cl in ct.CLIENT_ALIAS}, a.jobs,
                            got=got, cases=ct.scenario_report(got, required)) if plan.get("offline") else {}
-    seeds = corpus_scan.seeded_report(a.jobs, sources=tuple(pins or ()))
+    seeds = corpus_scan.cached_seeded_report(a.jobs, sources=tuple(pins or ()), pins=pins)
     failures = ct.strict_test_failures(got, ct.census_manifests())
     builds, inventories = calibration_sources(diagnose=True)
     diagnostic = {} if getattr(a, "diagnostic_handoff", None) else None
@@ -1407,7 +1407,38 @@ def run(a, pins=None):
         write_handoff(a.handoff, compiled, report, got, hooks=a.hooks, jobs=a.jobs)
     elif diagnostic is not None:
         write_handoff(a.diagnostic_handoff, compiled, report, got, hooks=a.hooks, diagnostic=diagnostic, jobs=a.jobs)
-    return 0 if report["offlinePassed" if a.offline_only else "verified"] else 1
+    passed = report["offlinePassed" if a.offline_only else "verified"]
+    # stderr: without --out, stdout is the JSON report.
+    print(verdict(report, a.offline_only, passed), file=sys.stderr)
+    return 0 if passed else 1
+
+
+def verdict(report, offline_only, passed):
+    """One plain line for the end of the text output."""
+    if passed and not offline_only:
+        return "VERIFIED on both clients."
+    if passed:
+        cards = len({sid for c in report["clients"].values() for sid in c["unresolved"]})
+        if not cards:
+            return "OFFLINE PASSED. A live run is still needed."
+        return "OFFLINE PASSED. %d card%s still need%s a live run." % (cards, "" if cards == 1 else "s", "s" if cards == 1 else "")
+    return "%s FAILED: %s" % ("OFFLINE" if offline_only else "VERIFICATION", first_cause(report))
+
+
+def first_cause(report):
+    if not report["replayPassed"]:
+        return "the replay of the plan failed (see the trace above)."
+    if report["strictFailures"]:
+        return "%d strict test failures (run ct test --strict)." % report["strictFailures"]
+    for cl, c in report["clients"].items():
+        if c["workflow"]["blocked"]:
+            return "%s scenario %s is not verified." % (cl, c["workflow"]["blocked"][0])
+    if not report["seededControlsPassed"]:
+        return "the toolkit's seeded controls missed a fault."
+    for cl, c in report["clients"].items():
+        if not c["offlinePassed"]:
+            return "%s did not meet the offline criteria, confidence %s (see the report)." % (cl, c["confidence"]["level"])
+    return "live evidence is missing or does not match (see the report)."
 
 
 def command(a):

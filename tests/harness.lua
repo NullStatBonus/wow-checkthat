@@ -89,7 +89,7 @@ end
 -- Read once: a strict client (H.applySurface) removes loadfile and dofile, as the game has neither.
 local hostLoadfile = loadfile
 -- Read once too: a strict client hides io and package from _G, and the recordings are decoded on first use, while an addon runs.
-local hostIo, hostPackage = io, rawget(_G, "package")
+local hostIo, hostOs, hostPackage = io, os, rawget(_G, "package")
 -- The fake client's own modules (tests/fake_*.lua) and CheckThat's Json.lua compile once per process: the runner loads this harness afresh for
 -- each run, so the compiled chunks live in package.loaded. Each call of a chunk still runs it anew. Any other path is read each time.
 local chunkCache = {}
@@ -453,6 +453,7 @@ local function runScript(f, ev, ...)
     end
 end
 
+local REGION_KINDS = { texture = true, fontstring = true, line = true, masktexture = true, vectorgraphics = true }
 -- Show and Hide run the OnShow and OnHide scripts and hooks, once for each real change.
 local function setShown(f, v)
     v = v and true or false
@@ -743,6 +744,10 @@ H.visible = visible
 -- Measured (CTProbe gap W1, Era 1.15.9.71313 and Forever 1.60.1.71309): SetAlpha clamps to 0 to 1 and keeps a step of 1/255 (0.5 reads 0.50196).
 -- W23: vertex and text channels use the same byte steps. Levels 7 and 8 keep the original values.
 local colorSteps = false
+-- A wrong argument to a widget an addon made (level 9). Measured for SetAlpha, SetWidth and SetFrameStrata on both clients (CTProbeWidgets).
+function H.usage(self, ok, method, args)
+    if not ok and W[self] and W[self].createdAs then error(("bad argument #2 to '?' (Usage: self:%s(%s))"):format(method, args), 3) end
+end
 local function colorChannel(a)
     a = tonumber(a) or 1
     if a < 0 then return 0 elseif a > 1 then return 1 end
@@ -786,8 +791,15 @@ local function needsScript(self, method, ev)
     end
     local kind, owners = known.types[asked:lower()], known.scripts[ev]
     if kind and owners and not owners[kind] then
-        error(('%s:%s(): %s doesn\'t have a "%s" script'):format(kind, method, H.widgetName(self) or "the frame", ev), 3)
+        local name = H.widgetName(self)
+        error(('%s:%s(): %s have a "%s" script'):format(kind, method, name and name .. " doesn't" or "Doesn't", ev), 3)
     end
+end
+function H.setClicking(self, on) ws(self).clicking = on or nil end
+-- A click flips a CheckButton before its scripts run: SpellButton's PreClick calls SetChecked(false) to undo the flip
+-- (Blizzard_UIPanels_Game SpellBookFrame.lua), and every settings checkbox reads GetChecked() in OnClick.
+function H.toggleChecked(self)
+    if tostring(rawget(self, "kind")):lower() == "checkbutton" then self:SetChecked(not self:GetChecked()) end
 end
 -- The getters level 7 answers with the right types; below it they are the chainable stub. The rest of a frame stays as it was.
 local REAL = {
@@ -795,12 +807,27 @@ local REAL = {
     GetParent = function(self) return W[self] and W[self].parent end,
     SetParent = function(self, p)
         if type(p) == "string" then p = rawget(_G, p) end
-        ws(self).parent = p
         local fr = rawget(self, "_frames8")
+        local seen = fr and fr.l9 and REGION_KINDS[tostring(rawget(self, "kind")):lower()] == nil and ws(self).parent ~= p
+        local before = seen and H.visible(self)
+        if seen then -- the last child of its new parent (measured by the order of OnHide, gap W23)
+            fr.moved = (fr.moved or 0) + 1
+            ws(self).childOrder = #fr + fr.moved * 1e-6
+        end
+        ws(self).parent = p
         if fr then rawset(fr, "childIndex", nil) end
+        if seen and before ~= H.visible(self) then H.notifyVisibility(fr, self, not before) end
     end,
     -- level 7: attribute names are case-insensitive and SetAttribute runs OnAttributeChanged (setAttr, above)
-    GetAttribute = function(self, a) return getAttr(self, a) end,
+    -- With three arguments (prefix, name, suffix) the first attribute that exists wins (wiki: API Frame GetAttribute, Matching order).
+    GetAttribute = function(self, a, name, suffix)
+        if name == nil then return getAttr(self, a) end
+        a, name, suffix = tostring(a or ""), tostring(name), tostring(suffix or "")
+        for _, key in ipairs({ a .. name .. suffix, "*" .. name .. suffix, a .. name .. "*", "*" .. name .. "*", name }) do
+            local value = getAttr(self, key)
+            if value ~= nil then return value end
+        end
+    end,
     SetAttribute = function(self, a, v) setAttr(self, a, v) end,
     -- Frame:SetAttributeNoHandler (wiki: API Frame:SetAttributeNoHandler) sets the attribute and runs no OnAttributeChanged script.
     -- Button:Click() runs OnClick(self, "LeftButton", false), as a player's click does (GameDialog.lua era 44-45 checks those values),
@@ -810,9 +837,23 @@ local REAL = {
         local frames = rawget(self, "_frames8")
         local callbacks = frames and frames.l9
         button, down = button or "LeftButton", down and true or false
-        if callbacks then runScript(self, "PreClick", button, down) end
-        runScript(self, "OnClick", button, down)
-        if callbacks then runScript(self, "PostClick", button, down) end
+        if not callbacks then return runScript(self, "OnClick", button, down) end
+        -- Nothing happens on a disabled button or one already being clicked (wiki: API Button Click).
+        local state = ws(self)
+        if state.clicking then return end
+        if type(self.IsEnabled) == "function" and self:IsEnabled() == false then
+            H.toggleChecked(self) -- measured: a disabled check box still flips, and runs no script (CTProbeWidgets, gap W23)
+            return
+        end
+        state.clicking = true
+        H.toggleChecked(self)
+        local ok, err = pcall(function()
+            runScript(self, "PreClick", button, down)
+            runScript(self, "OnClick", button, down)
+            runScript(self, "PostClick", button, down)
+        end)
+        state.clicking = nil
+        if not ok then error(err, 0) end
     end,
     -- W23: a fresh button has no label. Edit boxes start with an empty string.
     GetText = function(self)
@@ -837,7 +878,7 @@ local REAL = {
     RegisterEvent = function(self, ev) if type(ev) == "string" then local e = rawget(self, "events"); if type(e) ~= "table" then e = {}; rawset(self, "events", e) end; e[ev] = true; return true end end,
     UnregisterEvent = function(self, ev) local e = rawget(self, "events"); if type(e) == "table" and ev ~= nil then e[ev] = nil; return true end end,
     GetAlpha = function(self) return W[self] and W[self].alpha or 1 end,
-    SetAlpha = function(self, a) ws(self).alpha = colorChannel(a) end,
+    SetAlpha = function(self, a) H.usage(self, tonumber(a), "SetAlpha", "alpha"); ws(self).alpha = colorChannel(a) end,
     GetScale = function(self) return W[self] and W[self].scale or 1 end,
     SetScale = function(self, s) ws(self).scale = tonumber(s) or 1 end,
     GetID = function(self) return W[self] and W[self].id or 0 end,
@@ -1454,7 +1495,6 @@ end
 
 -- Level 8: the frames whose parent is this one, in the order they were made (GetChildren: frames; GetRegions: textures and
 -- font strings).
-local REGION_KINDS = { texture = true, fontstring = true, line = true, masktexture = true, vectorgraphics = true }
 -- Level 9 (#399): a frame answered for a key the data does not hold (guessed) is no child the game has: GetChildren skips it, or a (gap W13)
 -- walk that reads a few keys on every frame (ControlsIn: SearchBox, FilterButton) makes eight children per frame, to any depth.
 H.guessedKeys = setmetatable({}, { __mode = "k" })
@@ -1487,7 +1527,10 @@ local function indexedChildren(frames, self, regions, shownOnly)
         if w and w.parent ~= nil then
             local l = ix.kids[w.parent]
             if not l then l = {}; ix.kids[w.parent] = l end
-            l[#l + 1] = frames[i]
+            local at, order = #l + 1, w.childOrder or i
+            while ix.moved and at > 1 and ix.moved[l[at - 1]] and ix.moved[l[at - 1]] > order do at = at - 1 end
+            if w.childOrder then ix.moved = ix.moved or {}; ix.moved[frames[i]] = order end
+            table.insert(l, at, frames[i])
         end
     end
     ix.n = #frames
@@ -1506,17 +1549,19 @@ local function childrenOf(frames, self, regions)
 end
 
 -- Snapshot the recipients before callbacks can hide, move or show them again.
-local function queueVisibility(frames, queue, f, event, initial)
-    local state = ws(f)
-    if not initial or not state.showNotified then
-        if event == "OnShow" then state.showNotified = true end
-        queue[#queue + 1] = { f, event }
-    end
+local function queueVisibility(frames, queue, f, event, initial, path)
+    path = path or {}
+    if path[f] then return end -- a parent chain that loops back
+    path[f] = true
+    -- Measured on both clients (CTProbeWidgets order.*, gap W23): the children come before their parent, and a frame that is
+    -- visible after its template's OnLoad gets OnShow even when OnLoad hid and showed it.
     for _, child in ipairs(indexedChildren(frames, f, false, true)) do
         if not initial or ws(child).xmlTemplateChild then
-            queueVisibility(frames, queue, child, event, initial)
+            queueVisibility(frames, queue, child, event, initial, path)
         end
     end
+    path[f] = nil
+    queue[#queue + 1] = { f, event }
 end
 
 function H.notifyVisibility(frames, f, shown, initial)
@@ -1564,19 +1609,65 @@ end
 function H.resizeWidget(f,w,h)
     local state=ws(f)
     local oldW,oldH=state.w or 0,state.h or 0
+    if state.settled and state.sentW == nil then state.sentW, state.sentH = oldW, oldH end
     state.w,state.h=w or state.w,h or state.h
     w,h=w or oldW,h or oldH
     local frames = rawget(f, "_frames8")
     if frames and frames.l9 and not state.xmlSizeWrite and (w ~= oldW or h ~= oldH) then
         local intrinsic = state.intrinsicScripts and state.intrinsicScripts.OnSizeChanged
         -- Intrinsic callbacks become valid only after their XML OnLoad.
-        if not intrinsic or rawget(f, "callbackTables") or rawget(f, "isScrollingMessageFrame") then
-            runScript(f, "OnSizeChanged", w, h)
+        if intrinsic then
+            if rawget(f, "callbackTables") or rawget(f, "isScrollingMessageFrame") then runScript(f, "OnSizeChanged", w, h) end
+        else frames.sizeDirty, state.resized = true, true end
+    end
+end
+-- Measured on both clients (CTProbeWidgets, gap W23): SetSize runs no script. The layout does, when code reads the frame's size or at the
+-- next frame: once for several changes, never for a frame with no anchor, and also when the frame it hangs on changed its size.
+local function reportSize(f)
+    local state = W[f]
+    local points = state and state.s9 and state.s9.points
+    if not points or #points == 0 then return end
+    local w, h = dimensions(f)
+    if state.sentW == w and state.sentH == h then return end
+    -- A part of a stock frame or template has its first layout behind it: only a later change is news.
+    local first = state.sentW == nil and (state.settled or state.census or not state.resized and not state.createdAs)
+    state.sentW, state.sentH = w, h
+    if first or not (f.scripts.OnSizeChanged or f.hooks.OnSizeChanged) or state.intrinsicScripts and state.intrinsicScripts.OnSizeChanged then return end
+    runScript(f, "OnSizeChanged", w, h)
+end
+-- The stock interface is laid out before an addon loads, so its frames have nothing to report then.
+function H.settleSizes(frames)
+    frames.sizeDirty = nil
+    for i = 1, #frames do
+        local state = W[frames[i]]
+        if state then state.settled = true end
+    end
+end
+function H.reportSizes(frames)
+    for _ = 1, 20 do -- a handler can change another size; what is still moving after 20 rounds goes on in the next frame
+        if not frames.sizeDirty then return end
+        frames.sizeDirty = nil
+        for i = 1, #frames do
+            local f = frames[i]
+            if f.scripts and (f.scripts.OnSizeChanged or f.hooks.OnSizeChanged) then reportSize(f) end
         end
     end
 end
+local function readDimensions(self, ignoreRect)
+    local frames = rawget(self, "_frames8")
+    local w, h = dimensions(self, ignoreRect)
+    if frames and frames.l9 and self.scripts then reportSize(self) end -- the caller gets the size its script then may change
+    return w, h
+end
+H.FRAME_KIND = {}
+for _, kind in ipairs({ "Frame", "Button", "CheckButton", "EditBox", "ScrollFrame", "Slider", "StatusBar", "Cooldown", "GameTooltip" }) do
+    H.FRAME_KIND[kind:upper()] = kind
+end
 local REAL8 = {
-    GetObjectType = function(self) return self.kind or "Frame" end,
+    GetObjectType = function(self)
+        local kind = self.kind or "Frame"
+        return H.FRAME_KIND[kind] or kind -- CreateFrame("BUTTON") makes a "Button" (measured)
+    end,
     IsObjectType = function(self, t)
         if type(t) ~= "string" then return false end
         local want, k, seen = t:lower(), tostring(self.kind or "Frame"):lower(), {}
@@ -1617,16 +1708,21 @@ local REAL8 = {
     end,
     -- W23: fresh frames start at 0 by 0.
     SetSize = function(self, w, h) H.resizeWidget(self,tonumber(w) or 0,tonumber(h) or 0) end,
-    SetWidth = function(self, w) H.resizeWidget(self,tonumber(w) or 0,nil) end,
-    SetHeight = function(self, h) H.resizeWidget(self,nil,tonumber(h) or 0) end,
-    GetWidth = function(self, ignoreRect) local w = dimensions(self, ignoreRect); return w end,
-    GetHeight = function(self, ignoreRect) local _, h = dimensions(self, ignoreRect); return h end,
-    GetSize = dimensions,
+    SetWidth = function(self, w) H.usage(self, tonumber(w), "SetWidth", "width"); H.resizeWidget(self,tonumber(w) or 0,nil) end,
+    SetHeight = function(self, h) H.usage(self, tonumber(h), "SetHeight", "height"); H.resizeWidget(self,nil,tonumber(h) or 0) end,
+    GetWidth = function(self, ignoreRect) local w = readDimensions(self, ignoreRect); return w end,
+    GetHeight = function(self, ignoreRect) local _, h = readDimensions(self, ignoreRect); return h end,
+    GetSize = readDimensions,
     SetMinMaxValues = function(self, lo, hi) local s = ws(self); s.lo, s.hi = tonumber(lo) or 0, tonumber(hi) or 0 end,
     GetMinMaxValues = function(self) return W[self] and W[self].lo or 0, W[self] and W[self].hi or 0 end,
     SetTexture = function(self, tex) ws(self).texture = tex; return true end,
     GetTexture = function(self) return W[self] and W[self].texture end,
-    SetScrollChild = function(self, c) ws(self).scrollChild = c; if type(c) == "table" then ws(c).parent = self end end,
+    SetScrollChild = function(self, c)
+        ws(self).scrollChild = c
+        if type(c) == "table" then ws(c).parent = self end
+        local fr = rawget(self, "_frames8")
+        if fr and fr.l9 then H.state9.scrollChildSet(self, c) end
+    end,
     GetNineSlicePiece = function(self, name) return rawget(self, name) end,
     GetScrollChild = function(self) return W[self] and W[self].scrollChild end,
     GetEffectiveScale = function(self)
@@ -1701,7 +1797,16 @@ local HTML_FORMAT_ARGS9 = {
     SetFont = 4, SetIndentedWordWrap = 2, SetShadowColor = 4, SetShadowOffset = 3, SetSpacing = 2,
     SetFontObject = 2, SetJustifyH = 2, SetJustifyV = 2, SetTextColor = 4,
 }
+-- Sliders and status bars keep their value between the minimum and maximum. An empty or reversed range is left alone (chosen, gap W23).
+function H.inRange(self, value)
+    local s = W[self]
+    if not s or not s.lo or not s.hi or type(value) ~= "number" then return value end
+    return math.min(math.max(value, s.lo), s.hi)
+end
 local NUMBER_SUFFIX9
+local function decoration(k)
+    return k:find("Inset") or k:find("NineSlice") or k:find("Border") or k:find("Background") or k:find("Overlay") or k:find("Portrait") or k == "Bg" or k == "BG"
+end
 local function sharedMeta(frames, kind, census)
     frames.meta8 = frames.meta8 or {}
     census = census and frames.l9 and type(kind) == "string" -- level 9 (#410): a census frame of a measured kind
@@ -1762,16 +1867,24 @@ local function sharedMeta(frames, kind, census)
                 if value ~= before then runScript(self, "OnValueChanged", value) end
                 return
             end
-            if frames.l9 and k == "SetMinMaxValues" and kind and kind:lower() == "statusbar" then
+            if frames.l9 and k == "SetMinMaxValues" and kind and (kind:lower() == "statusbar" or key == "slider") then
                 local lo, hi = self:GetMinMaxValues()
-                real(self, ...)
+                local from, to = tonumber((...)) or 0, tonumber((select(2, ...))) or 0
+                -- Measured (CTProbeWidgets, gap W23): a reversed range is an error on a Slider, and the upper value twice on a StatusBar.
+                if from > to then
+                    if key == "slider" then error("Slider:SetMinMaxValues(): max must be >= min", 2) end
+                    from = to
+                end
+                real(self, from, to, select(3, ...))
                 local newLo, newHi = self:GetMinMaxValues()
                 if newLo ~= lo or newHi ~= hi then runScript(self, "OnMinMaxChanged", newLo, newHi) end
+                -- A narrower range moves the value into it.
+                if H.inRange(self, self:GetValue()) ~= self:GetValue() then self:SetValue(self:GetValue()) end
                 return
             end
             if frames.l9 and key == "slider" and k == "SetValue" then
                 local before = self:GetValue()
-                real(self, ...)
+                real(self, H.inRange(self, tonumber((...)) or 0))
                 local value = self:GetValue()
                 if value ~= before then runScript(self, "OnValueChanged", value, false) end
                 return
@@ -1813,7 +1926,12 @@ local function sharedMeta(frames, kind, census)
     -- (capitalised: Blizzard adds methods in Lua, ChatFrame1:AddMessage) and nil for a lower-case or underscore field
     -- (frame.healthBar, btn._textOverlay): the game answers a table or nil there, never a method.
     if frames.l9 and (not allowed or census) then
+        -- What an addon added to a widget type reaches the stock frames too. A frame of unknown type counts as a Frame.
+        local plain = census and sharedMeta(frames, kind).__index or kind == nil and sharedMeta(frames, "Frame").__index or index
         local function guess(self, k)
+            if census and k ~= nil and tostring(kind):lower() == "font" and not (allowed and allowed[k]) and not rawget(plain, k) then return nil end -- no Lua code adds to a font
+            local added = not (allowed and allowed[k]) and rawget(plain, k)
+            if added then return added end
             if allowed and (allowed[k] or UNIVERSAL8[k]) then return index[k] end
             if vector and vector[k] then return index[k] end
             local w9 = frames.widgets9 and frames.widgets9[key]
@@ -1865,6 +1983,12 @@ local function sharedMeta(frames, kind, census)
             if type(k) == "string" and #k >= 3 and not k:match("%l") and not (allowed and allowed[k]) and not UNIVERSAL8[k] then
                 return nil
             end
+            -- An iterator Blizzard adds in Lua (ManagedLayoutFrameMixin:EnumerateActive) visits nothing here (gap W13). A chainable stub
+            -- would answer a new frame for each step, so the loop would never end.
+            if type(k) == "string" and k:match("^Enumerate") and not frames.widgetMethod(k) then
+                H.noteGuess(frames, self, k .. "()")
+                return function() return function() end end
+            end
             if frames.keyFrame(k) and not SMF9[k] then
                 -- Classic LootFrame_OnHide clears this transient list. A guessed (gap W13)
                 -- child would also clear manual loot's unrelated OnUpdate script.
@@ -1876,6 +2000,10 @@ local function sharedMeta(frames, kind, census)
                         and (H.widgetName(self) or ""):match("^ContainerFrame%d+Item%d+$")) then return nil end
                 end
                 if H.guessedKeys[self] == k then return nil end
+                -- Guessed decoration has no decoration of its own, apart from an inset's art. An addon that strips every (gap W13)
+                -- decoration key of every child would otherwise never reach the end.
+                local held = H.guessedKeys[self]
+                if held and decoration(held) and decoration(k) and not (held:find("Inset") and (k == "NineSlice" or k == "Bg")) then return nil end
                 local ckind = nil
                 if type(k) == "string" and (k == "Center" or k:match("Corner$") or k:match("Edge$") or k:match("Texture$")
                     or k:match("Icon$") or k:match("Bg$") or k:match("Background$")
@@ -1911,7 +2039,12 @@ local function sharedMeta(frames, kind, census)
         -- metatable is not protected (a library calls setmetatable(frame, ...), DBM-GUI): each frame gets its own pair, whose method
         -- table has a metatable that guesses (#410) (gap W13).
         mt = { __index = index, __factory = function(frame)
-            local methods = setmetatable({}, { __index = function(_, k) return guess(frame, k) end })
+            local methods = setmetatable({}, { __index = function(_, k) return guess(frame, k) end,
+                __newindex = function(_, k, v)
+                    local held = rawget(frame, k)
+                    if type(held) == "table" and H.guessedKeys[held] == k then rawset(frame, k, nil) end -- a real method replaces the guess (gap W13)
+                    rawset(plain, k, v)
+                end })
             -- A call on a guessed frame stays a chainable stub: Blizzard adds methods in Lua (SettingsPanel.Container:MarkDirty), which the (gap W13)
             -- census cannot name. Each call is recorded as guessed (gap W13).
             return { __index = methods, __call = function(callee) H.noteGuess(frames, callee, "()"); return stubFrame(frames) end }
@@ -2020,7 +2153,7 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
     local eventType = frames.eventTypes and frames.eventTypes[kind]
     if eventType then kind = eventType.type end
     local f = { shown = true, scripts = {}, hooks = {}, attrs = {}, drivers = {}, events = {}, template = template, name = name, kind = kind }
-    if frames.l9 then ws(f).widgetName = name or false end
+    if frames.l9 then ws(f).widgetName, ws(f).census = name or false, census or nil end
     if parent then ws(f).parent = parent end
     if initial then
         f.shown = not initial.hidden
@@ -2556,6 +2689,7 @@ function H.level7(st, opts)
     -- (StaticPopup1Button1, ids 1 to 4) and ExtraButton (id 5) whose OnClick calls StaticPopup_OnClick(dialog, id) (GD era 42-48 /
     -- forever 52-58). No frame is protected and no StaticPopup code reads combat, so a dialog shows and answers in combat too.
     local dialogs, shown = {}, {} -- shown: the shown dialogs, in the order they were shown (shownDialogFrames)
+    st.textNow = H.textNow
     local popup = frames.l9 and assert(loadfile(here .. "/fake_popup.lua"))(st, shown, dialogs)
     if popup then
         st.popupTextTypes = popup
@@ -3211,6 +3345,7 @@ function H.stubClient(opts)
     end
     st.frames.st = st
     st.frames.fields9 = st.frames.l9 and surface and surface.frameFields9 or nil
+    st.frames.layout9 = st.frames.l9 and surface and surface.frameLayout9 or nil
     st.frames.parents9 = st.frames.l9 and surface and surface.parents9 or nil
     st.frames.returns = st.frames.l8 and surface and surface.widgetReturns or nil
     st.frames.state9 = st.frames.l9 and surface and surface.widgetState or nil -- level 9: each widget method's state role and slot
@@ -3299,7 +3434,24 @@ function H.stubClient(opts)
         return f
     end
     st.frameFactory = createFrame
+    -- Real types the census has no methods for (wiki: API CreateFrame, Frame types; Blizzard_SharedXML/UI.xsd). Any other name is a typo.
+    local FRAME_TYPES = {}
+    for kind in ([[archaeologydigsiteframe auracontainer aurabutton browser checkout cinematicmodel containedalertframe dropdownbutton
+        eventbutton eventeditbox eventframe eventscrollframe fogofwarframe frame itembutton mapscene minimap movieframe offscreenframe
+        poiframe questpoiframe scenariopoiframe tabardmodel taxirouteframe unitpositionframe vectorgraphics worldframe]]):gmatch("%S+") do
+        FRAME_TYPES[kind] = true
+    end
+    local function knownFrameType(kind)
+        local methods = surface and surface.widgetsByLower and surface.widgetsByLower[kind:lower()]
+        if methods then return methods.SetFrameLevel or next(methods) == nil or kind:lower() == "scrollingmessageframe" end
+        return FRAME_TYPES[kind:lower()] or st.frames.eventTypes and st.frames.eventTypes[kind]
+            or st.frames.templates8 and st.frames.templates8[kind] or st.frames.addonTemplates[kind]
+    end
     _G.CreateFrame = function(kind, name, parent, template)
+        if st.frames.l9 and type(kind) == "string" and not knownFrameType(kind) then
+            -- Measured wording (CTProbeWidgets, gap W23).
+            error((surface.client == "forever" and "CreateFrame(): " or "CreateFrame: ") .. "Unknown frame type '" .. kind .. "'", 2)
+        end
         return createFrame(kind, name, parent, template, nil, true)
     end
     if st.frames.l9 and surface.functions.CreateFrameWithOptions then
@@ -3510,7 +3662,7 @@ end
     _G.UnitClass = function() return "Warrior", "WARRIOR", 1 end
     _G.UnitRace = function() return "Human", "Human", 1 end
     _G.GetLocale = function() return "enUS" end
-    _G.strlenutf8 = function(s) return #s end
+    _G.strlenutf8 = function(s) return select(2, tostring(s):gsub("[^\128-\191]", "")) end -- characters, not bytes
     _G.GetCurrentRegion = _G.GetCurrentRegion or function() return 1 end
     _G.GetCurrentRegionName = function() return "US" end
     -- Level 9 (fix/l9-last): unitServer is a non-nil cstring in Blizzard's API documentation (UnitDocumentation.lua), "" for no server;
@@ -3598,6 +3750,7 @@ end
             end
         end
     end
+    if opts.level9 then H.settleSizes(st.frames) end
     return st
 end
 
@@ -4152,7 +4305,7 @@ local function deepCopy(v, seen)
 end
 -- Read-only reference tables on a decoded surface that no caller mutates: sharing them avoids copying several megabytes of static
 -- client data on every test while still isolating mutable tables (functions, namespaces, widgets, game.frames, ...).
-local SHARED_SURFACE_KEYS = { frameFields9 = true, parents9 = true, templates8 = true, widgetReturns = true, widgetState = true,
+local SHARED_SURFACE_KEYS = { frameFields9 = true, frameLayout9 = true, parents9 = true, templates8 = true, widgetReturns = true, widgetState = true,
     cvars = true, returns = true, fonts = true, qualityColors = true }
 local SHARED_GAME_KEYS = { values = true, strings = true, enums = true, scripts = true, templateNames = true }
 local function cloneSurface(s)
@@ -4226,6 +4379,16 @@ decodeSurface = function(client, root)
         local t = jns.Json.Decode(ff:read("*a")); ff:close()
         s.frameFields9 = t and t.clients and t.clients[client]
         s.parents9 = t and t.parents and t.parents[client] -- measured parents (gap W13); "" is no parent
+        -- AuraFrame_OnLoad gives each its list of buttons. The empty list says that no button was made: chosen (gap W13).
+        for _, name in ipairs({ "BuffFrame", "DebuffFrame", "ExternalDefensivesFrame" }) do
+            local node = s.frameFields9 and s.frameFields9[name]
+            if type(node) == "table" then node.f = node.f or {}; node.f.auraFrames = node.f.auraFrames or { "{}" } end
+        end
+    end
+    local lf = io.open(root .. "/tools/clients/frame-layout.json", "r") -- sizes and anchors of the same frames
+    if lf then
+        local t = jns.Json.Decode(lf:read("*a")); lf:close()
+        s.frameLayout9 = t and t.clients and t.clients[client]
     end
     local layouts = io.open(root .. "/tools/clients/slice-layouts.json", "r")
     if layouts then
@@ -4489,9 +4652,12 @@ function H.applyGameData(st, game, generic)
                     local parent = pn and pn ~= k and t[pn]
                     if type(parent) == "table" then ws(fr).parent = parent end
                 end
+                local layout9 = st.frames.layout9 and st.frames.layout9[k]
+                if layout9 then H.applyLayout9(fr, layout9, frames) end
                 rawset(t, k, fr)
                 if st.setupTimeControls and (k:match("^TimeManager") or k:match("^Stopwatch")) then st.setupTimeControls(k) end
                 if k=="PetStableFrame" and st.setupStableModel then st.setupStableModel(fr) end
+                if (k=="TargetFrameSpellBar" or k=="FocusFrameSpellBar") and st.setupSpellBar then st.setupSpellBar(fr) end
                 if k=="PartyFrame" and st.setupPartyFrame then st.setupPartyFrame(fr) end
                 if k=="PartyMemberBuffTooltip" and st.setupPartyBuffTooltip then st.setupPartyBuffTooltip(fr) end
                 if k=="LFGParentFrame" and st.setupLFGParent then st.setupLFGParent(fr) end
@@ -4536,6 +4702,54 @@ local function fieldValue9(v)
     end
     return {}
 end
+-- The size and anchors Blizzard's XML gives a census frame and its parentKey children (tools/frame_fields_from_source.lua --layout).
+-- Written straight into the state: the game did this before any addon loaded, so no script runs and no call is recorded. What a model
+-- or an addon set stays. An anchor to a frame the client does not have is left out, with the frame's other anchors.
+local function anchorTarget9(fr, rel, census)
+    local at = ws(fr).parent
+    if not rel or rel == "" then return at end
+    if rel:sub(1, 1) == "=" then
+        at = fr
+        for key in rel:sub(2):gmatch("[^%.]+") do
+            if type(at) ~= "table" then return nil end
+            if key == "$parent" then at = ws(at).parent else at = rawget(at, key) end
+        end
+        return type(at) == "table" and at or nil
+    end
+    if rel:find("$parent", 1, true) then
+        while at and not H.widgetName(at) do at = ws(at).parent end
+        if not at then return nil end
+        rel = rel:gsub("%$parent", (H.widgetName(at)))
+    end
+    local target = rawget(_G, rel) or census[rel] and _G[rel]
+    return type(target) == "table" and target or nil
+end
+function H.applyLayout9(fr, node, census)
+    local state = ws(fr)
+    if node.z and state.w == nil and state.h == nil then state.w, state.h = node.z[1], node.z[2] end
+    state.s9 = state.s9 or {}
+    if (node.a or node.all) and not (state.s9.points and state.s9.points[1]) then
+        local points = {}
+        if node.all and state.parent then
+            for _, corner in ipairs({ "TOPLEFT", "BOTTOMRIGHT" }) do
+                points[#points + 1] = { point = corner, rel = state.parent, relPoint = corner, x = 0, y = 0 }
+            end
+        end
+        for _, a in ipairs(not node.all and node.a or {}) do
+            local rel = anchorTarget9(fr, a[2], census)
+            if not rel or rel == fr then points = {}; break end
+            points[#points + 1] = { point = a[1], rel = rel, relPoint = a[3] or a[1], x = a[4] or 0, y = a[5] or 0 }
+        end
+        if not (state.s9.points and state.s9.points[1]) then state.s9.points, state.xmlPlaced = points, true end
+    end
+    local keys = {} -- sorted: an anchor can build another frame, and a replay needs the same frames in the same order
+    for key in pairs(node.c or {}) do keys[#keys + 1] = key end
+    table.sort(keys)
+    for _, key in ipairs(keys) do
+        local child = rawget(fr, key)
+        if type(child) == "table" and rawget(child, 0) ~= nil then H.applyLayout9(child, node.c[key], census) end
+    end
+end
 function H.applyFields9(frames, fr, node, nested)
     if type(node) ~= "table" then return end
     -- Level 9 (fix/l9-last): a ScrollFrame answers GetScrollChild with its XML <ScrollChild> frame when the census names it
@@ -4570,7 +4784,11 @@ function H.applyFields9(frames, fr, node, nested)
     for k, v in pairs(node.f or {}) do
         if rawget(fr, k) == nil then rawset(fr, k, fieldValue9(v)) end
     end
-    for key, sub in pairs(node.c or {}) do
+    local keys = {} -- sorted, so that each run makes the children in the same order
+    for key in pairs(node.c or {}) do keys[#keys + 1] = key end
+    table.sort(keys)
+    for _, key in ipairs(keys) do
+        local sub = node.c[key]
         local child = rawget(fr, key)
         local t = type(sub) == "table" and sub.t or sub
         if child == nil then
@@ -4814,10 +5032,21 @@ function H.clock(st, clock)
         end
         deliver()
         local function onUpdate(elapsed)
+            st.frames.tick9 = (st.frames.tick9 or 0) + 1
             -- StaticPopup registers a separate tick for dialogs hidden by their parents.
             if st.shownPopups and #st.shownPopups > 0 then
                 local ok, err = st.pathCall(H.budgeted, st.scriptBudget, _G.StaticPopup_UpdateAll, elapsed)
                 if not ok and not firstErr then firstErr = tostring(err) end
+            end
+            if st.frames.sizeDirty then
+                local ok, err = st.pathCall(H.budgeted, st.scriptBudget, H.reportSizes, st.frames)
+                if not ok and not firstErr then firstErr = tostring(err) end
+            end
+            if st.frames.textDirty then
+                for _, box in ipairs(H.takeChangedText(st.frames, visible)) do
+                    local ok, err = st.pathCall(H.budgeted, st.scriptBudget, runScript, box, "OnTextChanged", H.textInserted(box))
+                    if not ok and not firstErr then firstErr = tostring(err) end
+                end
             end
             -- W3: On both clients the newer one-shot frame runs before the older counter.
             local reverse = st.level9 and st.surface
@@ -5048,6 +5277,9 @@ function H.applyTemplates(frames, f, templates, onLoads)
             frames.bindPowerBar(f, name)
         elseif frames.l9 and frames.animatedBars and frames.animatedBars[name] and not frames.addonTemplates[name] then
             frames.animatedBars[name](f,onLoads)
+        elseif frames.l9 and name == "OptionsListButtonTemplate" and not addon then
+            -- DeprecatedTemplates.xml sets these in inline OnLoad scripts. AceGUI's tree reads both.
+            rawset(f, "toggle", rawget(f, "Toggle")); rawset(f, "text", rawget(f, "Text"))
         elseif frames.bindPlateLevel and name == "BaseNamePlateUnitFrameTemplate" then
             frames.bindPlateLevel(f)
         elseif frames.l9 and (name == "ActionButtonTemplate" or name == "ActionBarButtonTemplate") then
@@ -5149,7 +5381,8 @@ function H.applyTemplates(frames, f, templates, onLoads)
             local fn
             if s.method then fn = function(self, ...) local m = self[s.method]; if type(m) == "function" then return m(self, ...) end end
             elseif s.func then fn = function(...) local g = rawget(_G, s.func); if type(g) == "function" then return g(...) end end
-            elseif s.compiled then fn = s.compiled end
+            elseif s.compiled then fn = s.compiled
+            elseif s.empty and frames.l9 then fn = function() end end -- <OnShow></OnShow> cancels the inherited handler
             if fn then
                 -- Level 9 (#157): an intrinsic type's handlers (EventButton's OnLoad_Intrinsic) run with the frame's own, the OnLoad first and
                 -- the others after (the XML's intrinsicOrder="postcall"): a later definition no longer replaces them.
@@ -5613,7 +5846,7 @@ function H.compileXmlScripts(def, file, warnings)
             local chunk, err = xmlCompile("return function(" .. (HANDLER_ARGS[s.handler] or "self, ...") .. ") " .. body .. "\nend", "@" .. file)
             if chunk then s.compiled = chunk()
             elseif warnings then warnings[#warnings + 1] = ("%s: the %s handler does not compile, so it is left out: %s"):format(file, tostring(s.handler), tostring(err)) end
-        end
+        elseif not s.method and not s.func then s.empty = true end
     end
     for _, c in ipairs(def.children or {}) do H.compileXmlScripts(c, file, warnings) end
 end
@@ -6641,6 +6874,17 @@ end
 
 -- Undo list for the running test: H.stub and T.finally push here, test() unwinds it after the test, pass or fail.
 local undo, running = {}, false
+function H.stubbed() return #undo > 0 end -- the running test changed something it will put back
+-- Puts everything back, newest first. Returns the last error of a cleanup.
+function H.unwind()
+    local failed
+    for i = #undo, 1, -1 do
+        local uok, uerr = pcall(undo[i])
+        if not uok then failed = tostring(uerr) end
+        undo[i] = nil
+    end
+    return failed
+end
 
 -- Sets t[key] = value and restores the old value (nil too) after the test, also when the test fails.
 -- Exercise the actual button on both shared and native command paths.
@@ -6746,10 +6990,18 @@ function H.budgeted(budget, fn, ...)
         -- ran out of it in a PLAYER_LOGIN handler that the game runs in well under a second). Only the work in the addon's and
         -- Blizzard's own files counts.
         if H.budgetFakeFree then
+            local level = 2
             local fs = debug.getinfo(2, "S")
-            if fs and fs.what == "C" and ev ~= "count" then fs = debug.getinfo(3, "S") end -- a C function counts for the code that called it
+            if fs and fs.what == "C" and ev ~= "count" then level = 3; fs = debug.getinfo(3, "S") end -- a C function counts for the code that called it
             local src = fs and fs.short_src
-            if src and (src == HARNESS_SRC or src:find("tests/fake_", 1, true) or src:find("tools/entry_runner", 1, true)) then return end
+            -- Blizzard's Lua counts for the code that called it too: the fake client's layout reads CVars through CvarUtil.lua.
+            while src and (src:find("AddOns/Blizzard_", 1, true) or level > 3 and fs.what == "C") do
+                level = level + 1
+                fs = debug.getinfo(level, "S")
+                src = fs and fs.short_src
+            end
+            if src and (src == HARNESS_SRC or src:find("tests/fake_", 1, true) or src:find("tools/entry_runner", 1, true)
+                or src:find("tools/lua51_check", 1, true)) then return end
         end
         spent = spent + cost
         if spent > budget then
@@ -6843,7 +7095,12 @@ return function()
         local tb = debug.traceback(tostring(e), 2)
         return (tb:gsub("\n[^\n]*tests/harness%.lua[^\n]*", ""))
     end
+    -- tests/run.lua runs a very large file in parts: part i of n runs every n-th test (CT_TEST_PART="i/n").
+    local part, parts, position = (hostOs.getenv("CT_TEST_PART") or ""):match("^(%d+)/(%d+)$")
+    part, parts, position = tonumber(part), tonumber(parts), 0
     local function test(name, fn)
+        position = position + 1
+        if part and position % parts ~= part % parts then return end
         if pattern and not name:find(pattern, 1, true) then return end
         if batch and not (name:lower():find("%f[%a]" .. client .. "%f[%A]") or name:find(suffix, 1, true)) then return end
         running = true
