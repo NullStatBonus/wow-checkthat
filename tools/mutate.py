@@ -19,6 +19,7 @@ survive, so read the list before adding a test for each.
 import argparse
 import concurrent.futures
 import fnmatch
+import hashlib
 import json
 import os
 import queue
@@ -452,10 +453,27 @@ def run_suite(root, ms, jobs, timeout, runner):
     return [dict(m, state=s) for m, s in zip(ms, states)], None
 
 
-def sample_mutants(ms, limit, seed):
-    if limit and limit < len(ms):
-        return sorted(random.Random(seed).sample(ms, limit), key=lambda m: m["id"])
+def add_keys(ms):
+    """Give each mutant a key that does not depend on its position in the file: the change, the text of its line and which repeat of the
+    two it is. The same change to unchanged code has the same key in two revisions. ms is every mutant, before sampling."""
+    seen = {}
+    for m in ms:
+        start = m["text"].rfind("\n", 0, m["start"]) + 1
+        end = m["text"].find("\n", m["start"])
+        line = m["text"][start:end if end >= 0 else None].strip()
+        key = (m["file"], m["op"], m["before"], m["after"], line)
+        seen[key] = seen.get(key, 0) + 1
+        m["key"] = key + (seen[key],)
     return ms
+
+
+def sample_mutants(ms, limit, seed):
+    """A seeded sample of limit mutants from add_keys, ranked by a hash of each key. Two revisions pick the same mutants wherever their code is the
+    same, so --compare-base compares like with like and a small edit changes little of the sample."""
+    if not limit or limit >= len(ms):
+        return ms
+    ranked = sorted(ms, key=lambda m: hashlib.sha256(repr((seed, m["key"])).encode("utf-8", "surrogatepass")).digest())
+    return sorted(ranked[:limit], key=lambda m: m["id"])
 
 
 def main(argv=None):
@@ -483,7 +501,7 @@ def main(argv=None):
             print("no changed CheckThat/*.lua files since %s" % base_ref)
             return 0
         globs = changed
-    ms = sample_mutants(mutants(a.root, globs or None), a.limit, a.seed)
+    ms = sample_mutants(add_keys(mutants(a.root, globs or None)), a.limit, a.seed)
     if a.list:
         for m in ms:
             print("%s:%d [%s] %s -> %s" % (m["file"], m["line"], m["op"], m["before"][:50], m["after"][:50]))
@@ -497,7 +515,8 @@ def main(argv=None):
         return err
     print(report(head_res, a.format))
     if a.compare_base:
-        head_survived = sum(1 for r in head_res if r["state"] == "survived")
+        survivors = {r["key"] for r in head_res if r["state"] == "survived"}
+        head_survived = len(survivors)
         if head_survived == 0:
             print("Base (%s): skipped (0 survived on head)" % a.compare_base[:12])
             return 0
@@ -507,15 +526,22 @@ def main(argv=None):
             except RuntimeError as e:
                 print("error: %s" % e, file=sys.stderr); return 2
             base_files = [f for f in globs if os.path.isfile(os.path.join(btmp, f))]
-            base_ms = sample_mutants(mutants(btmp, base_files), a.limit, a.seed) if base_files else []
-            if base_ms:
-                base_res, berr = run_suite(btmp, base_ms, a.jobs, a.timeout, runner)
-                if berr is not None:
-                    return berr
-                base_survived = sum(1 for r in base_res if r["state"] == "survived")
-            else:
-                base_survived = 0
-        print("Base (%s): %d survived; Head: %d survived" % (a.compare_base[:12], base_survived, head_survived))
+            base_ms = sample_mutants(add_keys(mutants(btmp, base_files)), a.limit, a.seed) if base_files else []
+            # The head's survivors run first: when as many survive on the base, the rest cannot change the result.
+            split = {True: [], False: []}
+            for m in base_ms:
+                split[m["key"] in survivors].append(m)
+            base_survived, skipped = 0, 0
+            for part in (split[True], split[False]):
+                if base_survived >= head_survived:
+                    skipped += len(part)
+                elif part:
+                    base_res, berr = run_suite(btmp, part, a.jobs, a.timeout, runner)
+                    if berr is not None:
+                        return berr
+                    base_survived += sum(1 for r in base_res if r["state"] == "survived")
+        print("Base (%s): %d survived%s; Head: %d survived" % (a.compare_base[:12], base_survived,
+              " (%d not run: they cannot change the result)" % skipped if skipped else "", head_survived))
         if head_survived > base_survived:
             print("error: surviving mutants rose from %d to %d" % (base_survived, head_survived), file=sys.stderr)
             return 1

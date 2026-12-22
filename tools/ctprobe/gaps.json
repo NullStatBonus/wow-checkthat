@@ -2250,6 +2250,19 @@
    ],
    "title": "Instance eligibility, reset and challenge outcomes",
    "reason": "Record successful and denied actions with the corresponding group, key and lockout state."
+  },
+  {
+   "id": "R17",
+   "category": "R",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    1004
+   ],
+   "title": "Error raised by SetScript and HookScript for a script the widget type lacks",
+   "reason": "Record the pcall result and message of `CreateFrame(\"Frame\"):SetScript(\"OnClick\", fn)` and of `HookScript`. The simulator raises from the measured `HasScript` lists."
   }
  ]
 }

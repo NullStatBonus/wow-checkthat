@@ -159,4 +159,5 @@ ns.gapList = {
     { id = "R14", cat = "R", clients = "era forever" },
     { id = "R15", cat = "R", clients = "era forever" },
     { id = "R16", cat = "R", clients = "era forever" },
+    { id = "R17", cat = "R", clients = "era forever" },
 }

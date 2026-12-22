@@ -162,6 +162,9 @@ local ok, err = pcall(chunk, ct)
 if not ok then out.error = "the test file raised " .. tostring(err); finish(1) end
 if #tests == 0 then out.error = "the test file registers no test (ct.test)"; finish(1) end
 
+-- Collecting after a test does the collector's work at the cheapest time, so let it start later while a test runs.
+collectgarbage("setpause", 300)
+local HEAP_KB = 200 * 1024
 local seen, failed, empty, warned, seenHandled, seenGuessed = {}, false, {}, {}, {}, {}
 local expected = {}
 for _, t in ipairs(tests) do
@@ -278,6 +281,8 @@ for _, t in ipairs(tests) do
         end
         if not res.ok then failed = true end
         out.tests[#out.tests + 1] = res
+        -- A finished client is garbage. Collected here, the heap stays near one client however many tests the file holds.
+        if collectgarbage("count") > HEAP_KB then collectgarbage("collect") end
     end
 end
 out.freshSavedReads = seen
