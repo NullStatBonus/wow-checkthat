@@ -1178,7 +1178,7 @@ end)
         from threading import Barrier
         started = Barrier(2, timeout=4)
         folder = self.folder({"tests/test_" + name + ".lua":
-            'local ct = ...; ct.test("' + name + '", function(ctx) ctx.eq(select(11, C_Item.GetItemInfo(12589)), ctx.client == "era" and 10251 or 10445) end)'
+            'local ct = ...; ct.test("' + name + '", function(ctx) ctx.eq(select(11, C_Item.GetItemInfo(12589)), ctx.client == "era" and 10251 or nil) end)'
             for name in ("a", "b")}, bare=True)
         run, paths = ct.run_luajit, {}
 
@@ -1189,7 +1189,13 @@ end)
             self.assertEqual(paths.setdefault(cl, snapshot), snapshot)
             started.wait()
             self.assertEqual(set(paths), {"era", "forever"})
-            self.assertEqual(list(json.loads(snapshot.read_text())["clients"]), [cl])
+            bundled = json.loads(snapshot.read_text())["clients"]
+            self.assertEqual(list(bundled), [cl])
+            if cl == "forever":
+                self.assertEqual(bundled[cl]["build"], "1.60.1.71427")
+                for row in bundled[cl]["gaps"]["I6"].values():
+                    self.assertIn(row["sourceBuild"], ("1.60.1.71309", "1.60.1.71427"))
+                    self.assertEqual(json.loads(row["v"]["items"]["12589"])["p"], 10445)
             return run(cmd, *args)
 
         with unittest.mock.patch.object(ct, "run_luajit", inspect):
@@ -1198,7 +1204,10 @@ end)
         self.assertFalse(any(path.exists() for path in paths.values()))
         self.assertEqual([row["ok"] for row in result["results"]], [True] * 4, result["results"])
         full = os.path.join(ROOT, "tools/clients/measured-gaps.json")
-        self.assertEqual(result["results"], ct.addon_tests(folder, jobs=2, static_snapshot=full)["results"])
+        explicit = ct.addon_tests(folder, jobs=2, static_snapshot=full)["results"]
+        self.assertEqual(result["results"][:2], explicit[:2])
+        self.assertEqual([row["ok"] for row in explicit[2:]], [False, False])
+        self.assertTrue(all("wrong static snapshot" in row["detail"] for row in explicit[2:]), explicit)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_ui_source_counts_in_junit(self):
@@ -2390,7 +2399,8 @@ UnitHasPowerType("player", "1")
             counts = report["measuredCalls"][client]["UnitHasPowerType"]
             self.assertEqual(counts["exact"], 1)
             self.assertEqual(counts["nearest"], 2)
-            self.assertEqual(counts["current"], 3)
+            origin = "current" if client == "era" else "stale"
+            self.assertEqual(counts, {"exact": 1, "nearest": 2, origin: 3})
         self.assertEqual(code, 1, err)
         self.assertEqual(report["failed"], 0)
         self.assertEqual(len(report["gateFailures"]), 2)
@@ -2728,12 +2738,18 @@ end)
 """,
         }, bare=True)
         code, out, err = self.run_test(folder, "--format", "json", "--require-current-measurements")
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 1, err + out)
         report = json.loads(out)
         self.assertEqual(report["failed"], 0)
         for client in ("era", "forever"):
+            origin = "current" if client == "era" else "stale"
             self.assertEqual(report["measuredCalls"][client]["C_DateAndTime.GetSecondsUntilDailyReset"],
-                             {"derived": 2, "current": 2})
+                             {"derived": 2, origin: 2})
+        self.assertEqual(len(report["gateFailures"]), 1)
+        self.assertIn("forever", report["gateFailures"][0])
+        self.assertIn("stale", report["gateFailures"][0])
+        code, out, err = self.run_test(folder, "--client", "era", "--require-current-measurements")
+        self.assertEqual(code, 0, err + out)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_measured_answers_distinguish_exact_nearest_and_test_code(self):
@@ -4884,6 +4900,10 @@ class AgentContract(unittest.TestCase):
         self.assertEqual(ct.CONTRACT_URL, self.RAW + "docs/agent-integration.md")
         self.assertEqual(int(want["plan_revision"]), max(rev for rev, _, _ in ct.PLAN_NEEDS), "Plan.REV and PLAN_NEEDS")
         functions = set(re.findall(r"^        (\w+) = function", api_body, re.M))
+        public = self.read("docs/contracts.md").split("## Public API of CheckThat", 1)[1].split("## ", 1)[0]
+        self.assertIn(f"`CheckThat.API_VERSION` | Number, currently {want['api']}.", public)
+        self.assertEqual(set(re.findall(r"^\| `CheckThat\.(\w+)\(", public, re.M)), functions,
+                         "contracts.md lists every function of CheckThat")
         since = {name: int(n) for n, name in re.findall(r"^\| (\d+) \| `(\w+)\(", doc, re.M)}
         self.assertEqual(set(since), functions, "the Public API table lists every function of CheckThat")
         runner = dict((k, int(v)) for k, v in re.findall(r"(\w+) = (\d+)", re.search(r"^Runner\.API_SINCE = \{(.*?)\}", self.read("tools/entry_runner.lua"), re.M).group(1)))
@@ -7220,7 +7240,8 @@ CT_DOCS = ("skills/ct-test-plan/SKILL.md", "skills/ct-test-plan/schema-cheatshee
            "skills/ct-verify/SKILL.md", "README.md", "docs/getting-started.md", "docs/setup.md",
            "docs/settings.md", "docs/commands.md", "docs/faq.md", "docs/verification.md", "docs/fixture-notes.md",
            "docs/tools-guide.md", "docs/troubleshooting.md", "docs/adopting.md", "docs/addon-tests.md", "docs/recipes.md",
-           "docs/authoring-plans.md", "docs/offline-and-recordings.md", "docs/debug-logging.md", "docs/harvesting.md", "docs/skills.md")
+           "docs/authoring-plans.md", "docs/offline-and-recordings.md", "docs/debug-logging.md", "docs/harvesting.md", "docs/skills.md",
+           "docs/visual-setup.md")
 STOP_WORDS = {"is", "in", "and", "runs", "to", "for", "from", "with", "or", "the", "a", "on", "commands"}
 
 
@@ -7974,7 +7995,7 @@ class ReleaseWorkflow(unittest.TestCase):
         import copy, corpus_scan, verify_addon, verify_toolkit
         builds, inventories = verify_addon.calibration_sources()
         for row in builds.values():
-            row["gaps"] = row["census"]  # Synthetic aligned control, independent of historical captures.
+            row["gaps"] = row["values"] = row["census"]  # Synthetic aligned control.
         provenance = unittest.mock.patch.object(verify_addon, "calibration_sources", return_value=(builds, inventories))
         provenance.start()
         self.addCleanup(provenance.stop)
@@ -8310,7 +8331,7 @@ class ReadmeSkills(unittest.TestCase):
     def test_the_command_checks_cover_the_readme_and_every_author_doc(self):
         for path in ("README.md", "docs/getting-started.md", "docs/setup.md", "docs/tools-guide.md", "docs/troubleshooting.md", "docs/adopting.md",
                      "docs/addon-tests.md", "docs/recipes.md", "docs/authoring-plans.md", "docs/offline-and-recordings.md", "docs/debug-logging.md",
-                     "docs/harvesting.md", "docs/skills.md"):
+                     "docs/harvesting.md", "docs/skills.md", "docs/visual-setup.md"):
             self.assertIn(path, CT_DOCS)
 
 
@@ -9151,8 +9172,9 @@ class ShapesImport(unittest.TestCase):
 class BehaviorProbe(unittest.TestCase):
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_freeze_writes_replay_denied_native_operations(self):
-        for client, interface, build in (("era", 11509, "1.15.9.71313"), ("forever", 16001, "1.60.1.71427")):
-            trace = {"revision": 1, "interface": interface, "build": build, "status": "complete"}
+        for client in ct.CLIENT_ALIAS:
+            surface = json.loads((Path(ROOT) / "tools/clients" / f"{client}.json").read_text())
+            trace = {"revision": 1, "interface": surface["interface"], "build": surface["build"], "status": "complete"}
             for op in ("add", "replace", "delete", "rawAdd", "rawReplace", "metatable"):
                 trace[op] = trace[op + "Changed"] = False
             with unittest.mock.patch.object(ct, "sv_json", return_value={"CTProbeDB":{"measure":{"freezeWrites":trace}}}):
@@ -9255,7 +9277,8 @@ class HarvestV17(unittest.TestCase):
 ["harvest"] = {
 ["build"] = { "1.60.1", "71139", "Dec 1 2026", 16001 },
 ["atlases"] = { ["good-atlas"] = { ["width"] = 32, ["height"] = 16, ["rawSize"] = { ["x"] = 64, ["y"] = 32 }, ["tilesVertically"] = true, ["file"] = 12345, ["filename"] = "Interface\\\\Foo\\\\Bar", ["owner"] = "Testowner" },
-  ["bad name with spaces"] = { ["width"] = 1 }, ["path-atlas"] = { ["width"] = 2, ["file"] = "C:\\\\Users\\\\me\\\\x.blp" } },
+  ["bad name with spaces"] = { ["width"] = 1 }, ["path-atlas"] = { ["width"] = 2, ["file"] = "C:\\\\Users\\\\me\\\\x.blp" },
+  ["_uiframe-tab-center"] = { ["width"] = 32, ["height"] = 36, ["tilesHorizontally"] = true, ["file"] = 12345 }, ["_/bad/path"] = { ["width"] = 1 } },
 ["spellflags"] = { [133] = { ["passive"] = false, ["harmful"] = true, ["subtext"] = "Rank 1", ["baseCooldown"] = 0, ["castCountType"] = "number",
   ["powerCost"] = { { ["type"] = 0, ["cost"] = 30, ["name"] = "Mana" } }, ["owner"] = "Testowner" } },
 ["schoolStrings"] = { [4] = "Fire" },
@@ -9309,6 +9332,8 @@ class HarvestV17(unittest.TestCase):
         self.assertEqual((a["format"], a["client"], a["build"]), (1, "forever", "1.60.1"))
         self.assertEqual(a["atlases"]["good-atlas"], {"width": 32, "height": 16, "rawSize": {"x": 64, "y": 32}, "tilesVertically": True, "file": 12345, "filename": "Interface\\Foo\\Bar"})
         self.assertEqual(a["atlases"]["path-atlas"], {"width": 2}, "a path that is not the game's is dropped")
+        self.assertEqual(a["atlases"]["_uiframe-tab-center"], {"width": 32, "height": 36, "tilesHorizontally": True, "file": 12345})
+        self.assertNotIn("_/bad/path", a["atlases"])
         self.assertNotIn("bad name with spaces", a["atlases"], "a name that does not look like an atlas name is dropped")
 
     def test_spell_flags_keep_the_named_fields_and_the_school_strings(self):
@@ -9449,15 +9474,15 @@ class HarvestV17(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("gen_atlas_names", os.path.join(ROOT, "tools", "ctprobe", "gen_atlas_names.py"))
         mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
-        with open(os.path.join(d, "a.xml"), "w") as f: f.write('<Texture atlas="ui-good-atlas"/><Texture atlas="has space"/>')
-        with open(os.path.join(d, "b.lua"), "w") as f: f.write('tex:SetAtlas("Lua-Atlas"); x = CreateAtlasMarkup("markup-atlas", 16, 16); y = "Interface\\\\x"; z = format("%s", 1)')
-        self.assertEqual(mod.collect([d]), ["Lua-Atlas", "markup-atlas", "ui-good-atlas"])
+        with open(os.path.join(d, "a.xml"), "w") as f: f.write('<Texture atlas="ui-good-atlas"/><Texture atlas="has space"/><Texture atlas="_uiframe-tab-center"/><Texture atlas="_/bad/path"/>')
+        with open(os.path.join(d, "b.lua"), "w") as f: f.write('tex:SetAtlas("Lua-Atlas"); tex:SetAtlas("_uiframe-activetab-center"); x = CreateAtlasMarkup("markup-atlas", 16, 16); y = "Interface\\\\x"; z = format("%s", 1)')
+        self.assertEqual(mod.collect([d]), ["_uiframe-activetab-center", "_uiframe-tab-center", "Lua-Atlas", "markup-atlas", "ui-good-atlas"])
         out = os.path.join(d, "AtlasNames.lua")
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(mod.main(["-o", out, d]), 0)
             self.assertEqual(mod.main(["-o", out, os.path.join(d, "missing")]), 2)
         with open(out) as f: text = f.read()
-        self.assertIn("ns.atlasNames = [[\nLua-Atlas\n", text)
+        self.assertIn("ns.atlasNames = [[\n_uiframe-activetab-center\n_uiframe-tab-center\nLua-Atlas\n", text)
 
 
 class ValuesImport(unittest.TestCase):

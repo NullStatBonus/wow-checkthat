@@ -31,7 +31,7 @@ local LOAD_ORDER = { early = true, late = true, missing = true } -- when CheckTh
 local tests = {}
 -- The test file's `...`: fields are only added, never removed or changed in meaning.
 -- client and interface say which client this run of the file is for, so a file can pick its mocks before it registers tests.
-local ct = { API = 8, client = job.client, interface = job.interface } -- 8: castResult; 7: scenario, delayedServer, ctx.settle, behavioral coverage; 6: ctx behavioral primitives; 5: predicts option; 4: failOnError; 3: ctx.character/state; 2: ctx.addonSent/level
+local ct = { API = 9, client = job.client, interface = job.interface } -- 9: optional ctx.capture; 8: castResult; 7: scenario, delayedServer, ctx.settle, behavioral coverage; 6: ctx behavioral primitives; 5: predicts option; 4: failOnError; 3: ctx.character/state; 2: ctx.addonSent/level
 function ct.test(name, options, fn)
     if fn == nil then fn, options = options, nil end
     if type(name) ~= "string" or name == "" then error("ct.test: the first value is the test's name", 2) end
@@ -198,7 +198,8 @@ for _, t in ipairs(tests) do
         local calls = checks and { measuredCalls = {}, chosenDefaults = {}, mockAnswers = {} } or out
         local review = job.checkpoints and job.checkpoints[t.options.scenario]
         local observer = review and dofile(here .. "/tools/plan_observer.lua")(here, review)
-        local rok, r = pcall(Runner.run, spec, { uiSource = job.uiSource, eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
+        local visual = job.visual and (not job.visual.verify or review) and assert(loadfile(here .. "/tools/visual/capture.lua"))(here, Json, job.visual, t.name, review, t.options.scenario)
+        local rok, r = pcall(Runner.run, spec, { visual = visual, prepare = visual and visual.prepare, uiSource = job.uiSource, eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early", observer = observer,
             testCallbacks = callbacks, gapTrace = trace, testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true })
         local res = { name = t.name, ok = false, matchedEvents = matched }

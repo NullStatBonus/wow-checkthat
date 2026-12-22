@@ -17,7 +17,7 @@ PATTERNS = (
     re.compile(r"""\b\w*Atlas\w*\(\s*["']([^"']+)["']"""),                       # SetAtlas("x"), SetNormalAtlas("x"), CreateAtlasMarkup("x")
     re.compile(r"""\b(?:atlas|Atlas)\w*\s*,\s*["']([^"']+)["']"""),               # a table or call that pairs a name with an atlas
 )
-NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-.!:'()]{1,99}$")   # no spaces, markup, formats or paths
+NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_\-.!:'()]{1,99}$")   # no spaces, markup, formats or paths
 MAX_NAMES = 40000
 
 

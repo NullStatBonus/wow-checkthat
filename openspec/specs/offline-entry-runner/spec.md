@@ -8303,3 +8303,30 @@ Level 9 SHALL expose Forever player choice methods only after the panel loads, p
 #### Scenario: Panel unavailable
 - **WHEN** the panel is absent or a load fails
 - **THEN** the load publishes no method declarations
+
+### Requirement: Deliver ordinary resize handlers
+The level 9 harness SHALL deliver OnSizeChanged to ordinary registered handlers on explicit size changes while preserving intrinsic script delivery. Rendered controls SHALL use the resulting dimensions.
+
+#### Scenario: Child follows host
+- **WHEN** a handler sets a child to its parent's new width
+- **THEN** the child shrinks and an adjacent control can receive input in the new space
+
+#### Scenario: Reapplying the same size
+- **WHEN** a handler or caller reapplies the existing dimensions
+- **THEN** the operation does not dispatch another resize callback
+
+### Requirement: Report resolved dimensions before rendering
+At level 9 the size queries SHALL reflect bounds from all-points anchors, including nested children, with or without a capture.
+
+#### Scenario: Parent dimensions change
+- **WHEN** a sized parent is resized before an anchored child lays out its contents
+- **THEN** width, height and combined size reflect the resolved rectangle through every anchored level
+
+#### Scenario: Remove anchors
+- **WHEN** a frame clears the anchors that supplied its extents
+- **THEN** subsequent size reads do not use the old inherited bounds
+
+#### Scenario: Resize an initialized linear list
+- **WHEN** a level 9 addon initializes a stock scroll box with a linear view and changes its size
+- **THEN** the view reports a linear layout and the box delivers one callback with the new dimensions
+- **AND** the pinned Blizzard UI handles the resize without a source error on either client

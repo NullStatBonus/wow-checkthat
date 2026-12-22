@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "faults": {
+    "wrong-selection-presentation": {
+      "scenario": "row.restore",
+      "check": "restored offset",
+      "file": "Core.lua",
+      "source": "local selected = RowCheckDB.selected == 12",
+      "operator": "eq",
+      "diagnostic": "restored offset: expected 192, got 0"
+    }
+  }
+}

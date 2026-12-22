@@ -23,8 +23,10 @@ class Candidate(unittest.TestCase):
     def setUp(self):
         self.plan = ct.merge_sections(ct.load_yaml(Path(ct.ROOT) / "examples/RowCheck/plans/row.yaml"))
         self.builds, self.inventories = verify_addon.calibration_sources()
-        for row in self.builds.values():
-            row["gaps"] = row["census"]  # Synthetic aligned control.
+        for client, row in self.builds.items():
+            row["gaps"] = row["values"] = row["census"]  # Synthetic aligned control.
+            counts = self.inventories[client]
+            counts.update(current=counts["templates"], stale=0, allCurrent=counts["apis"], noneCurrent=0, someCurrent=0)
         mocked = patch.object(verify_addon, "calibration_sources", return_value=(self.builds, self.inventories))
         mocked.start()
         self.addCleanup(mocked.stop)

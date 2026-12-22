@@ -1,0 +1,2 @@
+# Library provenance and the release inventory compare exact bytes.
+CheckThat/Libs/** text=auto eol=lf

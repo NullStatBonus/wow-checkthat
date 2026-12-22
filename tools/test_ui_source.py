@@ -115,7 +115,7 @@ class UISourceTest(unittest.TestCase):
         era = {"C_Debug.ToggleDebugCharInfo", "C_Debug.ToggleWindDebugMenu", "Kiosk.ShutdownSession"}
         for client, build, required, excluded in (
                 ("era", "1.15.9.71313", "GetBattlegroundPoints", era),
-                ("forever", "1.60.1.71427", "PLAYERBANKBAGSLOTS_CHANGED", era - {"C_Debug.ToggleWindDebugMenu"})):
+                ("forever", "1.60.1.71542", "PLAYERBANKBAGSLOTS_CHANGED", era - {"C_Debug.ToggleWindDebugMenu"})):
             reads = {"C_Debug.DashboardIsEnabled"}
             if client == "forever":
                 reads.update({"Kiosk.ShouldDeleteAllCharacters", "GetBattlegroundPoints"})
@@ -132,6 +132,10 @@ class UISourceTest(unittest.TestCase):
             changed = ui.support_scope(client, "new", targets)
             self.assertEqual(changed["excluded"], [])
             self.assertEqual(changed["unreviewed"], sorted(targets))
+            if client == "forever":
+                historical = ui.support_scope(client, "1.60.1.71427", targets)
+                self.assertEqual(historical["required"], [])
+                self.assertEqual(historical["unreviewed"], sorted(targets))
 
     def test_event_gap_evidence_separates_source_leads_from_documented_payloads(self):
         with tempfile.TemporaryDirectory() as tmp:

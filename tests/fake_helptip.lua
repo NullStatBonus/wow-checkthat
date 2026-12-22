@@ -16,11 +16,9 @@ local function mix(name,methods,live)
     end
 end
 
--- Blizzard_SharedXMLBase/FrameWatcher.lua. Child visibility changes do not
--- trigger child scripts in the harness. Forward the target's transitions to
--- its single pooled observer, dropping callbacks after StopWatchingFrame.
+-- Blizzard_SharedXMLBase/FrameWatcher.lua. The pooled observer follows its parent
+-- visibility transitions through its own scripts.
 local watcher={}
-local hooked=setmetatable({},{__mode="k"})
 function watcher:Init()
     self.pool=g.CreateFramePool("Frame")
     if not self.pool.private then g.ProxyUtil.SetPrivateReference(self.pool,self.pool.active) end
@@ -34,15 +32,6 @@ function watcher:WatchFrame(target,onShow,onHide)
     child:SetScript("OnShow",function() if onShow then onShow() end end)
     child:SetScript("OnHide",function() if onHide then onHide() end end)
     self.watchedFrames[target]={watcher=child}
-    if not hooked[target] then
-        hooked[target]=true
-        for _,event in ipairs({"OnShow","OnHide"}) do
-            target:HookScript(event,function(frame)
-                local row=self.watchedFrames[frame]
-                if row then row.watcher:GetScript(event)(row.watcher) end
-            end)
-        end
-    end
 end
 function watcher:StopWatchingFrame(target)
     local row=self.watchedFrames[target]
@@ -54,7 +43,7 @@ function watcher:StopWatchingFrame(target)
     child:SetScript("OnHide",nil)
     self.pool:Release(child)
 end
-mix("FrameWatcher",watcher,{WatchFrame=true})
+mix("FrameWatcher",watcher)
 if not g.FrameWatcher.watchedFrames or not (g.FrameWatcher.pool and g.FrameWatcher.pool.Acquire) then g.FrameWatcher:Init() end
 
 if not h.PointInfo[1] then

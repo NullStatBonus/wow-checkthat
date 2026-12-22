@@ -82,6 +82,12 @@ jobs:
           .venv/bin/python tools/coverage.py --check-base "$base"
       - name: Checks
         run: make check
+      - name: Package the player addon without uploads
+        uses: BigWigsMods/packager@v2
+        with:
+          args: -d -u
+      - name: Verify the packaged player addon
+        run: python3 tools/check_ltt.py .release/*.zip
       - name: Build the toolkit archive
         run: make build-toolkit
       - name: Check the packaged toolkit on both simulated clients

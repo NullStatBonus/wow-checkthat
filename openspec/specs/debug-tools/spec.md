@@ -13,7 +13,7 @@ While recording is on the addon SHALL keep the last 300 lines as `[area] message
 - **THEN** no lines are added
 
 ### Requirement: Copyable report
-`/ct log` SHALL open a window with a selectable report: addon version, client, build, every saved setting, the current run status, failures, then the recorded lines. The window SHALL be the standard AceGUI frame with a scrolling read-only text box, the same as KeepThat, DontDoThat and ClosestVendor.
+The native LTT copy window SHALL show the version, client, build, settings, current run status, failures and recorded lines for /ct log. The local report SHALL remain read-only.
 
 #### Scenario: Copy
 - **WHEN** the report opens
@@ -23,9 +23,9 @@ While recording is on the addon SHALL keep the last 300 lines as `[area] message
 - **WHEN** the report opens
 - **THEN** it shows a title bar, the status line "Press Ctrl+A to select everything, then Ctrl+C to copy." and a text box that ignores typing
 
-#### Scenario: AceGUI missing
-- **WHEN** the AceGUI frame is not available
-- **THEN** the report opens in the plain CheckThat text window instead
+#### Scenario: Copy controller unavailable
+- **WHEN** the copy controller cannot open
+- **THEN** the addon explains how to retry without exposing the report in chat
 
 ### Requirement: Game calls go through the adapter
 Every game API read and action SHALL be in `Core/Adapter.lua`, guarded, returning nil when missing. Model code SHALL use no game globals. Frame construction, anchoring and styling in `UI/` and `Debug/` MAY call the game directly. Other modules SHALL NOT.
@@ -99,3 +99,18 @@ The debug report SHALL print `Saved data: rev <n>` with the shape revision of th
 #### Scenario: Newer revision
 - **WHEN** the saved table has a revision above this version's
 - **THEN** the report names both revisions and says the data is left as it is
+
+### Requirement: Keep diagnostics distinct from evidence
+The addon SHALL preserve legacy text matching and numeric event times while displaying bounded, timestamped local diagnostics. It SHALL NOT change saved test results when a player clears diagnostics.
+
+#### Scenario: Copy a report
+- **WHEN** the player views read-only results or diagnostics while new events arrive
+- **THEN** the selected snapshot stays unchanged and can be closed without losing the open question
+
+#### Scenario: Validate a pasted plan
+- **WHEN** the player submits an invalid string
+- **THEN** the editable import remains recoverable and the selected plan stays unchanged
+
+#### Scenario: Review prior evidence
+- **WHEN** a plan uses an existing exact or anchored log check
+- **THEN** the same text and clock semantics apply to prior and newly observed events and missing evidence remains unverified

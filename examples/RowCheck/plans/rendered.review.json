@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "cards": {
+    "row.select": {"place": "here", "window": "rows", "scenario": "row.restore", "check": "last row selected"},
+    "row.reload": {"place": "here", "scenario": "row.restore", "check": "stored selection", "after": ["row.select"]},
+    "row.saved": {"scenario": "row.restore", "check": "background restore", "after": ["row.reload"]},
+    "row.restore": {"place": "here", "window": "rows", "scenario": "row.restore", "check": "selection facts", "after": ["row.saved"], "reason": "The list is reopened after reload to verify saved state.", "live": "Confirm the selected label is visible and fits in the game."}
+  }
+}

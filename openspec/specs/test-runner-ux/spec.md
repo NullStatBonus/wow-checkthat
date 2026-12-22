@@ -96,7 +96,7 @@ Importing a valid plan SHALL open the checklist window and offer Start run and I
 - **THEN** the line under the heading says "1 step", not "1 steps"
 
 ### Requirement: Card layout hierarchy
-The card SHALL show, top to bottom: a header with the current step number and the close and collapse controls; a thin progress bar filled by resolved steps; the step title as the strongest text, heavier than any other text on the card; a Setup line (when the step has setup, or a preamble or section intro applies) that folds; Do, as a sentence or as one checkbox for each listed action, with the step's commands in read-only boxes and the Run button next to the first; Expect, as a sentence or one short line for each listed result; the checks list under a small "Automatic checks" heading when the step has required assertions; an amber evidence line only when evidence is missing; an "Add note" control; and a pinned row with Pass, Partial, Fail, Skip and Undo. Collapsed, the card SHALL be a one-line strip with the step title and the step number.
+The card SHALL show header controls, resolved progress and totals, a prominent step title, optional Setup disclosure, Do, Expect, automatic checks, evidence warnings, notes and pinned result actions in that order. Listed tasks SHALL have checkboxes. Each command SHALL open a read-only copy view. When allowed, the protected Run button sits beside the first command. A collapsed card SHALL keep the title and progress caption.
 
 #### Scenario: Unverified step
 - **WHEN** a Pass has missing required evidence
@@ -125,7 +125,7 @@ After a reload that resumes a step, the card SHALL say "Reloaded" in the hint li
 - **THEN** the hint line says Reloaded and chat confirms the resume
 
 ### Requirement: Import screen offers recent plans
-The import screen SHALL be titled "Import a plan" and SHALL offer a text box for a pasted plan string and a "Choose a plan" dropdown. The dropdown SHALL list "CheckThat self-test (built-in)" first, then up to 8 plans used before, newest first without duplicates. A recent entry for the built-in plan SHALL be left out. Choosing a recent plan SHALL make it the current plan, open the checklist window with Start run, and move it to the front of the list. A plan whose stored copy is gone SHALL be left out of the list.
+The "Import a plan" window SHALL offer a paste box and a "Choose a plan" dropdown. This list SHALL show "CheckThat self-test (built-in)" first, then up to eight recent plans, newest first, without duplicates or missing plans. Choosing a recent plan SHALL make it current, open the checklist with Start run and move it to the front of recent plans. The paste box SHALL receive the space below the selector and gap. Resizing SHALL keep the draft and actions available.
 
 #### Scenario: Pick a recent plan
 - **WHEN** the player opens Import a plan and chooses a plan from the dropdown
@@ -134,6 +134,15 @@ The import screen SHALL be titled "Import a plan" and SHALL offer a text box for
 #### Scenario: No history
 - **WHEN** no plan was imported before
 - **THEN** the dropdown lists only the built-in self-test
+
+#### Scenario: Paste a long plan
+- **WHEN** a player pastes a long plan and enlarges the import window
+- **THEN** the editor uses the additional space, keeps the draft and scrolls the text inside the editor
+- **AND** Import and Cancel stay available below the text
+
+#### Scenario: Earlier shared library loads first
+- **WHEN** a prior minor 17 copy ignores the requested editor height
+- **THEN** the player can still use the smaller editor, cancel a draft or submit a valid plan
 
 ### Requirement: A new plan takes focus
 Importing a plan, or choosing one from Recent plans, SHALL make it the pending plan. While a plan is pending the card SHALL show it with Start run, whether no run exists, the last run is complete, or a run is unfinished. With an unfinished run the card SHALL also offer Resume run; Resume SHALL return to that run unchanged. Starting a run SHALL clear the pending plan.
@@ -260,7 +269,7 @@ The secure Run button SHALL be visible only while the card shows an open step th
 - **THEN** the card does not touch it
 
 ### Requirement: End run from the card
-The card header SHALL offer a menu, labeled "Menu",, in both the expanded and the collapsed card, with an "End run..." item. The menu SHALL use the game's context menu when it exists, then the older dropdown, then a plain button in the same place. Choosing End run SHALL ask for confirmation first, including when no step is resolved. The question SHALL say that recorded results are kept and that the run cannot resume. Escape or a missing dialog SHALL leave the run active.
+The expanded and collapsed card SHALL offer End run in the shared Menu. Choosing it SHALL ask for confirmation even with no resolved steps. The question SHALL say that recorded results stay and the run cannot resume. Escape or a missing dialog SHALL leave the run active.
 
 #### Scenario: Player confirms
 - **WHEN** a run is active and the player chooses End run and confirms
@@ -300,11 +309,16 @@ In the collapsed card the step counter SHALL sit immediately left of the collaps
 - **THEN** the Menu control and the counter do not overlap, and a click on the control opens the menu
 
 ### Requirement: Run menu control
-The card header SHALL show a visible "Menu" control with a dropdown arrow and a hover highlight while a run is active. The whole control SHALL open the menu. The control SHALL NOT say "Run", which names only the button that runs a step's commands. The menu SHALL list "Import...", "End run..." and "Clear plan..." in that order. Where the game has no menu API, a click SHALL keep its direct End run question.
+During a run, the shared Menu SHALL offer Import, Settings, End run, Clear plan and Results in order. Settings SHALL open the same Home page as /ct settings and preserve the selected plan, step, results and run status. A failed menu SHALL never choose an action. Open notes SHALL block navigation until saved or cancelled.
 
 #### Scenario: Menu items
 - **WHEN** a run is active and the player clicks the Menu control
-- **THEN** the menu shows Import, End run and Clear plan, in that order
+- **THEN** the menu shows Import, Settings, End run, Clear plan and Results in that order
+
+#### Scenario: Return to an active plan
+- **WHEN** the player selects Settings after recording a result
+- **THEN** the settings window opens on Home
+- **AND** closing it leaves the same run, current step and results in place
 
 ### Requirement: Import from the Run menu
 Choosing "Import..." SHALL open the same import box as the card's Import button, with the recent plans list. It SHALL NOT change the active run until a plan is imported or chosen.
@@ -343,11 +357,11 @@ The start screen SHALL stay at full card width even when the card is collapsed. 
 - **THEN** the heading reads "No plan yet" and only Import a plan is offered
 
 ### Requirement: The card shows a progress tracker
-With two to eight categories the card SHALL show one segment per category in plan order, in the slot of the progress bar, and a caption under it. With one category it SHALL keep the plain bar. With more than eight it SHALL show one bar colored by the overall state. The count SHALL include unpicked categories. Content SHALL move down by the caption row only when the tracker shows.
+The card SHALL show progress and labelled outcome totals using shared controls. Multiple categories SHALL have individually readable outcomes in Categories. Unknown totals SHALL never invent results. The collapsed card SHALL retain its caption.
 
 #### Scenario: Four categories
 - **WHEN** a plan has four categories
-- **THEN** the card shows four segments and a caption
+- **THEN** the card shows a caption and labelled totals for four categories
 
 #### Scenario: Nine categories
 - **WHEN** a plan has nine categories
@@ -377,7 +391,7 @@ The Home page and the card start screen SHALL list each category of the chosen p
 - **THEN** Home lists twenty-four, and Next page shows the other six
 
 ### Requirement: A Categories window lists every category
-The card SHALL show a Categories control that opens a second movable window with one row per category: a colored square, the title, the state in words, and its passed, failed and open counts. The header SHALL show no overall count. It SHALL show up to 14 rows. A longer list SHALL scroll with the mouse wheel and with page buttons, and a line SHALL say which rows show. Each row SHALL show an arrow and the hint "Click for actions". Esc SHALL close the window.
+The movable Categories window SHALL show the category title, state in words, and passed, failed and open counts. Use a boxed plus or minus for expansion and More for category actions. The window SHALL show up to 14 rows. A longer list SHALL support wheel scrolling and page buttons with a visible range. Escape SHALL close only the top layer.
 
 #### Scenario: Many categories
 - **WHEN** a plan has twelve categories
@@ -388,14 +402,14 @@ The card SHALL show a Categories control that opens a second movable window with
 - **THEN** the window shows fourteen, says which it shows, and the mouse wheel moves the list
 
 ### Requirement: A row in the Categories window offers add, go and rerun
-A click on a row SHALL offer Add to run (not picked), Go to first open step (steps open), Rerun category (steps have results) and the other items of the row menu. Rerun SHALL ask first. Where the game has no menu API, or its menu fails, a click SHALL show a small list with one button per item, and no item SHALL run until the tester picks it. Picking an item, or pressing Esc, SHALL close the list. Esc SHALL close only the list while it shows, not the window behind it.
+The shared tracker SHALL expand with a boxed plus or minus, jump on a title click and expose the applicable Add, Go and Rerun actions through More. Rerun SHALL ask first. Escape SHALL dismiss the topmost surface only.
 
 #### Scenario: Rerun from the window
 - **WHEN** the tester chooses Rerun category on a green category and accepts
-- **THEN** its steps reopen and the segment turns blue
+- **THEN** its steps reopen and the totals and category state update
 
 #### Scenario: No menu
-- **WHEN** the game has no menu API and the tester clicks a row of a category with results
+- **WHEN** the game has no menu API and the tester clicks More on a category with results
 - **THEN** a list shows every item of that row and none runs yet
 
 #### Scenario: Pick one
@@ -617,13 +631,6 @@ After a step has a pass, partial, fail or skip result, the card SHALL show the s
 - **WHEN** the next step gets a result
 - **THEN** the cleanup line is gone
 
-### Requirement: The import window uses the AceGUI frame
-When AceGUI is loaded, the import window SHALL open in the AceGUI frame with the "Choose a plan" dropdown and the Import button. The plain window SHALL open only when AceGUI is missing or fails, and the debug log SHALL say why.
-
-#### Scenario: AceGUI loaded
-- **WHEN** the player opens Import a plan
-- **THEN** the AceGUI frame opens and the log has no `import window: plain window` line
-
 ### Requirement: Result buttons say what each result means
 Pass, Partial, Fail and Skip SHALL keep their one-word labels and SHALL show a tooltip on hover: "The step worked as expected.", "The step mostly worked, with a small problem.", "The step did not work as expected." and "You cannot test this step now." The tooltip SHALL hide when the pointer leaves the button.
 
@@ -700,3 +707,29 @@ At login or UI reload, CheckThat SHALL base checklist resumption on the current 
 
 - **WHEN** the player logs in without a current run or reloads after ending it
 - **THEN** CheckThat neither opens the checklist nor announces a resume
+
+### Requirement: Preserve player authority across checklist views
+The checklist SHALL keep the active question, evidence state and result controls accessible. Secondary actions, sample controls, stale prompts and navigation SHALL NOT record verdicts or execute protected commands.
+
+#### Scenario: Return from a report
+- **WHEN** a player filters the checklist, expands a category, inspects a report and closes it
+- **THEN** the previous selection, expansion and scroll position are restored and current evidence is shown
+
+#### Scenario: Input belongs to the visible surface
+- **WHEN** an editor, menu, confirmation or combat interrupts keyboard navigation
+- **THEN** an underlying or protected action cannot fire and Escape dismisses the current focus or surface first
+
+#### Scenario: Keep the runner independent
+- **WHEN** the offline tools load a previously compiled plan without the player addon libraries
+- **THEN** the same calls, verdicts and resume state remain available
+
+### Requirement: Shared presentation and secure actions
+The addon SHALL present import, category selection, notes and the checklist with LTT controls. The protected Run button SHALL remain a host-owned sibling. A failed UI request SHALL never grant a verdict or run a command.
+
+#### Scenario: Invalid import
+- **WHEN** the player submits invalid input
+- **THEN** the draft and the current run remain intact
+
+#### Scenario: Run changes during combat
+- **WHEN** the owner changes during lockdown
+- **THEN** no protected placement or attribute change occurs in combat and only the current owner can bind after combat

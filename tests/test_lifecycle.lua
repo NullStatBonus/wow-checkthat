@@ -1,4 +1,4 @@
--- CheckThat through the game's load order (offline level 3): saved variables, login events and /reload. Issue 149.
+-- CheckThat through the game's load order (level 9 when resuming a visible checklist): saved variables, login events and /reload. Issue 149.
 local ns, test, T, finish = dofile("tests/harness.lua")()
 local Runner = dofile("tools/entry_runner.lua")
 
@@ -35,7 +35,7 @@ end)
 
 test("a reload while the card shows a past run marks the open run, and the resume lines name that run", function()
     local ids, seen = {}, {}
-    local r = Runner.run({ toc = "CheckThat/CheckThat_Vanilla.toc", level = 3, steps = { { reload = true } } }, {
+    local r = Runner.run({ toc = "CheckThat/CheckThat_Vanilla.toc", level = 9, steps = { { reload = true } } }, {
         loaded = function(cns, st, n)
             local app = cns.App
             if n == 1 then
@@ -68,7 +68,7 @@ end)
 for _, flavor in ipairs({ "Vanilla", "Camelot" }) do
     test(flavor .. ": only unresolved work reopens the checklist on login (#1010)", function()
         local id, loads
-        local r = Runner.run({ toc = "CheckThat/CheckThat_" .. flavor .. ".toc", level = 3,
+        local r = Runner.run({ toc = "CheckThat/CheckThat_" .. flavor .. ".toc", level = 9,
             steps = { { reload = true }, { reload = true }, { reload = true } } }, {
             loaded = function(ct, st, n)
                 loads = n

@@ -245,6 +245,7 @@ local function compileToc(Lua51, H, path, tocOpts)
         else
             local findings, _, text = Lua51.check(file)
             if tocOpts and tocOpts.l9 and text then
+                if tocOpts.scan then tocOpts.scan(text, file) end
                 sources[file] = text
                 usesFreeze = usesFreeze or text:find("%f[%w_]freeze%f[^%w_]")
             end
@@ -599,6 +600,10 @@ local function run(spec, opts)
     local jns = {}
     assert(hostLoadfile(root .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
     local _, _, _, _, H = harnessChunk(root .. "/tests/harness.lua")(hostRequire)()
+    if opts.visual then
+        H.visual = opts.visual
+        H.visualXML = hostLoadfile(root .. "/tests/fake_xml.lua")("visual")
+    end
     local Lua51 = hostDofile(root .. "/tools/lua51_check.lua")
     local tocPath = pathJoin(root, spec.toc)
     -- The TOC's interface: its first number, or the one ct test names for the client it runs (opts, never a plan's key).
@@ -1422,6 +1427,7 @@ local function run(spec, opts)
         local testSkip = {}
         for i = 3, #skip do testSkip[#testSkip + 1] = skip[i] end
         cur.testSkip = testSkip
+        if opts.visual then opts.visual.source(folder:match("[^/\\]+$"), testSkip) end
         if l9 and rawget(_G, "loadstring") then _G.loadstring = Lua51.loadstring end
         cur.unhide = hideGlobals(hidden)
         local ns = {}
@@ -1553,6 +1559,7 @@ local function run(spec, opts)
         end
     end
     local function checked(label)
+        if opts.visual then opts.visual.take(cur.st, "assert", label) end
         if pendingChecks and type(label) == "string" then
             if absence then absence.sample(cur.nilCounts, label) end
             pendingChecks[label] = pendingChecks[label] - 1
@@ -1648,6 +1655,7 @@ local function run(spec, opts)
                     else frame = rawget(_G, frame) end
                 end
                 if type(frame) ~= "table" then error("ctx.click: expected a frame or global frame name", 2) end
+                if opts.visual then opts.visual.clicking(frame) end
                 if type(frame.IsVisible) == "function" and not frame:IsVisible() then
                     error(("ctx.click: frame %s is not visible"):format(tostring(rawget(frame, "name") or frame)), 2)
                 end
@@ -1663,12 +1671,14 @@ local function run(spec, opts)
                     local sc = rawget(frame, "scripts")
                     local fn = type(sc) == "table" and sc[ev] or (type(frame.GetScript) == "function" and frame:GetScript(ev))
                     if type(fn) == "function" then
+                        if opts.visual and ev == "OnClick" then opts.visual.callback(frame, fn) end
                         local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, frame, ...))
                         if not r[1] then error(("ctx.click %s threw %s"):format(ev, tostring(r[2])), 3) end
                     end
                     local hk = rawget(frame, "hooks")
                     if type(hk) == "table" and type(hk[ev]) == "table" then
                         for _, hfn in ipairs(hk[ev]) do
+                            if opts.visual and ev == "OnClick" then opts.visual.callback(frame) end
                             local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, hfn, frame, ...))
                             if not r[1] then error(("ctx.click %s hook threw %s"):format(ev, tostring(r[2])), 3) end
                         end
@@ -2280,12 +2290,25 @@ local function run(spec, opts)
             cur.st.interactions = (cur.st.interactions or 0) + 1
             return leave(frame)
         end
+        if opts.visual then
+            ctx.capture = function(label, bindings)
+                assert(type(label) == "string" and label ~= "", "ctx.capture needs a label")
+                return opts.visual.take(cur.st, "checkpoint", label, ctx, bindings)
+            end
+        end
         return ctx
     end
     local function runHook(name, args, counts, mocks)
         lend()
         if opts.testCallbacks then opts.testCallbacks.observe = cur.st.observeTestCall end
         local r = pack(cur.st.pathCall(pcall, hooks[name], ctxFor(counts, mocks), unpack(args, 1, #args)))
+        if opts.visual then
+            if r[1] then
+                local ok, err = pcall(opts.visual.finish)
+                if not ok then r = pack(false, err) end
+            end
+            opts.visual.take(cur.st, r[1] and "end" or "failure")
+        end
         if opts.testCallbacks then opts.testCallbacks.observe = nil end
         giveBack()
         return r
@@ -2338,29 +2361,35 @@ local function run(spec, opts)
         if type(n) ~= "string" or n == "" or n:find("[/\\]") or n:find("%z") or n:sub(1, 1) == "." or not surface or not curList then return false, "MISSING" end
         local stock = STOCK_ADDONS[surface.client][n:lower()]
         if stock then n = stock.name end
-        -- Pinned Macro UI bootstrap functions already ran at startup. Load only the editor here.
-        local stockToc = n == "Blizzard_MacroUI" and cur.st.stockMacroUIToc
-        if stock and not stockToc then
-            if inspect then return stock end
-            if stock.reason then return false, stock.reason end
+        -- Bootstrap code has already run. Use the regular TOC compiler for
+        -- pinned panels, but publish a load only after their root exists.
+        local panel = stock and cur.st.stockPanels and cur.st.stockPanels[n]
+        local stockToc = panel and panel.toc or n == "Blizzard_MacroUI" and cur.st.stockMacroUIToc
+        local function warn(w)
+            for _, x in ipairs(runWarnings) do if x == w then return end end
+            runWarnings[#runWarnings + 1] = w
+        end
+        local function publishStock()
             curList[#curList + 1] = { name = n, fields = { loadondemand = "1" }, state = function() return true, true end }
             lodSeen[n:lower()] = true
             if n == "Blizzard_TalentUI" and cur.st.loadTalentUI then cur.st.loadTalentUI() end
             if n == "Blizzard_PlayerChoice" and cur.st.loadPlayerChoiceUI then cur.st.loadPlayerChoiceUI() end
             if lifecycle then
-                local fn, ferr = asAddon(fire, "ADDON_LOADED", n, false)
-                if not fn then
-                    local w = ("ADDON_LOADED handler threw %s"):format(tostring(ferr))
-                    runWarnings[#runWarnings + 1] = w
-                end
+                local sent, err = asAddon(fire, "ADDON_LOADED", n, false)
+                if not sent then warn(("ADDON_LOADED handler threw %s"):format(tostring(err))) end
             end
             return true
         end
-        local function warn(w)
-            for _, x in ipairs(runWarnings) do if x == w then return end end
-            runWarnings[#runWarnings + 1] = w
+        if stock and (not stockToc or panel) then
+            if inspect then return stock end
+            if stock.reason then return false, stock.reason end
+            if not panel then return publishStock() end
+            -- Failed or reentrant loads may have left objects behind. A
+            -- successful repeat is handled by the installed addon list.
+            if panel.started or rawget(_G, panel.host) then return false, "CORRUPT" end
+            panel.started = true
         end
-        local root = stockToc and stockToc:match("^(.*)/Blizzard_MacroUI/[^/]+$")
+        local root = panel and panel.root or stockToc and stockToc:match("^(.*)/Blizzard_MacroUI/[^/]+$")
             or folder:match("^(.*)[/\\][^/\\]+$") or ".."
         local ldeps
         -- Reads the folder as the runner: addon code runs with io hidden, so it is back for this (a hook's call already has it).
@@ -2369,11 +2398,23 @@ local function run(spec, opts)
             local dtoc = stockToc or H.pickToc(dfolder, n, surface.client)
             if not dtoc then return "MISSING" end
             if inspect then return { name = n, fields = H.tocFields(dtoc) or {}, deps = dependencies(dtoc) } end
-            if tostring((H.tocFields(dtoc) or {}).loadondemand) ~= "1" then return "NOT_DEMAND_LOADED" end
+            local fields = H.tocFields(dtoc)
+            if panel and not fields then return "CORRUPT", "missing " .. dtoc end
+            if tostring((fields or {}).loadondemand) ~= "1" then return "NOT_DEMAND_LOADED" end
+            if opts.visual and not stockToc then opts.visual.dependency(n) end
             local seen = { [name:lower()] = true, [n:lower()] = true }
             for _, a in ipairs(curList) do seen[a.name:lower()] = true end
             local tocOpts = { client = surface.client, root = root, warnings = runWarnings, xml = true, xmlCaseless = l9, l9 = l9 }
             local derr, cerr, chunks
+            if panel then
+                -- The pinned startup pass already installed the stock dependencies.
+                tocOpts.skipBootstrap, tocOpts.scan, tocOpts.warnings = true, panel.scan, {}
+                chunks, cerr = compileToc(Lua51, H, dtoc, tocOpts)
+                if not chunks then return "CORRUPT", cerr end
+                if #tocOpts.warnings > 0 then return "CORRUPT", table.concat(tocOpts.warnings, "; ") end
+                panel.chunks = chunks
+                return
+            end
             ldeps, derr = loadDeps(tocOpts, dtoc, seen)
             if not ldeps then return "DEP_MISSING", derr end
             tocOpts.skipBootstrap = stockToc ~= nil
@@ -2405,6 +2446,20 @@ local function run(spec, opts)
         if reason then
             if why then warn(("the load-on-demand addon %s does not load: %s"):format(n, tostring(why))) end
             return false, reason
+        end
+        if panel then
+            local templateErrors = #(cur.st.frames.templateErrors or {})
+            local ok, err = asAddon(runChunks, panel.chunks, n, {}, cur.st)
+            panel.chunks = nil
+            local errors = cur.st.frames.templateErrors or {}
+            if ok and #errors > templateErrors then ok, err = false, errors[templateErrors + 1] end
+            if ok and not rawget(_G, panel.host) then ok, err = false, "missing " .. panel.host end
+            if ok then ok, err = pcall(panel.finish) end
+            if not ok then
+                warn(n .. " load failed: " .. tostring(err))
+                return false, "CORRUPT"
+            end
+            return publishStock()
         end
         for _, d in ipairs(ldeps) do
             d.done = false

@@ -8,26 +8,28 @@
 
 `/checkthat` is the long form of `/ct` and takes the same arguments.
 
+Save or cancel an open note before changing steps or runs, importing, reloading or recording a verdict with a slash command. This guard applies to CheckThat commands such as `/ct reload`. The game's `/reload` command can still discard an unsaved draft.
+
 ## Everyday commands
 
 | Command | What it does |
 | --- | --- |
 | `/ct` | Open or close the checklist card. |
-| `/ct settings [page]` | Open settings: `home`, `plans`, `appearance`, `advanced`, `about`, `profiles`. |
+| `/ct settings [page]` | Open settings (Home by default) or jump to `home`, `plans`, `appearance`, `advanced`, `profiles`, `about`. During a run, you can also choose **Menu → Settings** when the menu is available. Profiles requires the shared Profiles control. |
 | `/ct help [topic]` | Help for `appearance`, `diagnostics`, and `runs`. |
 | `/ct status [topic]` | Show the run status, the settings, or both. Topics: `run`, `settings`. |
 | `/ct get <key>`, `/ct set <key> <value>` | Read or change a card setting (see [Settings keys](#settings-keys-ct-get--ct-set) below). |
-| `/ct import` | Paste a plan string, or choose the built-in self-test or a recent plan. |
+| `/ct import` | Paste a plan string, or choose the built-in self-test or a recent plan. Format 2 plans require CheckThat 1.6.0 or later. |
 | `/ct start <addon>` | Start a run for an imported plan. The addon name works in any letter case. |
 | `/ct focus <addon> <client> <version> <categories> <checksum>` | Paste the command from `guide.txt` after importing its plan. It starts just the listed categories. The client is `era` or `forever`. Separate category IDs with spaces. A different plan, client or loaded version, a pending or unverified card, or an unavailable category blocks the start. Completed cards need no `/ct end`. |
 | `/ct end` | Close the current run after confirmation. Completed results count without this command. The card also has **End run** in its Menu. |
 | `/ct pass`, `/ct partial [note]`, `/ct fail [note]`, `/ct skip [note]` | Record the result of the current step. Partial means it mostly works. Point at a result button on the card to read what it means. |
 | `/ct undo` | Undo the last result. |
 | `/ct back`, `/ct next` | Move to the previous or next step. The card also has `<` and `>` buttons. |
-| `/ct export` | Show the results string. |
+| `/ct export` | Open the results string. Choose **Select all** and press Ctrl+C. |
 | `/ct macro` | Create a macro for the current step. With **Keep the CT macro on the current step** on, the macro follows each step. |
 | `/ct categories` | List each category of the run with its state and its passed, failed, and open counts. |
-| `/ct tracker` | Open or close the Categories window. Click a row to add it, jump to its first open step, or rerun it; click `+` to list its steps. |
+| `/ct tracker` | Open or close Categories. Use **+** to list steps, select the category title to jump to its first open step, or select **More** (•••) for actions. |
 | `/ct run <category or step id>` | Show the first open step of a category (adding it if not picked), or show one step. |
 | `/ct rerun <category or failed>` | Reopen the steps of a category, or every failed or unverified step with `failed`. Earlier attempts stay in the export. |
 | `/ct version` | Show the CheckThat version. During a run it also reports the `version` fact so a plan can check for a minimum version. |
@@ -38,7 +40,7 @@
 | Command | What it does |
 | --- | --- |
 | `/ct debug on`, `/ct debug off` | Record or stop the debug log. |
-| `/ct log`, `/ct log clear` | Open the debug report in a copyable window. Clear the log after confirmation. |
+| `/ct log`, `/ct log clear` | Open the read-only debug report for copying. Clear the debug log after confirmation. Runs and evidence stay in place. |
 
 See [Reporting a problem](faq.md#reporting-a-problem) for step-by-step bug-report instructions.
 

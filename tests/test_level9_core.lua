@@ -100,6 +100,8 @@ test("Era guarded legacy auction hook sees the request without creating a sale",
         T.eq(calls[2][1], "PostAuction")
         ctx.advance(0)
         T.eq(GetNumAuctionItems("owner"), 1)
+        T.eq(GetAuctionItemTimeLeft("owner", 1), 2)
+        T.eq(select(11, GetAuctionItemInfo("owner", 1)), 0)
     end, ERA)
 end)
 
@@ -7376,6 +7378,8 @@ for _, client in ipairs({ "era", "forever" }) do
     test("friend button gaps: " .. client .. " channel visibility controls sound",function()
         utilityClient()
         ChannelFrame:Hide()
+        -- Initialize the panel that ChannelFrame hides before tracing user sounds.
+        T.eq(CommunitiesFrame:IsShown(),false)
         local seen={}
         H.stub(_G,"PlaySound",function(id)
             T.eq(id,SOUNDKIT.IG_CHAT_EMOTE_BUTTON)
@@ -13347,6 +13351,7 @@ for _,client in ipairs({"era","forever"}) do
         end)
         test(label.."font preview and screen flash setting use registered values and tags",function()
             start()
+            SettingsPanel:Show()
             local panel=SettingsPanel.AccessibilityFontPreview
             local fonts=TextSizeManager:GetFonts()
             H.stub(fonts,"UserScaledFontHeader",{baseHeight=16})

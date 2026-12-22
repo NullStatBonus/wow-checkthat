@@ -8,6 +8,8 @@
 
 **CheckThat provides modeled or measured answers for 99.98% of weighted addon usage on both Classic Era and Forever.** Every API or data name in the headline categories used by at least three addon families has one of those answers. Event delivery is measured separately.
 
+The table is a historical snapshot. The Forever harness now uses [71542](contracts.md#forever-build-71542). Measurements from 71427 retain their original build and earn no current-build credit.
+
 This snapshot covers what the scanned addons call or read at offline level 9. A rarely used API can still be critical to your addon. For a release decision, [check your own scenarios](#check-your-addon).
 
 ## What the simulator answers

@@ -113,7 +113,27 @@ end, "returned []")
 for _, client in ipairs(W.BOTH) do
     test(client[1] .. " incomplete equipment and numeric unit queries keep exact samples", function()
         W.withRealData()
-        W.final(function()
+        local build = H.measuredValues(client[1]).GetInventoryItemLink.player.build
+        W.final(function(_, st)
+            local calls = 0
+            st.onMeasured = function(_, match, source)
+                T.eq(match, "exact")
+                T.eq(source, build)
+                calls = calls + 1
+            end
+            if build ~= st.surface.build then
+                T.eq(client[1], "forever")
+                T.eq(build, "1.60.1.71427")
+                T.eq(st.surface.build, "1.60.1.71542")
+                T.eq(W.J(GetInventoryItemLink("player")), "nil")
+                T.eq(W.J(GetInventoryItemLink("target")), "nil")
+                T.eq(W.J(GetInventoryItemID("target")), "nil")
+                T.eq(W.J(GetInventoryItemID("player")), "nil")
+                T.eq(UnitIsUnit(1, 2), false)
+                T.eq(calls, 0)
+                -- Exercise the historical sample gate separately from the active pin.
+                H.stub(st.surface, "build", build)
+            end
             T.eq(select("#", GetInventoryItemLink("player")), 0)
             T.eq(select("#", GetInventoryItemLink("target")), 0)
             T.eq(select("#", GetInventoryItemID("target")), 0)
@@ -126,18 +146,29 @@ for _, client in ipairs(W.BOTH) do
                 T.eq(select("#", UnitIsUnit(1, 2)), 0)
             end
             T.eq(UnitIsUnit(1, 1), false)
+            T.eq(calls, client[1] == "era" and 4 or 5)
         end, client[2])
     end)
     test(client[1] .. " measured absent atlas overrides only the generic placeholder", function()
         W.withRealData()
+        local build = H.measuredValues(client[1])["C_Texture.GetAtlasInfo"].player.build
         W.final(function(ctx, st)
             local calls = 0
-            st.onMeasured = function(path, match, build)
+            st.onMeasured = function(path, match, source)
                 if path == "C_Texture.GetAtlasInfo" then
-                    T.eq(build, st.surface.build)
+                    T.eq(source, build)
                     T.eq(match, "exact")
                     calls = calls + 1
                 end
+            end
+            if build ~= st.surface.build then
+                T.eq(client[1], "forever")
+                T.eq(build, "1.60.1.71427")
+                T.eq(st.surface.build, "1.60.1.71542")
+                T.eq(C_Texture.GetAtlasInfo("player").width, 16)
+                T.eq(C_Texture.GetAtlasInfo("player", 1).width, 16)
+                T.eq(calls, 0)
+                H.stub(st.surface, "build", build)
             end
             T.eq(select("#", C_Texture.GetAtlasInfo("player")), 0)
             T.eq(select("#", C_Texture.GetAtlasInfo("player", 1)), 0)

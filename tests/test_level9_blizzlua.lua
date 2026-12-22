@@ -4196,6 +4196,8 @@ for _,client in ipairs({"era","forever"}) do
             activities={[11]=activity("A",2,3),[12]=activity("B",2,3),[21]=activity("C",120,0)},
             savedRoles={tank=true,healer=false,dps=false}}
         local f=LFGListingFrame
+        LFGParentFrame:Show()
+        f:Show()
         st.fireEvent=function(event,...)
             for _,b in ipairs({f,f.PostButton,f.BackButton,f.GroupRoleButtons.RolePollButton}) do
                 if b:IsEventRegistered(event) then b:GetScript("OnEvent")(b,event,...) end
@@ -8238,7 +8240,10 @@ for _, client in ipairs({ "era", "forever" }) do
     else
         test("stat row gaps: forever list initialization, shifted selection and partial page",function()
             alertClient()
-            local list=CreateFrame("Frame",nil,UIParent,"TemplatedListTemplate")
+            -- Stock list containers are hidden until their OnLoad configures the list.
+            local parent=CreateFrame("Frame",nil,UIParent)
+            parent:Hide()
+            local list=CreateFrame("Frame",nil,parent,"TemplatedListTemplate")
             list:Hide()
             local count,offset,selected,last=4,2
             local rows={}
@@ -8262,6 +8267,7 @@ for _, client in ipairs({ "era", "forever" }) do
             list:SetGetNumResultsFunction(function() return count end)
             list:SetRefreshCallback(function(n) last=n end)
             list:SetSelectionCallback(function(i) selected=i end)
+            parent:Show()
             list:Show()
             T.ok(list:IsInitialized())
             T.eq(last,2)
@@ -10861,6 +10867,16 @@ test("#405 level 9: a virtual root's parentArray, hidden and parentKey reach an 
     T.eq(ok(8, g, X405), "returned [nil, nil]")
 end)
 
+test("#1037 level 9: a hidden template takes effect before child and parent OnLoad", function()
+    T.eq(ok(9, function()
+        local f = CreateFrame("Frame", "$parentNamedPanel", UIParent, "L9HiddenPanel")
+        local before = f.Child.hides or 0
+        f.Child:Show()
+        f:Hide()
+        return f.Child.namedAtLoad, f.Child.visibleAtLoad, f.shownAtLoad, before, f.Child.hides
+    end, X405), "returned [true, false, false, 0, 1]")
+end)
+
 test("#405 level 9: template sizes inherit each axis for Lua frames", function()
     local function f()
         local frame = CreateFrame("Frame", nil, UIParent, "L9TallTemplate")
@@ -12981,6 +12997,8 @@ for _,client in ipairs({"era","forever"}) do
                 members={{memberId=1,faction=1,isSelf=true,role=Enum.ClubRoleIdentifier.Owner},{memberId=2,faction=2}}}},
             finder={enabled=listed==true,postings=listed and {{clubId=12,clubFinderGUID="A",name="Oak",minILvl=15,
                 recruitmentFlags=0,comment="Members wanted",recruitingSpecIds={},recruitmentLocale=11}} or {}}}})
+        -- Initialize the Communities panel before opening its standalone dialog.
+        T.eq(CommunitiesFrame:IsShown(),false)
         return st
     end
     test(label.."stock dialogs load without locale fixtures and accept a later locale",function()

@@ -1056,6 +1056,7 @@ test("multicast gaps: slot flyout reuses buttons and stays open until explicit d
     T.eq(ok(9,function(ctx)
         ctx.character({player={actionBar={multiCastIndex=7},multiCastTotemSpells={[2]={40,41}}}})
         local f=MultiCastFlyoutFrame
+        MultiCastActionBarFrame:Show()
         local parent=MultiCastSlotButton1
         parent:SetID(2)
         parent.actionButton={CalculateAction=function() return 74 end}
@@ -3231,6 +3232,8 @@ for _,client in ipairs({"era","forever"}) do
     end)
     ticketTest("dialog open and stream change stay scoped to the same club",function(_,st)
         H.clock(st)
+        -- Materialize the Communities panel before opening its standalone dialog.
+        T.eq(CommunitiesFrame:IsShown(),false)
         local d=CommunitiesTicketManagerDialog
         st.fireEvent=function(event,...)
             if d:IsEventRegistered(event) then d:GetScript("OnEvent")(d,event,...) end
@@ -3439,6 +3442,7 @@ do
         T.eq(p.preferredLocaleID,6); T.eq(p.preferredDatacenterLocalityID,12)
     end)
     preferences("named frame stages locale and datacenter separately and respects cooldowns",function(st,p)
+        CommunitiesFrame:Show()
         local f=CommunitiesFrame.GuildPreferredPlaySettingsFrame
         T.eq(f,CommunitiesFrameGuildPreferredPlaySettingsFrame)
         T.eq(f:IsShown(),false)
@@ -3467,6 +3471,7 @@ do
     preferences("nonleaders see disabled settings and hidden unsupported fields",function(st,p)
         st.character.state().guild.rankIndex=2
         p.canChangeLocale=false
+        CommunitiesFrame:Show()
         local f=CommunitiesFrame.GuildPreferredPlaySettingsFrame
         f:Show()
         T.eq(f.NotGuildMasterNotice:IsShown(),true)

@@ -12,9 +12,15 @@ Add one line to each of your addon's `.toc` files:
 ## OptionalDeps: CheckThat
 ```
 
-This tells WoW to load CheckThat before your addon whenever both are installed, while keeping CheckThat completely optional. Keep all `CheckThat.*` calls in one file (for example `CheckThatBridge.lua`), and guard every call with `if CheckThat and CheckThat.<Fn> then`.
+This tells WoW to load CheckThat before your addon whenever both are installed, while keeping CheckThat completely optional. Keep all `CheckThat.*` calls in one file (for example `CheckThatBridge.lua`), and check each method before calling it.
 
-If you prefer not to add `OptionalDeps`, register `CheckThat.Entry`, `CheckThat.Commands`, and `CheckThat.OnRun` inside a `PLAYER_LOGIN` handler so CheckThat is already loaded even if your addon sorts alphabetically before it.
+If you prefer not to add `OptionalDeps`, register `CheckThat.Entry`, `CheckThat.Commands`, and `CheckThat.OnRun` inside a `PLAYER_LOGIN` handler so CheckThat is already loaded even if your addon sorts alphabetically before it. For later loading, register once when CheckThat becomes available via `ADDON_LOADED`. Read the active provider at each call. With no provider, omit the optional reporting and registration. An older provider may support some methods and lack others. `API_VERSION` is for diagnostics and tests.
+
+## CheckThat's debug report
+
+Turn recording on with `/ct debug on` and open the report with `/ct log`. Select the text and press Ctrl+C to copy, or Ctrl+A then Ctrl+C to copy everything. The report remains a read-only snapshot while new events arrive. Reopen it to include newer entries. Escape closes it. `/ct log clear` asks for confirmation before clearing the debug history. Runs, test results, captures and facts remain available.
+
+New report lines use a time, addon name, level and area, for example `14:02:10 [CheckThat] [INFO] [ct] status requested`. Older history can still show its original timestamp and message. The saved evidence message and numeric clock remain available for plans and timed checks. The displayed clock is for reading the report. The library section identifies the bundled and active providers. Profiles requires an active LibThatThat provider of minor 16 or later that supplies the Profiles control. Include the library section when reporting a display or compatibility problem. The report also shows `profile = <name>`. Successful profile operations record `profile changed to <name>`, `profile copied from <name>`, `profile reset` or `profile deleted <name>` when recording is on.
 
 ## Debug log pattern
 
@@ -56,9 +62,13 @@ Use required assertions for lines written unconditionally on every run of that p
 Declare your log under `logs:` in your plan YAML using one of two formats:
 
 - **`strings`** — A Lua array of strings (for example `"[bags] count=3"`).
-- **`entries`** — A Lua array of `{ t = <epoch seconds>, msg = "<text>" }` tables. Only `entries` logs support `within` timing checks in `log-sequence`.
+- **`entries`** — A Lua array of `{ t = <seconds>, msg = "<text>" }` tables. Only `entries` logs with numeric timestamps support `within` timing checks in `log-sequence`.
 
 Include `cap: <number>` in your plan's `logs:` entry matching your addon's buffer cap so CheckThat can prove absence and exact counts whenever the log has not rolled over.
+
+Use one clock per source. Epoch seconds from `time()` and elapsed seconds from `GetTime()` both work. For example, an elapsed value of zero is valid. Keep the raw number in `t` and the original matchable message in `msg`. Formatted display times such as `HH:MM:SS` are separate from evidence. When no clock reading is available, omit `t`. Missing or nonnumeric timestamps make timed checks unverified. Untimed checks can still use the messages.
+
+`within` compares seconds between successive matched lines in one source. It cannot compare unrelated clocks or establish a duration after a clock reset. Keep the clock consistent across reloads and retained entries. An elapsed clock may restart with the client and a wall clock may be adjusted. If the checked lines run backward, CheckThat leaves the timing assertion unverified. Rollover can also lose the saved position of a step or run, leaving its evidence unverified. Use an explicit session marker for review and avoid timing across a reset or missing history.
 
 ## Publish a fact
 
@@ -77,6 +87,18 @@ end
 - **Plan wiring.** Add CheckThat's facts log under `logs:` (`global: CheckThatDB`, `path: global.facts`, `format: strings`, `cap: 300`) and assert with `kind: fact` or `kind: log`. See [Facts from the addon under test](authoring-plans.md#facts-from-the-addon-under-test).
 
 CheckThat captures Lua errors (`CheckThatDB.global.errors`) and blocked actions (`CheckThatDB.global.blocked`) automatically during a run—you do not need to report those yourself.
+
+### Publish an optional snapshot (API 5)
+
+Use a bounded snapshot when a plan needs structured values. Check the method rather than requiring a particular provider version.
+
+```lua
+if CheckThat and type(CheckThat.Snapshot) == "function" then
+    CheckThat.Snapshot("MyAddon", "ui", { rows = 3, nested = { visible = true } })
+end
+```
+
+A plan assertion can read `kind: snapshot`, `addon: MyAddon`, `key: ui`, `path: rows`, `op: eq`, `value: 3`. The API copies bounded primitive data in memory. Publish fresh data after reload. A value comparison without available snapshot data stays unverified. API 5 also supports `step.suite`, which runs ordered registered entry functions in combat-aware batches. See [public API](contracts.md#public-api-of-checkthat).
 
 ## Expose entry points
 

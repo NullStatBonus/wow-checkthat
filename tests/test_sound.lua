@@ -1,7 +1,7 @@
 local ns, test, T, finish, H = dofile("tests/harness.lua")()
 -- Result sounds (#229), through the real addon against the stub client: each path plays its sound once, the setting
 -- turns them off, and a client without PlaySoundFile records results as before.
-local st = H.stubClient()
+local st = H.stubClient({ client = "era", widgets = true, gameData = true, level8 = true, level9 = true })
 H.loadToc(ns, "CheckThat/CheckThat_Vanilla.toc")
 CheckThatDB = nil
 ns.addon:OnInitialize(); ns.addon:OnEnable()
@@ -185,6 +185,45 @@ test("the debug report shows card.sound", function()
     T.ok(ns.Log.Report():find("card.sound = false", 1, true), "off")
     ns.Settings.Set("card.sound", "on")
     T.ok(ns.Log.Report():find("card.sound = true", 1, true), "on, the default")
+end)
+
+test("the shared sound picker selects a preview without changing saved sound settings", function()
+    listen()
+    ns.Settings.Set("card.sound", "off")
+    local parent = CreateFrame("Frame", nil, UIParent)
+    local options, view
+    local provider = {
+        NewSoundPicker = function(root, config)
+            T.eq(root, parent)
+            options = config
+            view = { frame = CreateFrame("Frame", nil, root), Refresh = function() return 40 end }
+            return view
+        end,
+    }
+    H.stub(ns, "LTTProvider", function(minor, method)
+        T.eq(minor, 14)
+        return method == "NewSoundPicker" and provider or nil
+    end)
+    local picker = ns.Sound.NewPicker(parent)
+    T.eq(picker, view)
+    T.eq(options.channel, "SFX")
+    T.eq(options.channels, nil, "routing stays fixed")
+    local before = options.get("sound")
+    options.set("sound", "chime-up")
+    T.eq(options.get("sound"), "chime-up")
+    T.same(names(), {}, "selecting a cue does not play")
+    T.eq(ns.Settings.Get("card.sound"), false)
+    T.ok(options.play("chime-up", "SFX"), "an intentional preview still plays while the result setting is off")
+    T.same(names(), { "chime-up" })
+    T.eq(played[1].channel, "SFX")
+    T.eq(options.play("unknown", "SFX"), false)
+    T.eq(options.play("silent", "SFX"), false)
+    T.same(names(), { "chime-up" })
+    options.set("sound", "unknown")
+    T.eq(options.get("sound"), "chime-up", "unknown cue cannot replace selection")
+    T.ok(before and not ns.Settings.Get("card.sound"))
+    H.stub(_G, "PlaySoundFile", nil)
+    T.eq(options.play("chime-up", "SFX"), false, "unavailable playback is a failed preview")
 end)
 
 finish()

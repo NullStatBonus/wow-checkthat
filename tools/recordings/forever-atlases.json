@@ -25035,6 +25035,28 @@
 "topTexCoord": 0.015625,
 "width": 64
 },
+"_uiframe-activetab-center": {
+"bottomTexCoord": 0.16796875,
+"file": 4707839,
+"height": 42,
+"leftTexCoord": 0,
+"rightTexCoord": 0.015625,
+"tilesHorizontally": true,
+"tilesVertically": false,
+"topTexCoord": 0.00390625,
+"width": 1
+},
+"_uiframe-tab-center": {
+"bottomTexCoord": 0.2890625,
+"file": 8168849,
+"height": 36,
+"leftTexCoord": 0,
+"rightTexCoord": 0.015625,
+"tilesHorizontally": true,
+"tilesVertically": false,
+"topTexCoord": 0.0078125,
+"width": 1
+},
 "activities-background": {
 "bottomTexCoord": 0.416015625,
 "file": 4499236,

@@ -11,7 +11,7 @@ package.loaded["checkthat.measuredValuesFile"] = NO_MEASURED
 package.loaded["checkthat.recordedBundled"] = false
 -- Load outside the addon sandbox. Keep observations independent of the simulator's providers.
 local candidateLog = os.getenv("CT_CALIBRATION_LOG")
-local foreverBuildOrder = { ["1.60.1.71309"] = 1, ["1.60.1.71346"] = 2, ["1.60.1.71427"] = 3 }
+local foreverBuildOrder = { ["1.60.1.71309"] = 1, ["1.60.1.71346"] = 2, ["1.60.1.71427"] = 3, ["1.60.1.71542"] = 4 }
 local json = {}
 assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", json)
 local function decode(file, open)
@@ -40,13 +40,17 @@ local function calibration(path)
         local data = clients or decode(dir .. "/" .. id .. ".json", open)
         local client = assert(data[surface.client], "missing calibration client")
         local label = surface.client .. " " .. id
+        -- An archived oracle still checks the new model, but earns no current evidence.
+        local prior = surface.client == "forever" and surface.build == "1.60.1.71542" and client.build == "1.60.1.71427"
+        -- The parallel runner splits the bundled file. External candidate directories still require an exact match.
+        local archive = prior and (not dir or dir == package.loaded["checkthat.splitCalibration"]) and (not path or path == source)
         if preview then
             local era = surface.client == "era" and client.build and client.build == surface.build
             local forever = surface.client == "forever" and foreverBuildOrder[surface.build]
                 and (foreverBuildOrder[client.build] or 0) >= foreverBuildOrder[surface.build]
-            assert(dir and (era or forever), label .. " unsupported preview")
+            assert(dir and (era or forever or prior), label .. " unsupported preview")
         else
-            assert(client.build and client.build == surface.build, label .. " calibration build mismatch")
+            assert(archive or client.build and client.build == surface.build, label .. " calibration build mismatch")
         end
         local rows = assert(client.gaps[id], label .. " missing measurement")
         local selected, newest = {}, 0
@@ -56,7 +60,7 @@ local function calibration(path)
             local rank = build == client.build and math.huge or foreverBuildOrder[build]
             if build ~= client.build then
                 assert((not path or path == source) and surface.client == "forever" and rank
-                    and rank < (foreverBuildOrder[surface.build] or 0), label .. " observation build mismatch")
+                    and rank < (foreverBuildOrder[client.build] or 0), label .. " observation build mismatch")
             end
             if rank > newest then
                 selected, newest = {}, rank
@@ -84,7 +88,7 @@ local function calibration(path)
         assert(observed, label .. " missing observation")
         if batch then
             if not path then batch[id] = true end
-        elseif log and newest == math.huge then
+        elseif log and not archive and newest == math.huge then
             local file = assert(open(log, "a"))
             assert(file:write(preview and "preview " or "", label, "\n"))
             assert(file:close())

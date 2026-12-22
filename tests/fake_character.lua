@@ -19003,6 +19003,7 @@ return function(env)
     local unconfirmedEventRegistrations = {
         ["1.15.9.71313"] = { ACCOUNT_MONEY = true, SUPER_TRACKING_CHANGED = true, HONOR_LEVEL_UPDATE = true },
         ["1.60.1.71427"] = { PLAYERBANKBAGSLOTS_CHANGED = true },
+        ["1.60.1.71542"] = { PLAYERBANKBAGSLOTS_CHANGED = true },
     }
     function build.unavailableEvents(v)
         need(type(v) == "table", "unavailableEvents maps unconfirmed events to true")
@@ -22736,7 +22737,11 @@ return function(env)
         if (not present or not not old.resting) ~= d.IsResting() then ev("PLAYER_UPDATE_RESTING") end
     end
     function fires.merchant(_, _, present)
-        if S.merchant then ev(present and "MERCHANT_UPDATE" or "MERCHANT_SHOW")
+        if S.merchant then
+            local panel = st.ensureMerchantHost and st.ensureMerchantHost()
+            -- A reload restores fixture data before the stock host opens. An
+            -- explicit merchant snapshot must open that still-hidden host.
+            ev(present and (not panel or panel:IsShown()) and "MERCHANT_UPDATE" or "MERCHANT_SHOW")
         elseif present then ev("MERCHANT_CLOSED") end
     end
     function fires.loot(v, old)
@@ -23791,5 +23796,57 @@ return function(env)
     api.itemOf, api.itemLink = itemOf, env.itemLink
     api.hasSellPrice = env.hasSellPrice
     st.character = api
+    if st.ensureTrainerHost then
+        -- The trainer is loaded and shown by the client's opening event. Register
+        -- before addon listeners so an initial TRAINER_SHOW sees the real host.
+        local trainerEvents = _G.CreateFrame("Frame")
+        rawset(trainerEvents, "_blizzard", true)
+        trainerEvents:RegisterEvent("TRAINER_SHOW")
+        trainerEvents:RegisterEvent("TRAINER_CLOSED")
+        trainerEvents:SetScript("OnEvent", function(_, event)
+            if event == "TRAINER_SHOW" then
+                if not (S.trainer and S.trainer.open) then return end
+                local panel = st.ensureTrainerHost()
+                if panel and not panel:IsShown() then _G.ShowUIPanel(panel) end
+                if not panel or not panel:IsShown() then _G.CloseTrainer() end
+            elseif not (S.trainer and S.trainer.open) then
+                local panel = rawget(_G, "ClassTrainerFrame")
+                if panel and panel:IsShown() then _G.HideUIPanel(panel) end
+            end
+        end)
+    end
+    st.installStartupWindowEvents = function()
+        if st.ensureMailHost then
+            local mailEvents = _G.CreateFrame("Frame")
+            rawset(mailEvents, "_blizzard", true)
+            mailEvents:RegisterEvent("MAIL_SHOW")
+            mailEvents:RegisterEvent("MAIL_CLOSED")
+            mailEvents:SetScript("OnEvent", function(_, event)
+                local panel = st.ensureMailHost()
+                if not panel then return end
+                if event == "MAIL_SHOW" and S.mail.open and not panel:IsShown() then
+                    _G.MailFrame_Show()
+                elseif event == "MAIL_CLOSED" and not S.mail.open and panel:IsShown() then
+                    _G.MailFrame_Hide()
+                end
+            end)
+        end
+        if st.ensureMerchantHost then
+            local merchantEvents = _G.CreateFrame("Frame")
+            rawset(merchantEvents, "_blizzard", true)
+            merchantEvents:RegisterEvent("MERCHANT_SHOW")
+            merchantEvents:RegisterEvent("MERCHANT_CLOSED")
+            merchantEvents:SetScript("OnEvent", function(_, event)
+                local panel = st.ensureMerchantHost()
+                if not panel then return end
+                if event == "MERCHANT_SHOW" and S.merchant and not panel:IsShown() then
+                    _G.MerchantFrame_MerchantShow()
+                elseif event == "MERCHANT_CLOSED" and not S.merchant and panel:IsShown() then
+                    _G.MerchantFrame_MerchantClosed()
+                end
+            end)
+        end
+        st.installStartupWindowEvents = nil
+    end
     return d
 end

@@ -5,6 +5,18 @@ local called = {}
 local deps = setmetatable({ verdict = function(c, n) called.verdict = { c, n }; return { "ok" } end }, { __index = function(_, k)
     return function(...) called[k] = { ... } end end })
 local function run(s) return ns.Slash.Run(s, deps) end
+test("an open note blocks commands that replace the step or record an answer", function()
+    H.stub(ns, "Card", { NoteOpen = function() return true end })
+    local function unexpected() error("the open draft must prevent dispatch") end
+    local blocked = setmetatable({}, { __index = function() return unexpected end })
+    for _, cmd in ipairs({ "next", "back", "undo", "pass", "partial almost", "fail", "skip",
+        "run first", "rerun failed", "start KeepThat", "end", "focus KeepThat era 1.0.0 test abcd1234",
+        "import", "reload" }) do
+        T.eq(ns.Slash.Run(cmd, blocked)[1], "Save or cancel the note first.", cmd)
+    end
+    T.ok(run("help")[1], "read-only commands are available")
+    T.ok(run("next extra")[1]:find("takes no arguments"), "usage remains available")
+end)
 test("bare command opens the card; settings pages validated", function()
     run(""); T.ok(called.card)
     run("settings plans"); T.eq(called.open[1], "plans")
@@ -234,11 +246,11 @@ test("categories lists each category with a state word and counts", function()
     T.eq(out[3], "Overall: untested, 0 passed, 0 failed, 2 open")
     T.ok(run("categories now please")[1]:find("takes no arguments"), "surplus input is refused")
 end)
-test("categories escapes a bar in a title, as the other chat lines do", function()
+test("categories keeps raw title text for the chat formatter", function()
     local r = withRun({ "bank" })
     r.categories[1].title = "Bank |cffff0000red|r"
     local out = run("categories")
-    T.eq(out[1], "Bank ||cffff0000red||r (bank): untested, 0 passed, 0 failed, 2 open", "chat shows the title as typed")
+    T.eq(out[1], "Bank |cffff0000red|r (bank): untested, 0 passed, 0 failed, 2 open", "escape at dispatch only")
     T.eq(ns.App.CategoryLine(ns.App.Categories()[1]):sub(1, 9), "Bank |cff", "the line for a tooltip keeps the raw text")
 end)
 test("run shows a category or a step and reports a bad name without changing the run", function()
@@ -320,6 +332,25 @@ test("a failed census tells the player in chat and the saved census stays", func
     T.ok(extra:find("other addons"))
     T.ok(unknown:find("could not check"))
     T.eq(said[#said], "The client census could not read the game's names. The saved census is unchanged.")
+end)
+
+test("shared chat formatter escapes raw text once and sends one local reply", function()
+    H.module(ns, "Libs/LibThatThat-1.0/LibThatThat-1.0")
+    local lib = LibStub("LibThatThat-1.0")
+    H.stub(ns, "LTTProvider", function(minor, method)
+        T.eq(minor, 14); T.eq(method, "FormatChatLine"); return lib
+    end)
+    local lines = {}
+    local console = LibStub:NewLibrary("AceConsole-3.0", 7) or LibStub("AceConsole-3.0")
+    H.stub(console, "Print", function(_, text) lines[#lines + 1] = text end)
+    T.ok(ns.Slash.Print("A||B |cFFFF0000C"))
+    T.same(lines, { "|cff8ee6c2[CheckThat]|r A||||B ||cFFFF0000C" })
+    T.eq(ns.Slash.Print("invalid\nline"), false)
+    T.eq(#lines, 1)
+    H.stub(ns, "LTTProvider", function() end)
+    H.stub(ns, "addon", { Print = function(_, text) lines[#lines + 1] = text end })
+    T.ok(ns.Slash.Print("A||B"))
+    T.eq(lines[2], "A||||B")
 end)
 
 finish()

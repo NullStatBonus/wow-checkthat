@@ -7,7 +7,12 @@ ns.addon = addon
 function addon:OnInitialize()
     self.db = LibStub("AceDB-3.0"):New("CheckThatDB", ns.defaults, true)
     -- A switch to another profile keeps the debug switch as it was, and chat names the profile in use.
-    self.db.RegisterCallback(self, "OnProfileShutdown", function() self.debugBefore = self.db.profile.debug end)
+    local function beforeProfileChange()
+        self.debugBefore = self.db.profile.debug
+        ns.Log.CancelClear()
+        if ns.Review then ns.Review.Cancel() end
+    end
+    self.db.RegisterCallback(self, "OnProfileShutdown", beforeProfileChange)
     self.db.RegisterCallback(self, "OnProfileChanged", function()
         local debug = self.debugBefore; self.debugBefore = nil
         ns.Settings.ProfileChanged(debug)
@@ -17,7 +22,7 @@ function addon:OnInitialize()
     for _, method in ipairs({ "ResetProfile", "CopyProfile" }) do
         local original = self.db[method]
         self.db[method] = function(db, ...)
-            self.debugBefore = db.profile.debug
+            beforeProfileChange()
             return original(db, ...)
         end
     end
@@ -48,7 +53,7 @@ end
 
 function addon:OnEnable()
     -- Each login names the profile in use: a profile deleted on another character leaves this one on Default.
-    local line = ns.Settings.ProfileLine()
+    local line = ns.Settings.ProfileLine(true)
     if line then ns.Slash.Print(line) end
     -- A run from before a reload resumes: the open attempt asks for verification, not another reload.
     -- Only the character's open run resumes. The card may show an ended run from Past runs instead.
@@ -80,7 +85,7 @@ function addon:OnEnable()
             local total, matched, miss = ns.App.SelfCheck()
             if total == 0 then return end
             if miss then
-                ns.Slash.Print(L["Self-check: %d of %d entry checks matched. First miss: %s"]:format(matched, total, (miss:gsub("|", "||"))))
+                ns.Slash.Print(L["Self-check: %d of %d entry checks matched. First miss: %s"]:format(matched, total, miss))
             else
                 ns.Slash.Print(L["Self-check: %d of %d entry checks matched."]:format(matched, total))
             end

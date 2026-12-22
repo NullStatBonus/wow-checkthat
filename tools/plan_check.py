@@ -285,7 +285,7 @@ def check_routes(args, reviews, report):
         raise ValueError("unknown route selection: " + ", ".join(sorted(set(selection) - found)))
 
 
-def verify_behavior(args, reviews, tocs, pins, report):
+def verify_behavior(args, reviews, tocs, pins, report, proofs):
     tests = Path(args.addon) / "tests"
     required = ct.scenario_requirements(str(args.scenarios or tests / "scenarios.json"))
     fault_path = Path(args.faults or tests / "faults.json")
@@ -301,9 +301,10 @@ def verify_behavior(args, reviews, tocs, pins, report):
             covered = {f["scenario"] for f in faults.values() if cl in f["clients"]}
             watch[cl] = bind(plan, cards, required.get(cl, {}), covered, foundation=source["purpose"] == "foundation")
         selected = {cl: required[cl] for cl in active}
+        proof = proofs.get(item["artifact"])
         got = ct.addon_tests(args.addon, client=next(iter(active)) if len(active) == 1 else None,
                              jobs=args.jobs, force_errors=True, check_scenarios=selected,
-                             checkpoints=watch, require_ui_source=pins or ())
+                             checkpoints=watch, require_ui_source=pins or (), **({"visual": proof} if proof else {}))
         cases = ct.scenario_report(got, selected)
         verified = {(r["client"], r["scenario"]): r for r in verify.verified_results(got, cases)}
         for cl, cards in active.items():
@@ -368,22 +369,43 @@ def run(args, report):
         raise ValueError("choose distinct plan filenames for a handoff set")
     reviews = [prepare(args, Path(path), tocs) for path in args.plans]
     report["plans"] = [r[-1] for r in reviews]
+    required, proofs = {}, {}
+    if getattr(args, "visual", False):
+        from visual.proof import Proof, obligations
+        for _, plan, _, rows, item in reviews:
+            required[item["artifact"]] = obligations(plan, rows)
+    elif any(plan["ct"] == 2 for _, plan, _, _, _ in reviews):
+        raise ValueError("ct: 2 handoff requires --visual to verify the declared rendered checks")
+    elif getattr(args, "art", None) or getattr(args, "wow", None) or getattr(args, "visual_profile", "local") != "local":
+        raise ValueError("visual assets and profiles require --visual")
     check_routes(args, reviews, report)
     if report["problems"]:
         return
+    pins = None
+    if args.ui_source:
+        import ui_source
+        pins = ui_source.verified_pins()
+    # Bind every plan before replaying the first one. Later controls may run
+    # long enough for a checkout or its media to change under the verifier.
+    for _, plan, _, _, item in reviews:
+        artifact(Path(item["artifact"]), ct.encode(plan))
+        if required:
+            key = item["artifact"]
+            proofs[key] = Proof(args, required[key], item, pins)
     for source, plan, reqs, rows, item in reviews:
         path = Path(item["artifact"])
-        artifact(path, ct.encode(plan))
         version = next(iter(item["clients"].values()))["version"]
         status, trace = ct.replay_flow(source, args.hooks, reqs, version, artifact=path, jobs=args.jobs)
         if status:
             raise ValueError(f"{path}: flow replay failed\n{trace}")
         item["flow"] = True
-    pins = None
-    if args.ui_source:
-        import ui_source
-        pins = ui_source.verified_pins()
-    verify_behavior(args, reviews, tocs, pins, report)
+    verify_behavior(args, reviews, tocs, pins, report, proofs)
+    if proofs and pins and ui_source.verified_pins() != pins:
+        raise ValueError("Blizzard UI source changed during verification")
+    for proof in proofs.values():
+        for case in proof.finish():
+            if case["status"] != "pass":
+                report["problems"].append("{client} {card}: browser {status}: {detail}".format(**case))
     for _, plan, _, _, item in reviews:
         if Path(item["artifact"]).read_text(encoding="utf-8").rstrip("\r\n") != ct.encode(plan):
             raise ValueError("compiled import changed during verification")
@@ -392,6 +414,10 @@ def run(args, report):
 def summary(report):
     yield "Ready for player review" if report["ready"] else "Unverified"
     for plan in report["plans"]:
+        if "visual" in plan:
+            proof = plan["visual"]
+            count = sum(c["status"] == "pass" for c in proof["cases"])
+            yield f"  Browser ({proof['profile']})  {count}/{proof['expected']} rendered cards passed"
         if plan["partialSources"]:
             yield "  Inspect partial source matches  " + ", ".join(plan["partialSources"])
         for cl, data in plan["clients"].items():
@@ -409,6 +435,7 @@ def summary(report):
 
 def command(args):
     report = dict(format=1, ready=False, plans=[], routes={}, problems=[])
+    visual = getattr(args, "visual", False)
     if args.out:
         dest = Path(args.out).resolve()
         source = [Path(p) for p in args.plans]
@@ -420,8 +447,21 @@ def command(args):
             print("Unverified. Choose a separate .json file for --out")
             return 1
         # Invalidate a previous successful receipt even if this run is interrupted.
-        ct.write_out(dest, json.dumps(report) + "\n")
+        if visual:
+            from visual.proof import junit
+            from visual.session import private
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            xml = dest.with_suffix(".junit.xml")
+            if xml.exists() and (xml.is_symlink() or not xml.is_file() or
+                                 not xml.read_bytes()[:120].startswith(b'<testsuite name="CheckThat rendered cards"')):
+                print("Unverified. Choose a new --out name to avoid replacing an unrelated JUnit file")
+                return 2
+            private(xml, junit(report))
+            private(dest, json.dumps(report) + "\n")
+        else:
+            ct.write_out(dest, json.dumps(report) + "\n")
     saved = {key: os.environ.pop(key, None) for key, _ in ct.UI_SOURCE_VARS}
+    invalid = False
     try:
         if args.ui_source:
             for key, path in saved.items():
@@ -430,14 +470,27 @@ def command(args):
         run(args, report)
         report["ready"] = not report["problems"]
     except (OSError, TypeError, ValueError, KeyError, RuntimeError, yaml.YAMLError) as exc:
+        invalid = True
         report["problems"].append(str(exc))
     finally:
         for key, path in saved.items():
             if path is not None:
                 os.environ[key] = path
     if args.out:
-        ct.write_out(args.out, json.dumps(report, indent=2) + "\n")
+        if visual:
+            private(xml, junit(report))
+            private(dest, json.dumps(report, indent=2) + "\n")
+        else:
+            ct.write_out(args.out, json.dumps(report, indent=2) + "\n")
         print(*summary(report), sep="\n")
     else:
         print(json.dumps(report, indent=2))
-    return 0 if report["ready"] else 1
+    if report["ready"]:
+        return 0
+    if getattr(args, "visual", False):
+        cases = [c for plan in report["plans"] for c in plan.get("visual", {}).get("cases", [])]
+        if not cases or invalid:
+            return 2
+        if any(c["status"] == "incomplete" for c in cases) and not any(c["status"] == "fail" for c in cases):
+            return 3
+    return 1

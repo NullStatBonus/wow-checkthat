@@ -1,0 +1,46 @@
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+
+test("Friz estimates follow displayed scale and leave other fonts alone", function()
+    W.withRealData()
+    W.final(function(ctx, st)
+        local parent = CreateFrame("Frame", nil, UIParent)
+        local fs = parent:CreateFontString(nil, "OVERLAY")
+        local function width(text)
+            fs:SetText(text)
+            return fs:GetUnboundedStringWidth()
+        end
+        local friz = "Fonts\\FRIZQT__.TTF"
+        fs:SetFont(friz, 12, "")
+        local fallback = width("WWWW")
+        T.eq(fallback, width("iiii"))
+        ctx.character({ screen = { width = 5120, height = 1440, uiScale = .64 } })
+        UIParent:SetScale(.64)
+        local seen = {}
+        st.onChosen = function(name, source) seen[name] = source end
+        local wide = width("WWWW")
+        T.ok(wide > 2 * width("iiii"))
+        T.eq(seen["widgetMethods.GetUnboundedStringWidth"], "inferred")
+        T.eq(width("iiii\nWWWW"), wide)
+        T.eq(fs:GetStringWidth(), wide)
+        fs:SetWordWrap(false)
+        fs:SetWidth(wide - .1)
+        T.ok(fs:IsTruncated())
+        T.eq(seen["widgetMethods.IsTruncated"], "inferred")
+        fs:SetWidth(wide + .1)
+        T.eq(fs:IsTruncated(), false)
+        fs:SetWidth(0)
+        -- Independent W7 sample in physical pixels, at the same display scale.
+        T.ok(math.abs(width("Hello") * 1.2 - 39) <= 2.01)
+        parent:SetScale(.5)
+        T.eq(width("WWWW"), fallback, "outside the calibrated pixel range")
+        parent:SetScale(1)
+        seen = {}
+        T.eq(width("||||"), fallback, "escape sequences")
+        fs:SetFont("Fonts\\Custom.ttf", 12, "")
+        T.eq(width("WWWW"), fallback)
+        T.eq(next(seen), nil)
+    end, W.FOREVER)
+end)
+
+W.finish()

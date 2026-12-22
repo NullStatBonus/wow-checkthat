@@ -1,6 +1,6 @@
 -- Forever Blizzard_Game/{Shared,Mainline,Hardcore}/EventImplementation.lua.
 -- Resolve UI delegates on dispatch. A missing load-on-demand dependency must remain observable.
-local methods = ...
+local methods, _, _, st = ...
 
 function methods.CheckPlayerEnteringWorldDeath()
     if CheckHardcoreGuildLeadStatus() and (UnitIsDead("player") or UnitIsGhost("player")) then
@@ -39,7 +39,10 @@ function methods.HandleArtifactRespecPrompt()
         BreakUpLargeNumbers(C_ArtifactUI.GetRespecCost()))
 end
 function methods.HandleArtifactUpdate() ShowArtifactFrame() end
-function methods.HandleAuctionHouseClosed() HideAuctionHouseFrame() end
+function methods.HandleAuctionHouseClosed(_, event)
+    if st and st.auctionHostEvents and event == "AUCTION_HOUSE_CLOSED" then return end
+    HideAuctionHouseFrame()
+end
 function methods.HandleAuctionHouseNotification(_, _, notice, arg)
     ChatFrameUtil.AddSystemMessage(ChatFrameUtil.GetAuctionHouseNotificationText(notice, arg))
 end
@@ -48,7 +51,8 @@ local function restricted()
     UIErrorsFrame:AddExternalErrorMessage(ERR_FEATURE_RESTRICTED_TRIAL)
     return true
 end
-function methods.HandleAuctionHouseShow()
+function methods.HandleAuctionHouseShow(_, event)
+    if st and st.auctionHostEvents and event == "AUCTION_HOUSE_SHOW" then return end
     if restricted() then C_AuctionHouse.CloseAuctionHouse() else ShowAuctionHouseFrame() end
 end
 function methods.HandleBarberShopClose() HideBarberShopFrame() end

@@ -5,7 +5,8 @@ ct.test("last row survives reload", {
 }, function(ctx)
     ctx.run("start", { plan = "Row selection" })
     ctx.eq(ctx.ns.check:IsShown(), true, "manual plans keep the position button")
-    ctx.click(ctx.ns.selectLast)
+    local driven = ctx.capture and ctx.capture("row.select", { SelectButton = ctx.ns.selectLast })
+    if not driven then ctx.click(ctx.ns.selectLast) end
     ctx.eq(RowCheckDB.selected, 12, "last row selected")
     ctx.same(ctx.reports(), { "[RowCheck] version=100", "[RowCheck] selected=12" }, "selection before reload")
     ctx.reload()
@@ -25,6 +26,7 @@ ct.test("last row survives reload", {
         and top and top >= 0 and top + height <= scroll:GetHeight(), true, "selected row inside viewport")
     ctx.eq(ctx.ns.selectLast:IsShown(), false, "cannot change selection while judging")
     ctx.same(ctx.reports(), { "[RowCheck] restored=12", "[RowCheck] selected=12", "[RowCheck] offset=192" }, "selection facts")
+    if ctx.capture then ctx.capture("row.restore", { SelectedLabel = ctx.ns.last }) end
     ctx.run("end")
     ctx.eq(ctx.ns.panel:IsShown(), false, "view closed")
 end)

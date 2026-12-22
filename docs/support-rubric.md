@@ -16,6 +16,8 @@ For a **PARTIAL** test, [choose a fixture, a recording or an in-game check](cove
 
 This review covers the [original 51 gaps](https://github.com/NullStatBonus/wow-checkthat/issues/974) for **Classic Era 1.15.9.71313** and **Forever 1.60.1.71427**. One row means one client, one name and one behavior. These counts do not measure the whole WoW API or predict a percentage of addons that work.
 
+We rechecked **Forever 1.60.1.71542** against its clean census, event list and pinned UI source. All 27 original decisions and three limited behaviors still apply. This review confirms scope. Native observations retain their original build numbers.
+
 | Decision | Classic Era | Forever | Total |
 |---|---:|---:|---:|
 | Required workflows with conditional tests | 1 | 1 | 2 |
@@ -48,6 +50,17 @@ This review covers the [original 51 gaps](https://github.com/NullStatBonus/wow-c
 **Count progress once** when a focused test exercises the stated behavior, a negative control distinguishes the wrong behavior, and the confidence report retains the limitation. A stub, a mock alone, a proxy API, a call counter or a new test for an already counted row earns no extra progress. Native corroboration requires independent matching evidence for the specific claim. Keep the scenario conditional until that evidence covers every assumption it uses.
 
 For example, both clients returned two numeric zeroes per team while idle. That establishes the idle pair only. A close win and a shutout exercise the score consumer with supplied totals. Both still depend on an unverified match contract.
+
+### Check a Blizzard window
+
+Open the [window inventory](stock-windows.html) locally. A row represents a named candidate on **one client**. The same name can have different evidence on each client. The report counts tested interactions among selected candidates. This percentage says nothing about pixel accuracy or the share of all game APIs covered.
+
+- **Stock host** and **Stock tab** require passing checks against the matching pinned code. Credit covers only the interactions listed. Check fixture values such as costs before you rely on a transaction.
+- **Dialog model** covers the simulated dialog surface and the named checks. Button text alone cannot prove that a click is safe or that a server accepts it.
+- **Supplied host** uses a frame from a test. **Partial** identifies a specific limit. **Unknown** needs evidence. None earns interaction credit.
+- **Off track** means the source falls outside the selected load path. **Unavailable** and **Restricted** require evidence of absence or a restriction. An unused name alone proves neither.
+
+Use a [rendered check](addon-tests.md#verify-rendered-plan-cards) for clipping or click targets. Keep native art, protected input and server outcomes in the in-game plan.
 
 ## Read the checklist
 

@@ -1,6 +1,6 @@
 local ns, test, T, finish, H = dofile("tests/harness.lua")()
 -- The Categories window, driven through the real addon against the stub client.
-local st = H.stubClient()
+local st = H.stubClient({ client = "era", widgets = true, gameData = true, level8 = true, level9 = true })
 H.loadToc(ns, "CheckThat/CheckThat_Vanilla.toc")
 CheckThatDB = nil
 ns.addon:OnInitialize(); ns.addon:OnEnable()
@@ -25,8 +25,21 @@ local function verdict(run, id, v)
     ns.Run.Begin(run, ctx, id); ns.Run.Verdict(run, ctx, id, v); ns.Card.Refresh()
 end
 local function win() return _G.CheckThatCategories end
-local function color(tex) local c = tex.calls.SetColorTexture; return { c[1], c[2], c[3] } end
-local function shownRows() local n = 0; for _, r in ipairs(win().rows) do if r.shown then n = n + 1 end end; return n end
+local view = ns.Tracker.window
+local function rows() return view.rows end
+local function shownRows() return #rows().items end
+local function title(index) return rows().items[index].title end
+local function contains(index, text)
+    T.ok(title(index):find(text, 1, true), title(index) .. " should include " .. text)
+end
+local function more(i)
+    rows().rows[i].secondary:Click()
+    local labels = {}
+    for _, b in ipairs(view.menu.buttons) do
+        if b:IsVisible() then labels[#labels + 1] = b.title:GetText() end
+    end
+    return labels
+end
 
 test("the window is hidden until the player opens it, and /ct tracker toggles it", function()
     start(3)
@@ -41,14 +54,14 @@ test("it lists every category, also with a dozen and more, with color and words"
     local run = start(12)
     ns.Tracker.Show()
     T.eq(shownRows(), 12)
-    T.eq(win().rows[1].label.text, "Cat 1")
-    T.eq(win().rows[1].detail.text, "untested · 0 passed, 0 failed, 2 open")
-    T.eq(color(win().rows[1].swatch)[1], 0.4, "blue: untested")
+    contains(1, "Cat 1")
+    contains(1, "untested · 0 passed, 0 failed, 2 open")
+    T.ok(title(1):find("|cff", 1, true))
     verdict(run, "s1a", "pass"); verdict(run, "s2a", "fail"); verdict(run, "s3a", "pass"); verdict(run, "s3b", "pass")
-    T.eq(win().rows[1].detail.text, "in progress · 1 passed, 0 failed, 1 open")
-    T.eq(win().rows[2].detail.text, "failed · 0 passed, 1 failed, 1 open"); T.eq(color(win().rows[2].swatch)[1], 0.9)
-    T.eq(win().rows[3].detail.text, "passed · 2 passed, 0 failed, 0 open"); T.eq(color(win().rows[3].swatch)[1], 0.1)
-    T.eq(win().caption.shown, false, "no overall count in the header: each row has its own")
+    contains(1, "in progress · 1 passed, 0 failed, 1 open")
+    contains(2, "failed · 0 passed, 1 failed, 1 open")
+    contains(3, "passed · 2 passed, 0 failed, 0 open")
+    T.ok(view.caption:IsVisible(), "summary remains readable above the list")
 end)
 
 test("a profile switch puts the Categories window in the new profile's place", function()
@@ -70,155 +83,159 @@ test("a list longer than the window scrolls with the mouse wheel and says what s
     local run = start(20)
     ns.Tracker.Show()
     T.eq(shownRows(), 14)
-    T.eq(win().more.text, "Showing 1 to 14 of 20. Use the mouse wheel to see more.")
+    T.eq(view.more:GetText(), "Showing 1 to 14 of 20. Use the mouse wheel to see more.")
     win().scripts.OnMouseWheel(win(), -1); win().scripts.OnMouseWheel(win(), -1)
-    T.eq(win().rows[1].label.text, "Cat 3"); T.eq(win().more.text, "Showing 3 to 16 of 20. Use the mouse wheel to see more.")
+    contains(1, "Cat 3"); T.eq(view.more:GetText(), "Showing 3 to 16 of 20. Use the mouse wheel to see more.")
     for _ = 1, 30 do win().scripts.OnMouseWheel(win(), -1) end
-    T.eq(win().rows[14].label.text, "Cat 20", "it stops at the end")
+    contains(14, "Cat 20")
     for _ = 1, 30 do win().scripts.OnMouseWheel(win(), 1) end
-    T.eq(win().rows[1].label.text, "Cat 1", "and at the start")
+    contains(1, "Cat 1")
 end)
 
 test("page buttons move the list a page at a time and stop at the ends", function()
     local run = start(40)
     ns.Tracker.Show()
-    T.eq(win().up.enabled == false or win().up.calls.SetEnabled[1] == false, true, "no page before the first")
-    win().down.scripts.OnClick(win().down)
-    T.eq(win().rows[1].label.text, "Cat 15")
-    win().down.scripts.OnClick(win().down); win().down.scripts.OnClick(win().down)
-    T.eq(win().rows[14].label.text, "Cat 40"); T.eq(win().more.text, "Showing 27 to 40 of 40. Use the mouse wheel to see more.")
-    T.eq(win().down.calls.SetEnabled[1], false, "no page after the last")
-    win().up.scripts.OnClick(win().up)
-    T.eq(win().rows[1].label.text, "Cat 13", "a page back from the end: the last page was a short step")
+    T.eq(not H.command(view.up):IsEnabled(), true, "no page before the first")
+    H.command(view.down):Click()
+    contains(1, "Cat 15")
+    H.command(view.down):Click(); H.command(view.down):Click()
+    contains(14, "Cat 40"); T.eq(view.more:GetText(), "Showing 27 to 40 of 40. Use the mouse wheel to see more.")
+    T.eq(H.command(view.down):IsEnabled(), false, "no page after the last")
+    H.command(view.up):Click()
+    contains(1, "Cat 13")
 end)
 
 test("a row says it takes a click, and Esc closes the window without a reload bringing it back", function()
     start(3)
     ns.Tracker.Show()
-    T.ok(win().rows[1].tip:find("Click for actions.", 1, true), win().rows[1].tip)
+    T.ok(rows().items[1].tip:find("Go to first open step", 1, true))
     local registered = false
     for _, name in ipairs(_G.UISpecialFrames or {}) do if name == "CheckThatCategories" then registered = true end end
     T.eq(registered, true, "Esc is wired through UISpecialFrames")
     win():Hide()
     T.eq(ns.addon.db.profile.card.trackerOpen, false, "hidden by Esc: it stays closed")
     ns.Tracker.Show()
-    ns.Tracker.Leaving()
-    win():Hide()
-    T.eq(ns.addon.db.profile.card.trackerOpen, true, "hidden by a logout or reload: it comes back")
+    -- Reload behavior is covered by test_tracker_cvn on both clients.
 end)
 
 test("a new run starts at the top of the list", function()
     start(40)
     ns.Tracker.Show()
-    win().down.scripts.OnClick(win().down)
-    T.eq(win().rows[1].label.text, "Cat 15")
+    H.command(view.down):Click()
+    contains(1, "Cat 15")
     start(40)
-    T.eq(win().rows[1].label.text, "Cat 1")
+    contains(1, "Cat 1")
 end)
 
 test("a category that was not picked shows as not picked", function()
     local run = start(3, { "c1" })
     ns.Tracker.Show()
-    T.eq(win().rows[2].detail.text, "not picked")
+    contains(2, "not picked")
 end)
 
-test("a click on a row offers add, go to the first open step, and rerun for that category only", function()
+test("only the category title jumps to the first open step; disabled titles still have More", function()
     local run = start(3, { "c1", "c2" })
     ns.Tracker.Show()
     verdict(run, "s1a", "pass")
-    local got = {}
-    _G.MenuUtil = { CreateContextMenu = function(owner, gen) gen(owner, { CreateButton = function(_, label, fn) got[#got + 1] = { label, fn } end }) end }
-    win().rows[1].scripts.OnClick(win().rows[1])
-    local labels = {}; for _, it in ipairs(got) do labels[#labels + 1] = it[1] end
-    T.eq(table.concat(labels, "|"), "Go to first open step: Cat 1|Rerun category: Cat 1")
-    got = {}
-    win().rows[3].scripts.OnClick(win().rows[3])
-    T.eq(#got, 1); T.eq(got[1][1], "Add to run: Cat 3")
-    got[1][2]()
-    T.eq(run.selected.c3, true); T.eq(ns.Run.CurrentId(run), "s1b", "adding leaves the shown step")
-    T.eq(win().rows[3].detail.text, "untested · 0 passed, 0 failed, 2 open", "the window follows the change")
-    _G.MenuUtil = nil
+    rows().rows[2]:Click()
+    T.eq(ns.Run.CurrentId(run), "s2a")
+    rows().rows[1]:Click()
+    T.eq(ns.Run.CurrentId(run), "s1b")
+    T.eq(run.steps.s1a.verdict, "pass")
+    T.same(more(1), {"Go to first open step: Cat 1", "Rerun category: Cat 1"})
+    T.eq(rows().rows[3]:IsEnabled(), false)
+    T.same(more(3), {"Add to run: Cat 3"})
+    T.eq(run.selected.c3, nil)
+    view.menu.buttons[1]:Click()
+    T.eq(run.selected.c3, true)
+    T.eq(ns.Run.CurrentId(run), "s1b", "adding leaves the shown step")
+    contains(3, "untested · 0 passed, 0 failed, 2 open")
+end)
+
+test("the active note keeps its draft across expansion and blocks Jump and More", function()
+    local run = start(3)
+    ns.Tracker.Show()
+    local card = _G.CheckThatCard
+    H.command(card.addNote):Click()
+    local edit = card.notes.Field("note").inputs.value
+    edit:SetText("draft")
+    rows().rows[2]:Click()
+    rows().rows[2].secondary:Click()
+    T.eq(ns.Run.CurrentId(run), "s1a")
+    T.ok(not ns.Tracker.MenuOpen())
+    T.eq(rows().items[2].disabledReason, "Save or cancel the note first.")
+    rows().rows[2].expand:Click()
+    T.eq(rows().items[3].id, "step:s2a")
+    T.eq(edit:GetText(), "draft")
+    edit:GetScript("OnEscapePressed")(edit)
 end)
 
 test("a clean category offers Remove from run and a category with a result does not", function()
     local run = start(3, { "c1", "c2" })
     ns.Tracker.Show()
     verdict(run, "s1a", "pass")
-    local got = {}
-    _G.MenuUtil = { CreateContextMenu = function(owner, gen) gen(owner, { CreateButton = function(_, label, fn) got[#got + 1] = { label, fn } end }) end }
-    win().rows[2].scripts.OnClick(win().rows[2])
-    local labels = {}; for _, it in ipairs(got) do labels[#labels + 1] = it[1] end
-    T.eq(table.concat(labels, "|"), "Go to first open step: Cat 2|Remove from run: Cat 2")
-    got[2][2]()
-    T.eq(run.selected.c2, nil); T.eq(win().rows[2].detail.text, "not picked", "the window follows the change")
-    _G.MenuUtil = nil
+    T.same(more(2), {"Go to first open step: Cat 2", "Remove from run: Cat 2"})
+    view.menu.buttons[2]:Click()
+    T.eq(run.selected.c2, nil)
+    contains(2, "not picked")
 end)
 
-test("a failed step adds a row that reruns every failed and unverified step", function()
+test("a failed step adds an option that reruns every failed and unverified step", function()
     local run = start(3, { "c1", "c2" })
     ns.Tracker.Show()
     verdict(run, "s1a", "pass"); verdict(run, "s2a", "fail")
-    local got = {}
-    _G.MenuUtil = { CreateContextMenu = function(owner, gen) gen(owner, { CreateButton = function(_, label, fn) got[#got + 1] = { label, fn } end }) end }
-    win().rows[1].scripts.OnClick(win().rows[1])
-    T.eq(got[#got][1], "Rerun failed and unverified steps in all categories")
-    got = {}
-    win().rows[3].scripts.OnClick(win().rows[3]) -- not picked: its own item and the failed row
-    T.eq(#got, 2); T.eq(got[2][1], "Rerun failed and unverified steps in all categories")
-    _G.MenuUtil = nil
+    local items = more(1)
+    T.eq(items[#items], "Rerun failed and unverified steps in all categories")
+    T.same(more(3), {"Add to run: Cat 3", "Rerun failed and unverified steps in all categories"})
+    ns.Tracker.Hide()
 end)
 
-test("without a menu a click shows every item and runs none until one is picked", function()
-    local run = start(3, { "c1", "c2" })
+test("More runs nothing until selected, and a stale item cannot change another run", function()
+    local run = start(3)
     ns.Tracker.Show()
-    _G.MenuUtil, _G.UIDropDownMenu_Initialize = nil, nil
-    verdict(run, "s1a", "pass") -- Cat 1 now has a result and an open step: go, rerun and remove are not all offered
-    ns.Run.Select(run, select(2, ns.App.Current()), "c1")
+    verdict(run, "s1a", "pass")
+    more(2)
     T.eq(ns.Run.CurrentId(run), "s1b")
-    local list = _G.CheckThatCategoryList
-    T.eq(list, nil, "no list before a click")
-    win().rows[2].scripts.OnClick(win().rows[2])
-    list = _G.CheckThatCategoryList
-    T.eq(list:IsShown(), true)
-    local shown = {}
-    for _, b in ipairs(list.buttons) do if b.shown then shown[#shown + 1] = b end end
-    T.ok(#shown >= 1, "an item for the row")
-    T.eq(ns.Run.CurrentId(run), "s1b", "nothing ran yet")
-    local first = shown[1]
-    first.scripts.OnClick(first)
-    T.eq(ns.Run.CurrentId(run), "s2a", "the picked item ran: go to the first open step of Cat 2")
-    T.eq(list:IsShown(), false, "a pick closes the list")
+    view.menu.buttons[1]:Click()
+    T.eq(ns.Run.CurrentId(run), "s2a")
+    T.ok(not ns.Tracker.MenuOpen())
+    more(3)
+    local old = view.menu.buttons[1]
+    local nextRun = start(3)
+    T.ok(not ns.Tracker.MenuOpen())
+    old:Click()
+    T.eq(ns.Run.CurrentId(nextRun), "s1a")
 end)
 
-test("the item list holds every item of a row with results, and Esc closes only the list", function()
+test("More offers all actions and Escape closes only the active menu", function()
     local run = start(3, { "c1", "c2" })
     ns.Tracker.Show()
-    _G.MenuUtil, _G.UIDropDownMenu_Initialize = nil, nil
     verdict(run, "s1a", "pass"); verdict(run, "s1b", "pass")
-    win().rows[1].scripts.OnClick(win().rows[1])
-    local list = _G.CheckThatCategoryList
-    local labels = {}
-    for _, b in ipairs(list.buttons) do if b.shown then labels[#labels + 1] = b.text end end
-    T.eq(labels[1], "Rerun category: Cat 1", "rerun is reachable")
-    T.eq(#labels, 1, "a category with results cannot be removed")
-    win().rows[2].scripts.OnClick(win().rows[2])
-    labels = {}
-    for _, b in ipairs(list.buttons) do if b.shown then labels[#labels + 1] = b.text end end
-    T.eq(labels[1], "Go to first open step: Cat 2"); T.eq(labels[2], "Remove from run: Cat 2"); T.eq(#labels, 2)
-    list.scripts.OnKeyDown(list, "A")
-    T.eq(list.calls.SetPropagateKeyboardInput[1], true, "other keys pass on"); T.eq(list:IsShown(), true)
-    list.scripts.OnKeyDown(list, "ESCAPE")
-    T.eq(list.calls.SetPropagateKeyboardInput[1], false, "Esc is taken here, not by the window behind")
-    T.eq(list:IsShown(), false); T.eq(win():IsShown(), true)
-    win().rows[1].scripts.OnClick(win().rows[1]); T.eq(list:IsShown(), true)
-    ns.Tracker.Hide(); T.eq(list:IsShown(), false, "hiding the window closes the list")
+    T.same(more(1), {"Rerun category: Cat 1"})
+    T.same(more(2), {"Go to first open step: Cat 2", "Remove from run: Cat 2"})
+    local list = view.menu.frame
+    list:GetScript("OnKeyDown")(list, "A")
+    T.eq(list.calls.SetPropagateKeyboardInput[1], true, "movement passes")
+    T.ok(list:IsVisible())
+    list:GetScript("OnKeyDown")(list, "ESCAPE")
+    T.eq(list.calls.SetPropagateKeyboardInput[1], false)
+    T.ok(not list:IsShown() and win():IsShown())
+    more(1)
+    T.eq(list.calls.SetPropagateKeyboardInput[1], true, "reopening after Escape passes movement keys")
+    st.setCombat(true)
+    list:GetScript("OnEvent")(list, "PLAYER_REGEN_DISABLED")
+    st.setCombat(false)
+    T.ok(not list:IsShown() and not list:IsKeyboardEnabled(), "combat dismisses the menu")
+    more(1)
+    ns.Tracker.Hide()
+    T.ok(not list:IsShown())
 end)
 
 local function logged(text)
     for _, e in ipairs(ns.Log.Entries()) do if tostring(type(e) == "table" and e.msg or e):find(text, 1, true) then return true end end
     return false
 end
-local function toggle(i) local r = win().rows[i]; r.toggle.scripts.OnClick(r.toggle) end
+local function toggle(i) rows().rows[i].expand:Click() end
 
 local function watchingPlan()
     local p = plan(1)
@@ -286,8 +303,8 @@ test("background results update expanded tracker rows while the manual card stay
     T.ok(CheckThat.Report("KeepThat", "ready", 1))
     tick()
     T.eq(run.steps.s1b.verdict, "pass")
-    T.eq(win().rows[1].detail.text, "in progress · 1 passed, 0 failed, 1 open")
-    T.ok(win().rows[3].detail.text:find("passed", 1, true))
+    contains(1, "in progress · 1 passed, 0 failed, 1 open")
+    T.ok(title(3):find("passed", 1, true))
     T.eq(run.order[run.current], "s1a")
     T.eq(card:IsShown(), false)
     tick()
@@ -309,10 +326,10 @@ test("a row expands to its steps with result words and marks, and collapses agai
     verdict(run, "s1a", "pass"); verdict(run, "s1b", "fail")
     toggle(1)
     T.eq(shownRows(), 5)
-    T.eq(win().rows[2].label.text, "s1a"); T.eq(win().rows[2].detail.text:find("passed", 1, true) ~= nil, true)
-    T.ok(win().rows[2].detail.text:find("ReadyCheck-Ready", 1, true), "a mark besides the word")
-    T.eq(win().rows[3].label.text, "s1b"); T.ok(win().rows[3].detail.text:find("failed", 1, true) and win().rows[3].detail.text:find("NotReady", 1, true))
-    T.eq(win().rows[4].label.text, "Cat 2", "the next category follows the steps")
+    contains(2, "s1a"); T.eq(title(2):find("passed", 1, true) ~= nil, true)
+    T.ok(title(2):find("ReadyCheck-Ready", 1, true), "a mark besides the word")
+    contains(3, "s1b"); T.ok(title(3):find("failed", 1, true) and title(3):find("NotReady", 1, true))
+    contains(4, "Cat 2")
     T.ok(logged("tracker expand c1"), "the toggle is logged")
     toggle(1)
     T.eq(shownRows(), 3); T.ok(logged("tracker collapse c1"))
@@ -322,11 +339,11 @@ test("the steps of a category that is not picked read not picked, and a click on
     local run = start(3, { "c1", "c2" })
     ns.Tracker.Show()
     toggle(3)
-    T.eq(win().rows[4].detail.text, "not picked")
+    contains(4, "not picked")
     local before = ns.Run.CurrentId(run)
     local printed, print0 = 0, ns.Slash.Print
     ns.Slash.Print = function() printed = printed + 1 end
-    win().rows[4].scripts.OnClick(win().rows[4])
+    rows().rows[4]:Click()
     ns.Slash.Print = print0
     T.eq(printed, 0, "it does nothing, not even a chat line")
     T.eq(ns.Run.CurrentId(run), before); T.eq(run.selected.c3, nil, "the category stays unpicked")
@@ -339,11 +356,11 @@ test("a step that is not for this client is listed as such and a click on it doe
     ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil
     local run = assert(ns.App.Start("KeepThat", { "c1", "c2" }))
     ns.Card.Show(); ns.Tracker.Show(); toggle(1)
-    T.eq(win().rows[2].detail.text, "open"); T.eq(win().rows[3].detail.text, "not for this client")
+    contains(2, "open"); contains(3, "not for this client")
     local printed, print0 = 0, ns.Slash.Print
     ns.Slash.Print = function() printed = printed + 1 end
     local before = ns.Run.CurrentId(run)
-    win().rows[3].scripts.OnClick(win().rows[3])
+    rows().rows[3]:Click()
     ns.Slash.Print = print0
     T.eq(printed, 0); T.eq(ns.Run.CurrentId(run), before); T.eq(run.steps.s1b.verdict, "inapplicable")
 end)
@@ -354,9 +371,7 @@ test("a click on a step row shows that step and changes no result", function()
     verdict(run, "s1a", "pass")
     toggle(2)
     local counts = ns.Run.Counts(run)
-    local want
-    for i = 1, 5 do if win().rows[i].shown and win().rows[i].label.text == "s2b" then want = win().rows[i] end end
-    want.scripts.OnClick(want)
+    assert(rows().Anchor("step:s2b")):Click()
     T.eq(ns.Run.CurrentId(run), "s2b", "the card shows the step")
     local after = ns.Run.Counts(run)
     for k, v in pairs(counts) do T.eq(after[k], v, k) end
@@ -370,9 +385,7 @@ test("a step named like a category opens as a step", function()
     local run = assert(ns.App.Start("KeepThat", { "c1", "c2" }))
     ns.Card.Show(); ns.Tracker.Show()
     toggle(2)
-    local row
-    for i = 1, 5 do if win().rows[i].shown and win().rows[i].label.text == "s2a" then row = win().rows[i] end end   -- the title; its id is c1
-    row.scripts.OnClick(row)
+    assert(rows().Anchor("step:c1")):Click()
     T.eq(ns.Run.CurrentId(run), "c1", "the step, not the category")
 end)
 
@@ -381,7 +394,7 @@ test("expanding steps counts in the paging and keeps the row limit", function()
     ns.Tracker.Show()
     for i = 1, 3 do toggle(1 + (i - 1) * 3) end   -- three categories open: 10 + 6 rows
     T.eq(shownRows(), 14)
-    T.eq(win().more.text, "Showing 1 to 14 of 16. Use the mouse wheel to see more.")
+    T.eq(view.more:GetText(), "Showing 1 to 14 of 16. Use the mouse wheel to see more.")
 end)
 
 test("the expanded rows are forgotten when another run is shown", function()
@@ -394,27 +407,34 @@ end)
 test("a reused row frame changes kind without keeping the old click, tooltip or button", function()
     local run = start(3)
     ns.Tracker.Show()
-    local row = win().rows[2]
-    T.ok(row.toggle.shown ~= false and row.arrow.shown ~= false, "a category row has the button and the arrow")
-    toggle(1)   -- row 2 is now a step
-    T.eq(row.stepData and row.stepData.id, "s1a"); T.eq(row.toggle.shown, false)
+    local row = rows().rows[2]
+    T.ok(row.expand:IsVisible() and row.secondary:IsVisible())
+    toggle(1)
+    T.eq(row.key, "step:s1a")
+    T.ok(not row.expand:IsVisible() and not row.secondary:IsVisible())
     T.ok(row.tip:find("Click to show this step.", 1, true))
     toggle(1)
-    T.eq(row.stepData, false); T.ok(row.tip:find("Click for actions.", 1, true))
+    T.eq(row.key, "category:c2")
+    T.ok(row.tip:find("Go to first open step", 1, true))
 end)
 
 test("nothing of the expanded rows is drawn at zero opacity", function()
     local run = start(3)
-    ns.addon.db.profile.card.textOpacity = 0
     ns.Tracker.Show(); toggle(1)
-    T.eq(win().rows[2].detail.calls.SetAlpha[1], 0); T.eq(win().rows[1].toggle.calls.SetAlpha[1], 0)
+    ns.addon.db.profile.card.textOpacity = 0
+    ns.Tracker.ApplyAppearance()
+    T.eq(rows().frame:GetAlpha(), 0)
+    T.ok(not rows().frame:IsVisible(), "invisible rows cannot take input")
+    T.ok(not rows().Focus(1, "expand"))
     ns.addon.db.profile.card.textOpacity = 100
+    ns.Tracker.ApplyAppearance()
+    T.ok(rows().frame:IsVisible())
 end)
 
 test("with no run the window says so", function()
     ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil
     ns.Tracker.Show()
-    T.eq(win().caption.text, "There is no run.")
+    T.ok(view.status.message:GetText():find("No run", 1, true))
     T.eq(shownRows(), 0)
 end)
 
@@ -422,20 +442,20 @@ test("expanding a category grows the window downward: the top edge stays put", f
     start(3)
     ns.Tracker.Show()
     rawset(win(), "GetTop", function() return 500 end); rawset(win(), "GetLeft", function() return 20 end)
-    ns.Tracker.ToggleSteps(ns.App.Categories()[1])
+    toggle(1)
     local p = win().calls.SetPoint
     T.eq(p[1], "TOPLEFT"); T.eq(p[3], "BOTTOMLEFT"); T.eq(p[4], 20); T.eq(p[5], 500)
     win().calls.SetPoint = nil
     rawset(win(), "GetTop", function() return nil end)
-    ns.Tracker.ToggleSteps(ns.App.Categories()[1])
+    toggle(1)
     T.eq(win().calls.SetPoint, nil, "an unknown edge leaves the anchor alone")
 end)
 
 test("the position is saved and the window comes back after a reload if it was open", function()
     start(3)
     ns.Tracker.Show()
-    win():GetPoint()
-    win().scripts.OnDragStop(win())
+    win():GetScript("OnDragStart")(win())
+    win():GetScript("OnDragStop")(win())
     T.ok(ns.addon.db.profile.card.trackerPos, "the position is kept")
     T.eq(ns.addon.db.profile.card.trackerOpen, true)
     ns.Tracker.Hide()
@@ -447,10 +467,10 @@ test("nothing is drawn at zero background opacity, and the text follows the text
     ns.Tracker.Show()
     ns.addon.db.profile.card.backgroundOpacity = 0
     ns.Tracker.ApplyAppearance()
-    T.eq(win().calls.SetBackdrop[1], nil, "no backdrop at zero")
+    T.ok(not view.paint.fill:IsShown(), "no backdrop at zero")
     ns.addon.db.profile.card.textOpacity = 40
     ns.Tracker.ApplyAppearance()
-    T.eq(win().caption.calls.SetAlpha[1], 0.4); T.eq(win().rows[1].label.calls.SetAlpha[1], 0.4)
+    T.eq(view.caption:GetAlpha(), 0.4); T.eq(rows().frame:GetAlpha(), 0.4)
     ns.addon.db.profile.card.backgroundOpacity = 90; ns.addon.db.profile.card.textOpacity = 100
 end)
 

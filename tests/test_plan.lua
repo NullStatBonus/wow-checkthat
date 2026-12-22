@@ -29,8 +29,10 @@ end)
 test("needs: a plan of a higher revision is refused with that reason alone, before keys this version does not know", function()
     local p = good(); p.needs = ns.Plan.REV + 1; p.sections[1].steps[1].within = { seconds = 2 }; p.sections[1].steps[2].action.kind = "teleport"
     T.same(ns.Plan.Validate(p), { ("needs plan revision %d; this version reads up to %d"):format(ns.Plan.REV + 1, ns.Plan.REV) })
-    local q = good(); q.needs = ns.Plan.REV
-    T.eq(#ns.Plan.Validate(q), 0, "a plan that needs this revision is valid")
+    local q = good(); q.needs = 5
+    T.eq(#ns.Plan.Validate(q), 0, "v1 supports revision 5")
+    q.needs = ns.Plan.REV
+    T.ok(#ns.Plan.Validate(q) > 0, "v1 cannot require revision 6")
     local r = good(); r.needs = nil
     T.eq(#ns.Plan.Validate(r), 0, "a plan without needs is revision 1")
     for _, bad in ipairs({ 0, 1.5, "1", -1 }) do
@@ -194,6 +196,7 @@ test("malformed plan shapes are errors, not Lua errors", function()
     bad(function(p) p.sections[1].steps = nil end, "section without a steps list")
     bad(function(p) p.sections[1] = "x" end, "section without a steps list")
     bad(function(p) p.sections[1].steps[2] = 5 end, "step is not a table")
+    bad(function(p) p.macros[2] = 5 end, "macro not allowed")
 end)
 
 local function auto(p)
@@ -208,6 +211,15 @@ test("auto step with a required line is valid; timeout 5 to 300 is valid", funct
         p.sections[1].steps[1].timeout = n
         T.eq(#ns.Plan.Validate(p), 0, "timeout " .. n)
     end
+end)
+test("an entry suite accepts a list of valid calls and rejects a malformed list", function()
+    local p = good()
+    auto(p).suite = {
+        { addon = "KeepThat", entry = "prepare", args = { 1, "sample", false } },
+        { addon = "KeepThat", entry = "check", teardown = "clear" },
+    }
+    T.same(ns.Plan.Validate(p), {})
+    bad(function(q) auto(q).suite = { { addon = "KeepThat", entry = "" } } end, "suite must be a list")
 end)
 test("auto step must verify by assertions alone", function()
     bad(function(p) auto(p).verify = { "player", "assertions" } end, "auto step cannot ask the player")
@@ -397,6 +409,15 @@ test("the game state probes validate, and item-count needs a numeric id", functi
         { kind = "state", probe = "frame-text", name = "F", op = "exists" },
         { kind = "state", probe = "bind-location", op = "exists" },
         { kind = "state", probe = "in-combat", op = "eq", value = false },
+        { kind = "state", probe = "frame-rect", name = "F", op = "exists" },
+        { kind = "state", probe = "frame-overlap", name = "F", other = "G", op = "eq", value = true },
+        { kind = "state", probe = "frame-alpha", name = "F", op = "eq", value = 1 },
+        { kind = "state", probe = "frame-strata", name = "F", op = "eq", value = "HIGH" },
+        { kind = "state", probe = "frame-texture", name = "F", op = "exists" },
+        { kind = "state", probe = "frame-enabled", name = "F", op = "eq", value = true },
+        { kind = "state", probe = "cvar-value", name = "scriptErrors", op = "eq", value = "1" },
+        { kind = "state", probe = "tooltip-line", name = "GameTooltip", line = 2, op = "exists" },
+        { kind = "state", probe = "is-secure", name = "F", op = "eq", value = true },
     }) do T.eq(#ns.Plan.Validate(with(a)), 0, table.concat(ns.Plan.Validate(with(a)), ";")) end
     badA({ kind = "state", probe = "item-count", op = "exists" }, "item-count needs an id, a number")
     badA({ kind = "state", probe = "item-count", id = "6948", op = "exists" }, "id must be a whole number, 0 or more")

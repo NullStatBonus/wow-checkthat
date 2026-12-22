@@ -1,6 +1,22 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
     <!-- Fixture (#405): a virtual root that sets parentArray, parentKey, hidden and setAllPoints, and instances that inherit it. -->
     <Frame name="L9RootTemplate" virtual="true" parentArray="Layouts" hidden="true" setAllPoints="true"/>
+    <Frame name="L9HiddenPanel" virtual="true" inherits="L9RootTemplate">
+        <Frames>
+            <Frame parentKey="Child">
+                <Scripts>
+                    <OnLoad>
+                        self.visibleAtLoad = self:IsVisible()
+                        self.namedAtLoad = _G[self:GetParent():GetName()] == self:GetParent()
+                    </OnLoad>
+                    <OnHide>self.hides = (self.hides or 0) + 1</OnHide>
+                </Scripts>
+            </Frame>
+        </Frames>
+        <Scripts>
+            <OnLoad>self.shownAtLoad = self:IsShown(); self.Child:Hide(); self:Show()</OnLoad>
+        </Scripts>
+    </Frame>
     <Frame name="L9KeyedTemplate" virtual="true" parentKey="Keyed"/>
     <Frame name="L9ChainTemplate" inherits="L9KeyedTemplate" virtual="true"/>
     <Frame name="L9SizedTemplate" virtual="true"><Size x="48" y="26"/></Frame>
