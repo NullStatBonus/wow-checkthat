@@ -1560,8 +1560,10 @@ test("v17: the atlas name list file is a plain list of names, in both TOC files"
     local n = 0
     for name in list:gmatch("[^\n]+") do
         n = n + 1
-        T.ok(name:find("^[%w][%w_%-%.!:'()]+$") and #name <= 100, "not an atlas-looking name: " .. name)
+        T.ok(name:find("^[%w_][%w_%-%.!:'()]+$") and #name <= 100, "not an atlas-looking name: " .. name)
     end
+    T.ok(list:find("\n_uiframe-tab-center\n", 1, true))
+    T.ok(list:find("\n_uiframe-activetab-center\n", 1, true))
     T.ok(n > 1000, "the generated list is large: " .. n)
     for _, toc in ipairs({ "tools/ctprobe/CTProbe/CTProbe_Vanilla.toc", "tools/ctprobe/CTProbe/CTProbe_Camelot.toc" }) do
         local g = assert(io.open(toc)); local t = g:read("*a"); g:close()

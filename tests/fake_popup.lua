@@ -17,6 +17,7 @@ popup.deferred = {
     ON_BATTLEFIELD_AUTO_QUEUE=true, ON_BATTLEFIELD_AUTO_QUEUE_EJECT=true, ON_WORLD_PVP_QUEUE=true,
     CONFIRM_RUNEFORGE_LEGENDARY_CRAFT=true, ANIMA_DIVERSION_CONFIRM_CHANNEL=true,
 }
+st.dynamicPopupText = function(key) return popup.spell[key] or popup.deferred[key] end
 local function parent() return fullscreen or g.GetAppropriateTopLevelParent() or g.UIParent end
 local function visit(fn, reverse)
     -- A callback can hide its dialog and change both lists.

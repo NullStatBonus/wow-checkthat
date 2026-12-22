@@ -5,7 +5,7 @@
 
 Each mutant is one change to one file of CheckThat/ (Libs is skipped): a comparison flipped, and/or swapped, true/false
 swapped, a RegisterEvent call dropped, a function's return value turned into nil, an `if` condition forced true or false.
-The mutant runs in a private copy of CheckThat/, tests/, tools/, build/, docs/, plans/, schema/ and README.md against `luajit tests/run.lua`, with
+The mutant runs in a private copy of CheckThat/, tests/, tools/, build/, docs/, examples/, plans/, schema/ and README.md against `luajit tests/run.lua`, with
 CT_JOBS=1: the --jobs workers run mutants side by side, so each suite runs its files one at a time. A failing test kills the
 mutant. A mutant that leaves every test passing survives: the suite does not check that code. A run past --timeout is reported
 apart as timed out (a hang the mutant caused, or a machine too slow for the timeout), never as killed. The report gives the
@@ -32,7 +32,7 @@ import tempfile
 import threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-COPY = ("CheckThat", "tests", "tools", "build", "docs", "plans", "schema", "README.md")
+COPY = ("CheckThat", "tests", "tools", "build", "docs", "examples", "plans", "schema", "README.md")
 
 LONG = re.compile(r"\[(=*)\[.*?\]\1\]", re.S)
 

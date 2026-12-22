@@ -1038,7 +1038,12 @@ return function(env)
             fire("TRAINER_SHOW")
         end
     end)
-    def("CloseTrainer", function() if S().trainer then S().trainer = nil; fire("TRAINER_CLOSED") end end)
+    def("CloseTrainer", function()
+        local trainer = S().trainer
+        if not trainer then return end
+        S().trainer = nil
+        if not st.ensureTrainerHost or trainer.open then fire("TRAINER_CLOSED") end
+    end)
     -- wiki: API BuyTrainerService(index): learns the service for its cost when it is available and the money is enough.
     def("BuyTrainerService", function(index)
         local s = S()
@@ -1867,10 +1872,23 @@ return function(env)
     -- wiki: API C_XMLUtil.GetTemplateInfo(name): the template's frame type, size and key values from the census templates the fake client builds from.
     def("C_XMLUtil.GetTemplateInfo", function(name)
         local frames = st.frames
-        local t = type(name) == "string" and frames and (frames.addonTemplates and frames.addonTemplates[name] or frames.templates8 and frames.templates8[name])
+        local function template(key)
+            return frames and (frames.addonTemplates and frames.addonTemplates[key] or frames.templates8 and frames.templates8[key])
+        end
+        local t = type(name) == "string" and template(name)
         if type(t) ~= "table" then return nil end
-        -- A template with no <Size> is 0 by 0, as a frame made from it is; ScrollBox's GetExtentFromInfo compares the height with 0.
-        local info = { type = t.type, width = t.width or t.size and t.size[1] or 0, height = t.height or t.size and t.size[2] or 0, keyValues = {} }
+        local info = { type = t.type, width = 0, height = 0, keyValues = {} }
+        -- Match XML inheritance order: bases first, later bases and the child override.
+        -- AuctionHouseFavoritableLineTemplate inherits its row's 20-unit height; the stock ScrollBox uses this metadata.
+        local seen = {}
+        local function size(def, depth)
+            if type(def) ~= "table" or seen[def] or depth > 20 then return end
+            seen[def] = true
+            for base in tostring(def.inherits or ""):gmatch("[^,%s]+") do size(template(base), depth + 1) end
+            info.width = def.width or def.size and def.size[1] or info.width
+            info.height = def.height or def.size and def.size[2] or info.height
+        end
+        size(t, 0)
         for _, kv in ipairs(t.keyValues or {}) do
             info.keyValues[#info.keyValues + 1] = { key = kv.key or kv[1], value = kv.value or kv[2], type = kv.type or kv[3] }
         end

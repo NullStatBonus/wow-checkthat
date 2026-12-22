@@ -831,6 +831,7 @@ end)
 
 test("U6 records both friendly reaction directions independently", function()
     local st, fire, G = session("forever")
+    H.stub(_G, "GetBuildInfo", function() return "1.60.1", "71427", "", 16001 end)
     SlashCmdList.CTPROBE("gaps watch")
     for k, v in pairs({ UnitExists = true, UnitIsUnit = false, UnitIsPlayer = false, UnitIsDead = false,
         UnitIsTapDenied = false, UnitCanAttack = false, UnitIsFriend = true }) do

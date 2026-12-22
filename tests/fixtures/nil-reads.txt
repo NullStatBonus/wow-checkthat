@@ -10,22 +10,6 @@ GetAddOnMetadata
 UnitFullName
 time
 
-# Settings window close: SettingsPanel is the newer client, InterfaceOptionsFrame the older. The fake has neither.
-InterfaceOptionsFrame
-SettingsPanel
-
-# Context menu: MenuUtil is the newer menu API, UIDropDownMenu the older. The fake has neither, so the caller falls back.
-MenuUtil
-UIDropDownMenu_Initialize
-
-# Confirmation dialog: the fake has StaticPopup_Show but not Hide, and no YES and NO labels. Adapter.Confirm falls back to English.
-StaticPopup_Hide
-YES
-NO
-
-# Both clients have it (tests/manifests); the fake client does not model fonts. Card.lua builds the card title font with it and keeps GameFontHighlightLarge without it.
-CreateFont
-
 # Secret values: both clients have it (tools/clients), and the fake client has no protected value. Core/Adapter.lua reads every
 # wrapped answer through it, so a value the game hides reads nil (#67).
 issecretvalue

@@ -14,6 +14,29 @@ local function run(body, arg1)
 end
 local PRE = 'local ns, test, T, finish, H = dofile("tests/harness.lua")()\n'
 
+test("basic frame parent walks stop at the root", function()
+    T.finally(H.snapshot())
+    H.stubClient()
+    local p = CreateFrame("Frame", nil, UIParent)
+    T.eq(CreateFrame("Frame", nil, p):GetParent(), p)
+    T.eq(p:GetParent(), UIParent)
+    T.eq(p:GetFrameLevel(), 1)
+    T.eq(CreateFrame("Frame", nil, p):GetFrameLevel(), 2)
+    T.eq(UIParent:GetParent(), nil)
+end)
+
+test("basic frames distinguish missing fields and children from chainable methods", function()
+    T.finally(H.snapshot())
+    H.stubClient()
+    local frame = CreateFrame("Frame")
+    T.eq(frame.primary, nil)
+    T.eq(frame[1], nil)
+    T.eq(frame.ScrollBar, nil)
+    frame.ScrollBar = CreateFrame("Slider", nil, frame)
+    T.eq(frame.ScrollBar:GetParent(), frame)
+    frame:GetNormalTexture():SetTexCoord(0, 1, 0, 1)
+end)
+
 test("required simulator modules surface missing files and compiler errors", function()
     for _, reason in ipairs({ "missing file", "more than 200 local variables" }) do
         local out, code = run([[

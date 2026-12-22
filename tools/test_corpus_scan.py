@@ -380,12 +380,18 @@ class CoverageTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 cov.compare_event_types("era", bad, rows)
 
+    @staticmethod
+    def forever_build():
+        with open(os.path.join(cov.HERE, "clients", "forever.json"), encoding="utf-8") as f:
+            return json.load(f)["build"]
+
     def test_event_type_cli_uses_current_build_and_excludes_injected_rows(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "CTProbe.lua")
             args = ["--client", "forever", "--event-types", path]
-            for build, trigger, code in (("1.60.1.71346", "cast", 2), ("1.60.1.71427", "incoming-cast", 1),
-                                         ("1.60.1.71427", "cast", 0)):
+            current = self.forever_build()
+            for build, trigger, code in (("1.60.1.71427", "cast", 2), (current, "incoming-cast", 1),
+                                         (current, "cast", 0)):
                 with open(path, "w") as f:
                     f.write('CTProbeDB = {private="hidden", eventTypes={["%s"]={CANCEL_PLAYER_COUNTDOWN='
                             '{["2:nil,boolean"]=1}}}}' % build)
@@ -402,8 +408,9 @@ class CoverageTest(unittest.TestCase):
                         self.assertIn("matched" if not code else "unmodeled", output.call_args.args[0])
 
     def test_event_session_cli_never_credits_old_or_related_callbacks(self):
-        header = """CTProbeDB={eventTypes={["1.60.1.71427"]={CANCEL_PLAYER_COUNTDOWN={["0:"]=1}}},
-            eventTypeSessions={["1.60.1.71427"]={private="hidden",registered={
+        current = self.forever_build()
+        header = """CTProbeDB={eventTypes={["%s"]={CANCEL_PLAYER_COUNTDOWN={["0:"]=1}}},
+            eventTypeSessions={["%s"]={private="hidden",registered={
             CANCEL_PLAYER_COUNTDOWN=true,PLAYER_SOFT_INTERACT_CHANGED=true,UNIT_SPELLCAST_CHANNEL_STOP=true,
             UNIT_SPELLCAST_EMPOWER_STOP=true,UPDATE_EXPANSION_LEVEL=true,PLAYERBANKBAGSLOTS_CHANGED=%s,
             BANK_TABS_CHANGED=true},controls={BANK_TABS_CHANGED=2},dropped=%d,samples={%s}}}}"""
@@ -418,7 +425,7 @@ class CoverageTest(unittest.TestCase):
                     ("true", 0, 'PLAYERBANKBAGSLOTS_CHANGED={["0:"]=1}', 1), ("true", 0, matched, 0)]:
                 with self.subTest(samples=samples, accepted=accepted, drops=drops), mock.patch("builtins.print") as output:
                     with open(path, "w") as f:
-                        f.write(header % (accepted, drops, samples))
+                        f.write(header % (current, current, accepted, drops, samples))
                     self.assertEqual(cov.main(args), code)
                     result = json.loads(output.call_args.args[0])
                     self.assertNotIn("hidden", str(result))
@@ -2427,31 +2434,40 @@ class SeededTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_seeded_report_requires_providers_for_the_control_and_each_fault(self):
+        import threading
+        from pathlib import Path
         from unittest.mock import patch
         import ct
 
         original = ct.addon_tests
         configured = os.path.realpath("/configured-era")
+        env_lock = threading.Lock()
+        root = Path(cs.ROOT)
+        builds = {client: json.loads((root / "tools/clients" / (client + ".json")).read_text())["build"] for client in cs.CLIENTS}
 
         for missing_control in (True, False):
             with self.subTest(missing_control=missing_control):
                 def run(folder, *, name=None, client=None, **kwargs):
+                    if name is None:
+                        # Use the standalone runner to supply actual control checks and events.
+                        with env_lock, patch.dict(os.environ):
+                            self.assertEqual(os.environ.get("CT_UI_SOURCE_ERA"), configured)
+                            self.assertTrue("CT_UI_SOURCE_FOREVER" not in os.environ, "unselected source was inherited")
+                            self.assertEqual(kwargs["require_ui_source"], {"era"})
+                            os.environ.pop("CT_UI_SOURCE_ERA")
+                            control = original(folder, client=client, **dict(kwargs, require_ui_source=()))
+                        if not missing_control and client == "era":
+                            control["uiSourceProviders"] = {"era": 42}
+                        return control
                     self.assertEqual(os.environ.get("CT_UI_SOURCE_ERA"), configured)
                     self.assertTrue("CT_UI_SOURCE_FOREVER" not in os.environ, "unselected source was inherited")
                     self.assertEqual(kwargs["require_ui_source"], {"era"})
-                    if name is None:
-                        # Use the standalone runner to supply actual control checks and events.
-                        with patch.dict(os.environ):
-                            os.environ.pop("CT_UI_SOURCE_ERA")
-                            control = original(folder, **dict(kwargs, require_ui_source=()))
-                        if not missing_control:
-                            control["uiSourceProviders"] = {"era": 42}
-                        return control
                     diagnostic = cs.SEEDS[name][2]
                     self.assertEqual(kwargs["check_scenarios"], {client: {name: []}})
                     return {
                         "uiSourceProviders": {"era": 0 if name == "layout" and not missing_control else 42}
                         if client == "era" else {},
+                        "builds": {client: builds[client]},
                         "results": [dict(client=client, scenario=name, ok=False, failedCheck=diagnostic.split(":")[0],
                                          detail="check: " + diagnostic)],
                     }
@@ -2520,6 +2536,22 @@ class SeededTest(unittest.TestCase):
                 self.assertFalse(result["results"][0]["ok"])
                 self.assertIn("static snapshot", result["results"][0]["detail"])
 
+    def test_control_snapshots_use_only_matching_builds(self):
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(cs.ROOT)
+            bundle = json.loads((root / "tools/clients/measured-gaps.json").read_text())["clients"]
+            builds = {client: row["build"] for client, row in bundle.items()}
+            snapshots = cs.control_snapshots(tmp, builds)
+            self.assertTrue(all(Path(path).is_file() for path in snapshots.values()))
+            with unittest.mock.patch.dict(builds, forever="1.60.1.99999"):
+                snapshots = cs.control_snapshots(tmp, builds)
+                self.assertEqual(Path(snapshots["era"]).name, "era.json")
+                self.assertIsNone(snapshots["forever"])
+                # The explicit static runner guard still rejects a wrong-build override.
+                self.assertEqual(json.loads(Path(tmp, "forever.json").read_text())["clients"]["forever"]["build"],
+                                 bundle["forever"]["build"])
+
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_seed_workers_overlap_distinct_faults_and_keep_one_process_per_slot(self):
         import threading
@@ -2529,24 +2561,34 @@ class SeededTest(unittest.TestCase):
 
         original = ct.addon_tests
         barrier = threading.Barrier(3, timeout=10)
+        baseline_barrier = threading.Barrier(2, timeout=10)
         base = (Path(cs.ROOT) / "tests/fixtures/Seeded/SeedTests/Core.lua").read_text(encoding="utf-8")
         workers = set()
+        root = Path(cs.ROOT)
+        gap_builds = json.loads((root / "tools/clients/measured-gaps.json").read_text())["clients"]
+        builds = {client: json.loads((root / "tools/clients" / (client + ".json")).read_text())["build"] for client in cs.CLIENTS}
 
         def run(folder, *, jobs, name=None, client=None, **kwargs):
+            snapshot = kwargs["static_snapshot"]
+            if gap_builds[client]["build"] == builds[client]:
+                self.assertEqual(Path(snapshot).name, client + ".json")
+            else:
+                self.assertIsNone(snapshot)
             if name is None:
-                self.assertEqual(Path(kwargs["static_snapshot"]).name, "measured-gaps.json")
-                controls = original(folder, jobs=jobs, **kwargs)
+                baseline_barrier.wait()
+                controls = original(folder, client=client, jobs=jobs, **kwargs)
                 # A correct defect diagnostic cannot rescue an incomplete clean event trace.
-                gear = next(r for r in controls["results"] if r["client"] == "era" and r["scenario"] == "gear-clear")
-                self.assertEqual(gear["matchedEvents"], [{"event": "PLAYER_EQUIPMENT_CHANGED", "source": "simulator"}] * 3)
-                gear["matchedEvents"].pop()
-                # The clean summary can be HIGH despite an approximate measurement.
-                aura = next(r for r in controls["results"] if r["client"] == "forever" and r["scenario"] == "aura-page")
-                aura["fidelity"] = {"measuredCalls": {"Read": {"nearest": 1, "current": 1}}}
+                if client == "era":
+                    gear = next(r for r in controls["results"] if r["scenario"] == "gear-clear")
+                    self.assertEqual(gear["matchedEvents"], [{"event": "PLAYER_EQUIPMENT_CHANGED", "source": "simulator"}] * 3)
+                    gear["matchedEvents"].pop()
+                else:
+                    # The clean summary can be HIGH despite an approximate measurement.
+                    aura = next(r for r in controls["results"] if r["scenario"] == "aura-page")
+                    aura["fidelity"] = {"measuredCalls": {"Read": {"nearest": 1, "current": 1}}}
                 return controls
             self.assertEqual(jobs, 1)
             self.assertIn(client, ("era", "forever"))
-            self.assertEqual(Path(kwargs["static_snapshot"]).name, client + ".json")
             self.assertIn("surfaces", kwargs)
             worker = threading.get_ident()
             if worker not in workers:
@@ -2554,15 +2596,18 @@ class SeededTest(unittest.TestCase):
                 barrier.wait()  # Only the first batch needs to overlap.
             before, after, diagnostic = cs.SEEDS[name]
             self.assertEqual((folder / "Core.lua").read_text(encoding="utf-8"), base.replace(before, after))
-            if name == "layout" and client == "forever":
-                client = "era"  # a result for the wrong client cannot fill this slot
-            return {"results": [dict(client=client, scenario=name, ok=False, failedCheck=diagnostic.split(":")[0], detail="check: " + diagnostic)]}
+            result_client = "era" if name == "layout" and client == "forever" else client
+            # A wrong-build result also cannot fill a current-build slot.
+            build = "wrong" if name == "scroll" and client == "forever" else builds[client]
+            return {"builds": {client: build}, "results": [dict(client=result_client, scenario=name, ok=False,
+                                                               failedCheck=diagnostic.split(":")[0], detail="check: " + diagnostic)]}
 
         with patch.object(ct, "addon_tests", run):
             report = cs.seeded_report(3)
         self.assertFalse(report["ok"], report)
-        self.assertEqual(report["clients"]["forever"]["missed"], ["aura-page", "layout"])
+        self.assertEqual(report["clients"]["forever"]["missed"], ["scroll", "aura-page", "layout"])
         self.assertEqual(report["clients"]["forever"]["cases"]["aura-page"], "invalid control")
+        self.assertEqual(report["clients"]["forever"]["cases"]["scroll"], "wrong build")
         self.assertEqual(report["clients"]["era"]["missed"], ["gear-clear"])
         self.assertEqual(report["clients"]["era"]["cases"]["gear-clear"], "invalid control")
         self.assertEqual(len(workers), 3)

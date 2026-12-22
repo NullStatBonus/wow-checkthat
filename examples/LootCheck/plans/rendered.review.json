@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "cards": {
+    "loot.track": {"place": "here", "window": "loot", "scenario": "loot.restore", "check": "picked the blade"},
+    "loot.reload": {"place": "here", "scenario": "loot.restore", "check": "reload fact", "after": ["loot.track"]},
+    "loot.visible": {"place": "here", "window": "loot", "scenario": "loot.restore", "check": "position facts", "after": ["loot.reload"], "reason": "The list is reopened after reload to verify the tracked drop.", "live": "Confirm the full drop name and gold bookmark are visible at the bottom without scrolling."}
+  }
+}

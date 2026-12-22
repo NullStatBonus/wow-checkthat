@@ -86,8 +86,9 @@ def check_pilot(data, plan, *, live=False, pins=None):
         # unaligned result. A live claim requires every source to match.
         aligned = all(b == expected_build for b in builds[client].values())
         historical = builds[client]["gaps"] == "mixed" and builds[client]["values"] == expected_build
+        archived = builds[client] == verify_addon.ARCHIVED_PILOT_BUILDS.get(client)
         if (not expected_build or result.get("builds") != builds[client]
-                or (not aligned and (live or not historical))
+                or (not aligned and (live or not (historical or archived)))
                 or result.get("seeds", {}).get("build") != expected_build
                 or result.get("alignedBuilds") is not aligned or result.get("attributedCalls") is not True):
             sys.exit(f"Invalid RowCheck {client} build provenance")
@@ -98,6 +99,11 @@ def check_pilot(data, plan, *, live=False, pins=None):
         calls = result.get("measuredCalls")
         if not verify_addon.current_calls(calls) or verify_addon.approximate_calls(calls):
             sys.exit(f"Invalid RowCheck {client} measured calls")
+        if archived:
+            # This pilot can test modeled behavior without consuming archived measured answers.
+            if (calls or not ct._pos(inventory.get("templates"))
+                    or not counts_match(inventory, current=0, stale=inventory["templates"], unknown=0, invalid=0)):
+                sys.exit(f"Invalid RowCheck {client} archived measurements")
         steps = [s["id"] for section in plan["sections"] for s in section["steps"]
                  if not s.get("clients") or flavor in s["clients"]]
         expected_categories = [] if live else list(dict.fromkeys(categories[sid] for sid in steps))
@@ -156,6 +162,8 @@ def check_pilot(data, plan, *, live=False, pins=None):
             sys.exit(f"Inconsistent RowCheck {client} scenario measurements")
         if not corpus_scan.complete_seeds(seeds):
             sys.exit(f"Incomplete RowCheck {client} seeded controls")
+        if archived:
+            print(f"{client}: archived calibration, model-only offline pilot; no live credit", file=sys.stderr)
 
 
 def check_guide(guide, data, plan):

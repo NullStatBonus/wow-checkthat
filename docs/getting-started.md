@@ -18,7 +18,7 @@ Install the CheckThat tools, Python, and LuaJIT by following [Set up the tools](
 ct doctor --tools
 ```
 
-Check the toolkit version on the first line. This guide uses the 1.5.0 examples. You should see `PyYAML and jsonschema found` and a path for `luajit`, with exit code `0`.
+Check the toolkit version on the first line. This guide uses the 1.6.0 examples. You should see `PyYAML and jsonschema found` and a path for `luajit`, with exit code `0`.
 
 Next, copy `examples/HelloCT` from your CheckThat toolkit (inside `ct-test-plan/ct/examples/HelloCT`, `skills/plan/ct/examples/HelloCT`, or a git checkout) into a clean working folder.
 
@@ -69,6 +69,8 @@ Notice `--addons .`: `hello.yaml` names `HelloCT/HelloCT_Vanilla.toc` and `Hello
 
 **You can stop here for offline testing.** To test a real UI dependency or understand a conditional result, [read the verification guide](verification.md#check-what-supplied-the-answer).
 
+If your own addon has a window or button, you can also test its rendered layout without WoW. Follow [Set up visual testing](visual-setup.md) and run the sample `ct check-plan --visual` check from the toolkit root. Both clients should pass the rendered card. The browser draws the simulated UI. Native appearance and protected actions still need in-game checks.
+
 ## 3. Dry-run the plan, compile it, and run it in WoW
 
 Dry-run the plan's step flow in the fake client, then compile it into the `!CT1!` string WoW imports:
@@ -114,6 +116,7 @@ If `ct collect` does not find your WoW folder automatically, see [Point CheckTha
 ## Where to go next
 
 - **Write Lua tests for your own addon:** [Test your addon's Lua](addon-tests.md) and [Testing cookbook](recipes.md)
+- **Test visible controls or drive a browser click:** [Set up visual testing](visual-setup.md) and [RowCheck walkthrough](../examples/RowCheck/README.md#verify-rendered-selection)
 - **Write an in-game test plan:** [Write a plan](authoring-plans.md)
 - **Script offline plan checks & CTProbe recordings:** [Offline plan checks and recordings](offline-and-recordings.md)
 - **Log events, facts, entries, and commands cleanly:** [Make your addon testable](debug-logging.md)

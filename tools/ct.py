@@ -7,6 +7,7 @@ import argparse, base64, collections, copy, glob, hashlib, importlib.util, json,
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCHEMA = os.path.join(ROOT, "schema", "test-plan.schema.json")
+SCHEMA_V2 = os.path.join(ROOT, "schema", "test-plan-v2.schema.json")
 PREFIX = "!CT1!"
 SLASH = {
     "CheckThat": ["/ct", "/checkthat"],
@@ -26,8 +27,21 @@ ADDON_GLOBAL = {"KeepThat": "KeepThat", "DontDoThat": "DontDoThat", "ClosestVend
 
 def load_yaml(path):
     import yaml
+    class PlanLoader(yaml.SafeLoader):
+        def construct_mapping(self, node, deep=False):
+            seen = set()
+            for key_node, _ in node.value:
+                if key_node.tag == "tag:yaml.org,2002:merge":
+                    key = "<<"
+                else:
+                    key = self.construct_object(key_node, deep=deep)
+                if key in seen:
+                    raise ValueError("duplicate plan key %r at line %d" % (key, key_node.start_mark.line + 1))
+                seen.add(key)
+            return super().construct_mapping(node, deep=deep)
+
     with open(path, encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        return yaml.load(f, Loader=PlanLoader)
 
 
 # A command prefix a plan may add for its addon (#244): one word after the slash, never one of DENY, never another known addon's.
@@ -394,7 +408,7 @@ def _uses_snapshot(plan):
     return any(a.get("kind") == "snapshot" for _, a in _assertions(plan))
 
 
-PLAN_REV = 5
+PLAN_REV = 6
 PLAN_NEEDS = [(2, "commands", lambda p: "commands" in p), (3, "within", _uses_within), (3, "the money, bag-free-slots, item-count or frame-text probe", _uses_new_probes),
               (4, "the bind-location or in-combat probe", _uses_rev4_probes), (4, "a call on a step that is not auto", _uses_player_call),
               (4, "capture", _uses_capture),
@@ -402,7 +416,8 @@ PLAN_NEEDS = [(2, "commands", lambda p: "commands" in p), (3, "within", _uses_wi
               (5, "background steps", _uses_background),
               (5, "a Plan.REV 5 read-only probe", _uses_rev5_probes),
               (5, "step.suite", _uses_suite),
-              (5, "snapshot assertions", _uses_snapshot)]
+              (5, "snapshot assertions", _uses_snapshot),
+              (6, "visual requirements", lambda p: p.get("ct") == 2)]
 
 # Values carried from one step to a later one (#225): the same rules as checkCaptures in CheckThat/Model/Plan.lua.
 CAPTURE_NAME, CAPTURE_MAX, CAPTURE_LEN = re.compile(r"[A-Za-z][A-Za-z0-9_]*"), 32, 80   # CAPTURE_LEN: Plan.CAPTURE_LEN, the longest kept value
@@ -474,16 +489,22 @@ def plan_needs(plan):
 def validate(plan, requirements=None):
     """Return a list of error strings; empty means valid. requirements is the set of requirement names a covers field may use; None when no specs folder is known."""
     import jsonschema
-    with open(SCHEMA, encoding="utf-8") as f:
+    major = plan.get("ct") if isinstance(plan, dict) else None
+    if type(major) not in (int, float) or major not in (1, 2):
+        return ["ct: unsupported plan major %r" % major]
+    with open(SCHEMA_V2 if major == 2 else SCHEMA, encoding="utf-8") as f:
         schema = json.load(f)
     errs = []
     # The game's JSON reader refuses null; an empty YAML value (value:) is one. Offline blocks never reach the game.
     holes = null_paths({k: v for k, v in plan.items() if k != "offline"}) if isinstance(plan, dict) else []
     if holes:
         return ["%s: null is not allowed (the game cannot read it): give a value or leave the key out" % h for h in holes]
-    if isinstance(plan, dict) and isinstance(plan.get("needs"), int) and not isinstance(plan.get("needs"), bool):
+    if isinstance(plan, dict) and type(plan.get("needs")) in (int, float) and plan["needs"] % 1 == 0:
         if plan["needs"] > PLAN_REV:
             return ["needs: the plan needs plan revision %d; this ct.py reads up to %d: use newer tools" % (plan["needs"], PLAN_REV)]
+        ceiling = PLAN_REV if major == 2 else 5
+        if plan["needs"] > ceiling:
+            return ["needs: the plan needs plan revision %d; ct:%d reads up to %d" % (plan["needs"], major, ceiling)]
         rev, what = plan_needs(plan)
         if plan["needs"] < rev:
             errs.append("needs: the plan uses %s, which needs plan revision %d, but it says needs %d: raise it or leave needs out (compile writes it)" % (what, rev, plan["needs"]))
@@ -496,6 +517,30 @@ def validate(plan, requirements=None):
         plan = expand_cases(plan)
     except ValueError as e:
         return [str(e)]
+    if major == 2:
+        for section in plan["sections"]:
+            for step in section["steps"]:
+                visual = step["visual"]
+                visual_errors = list(v.evolve(schema={"$ref": "#/$defs/visual"}).iter_errors(visual))
+                if visual_errors:
+                    errs.append("%s: invalid visual: %s" % (step["id"], visual_errors[0].message))
+                    continue
+                checks = visual.get("checks", [])
+                ids = [check["id"] for check in checks]
+                if "input" in visual:
+                    ids.append(visual["input"]["id"])
+                if len(set(ids)) != len(ids):
+                    errs.append("%s: duplicate visual check/input id" % step["id"])
+                for check in checks:
+                    if check["kind"] == "text":
+                        try:
+                            length = len(check["equals"].encode("utf-8"))
+                        except UnicodeEncodeError:
+                            length = 257
+                        if length > 256:
+                            errs.append("%s: visual text must be at most 256 UTF-8 bytes" % step["id"])
+        if errs:
+            return errs
     addon = plan["addon"]
     cats = {}
     for c in plan.get("categories", []):
@@ -926,7 +971,8 @@ def merge_sections(plan):
     rev, _ = plan_needs(plan)
     if rev > 1 or "needs" in plan:
         out["needs"] = max(rev, plan.get("needs", 1))
-    out["kind"], out["ct"] = "plan", 1
+    # Line checks can pass a section fragment without a format header.
+    out["kind"], out["ct"] = "plan", int(out.get("ct", 1))
     out.pop("offline", None)  # tools only: the game never receives it
     out.pop("purpose", None)  # tools only, like offline
     for sec in out["sections"]:
@@ -1091,7 +1137,37 @@ def decode(s):
         raise ValueError("decoded data too large")
     if "%08x" % (zlib.adler32(raw) & 0xFFFFFFFF) != m.group(2).lower():
         raise ValueError("checksum mismatch")
-    return json.loads(raw.decode("utf-8"))
+    def unique_keys(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError("duplicate key %r" % key)
+            obj[key] = value
+        return obj
+
+    obj = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_keys)
+    if isinstance(obj, dict) and obj.get("kind") == "plan":
+        major = obj.get("ct")
+        if type(major) not in (int, float) or major not in (1, 2):
+            raise ValueError("unsupported plan major %r" % major)
+        if major == 1:
+            # Legacy wire plans can carry fields that the source schema does not declare.
+            needs = obj.get("needs")
+            if type(needs) in (int, float) and needs > 5:
+                raise ValueError("ct:1 reads up to plan revision 5")
+            sections = obj.get("sections")
+            if isinstance(sections, list):
+                for section in sections:
+                    steps = section.get("steps") if isinstance(section, dict) else None
+                    if isinstance(steps, list) and any(isinstance(step, dict) and "visual" in step for step in steps):
+                        raise ValueError("visual requirements need ct:2")
+        else:
+            if obj.get("needs") != 6:
+                raise ValueError("ct:2 requires wire needs 6")
+            errors = validate(obj)
+            if errors:
+                raise ValueError(errors[0])
+    return obj
 
 
 # ---------------------------------------------------------------- markdown conversion
@@ -1612,7 +1688,7 @@ def venv_python(venv, platform=None):
 
 
 # The numbers of docs/agent-integration.md's ct-integration block. test_ct.AgentContract checks them against that block and the code (#336).
-CONTRACT = {"doc": 10, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 8}
+CONTRACT = {"doc": 11, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 9}
 CONTRACT_URL = "https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md"
 STAMP_RE = re.compile(r"^CheckThat integration: doc (\d+), api (\d+), plan (\d+), offline (\d+), ctx (\d+)\s*$", re.M)
 
@@ -2542,7 +2618,7 @@ def absence_rules(required):
                                   ("functions", "namespaces", "tables", "frames", "values", "strings", "fields", "keyed")))
     # Reviewed provider exports and legacy probe, documented in docs/contracts.md (#1020).
     aliases = {"EUI_Bags": "EllesmereUIBags", "DFLProfessionJournalNS": "DFLProfessionJournal"}
-    legacy = {("forever", "1.60.1.71427", "ContainerFrame_UpdateItems")}
+    legacy = {("forever", build, "ContainerFrame_UpdateItems") for build in ("1.60.1.71427", "1.60.1.71542")}
     def rule(cl, name, label):
         row = dict(check=label, build=builds[cl], client=cl)
         if name in names[cl]:
@@ -2554,7 +2630,7 @@ def absence_rules(required):
                  for key, probes in cases.items()} for cl, cases in rules.items() if cases}
 
 
-def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False, ui_helpers=(), gap_trace=None, checkpoints=None, surfaces=None):
+def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False, ui_helpers=(), gap_trace=None, checkpoints=None, surfaces=None, visual=None):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
     its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
     "outputs": {(client, file): what the file wrote}, "nilReads": {client: (interface, names)}, "skipped": [files], "builds": {client: build},
@@ -2630,6 +2706,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             payload = {k: v for k, v in {"toc": t["toc"], "client": cl, "interface": t["interface"], "addon": t["addon"], "file": path, "out": out,
                                          "testDir": tests_dir, "name": name, "exactName": exact_name, "recordings": recordings, "failOnError": fail_on_error,
                                          "forceErrors": force_errors, "trackMeasurements": track_measurements, "checkScenarios": bool(check_scenarios)}.items() if v}
+            if visual:
+                payload["visual"] = visual.job(idx, cl, path, d)
             if surfaces:
                 payload["surfaces"] = surfaces
             if gap_trace is not None:
@@ -2655,7 +2733,11 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             with open(job, "w", encoding="utf-8") as f:
                 json.dump(payload, f)
             try:
-                r = run_luajit([os.path.join(ROOT, "tools", "addon_test.lua"), job], folder, TEST_TIMEOUT)
+                command = [os.path.join(ROOT, "tools", "addon_test.lua"), job]
+                if visual and visual.live:
+                    r = visual.run(command, folder, payload["visual"], TEST_TIMEOUT)
+                else:
+                    r = run_luajit(command, folder, TEST_TIMEOUT)
                 printed = (r.stdout or "") + (r.stderr or "")
             except subprocess.TimeoutExpired as e:
                 r, printed = None, e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
@@ -2665,6 +2747,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             except (OSError, ValueError):
                 why = "ran longer than %d seconds, so it was stopped" % TEST_TIMEOUT if r is None else "the runner wrote no result"
                 res = {"error": why, "tests": []}
+            if visual:
+                visual.collect(idx, payload["visual"])
             return cl, path, res, printed
 
         completed = []
@@ -3981,7 +4065,7 @@ def cmd_suggest(a):
 
 
 HARVEST_KINDS = ("maps", "spells", "items", "atlases", "spellflags", "traits", "itemclasses", "widgets")
-_ATLAS_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-.!:'()]{1,99}$")
+_ATLAS_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_\-.!:'()]{1,99}$")
 _FIELD_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,31}$")
 _WIDGET_TOKEN = re.compile(r"^[A-Z][A-Z0-9_]{0,39}$")
 _GAME_PATH = re.compile(r"^(?:Interface|Textures|Fonts)[\\/][A-Za-z0-9_\-. \\/]{0,250}$")
@@ -4607,6 +4691,7 @@ def _unpack_gap_row(s, keep):
 FOREVER_REFRESH_BUILDS = {
     "1.60.1.71346": ("1.60.1.71309",),
     "1.60.1.71427": ("1.60.1.71309", "1.60.1.71346"),
+    "1.60.1.71542": ("1.60.1.71309", "1.60.1.71346", "1.60.1.71427"),
 }
 
 
@@ -6421,7 +6506,7 @@ JSON_FORMAT = 1
 # from-md, sv2json and drift are stable because the shipped skills run them.
 STABLE_COMMANDS = ("validate", "compile", "coverage", "replay", "offline", "replay-flow", "lines", "decode", "from-md", "sv2json",
                    "collect", "doctor", "drift", "capture-drift", "report", "show", "browse", "status", "import-results", "diff", "trend", "setup", "recordings", "test", "mutate")
-MAINTAINER_COMMANDS = ("verify-addon", "check-plan", "census", "census-diff", "shapes", "values", "gaps", "behavior")
+MAINTAINER_COMMANDS = ("visual", "verify-addon", "check-plan", "census", "census-diff", "shapes", "values", "gaps", "behavior")
 MAINTAINER_NOTE = "maintainer tool, output may change: "
 
 def report_json(runs, dest=None, with_stacks=False, with_lines=False):
@@ -7132,6 +7217,11 @@ def main(argv=None):
     p.add_argument("--ui-source", action="store_true", help="require both verified UI source pins")
     p.add_argument("--jobs", type=int)
     p.add_argument("--category", action="append", help="also review this category with its prerequisites")
+    p.add_argument("--visual", action="store_true", help="verify declared ct: 2 rendered outcomes with Playwright")
+    p.add_argument("--visual-profile", choices=("synthetic", "local"), default="local",
+                   help="use local assets or explicitly allow the synthetic fixture font")
+    p.add_argument("--art", metavar="DIR", help="extracted assets for --visual")
+    p.add_argument("--wow", metavar="DIR", help="local installation for --visual")
     p.add_argument("--retry", action="append", help="also review a same-run retry by step ID")
     p.add_argument("--done", action="append", help="reuse an already verified prerequisite for the retry route only")
     p.add_argument("--out", help="write the JSON review here and print a short summary")
@@ -7167,6 +7257,13 @@ def main(argv=None):
     p.add_argument("--require-current-measurements", action="store_true",
                    help="fail when an attributed measured answer uses a nearest template, contains a redaction or lacks a matching client build")
     p.add_argument("--require-scenarios", metavar="FILE", help="require a JSON map of client to scenario to named assertion labels and optional event sequences")
+    p.add_argument("--render", metavar="DIR", help="write a private offline UI timeline")
+    p.add_argument("--capture-interval", type=int, metavar="MS", help="sample after virtual frames")
+    p.add_argument("--art", metavar="DIR", help="local extracted assets for rendering")
+    p.add_argument("--wow", metavar="DIR", help="local game storage for rendering")
+    p.add_argument("--live", action="store_true", help="drive a paused test on loopback")
+    p.add_argument("--pause-at", metavar="LABEL", help="stop at an explicit ctx.capture label")
+    p.add_argument("--replay-input", metavar="FILE", help="replay a live input recording")
     p = sub.add_parser("drift", help="compare what the offline block predicts (offline.predicts) with the steps of real runs, for each client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts (as for offline)"); p.add_argument("--tests", help="addon folder whose ct test suite (predicts option) is also compared"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--format", choices=("text", "json"), default="text"); p.add_argument("--expect-version", dest="expect_version", help="compare only runs of this addon version (the version of the checkout under test)"); p.add_argument("--strict", action="store_true", help="exit 1 when a prediction was wrong or no step was compared")
     p.add_argument("--require-evidence", action="store_true", help="require current, checked evidence for every prediction (needs --expect-version)")
     p = sub.add_parser("capture-drift", help="emit /ctp record commands for steps where offline predictions drifted from real runs"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons()); p.add_argument("--tests", help="addon folder whose ct test suite (predicts option) is also compared"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--expect-version", dest="expect_version"); p.add_argument("--format", choices=("text", "json"), default="text")
@@ -7189,7 +7286,15 @@ def main(argv=None):
     p = sub.add_parser("trend", help="one row for each step, one column for each finished run of a plan, with flaky steps marked"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--addon"); p.add_argument("--title", help="plan title")
     p.add_argument("--by", choices=("client", "character", "build", "version", "target"), help="name each column by this value of its run (version is the CheckThat version that wrote it, target is the version of the addon under test)"); p.add_argument("--last", type=int, help="only the newest N runs of each plan")
     p.add_argument("--format", choices=("md", "json"), default="md"); p.add_argument("--include-open", dest="include_open", action="store_true", help="add runs that have not ended")
+    ap_visual = sub.add_parser("visual", help=MAINTAINER_NOTE + "compare or approve optional browser captures")
+    ap_visual.add_argument("action", choices=("test", "approve"))
+    ap_visual.add_argument("directory")
+    ap_visual.add_argument("--name")
+    ap_visual.add_argument("--baselines")
     a = ap.parse_args(argv)
+    if a.cmd == "visual":
+        from visual.session import compare
+        return compare(a)
     if getattr(a, "ui_helper", None):
         for name in a.ui_helper:
             if not all(re.fullmatch(r"[A-Za-z_]\w*", part, re.ASCII) for part in name.split(".")):
@@ -7388,8 +7493,20 @@ def main(argv=None):
             try:
                 required = scenario_requirements(a.require_scenarios) if a.require_scenarios else {}
                 audit = bool(a.confidence or a.confidence_min or required or a.require_current_measurements or a.ui_source)
-                got = addon_tests(a.folder, None if a.client == "both" else a.client, a.name, a.recordings, a.tests,
-                                  jobs=a.jobs, fail_fast=a.fail_fast, fail_on_error=a.strict, optional_deps=a.optional_deps, check_scenarios=required, track_measurements=audit, pin_ui_source=a.ui_source, ui_helpers=a.ui_helper)
+                visual = None
+                if a.render or a.live or a.replay_input or a.pause_at or a.art or a.wow or a.capture_interval is not None:
+                    from visual.session import Session
+                    visual = Session(a)
+                try:
+                    got = addon_tests(a.folder, None if a.client == "both" else a.client, a.name, a.recordings, a.tests,
+                                      jobs=1 if visual and visual.live else a.jobs, fail_fast=a.fail_fast, fail_on_error=a.strict,
+                                      optional_deps=a.optional_deps, check_scenarios=required, track_measurements=audit,
+                                      pin_ui_source=a.ui_source, ui_helpers=a.ui_helper, visual=visual)
+                    if visual and (visual.results or all(row["ok"] for row in got["results"])):
+                        visual.finish(got["results"])
+                finally:
+                    if visual:
+                        visual.assets.close()
             except (ValueError, OSError) as e:
                 print("error:", e, file=sys.stderr); return 2
             res = got["results"]

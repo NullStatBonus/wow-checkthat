@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REMOTE = "https://github.com/Gethe/wow-ui-source.git"
 PINS = {
     "era": ("wus-classic_era", "7ad9be457306c17e91c6a4dac64a4c118342c41d"),
-    "forever": ("wus-forever", "28a0b3411eda620d36866662e04400b8d27cdd2f"),
+    "forever": ("wus-forever", "d3c9f5a2632e742b0314bd01ac547abf30d4b8f5"),
 }
 
 
@@ -391,7 +391,10 @@ def main():
 
 
 def verify_inventory(build, base):
+    from window_report import verify
+    verify({client: pin for client, (_, pin) in PINS.items()})
     for module, case in (("blizzlua", "logout cancellation and browser dispatch"),
+                         ("uisource", "Blizzard auction categories"),
                          ("idle", "pinned group manager")):
         subprocess.run(["luajit", "tests/run.lua", f"tests/test_level9_{module}.lua", case],
                        cwd=ROOT, env=dict(os.environ, CT_UI_SOURCE_ALLOW_TESTS="1"), check=True)

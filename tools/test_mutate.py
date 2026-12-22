@@ -27,6 +27,7 @@ class Mutate(unittest.TestCase):
             with open(p, "w", newline="\n") as f: f.write(text)
         put("CheckThat/Core/A.lua", '-- a == b is a comment, true too\nlocal s = "x == y and true"\nfunction F(x)\n  if x == 1 then return true end\n  return false\nend\nfunction G() return 5 end\n')
         put("CheckThat/Libs/Skipped.lua", "x = true\n")
+        put("examples/LootCheck/Core.lua", "return true\n")
         put("CheckThat/Core/B.lua", 'function T()\n  return {\n    a = 1,\n  }\nend\nlocal reg = {}\nreg:RegisterEvent("X")\nif reg then H = 1 end\n')
         put("tests/test_a.lua", tests or 'dofile("CheckThat/Core/A.lua")\nassert(F(1) == true)\nassert(F(2) == false)\n')
         return d
@@ -36,6 +37,11 @@ class Mutate(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = mutate.main(list(args))
         return code, out.getvalue(), err.getvalue()
+
+    def test_handoff_example_is_available_in_mutation_copy(self):
+        with tempfile.TemporaryDirectory() as work:
+            mutate.prepare(self.project(), work)
+            self.assertEqual(slurp(os.path.join(work, "examples/LootCheck/Core.lua")), "return true\n")
 
     def test_strings_comments_and_libs_are_not_mutated(self):
         d = self.project()

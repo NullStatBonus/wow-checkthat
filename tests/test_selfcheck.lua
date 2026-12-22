@@ -23,7 +23,11 @@ local function boot(expect, enabled)
     assert(ns.App.ImportPlan(assert(ns.Codec.Encode(plan(expect)))))
     local said = {}
     -- The login line that names the profile is not part of the self-check (tests/test_options.lua covers it).
-    ns.Slash.Print = function(t) if not t:find("^Profile in use: ") then said[#said + 1] = t end end
+    -- Capture the final text. Slash.Print owns escaping, including the self-check miss.
+    H.stub(DEFAULT_CHAT_FRAME, "AddMessage", function(_, line)
+        local text = line:match("^|c%x+%[CheckThat%]|r (.*)$") or line
+        if not text:find("^Profile in use: ") then said[#said + 1] = text end
+    end)
     ns.Adapter.After = function(_, fn) fn() end
     return said
 end

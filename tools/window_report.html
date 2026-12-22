@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CheckThat — Blizzard windows</title>
+<style>
+:root{color-scheme:dark;--bg:#111821;--card:#1a2531;--edge:#354357;--muted:#b6c4d5;--gold:#ffd385;--ink:#eef4fb;--mint:#8ddfcc}
+*{box-sizing:border-box}body{margin:0 auto;padding:32px 4vw 70px;max-width:1480px;font:16px/1.52 system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+h1,h2,p{margin:0 0 .55em}h1{font:600 clamp(2.3rem,4vw,3.8rem)/1.15 Georgia,serif}h2{font-size:1.2rem}p{color:var(--muted);max-width:82ch}
+nav,.tools,.pager,.filters{display:flex;align-items:center;gap:12px;flex-wrap:wrap}nav,.pager{justify-content:space-between}
+nav{margin-bottom:32px}nav strong{letter-spacing:.12em;text-transform:uppercase;font-size:.8rem;color:var(--gold)}
+a{color:var(--gold);text-underline-offset:.17em}a:hover{color:white}
+select,input,button{background:#101821;color:var(--ink);padding:.58em .75em;border:1px solid #53687d;border-radius:6px;font:inherit;width:100%;max-width:100%}
+button{cursor:pointer;width:auto}button:disabled{opacity:.55;cursor:default}button:enabled:hover{border-color:var(--gold)}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px}label{display:grid;gap:5px;color:var(--muted);font-size:.9rem;min-width:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,410px),1fr));gap:16px;margin:26px 0 18px}
+article{background:var(--card);border:1px solid var(--edge);border-radius:12px;padding:20px}
+article h2{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap}
+small,.key,.meta{color:var(--muted);font-size:.85rem;font-weight:normal}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:14px 0}
+.metric{color:var(--muted);font-size:.84rem}.metric b{display:block;color:var(--mint);font-size:1.5rem;font-variant-numeric:tabular-nums}
+details{margin-top:.65em}summary{color:var(--gold);cursor:pointer}summary:hover{text-decoration:underline}
+ul{padding-left:1.25em;color:var(--muted)}
+.filters{align-items:end;margin:24px 0 18px}.filters label:first-child{flex:2 1 18rem}.filters label{flex:1 1 9rem}
+.pager{margin:18px 0;color:var(--muted)}.pager button{font-size:.9rem}
+.row,.head{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.65fr);gap:18px;padding:18px 12px;border-bottom:1px solid var(--edge)}
+.head{background:var(--card);font-size:.8rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);border-radius:6px 6px 0 0}
+.row{overflow-wrap:anywhere}.row:hover{background:#16212d}.row strong{display:block;font-size:1.03rem}.row p{margin:.4em 0 0;font-size:.94rem}
+.row .status{display:inline-block;border-radius:5px;padding:2px 7px;background:#303d4e;font-size:.88rem;margin-bottom:6px}
+.row .tested{background:#163e38;color:var(--mint)}.row code{font-size:.9rem;color:#f6f4e8}.row a{margin-right:.8em}
+.extra{grid-column:1/-1;margin-top:0;font-size:.9rem}.extra[open]{padding-bottom:.5rem}
+@media(max-width:720px){body{padding-top:18px}.row{grid-template-columns:minmax(0,1fr);gap:10px;padding:18px 0}.head{display:none}.filters label{flex-basis:44%}.filters label:first-child{flex-basis:100%}nav{margin-bottom:20px}article{padding:14px}.metrics{gap:7px}.metric b{font-size:1.3rem}}
+</style>
+<nav><strong>CheckThat / Level 9</strong><div class="tools"><a href="addon-tests.md">Author guide</a><button id="download">Export JSON</button></div></nav>
+<main>
+<h1>Blizzard windows</h1>
+<p>Find a frame before you write an addon test. Check what the pinned client can open, which interactions ran, and where you still need the game.</p>
+<div class="cards" id="totals"></div>
+<details><summary>How to read the evidence</summary>
+<p>Totals include named windows, dialogs and tabs. The denominator includes all selected source candidates, including uncertain runtime conditions. Off-track files and rejected loads are shown separately. Generated names and anonymous frames may be absent.</p>
+<ul>
+<li>Stock hosts run the named Lua scenario. Auction tabs have verified labels and bounds. Mail and merchant tabs have selection checks.</li>
+<li>Dialog models have a registered stock callback. The simulated popup pool shows and hides twice without accepting a prompt. Labels can include fixture values. Supplied hosts test only the caller.</li>
+<li>Partial and unknown entries need more evidence. A startup global may be a placeholder. The load catalogue is separate from source reachability.</li>
+<li>Uses counts addon families referencing a name, including bundled libraries. For aliases we show the largest count. Static references do not prove runtime use.</li>
+<li>Browser input and pixels are separate checks. Use the game for protected input, native assets and server responses.</li>
+</ul></details>
+<form class="filters" id="filters" role="search">
+<label>Find a window or control<input type="search" id="query" placeholder="Try AuctionFrame, MailFrame or a tab"></label>
+<label>Client<select id="client"><option value="">Both clients</option></select></label>
+<label>Evidence<select id="status"><option value="">All evidence</option></select></label>
+<label>Family<select id="family"><option value="">All families</option></select></label>
+<label>Source path<select id="load"><option value="">All paths</option></select></label>
+<button type="reset">Reset</button></form>
+<div class="pager"><span id="count" role="status"></span><div class="tools"><button id="prev">Previous</button><button id="next">Next</button></div></div>
+<div class="head" aria-hidden="true"><span>Client and window</span><span>Evidence and trigger</span><span>What ran and what remains</span></div>
+<section id="results" aria-label="Window results"></section>
+</main>
+<noscript>Enable JavaScript to filter the embedded report. All data is stored in this file.</noscript>
+<script id="records" type="application/json">
+[
+@@ROWS@@
+]
+</script>
+<script>
+'use strict'
+const builds=@@BUILDS@@
+const get=id=>document.getElementById(id)
+const records=JSON.parse(get('records').textContent)
+const names={era:'Classic Era',forever:'Forever',lod:'On demand',startup:'Startup',unavailable:'Off track'}
+const tested=['Stock host','Stock tab','Dialog model']
+const project='https://github.com/NullStatBonus/wow-checkthat/'
+function el(parent,tag,text,cls){
+ const node=document.createElement(tag)
+ if(text)node.textContent=text
+ if(cls)node.className=cls
+ parent.append(node)
+ return node
+}
+for(const [client,build] of Object.entries(builds)){
+ const rows=records.filter(r=>r.client===client)
+ const card=el(get('totals'),'article')
+ el(el(card,'h2',names[client]||client),'small',build.build)
+ const active=rows.filter(r=>!['Off track','Unavailable'].includes(r.status))
+ const n=key=>rows.filter(r=>r.status===key).length
+ const metrics=el(card,'div','','metrics')
+ for(const [value,label] of [[active.length,'Selected entries'],[n('Stock host'),'Stock hosts'],[n('Dialog model'),'Dialog models']]){
+  const metric=el(metrics,'div','','metric')
+  el(metric,'b',String(value))
+  el(metric,'span',label)
+ }
+ const done=active.filter(r=>tested.includes(r.status)).length
+ const percent=count=>active.length?(100*count/active.length).toFixed(1)+'%':'—'
+ el(card,'div',done+' of '+active.length+' with a scoped check ('+percent(done)+'). Includes '+n('Stock tab')+' tabs.','meta')
+ const detail=el(card,'details')
+ el(detail,'summary','All '+rows.length+' declarations')
+ const list=el(detail,'ul')
+ for(const key of [...tested,'Partial','Supplied host','Restricted','Unknown','Unavailable','Off track']){
+  const count=n(key)
+  el(list,'li',key+' · '+count+(['Unavailable','Off track'].includes(key)?' outside denominator':' · '+percent(count)))
+ }
+ el(detail,'div',build.families+' addon families reviewed · '+build.pin.slice(0,12),'meta')
+}
+const fields=['client','status','family','load']
+for(const key of fields){
+ for(const value of [...new Set(records.map(r=>r[key]))].sort()){
+  const opt=el(get(key),'option',names[value]||value)
+  opt.value=value
+ }
+}
+const rank=r=>r.status==='Stock host'?0:r.status==='Stock tab'?1:['Off track','Unavailable'].includes(r.status)?4:r.uses?2:3
+records.sort((a,b)=>rank(a)-rank(b)||b.uses-a.uses||a.name.localeCompare(b.name)||a.client.localeCompare(b.client))
+const search=records.map(r=>JSON.stringify(r).toLowerCase())
+const size=30
+let offset=0
+function show(){
+ const terms=get('query').value.trim().toLowerCase().split(/\s+/)
+ const chosen=records.filter((r,i)=>fields.every(f=>!get(f).value||get(f).value===r[f])&&terms.every(t=>search[i].includes(t)))
+ const total=chosen.length
+ get('count').textContent=total?(offset+1)+'–'+Math.min(total,offset+size)+' of '+total+' entries':'No matches. Try a frame name or reset the filters.'
+ get('prev').disabled=offset===0
+ get('next').disabled=offset+size>=total
+ get('results').replaceChildren()
+ for(const r of chosen.slice(offset,offset+size)){
+  const row=el(get('results'),'div','','row')
+  const title=el(row,'div')
+  el(title,'div',(names[r.client]||r.client)+' · '+r.kind+' · '+names[r.load],'key')
+  el(title,'strong',r.name)
+  el(title,'div',r.addon+' · '+r.uses+' uses','meta')
+  const what=el(row,'div')
+  el(what,'div',r.status,'status'+(tested.includes(r.status)?' tested':''))
+  el(el(what,'div'),'code',r.trigger)
+  const result=el(row,'div')
+  if(r.proof)el(result,'div',r.proof)
+  el(result,'p',r.missing)
+  const links=el(result,'div','','tools')
+  const [path,line]=r.source.split(':')
+  el(links,'a','Source').href='https://github.com/Gethe/wow-ui-source/blob/'+builds[r.client].pin+'/'+path+'#L'+line
+  if(r.test)el(links,'a','Check').href=project+'blob/main/'+r.test
+  el(links,'a','Issue #'+r.issue).href=project+'issues/'+r.issue
+  const detail=el(row,'details','','extra')
+  el(detail,'summary',r.controls.length+' declared controls · evidence details')
+  el(detail,'p','Source '+r.source+(r.instance?' · Instance '+r.instance:''))
+  el(detail,'p','Load catalogue '+r.catalog+' · Startup type '+r.startup+' · In frame census '+(r.census?'yes':'no'))
+  if(r.parent)el(detail,'p','Parent '+r.parent)
+  if(r.aliases)el(detail,'p','Aliases '+r.aliases.join(', '))
+  if(Object.keys(r.childUses).length)el(detail,'p','Control uses · '+Object.entries(r.childUses).map(([k,v])=>k+' ('+v+')').join(' · '))
+  if(r.triggers)el(detail,'p','Source references '+r.triggers.join(', '))
+  if(r.controls.length)el(detail,'p',r.controls.join(' · '))
+ }
+}
+get('filters').onsubmit=e=>e.preventDefault()
+get('filters').oninput=()=>{offset=0;show()}
+get('filters').onreset=()=>setTimeout(()=>{offset=0;show()},0)
+get('next').onclick=()=>{offset+=size;show()}
+get('prev').onclick=()=>{offset-=size;show()}
+get('download').onclick=()=>{
+ const link=document.createElement('a')
+ link.href=URL.createObjectURL(new Blob([JSON.stringify({builds,records})],{type:'application/json'}))
+ link.download='stock-windows.json'
+ link.click()
+ setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+}
+show()
+</script>
+</html>

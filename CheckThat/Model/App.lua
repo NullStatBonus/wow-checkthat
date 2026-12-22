@@ -282,7 +282,7 @@ function App.PruneRuns()
             excess = excess - 1
             App.Log("run pruned " .. list[i].id)
             if ns.Slash and ns.Slash.Print then
-                ns.Slash.Print(L["Deleted the oldest run (%s) to keep %d."]:format(ns.Slash.Esc(tostring(run.planTitle or run.addon or list[i].id)), App.RunLimit()))
+                ns.Slash.Print(L["Deleted the oldest run (%s) to keep %d."]:format(tostring(run.planTitle or run.addon or list[i].id), App.RunLimit()))
             end
         end
     end
@@ -347,7 +347,7 @@ function App.OpenRun(id)
     if run.endedAt then
         ui.view[char] = App.db.currentByChar[char] ~= id and id or nil
     elseif run.character ~= char then
-        return nil, L["That run is still open on %s. Log in on that character to continue it, or export or delete it here."]:format((tostring(run.character):gsub("|", "||")))
+        return nil, L["That run is still open on %s. Log in on that character to continue it, or export or delete it here."]:format(tostring(run.character))
     else
         ui.view[char] = nil
         if App.db.currentByChar[char] ~= id then
@@ -525,7 +525,7 @@ function App.Start(addon, picks)
     local known = {}
     for _, c in ipairs((ns.Plan.Categories(rec.plan))) do known[c.id] = true end
     for _, id in ipairs(picks or {}) do
-        if not known[id] then return nil, L["There is no category called %s."]:format(ns.Slash.Esc(id)) end
+        if not known[id] then return nil, L["There is no category called %s."]:format(tostring(id)) end
     end
     local ctx = { plan = rec.plan, planDigest = rec.digest, client = App.Client(), build = App.Build(),
         character = App.Character(), now = now(App), env = App.env, selected = picks,
@@ -1144,7 +1144,7 @@ end
 
 local function name(run, id)
     local c = ns.Run.CategoryOf(run, id)
-    return ns.Slash.Esc(c and c.title or id)
+    return tostring(c and c.title or id)
 end
 
 -- Show a category (its first open step, picking the category first) or a step. Returns kind, step id, or nil and text.
@@ -1155,10 +1155,10 @@ function App.Trigger(what)
     local kind, id = ns.Run.Trigger(run, ctx, what)
     if not kind then
         local key = tostring(what or ""):lower()
-        if id == "done" then return nil, L["Every step in %s has a result. Use /ct rerun %s to run them again."]:format(name(run, key), ns.Slash.Esc(key)) end
-        if id == "ambiguous" then return nil, L["The name %s is both a category and a step, so nothing changed. Use the other name."]:format(ns.Slash.Esc(what or "")) end
+        if id == "done" then return nil, L["Every step in %s has a result. Use /ct rerun %s to run them again."]:format(name(run, key), tostring(key)) end
+        if id == "ambiguous" then return nil, L["The name %s is both a category and a step, so nothing changed. Use the other name."]:format(tostring(what or "")) end
         if id == "not for this client" then return nil, L["That step is not for this client."] end
-        return nil, L["There is no category or step called %s."]:format(ns.Slash.Esc(what or ""))
+        return nil, L["There is no category or step called %s."]:format(tostring(what or ""))
     end
     App.Log(("trigger %s %s: step %s"):format(kind, tostring(what):lower(), id))
     return kind, id
@@ -1170,7 +1170,7 @@ function App.Select(what)
     if not run then return nil, err end
     local key = tostring(what or ""):lower()
     local ok, why = ns.Run.Select(run, ctx, key)
-    if ok == nil then return nil, L["There is no category called %s."]:format(ns.Slash.Esc(what or "")) end
+    if ok == nil then return nil, L["There is no category called %s."]:format(tostring(what or "")) end
     if ok then
         App.Log("select " .. key)
         local added = {}
@@ -1199,32 +1199,35 @@ function App.Deselect(what)
     local key = categoryKey(run, what)
     local ok, why = ns.Run.Deselect(run, ctx, key)
     if ok then App.Log("deselect " .. key); return true end
-    if why == "unknown category" then return nil, L["There is no category called %s."]:format(ns.Slash.Esc(what or "")) end
-    if why == "not picked" then return nil, L["%s is not part of this run. Use /ct run %s to add it."]:format(name(run, key), ns.Slash.Esc(key)) end
+    if why == "unknown category" then return nil, L["There is no category called %s."]:format(tostring(what or "")) end
+    if why == "not picked" then return nil, L["%s is not part of this run. Use /ct run %s to add it."]:format(name(run, key), tostring(key)) end
     if why == "has results" then return nil, L["%s has results, so it stays in the run."]:format(name(run, key)) end
     return nil, L["A run needs at least one category."]
 end
 
 -- How many steps a rerun would reopen: the picked steps of the category that have a result.
-function App.RerunCount(what)
+function App.RerunCount(what, withScope)
     local run, _, err = activeRun()
     if not run then return nil, err end
     local key = tostring(what or ""):lower()
-    if key == ns.Run.FAILED and not ns.Run.CategoryOf(run, key) then
-        local n = 0
-        for _, sid in ipairs(run.order) do
-            local v = run.steps[sid].verdict
-            if v == "fail" or v == "unverified" then n = n + 1 end
-        end
-        return n, L["failed and unverified steps"]
+    local failed = key == ns.Run.FAILED and not ns.Run.CategoryOf(run, key)
+    if not failed then
+        if not ns.Run.CategoryOf(run, key) then return nil, L["There is no category called %s."]:format(tostring(what or "")) end
+        if not run.selected[key] then return nil, L["%s is not part of this run. Use /ct run %s to add it."]:format(name(run, key), tostring(what or "")) end
     end
-    if not ns.Run.CategoryOf(run, key) then return nil, L["There is no category called %s."]:format(ns.Slash.Esc(what or "")) end
-    if not run.selected[key] then return nil, L["%s is not part of this run. Use /ct run %s to add it."]:format(name(run, key), ns.Slash.Esc(key)) end
-    local n = 0
+    local n, scope = 0, withScope and {}
     for _, sid in ipairs(run.order) do
-        if run.cat[sid] == key and run.steps[sid].verdict ~= "pending" then n = n + 1 end
+        local rec = run.steps[sid]
+        if failed and (rec.verdict == "fail" or rec.verdict == "unverified") or not failed and run.cat[sid] == key then
+            if rec.verdict ~= "pending" then n = n + 1 end
+            -- A category rerun also discards any unfinished attempt on its pending steps.
+            if scope then
+                local last = rec.attempts[#rec.attempts]
+                scope[#scope + 1] = { id = sid, verdict = rec.verdict, count = #rec.attempts, last = last, result = last and last.verdict }
+            end
+        end
     end
-    return n, name(run, key)
+    return n, failed and L["failed and unverified steps"] or name(run, key), scope
 end
 
 -- What to say when a rerun has nothing to reopen.
@@ -1242,8 +1245,8 @@ function App.Rerun(what)
     for _, id in ipairs(run.order) do was[id] = run.steps[id].verdict end
     local n, why = ns.Run.Rerun(run, ctx, what)
     if not n then
-        if why == "not picked" then return nil, L["%s is not part of this run. Use /ct run %s to add it."]:format(name(run, key), ns.Slash.Esc(key)) end
-        return nil, L["There is no category called %s."]:format(ns.Slash.Esc(what or ""))
+        if why == "not picked" then return nil, L["%s is not part of this run. Use /ct run %s to add it."]:format(name(run, key), tostring(key)) end
+        return nil, L["There is no category called %s."]:format(tostring(what or ""))
     end
     App.Log(("rerun %s: %d steps reopened"):format(key, n))
     local reopened = {}

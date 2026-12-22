@@ -6,6 +6,8 @@
 
 ---
 
+**Visual testing** · [Setup and Playwright MCP commands](visual-setup.md) · [Open the tabbed guide locally](visual-setup.html) for Claude Code, Codex or agy.
+
 Two coding-agent skills help you draft CheckThat plans and review open and finished runs: **`ct-test-plan`** and **`ct-verify`**. They are plain `SKILL.md` folders separate from the in-game `/ct` commands.
 
 Ask your agent in plain words: *"write a CheckThat test plan for this branch"*, or *"verify my CheckThat run"*.
@@ -23,6 +25,7 @@ Inspects your repository first, reuses agreed choices, maps a Plan Blueprint, an
 - **Test settings.** Recommends a test-settings mode when a plan depends on specific addon settings ([Test settings](authoring-plans.md#test-settings)).
 - **Recorded mocks.** In `offline:` blocks, prefers real recorded API answers over hand-written mocks, and guides you through recording missing calls with CTProbe (`/ctp record <call>`; see [Record your own calls](offline-and-recordings.md#record-your-own-calls)).
 - **Foundation first.** Connects cards to real addon tests and negative controls. Uses [`ct check-plan`](verification.md#check-a-plan-before-handoff) to review travel, replay the exact import and list what still needs a player.
+- **Rendered cards.** For a version 2 plan, both new and revised, run [`ct check-plan --visual`](verification.md#verify-the-rendered-handoff) on the exact import. Keep the player's verdict separate.
 - **Pre-run gate.** Runs `ct validate` (including quality warnings), `ct compile`, `ct replay-flow`, `ct lines`, `ct offline`, and a card-level review before handing over a plan, fixing every finding first.
 - **Post-run revisions.** Classifies failing steps into plan faults, addon faults, or unknown; edits only plan faults; keeps step IDs stable (`ct diff` tracks steps by ID); and tells you whether to `/ct rerun failed` or import the updated plan.
 - **Multi-character role sets.** Splits checks needing multiple characters into one plan per role named `<name>.<role>.yaml` (for example `myaddon.bank.yaml` and `myaddon.alt.yaml`), with each preamble naming its partner plans.

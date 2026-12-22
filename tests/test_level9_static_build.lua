@@ -38,6 +38,17 @@ test("a bundled read cannot bypass strict static snapshot build validation", fun
     T.raises(function() H.recordedData("forever", nil, prior) end, "wrong static snapshot")
 end)
 
+test("71542 only reads the 71427 archive in historical fixture tests", function()
+    local path = snapshot([=["S3":{"current":{"v":{"specs":[[{"id":1}]]}}}]=])
+    local build = "1.60.1.71542"
+    H.stub(package.loaded, "checkthat.bundledSnapshot", path)
+    T.eq(H.recordedData("forever", nil, build).talentCalibration, nil)
+    H.stub(package.loaded, "checkthat.historicalFixture", prior)
+    T.eq(H.recordedData("forever", nil, build).talentCalibration.build, current)
+    H.stub(package.loaded, "checkthat.staticSnapshot", path)
+    T.raises(function() H.recordedData("forever", nil, build) end, "wrong static snapshot")
+end)
+
 test("trait calibration uses current nodes and hashes for overlapping trees", function()
     H.stub(package.loaded, "checkthat.historicalFixture", prior)
     H.stub(package.loaded, "checkthat.staticSnapshot", snapshot([=[

@@ -8,13 +8,14 @@ All commands below use `ct` ([Set up the tools](setup.md)). For `offline:` block
 
 | Feature | YAML keys | Notes |
 | --- | --- | --- |
-| **Step actions** | `action: { kind: manual \| copy-slash \| wait-event, text, commands }` | `text` can be a string or a 2–6 item checklist (`manual`). Max 4 commands behind **Run**. |
-| **Step options** | `auto: true`, `timeout: 5..300`, `async: true`, `reload: after_action`, `screenshot: true`, `cleanup`, `clients`, `cases` | `async: true` checks once at run start; `cases` expands `{{var}}` templates. |
+| **Step actions** | `action: { kind: manual \| copy-slash \| secure-macro \| reload \| wait-event, text, commands }` | `text` can be a string or a 1–6 item checklist (`manual`). Max 4 commands behind **Run**. |
+| **Step options** | `auto: true`, `timeout: 5..300`, `async: true`, `background: true`, `reload: after_action`, `screenshot: true`, `cleanup`, `clients`, `cases` | `async: true` checks once at run start. `background: true` keeps checking during the run. `cases` expands `{{var}}` templates. |
 | **Log check** | `kind: log`, `source`, `equals` \| `contains` \| `pattern`, `absent`, `count: { min \| max \| exactly }`, `scope: attempt \| session \| run`, `capture` | `capture: name` carries a matched value to `{name}` in later steps. |
 | **Ordered log check** | `kind: log-sequence`, `source`, `sequence: [{ contains \| equals \| pattern, within }]` | `within: 1..600` seconds requires `format: entries` timestamps. |
 | **Fact check** | `kind: fact`, `source: facts`, `addon`, `key`, `op`, `value`, `tolerance`, `which: last \| any \| all`, `count` | Operators: `eq`, `ne`, `gt`, `ge`, `lt`, `le`, `between`, `approx`, `in`, `matches`, `contains`, `type`, `exists`, `missing`. |
 | **Game state probe** | `kind: state`, `probe`, `op`, `value` | Probes: `addon-loaded`, `global-value`, `frame-shown`, `money`, `bag-free-slots`, `item-count`, `frame-text`, `bind-location`, `in-combat`. |
 | **Entry call** | `call: { addon, entry, args }` | Works on `auto` and player-judged steps; records `[addon] entry.<name>=<result>`. |
+| **Visual checks** | `ct: 2`, `visual: { target, at, checks }` or `visual: { exclude }` | Every expanded step needs a declaration. See [Declare rendered checks](#declare-rendered-checks). |
 
 ## Minimal plan
 
@@ -52,7 +53,7 @@ sections:
     action:
       kind: copy-slash
       text: /hello reset
-    expect: 'Chat shows "HelloCT: 0 bag updates". The card records the result by itself. If the step fails, stop and copy HelloCT 0.1.0 into the game again.'
+    expect: 'Chat shows "HelloCT: 0 bag updates". The card records the result by itself.'
     verify:
     - assertions
     auto: true
@@ -72,11 +73,14 @@ sections:
       op: eq
       value: 0
       label: The bag count starts again from 0
+    notes: The fact is major*10000 + minor*100 + patch, so 0.1.0 is 100. The reset makes the next step prove a new bag update, not one from login or an earlier session.
   - id: hello.bags
     title: Move an item in your bags, then count
     action:
       kind: manual
-      text: Open your bags and move any item to another slot. Then click Run.
+      text:
+      - Open your bags and move any item to another slot.
+      - Click Run.
       commands:
       - /hello
     expect: Chat says "HelloCT:" and a number of bag updates that is 1 or more. The card records the result by itself.
@@ -94,7 +98,7 @@ sections:
       label: At least one bag update was counted
 offline:
   toc: HelloCT/HelloCT_Vanilla.toc
-  level: 8
+  level: 9
   tocs:
     era: HelloCT/HelloCT_Vanilla.toc
     forever: HelloCT/HelloCT_Camelot.toc
@@ -151,7 +155,13 @@ Run these steps from the folder that holds your addon folder (for example the pa
    ct compile plans/myaddon.yaml -o build/myaddon.ct
    ```
 
-   `ct compile -o` creates any missing parent folders automatically (such as `build/`). When a plan uses keys added in newer plan revisions (`commands`, `within`, the `money`/`bag-free-slots`/`item-count`/`frame-text` probes, the `bind-location`/`in-combat` probes, `call` on a step that is not `auto`, or `capture`), `ct compile` stamps `needs: <revision>` automatically so an older CheckThat addon refuses the plan cleanly instead of skipping an unknown check. Leave `needs` out of your YAML; `ct validate` rejects a `needs` value that is too low for the plan's keys or higher than your tools understand.
+   `ct compile -o` creates any missing parent folders automatically (such as `build/`). Leave `needs` out of your YAML. Compilation stamps the highest required plan revision so an older CheckThat addon refuses the plan before running it. `ct validate` rejects a `needs` value that is too low for the plan's keys or higher than your tools understand.
+
+   - Revision 2 adds `commands`.
+   - Revision 3 adds `within` and the `money`, `bag-free-slots`, `item-count` and `frame-text` probes.
+   - Revision 4 adds `bind-location`, `in-combat`, `call` on a player-judged step and `capture`.
+   - Revision 5 adds one-item action or expect lists, `background`, `suite`, `snapshot` and the `frame-rect`, `frame-overlap`, `frame-alpha`, `frame-strata`, `frame-texture`, `frame-enabled`, `cvar-value`, `tooltip-line` and `is-secure` probes.
+   - Revision 6 adds format `ct: 2` with `visual` declarations. In-game import requires CheckThat 1.6.0 or newer.
 
 5. **Import and run in WoW.** Copy your addon and `CheckThat` into `Interface/AddOns/` and log in. Type `/ct import`, paste the contents of `build/myaddon.ct`, and select **Start run** (or type `/ct start MyAddon`). To try CheckThat by itself before running your own plan, choose **CheckThat self-test (built-in)** in `/ct import`.
 
@@ -175,8 +185,8 @@ Reserve in-game plans for what a fake client cannot prove: real game data and ev
 
 ## Lists, async steps, and steps for one character
 
-- **Multiple actions.** `action.text` can be a list of 2 to 6 short actions. The card renders a checkbox for each item so the tester can tick them off. Ticks are saved on the attempt and unticked items appear in reports, though ticks never record a verdict on their own. Keep `copy-slash` text as a single string.
-- **Multiple results.** `expect` can be a list of 2 to 6 short expected results, shown as separate lines on the card.
+- **Multiple actions.** `action.text` can be a list of 1 to 6 short actions. A one-item list requires plan revision 5. The card renders a checkbox for each item so the tester can tick them off. Ticks are saved on the attempt and unticked items appear in reports, though ticks never record a verdict on their own. Keep `copy-slash` text as a single string.
+- **Multiple results.** `expect` can be a list of 1 to 6 short expected results, shown as separate lines on the card. A one-item list requires plan revision 5.
 - **Plan version.** Top-level `version` is an author label (such as `"1.2"`) ignored by CheckThat. To verify the loaded addon version in WoW, use a version step checking a `version` fact.
 - **Clients.** Set `clients` on a step or section to limit it to one client: `era` or `forever` (or the long forms `classic-era` and `forever-camelot`). `ct compile` writes the long forms automatically.
 - **Cleanup.** Set `cleanup` on a step to a short sentence that undoes what the step changed (such as `"Turn the feature back on."`). After the step finishes, the card shows it in amber under the result (`Then: ...`) and at the top of the next step (`First, after the last step: ...`), surviving `/reload`. Use WoW color codes, never Markdown.
@@ -265,6 +275,51 @@ commands: [/my, /myaddon]
 - In game, CheckThat offers a listed prefix as a **Run** button or in the `CT` macro only when WoW confirms your addon registered that `SLASH_<NAME>1` global, or when your addon declares its prefixes with `CheckThat.Commands("MyAddon", { "/my", "/myaddon" })` ([Make your addon testable](debug-logging.md#declare-slash-commands)). Commands owned by another addon or by Blizzard are never offered as buttons, though the tester can still type them.
 - The start screen lists which commands are offered and which are not, and `/ct log` prints `plan commands offered: ...; not offered: ...`.
 - `commands:` requires plan revision 2; `ct compile` writes `needs: 2` automatically.
+
+## Declare rendered checks
+
+Use `ct: 2` at the root of a plan that requires browser observations. Compilation writes `needs: 6` when omitted. Import requires CheckThat 1.6.0 or newer. Existing `ct: 1` plans retain their format through reader revision 5. Format 2 requires one `visual` declaration on every expanded card, including case expansions. The in-game action and expected result still apply.
+
+Choose an existing card and Lua test that checks its resulting UI state. Copy the plan and its sibling review to a new filename, change the root `ct` value to 2 and add `visual` on every card. For example, [RowCheck's rendered plan](../examples/RowCheck/plans/rendered.yaml) adds this declaration to its existing `row.restore` card:
+
+```yaml
+visual:
+  target: SelectedLabel
+  at: after
+  checks:
+    - {id: SelectionText, kind: text, equals: Row 12 (selected)}
+    - {id: SelectionFits, kind: fits}
+    - {id: SelectionPainted, kind: painted}
+```
+
+Keep the card's action, expected result, assertions and player verdict. Classify the other cards, for example:
+
+```yaml
+visual: {exclude: native-only}
+```
+
+The sibling `rendered.review.json` retains review format 1. Its `cards` entry names the tested scenario and exact assertion label. For RowCheck this entry also identifies the prerequisite and the in-game observation:
+
+```json
+"row.restore": {
+  "place": "here",
+  "window": "rows",
+  "scenario": "row.restore",
+  "check": "selection facts",
+  "after": ["row.saved"],
+  "live": "Confirm the selected label is visible and fits in the game."
+}
+```
+
+Retain the rest of the [review file](../examples/RowCheck/plans/rendered.review.json) when adapting an existing plan. Bind the alias at the [Lua checkpoint](addon-tests.md#verify-rendered-plan-cards). For a before-action input check, see `row.select` in the same example.
+
+- Use exactly one form of `visual`. Exclusions are `nonvisual` for a card without a visual requirement and `native-only` for a result that requires the game.
+- Name the target alias, the checkpoint (`before` or `after`) and 1–16 required checks. The default subject is `self`. Use `subject: uniqueTextChild` when the bound frame has exactly one text child.
+- IDs start with an ASCII letter and contain up to 64 ASCII letters, digits, underscores or hyphens. Check IDs and the optional input ID must be unique within a card.
+- `text` checks the exact displayed string and fails if the browser clips it. Limit `equals` to 1–256 UTF-8 bytes. `centered` checks the content center against the bound frame, with integer `withinPixels` from 0 to 32. `fits` checks for clipping and overflow, including fractional horizontal clipping that can trigger an ellipsis. `painted` checks for a visible contribution to the browser image. A partly clipped label can still contribute pixels. Add `fits` to require the entire label. `receivesPointer` checks the actual browser hit at the subject center.
+- The optional `input` requires `at: before` on the visual declaration, subject `self` and a `receivesPointer` check. Only a single center click with exactly one callback is supported.
+
+Choose expected text and tolerances from the feature requirement and relevant [measured client contracts](contracts.md). Record the matching native screen when existing evidence is insufficient. For centering, `withinPixels` is the permitted error relative to the bound frame. Choose the tolerance before judging a failed screenshot. Use [rendered plan checkpoints](addon-tests.md#verify-rendered-plan-cards) and run `ct check-plan --visual` against the exact compiled import. Each client's browser report must cover every required check. Continue to record actual in-game results for native layout, input authorization, server responses and player judgments.
 
 ## Replay a plan
 

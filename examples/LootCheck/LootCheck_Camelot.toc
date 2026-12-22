@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: LootCheck
+## Notes: Track fictional loot during a CheckThat run.
+## Version: 0.1.0
+## Dependencies: CheckThat
+## SavedVariables: LootCheckDB
+Core.lua

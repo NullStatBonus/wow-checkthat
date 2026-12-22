@@ -1,290 +1,371 @@
--- The Categories window: one row per category with its state in words, its counts and a color, for runs with many
--- categories. It is a second movable window, apart from the card. A click on a row opens the items for that category.
--- Only the player's clicks do anything.
+-- The category tracker and picker share a compact panel. The host owns the
+-- run, picks and saved position. LTT owns controls, paging input and focus.
 local _, ns = ...
-local L = ns.L
-local App = ns.App
-local A = ns.Adapter
-local Card = ns.Card
-
+local L, App, A, Card = ns.L, ns.App, ns.Adapter, ns.Card
 local Tracker = {}
 ns.Tracker = Tracker
 
-local win
-local list -- the item list that stands in for a context menu (Tracker.ItemList)
-local function closeList() if list then list:Hide() end end
-local ROW, MAXROWS, WIDTH = 20, 14, 380
-local offset = 0 -- first row shown (a category or a step): the mouse wheel and the page buttons move it when the list is longer than the window
-local shownRun -- the run the list was drawn for
-local leaving = false -- the game is logging out or reloading: hiding the window then is not the player closing it
-local BACKDROP = { bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 }
+local WIDTH, ROW, MAXROWS, MAX_HEIGHT = 380, 20, 14, 500
+local leaving = false
 
 local function cfg()
     return (ns.addon and ns.addon.db and ns.addon.db.profile.card) or ns.defaults.profile.card
 end
 
-local function text(parent, font, w, justify)
-    local f = parent:CreateFontString(nil, "OVERLAY", font)
-    f:SetWidth(w); f:SetJustifyH(justify or "LEFT"); f:SetWordWrap(false)
-    return f
+local function place(frame, parent, x, y)
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y)
 end
 
-local function place(frame, x, y, anchor)
-    frame:ClearAllPoints(); frame:SetPoint("TOPLEFT", anchor or win, "TOPLEFT", x, -y)
+local function label(parent, font, width)
+    local text = parent:CreateFontString(nil, "OVERLAY", font)
+    text:SetWidth(width)
+    text:SetJustifyH("LEFT")
+    text:SetWordWrap(true)
+    return text
 end
 
--- Grow and shrink downward: the top edge stays put, whatever point the window hangs from.
-local function setHeight(h)
-    local top, left = win:GetTop(), win:GetLeft()
-    win:SetHeight(h)
-    if type(top) == "number" and type(left) == "number" then
-        win:ClearAllPoints(); win:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+local function shell(v)
+    local lib = assert(ns.LTTProvider(17, "NewPanel", "NewCloseButton", "NewMove", "NewStatus", "ApplySurface"))
+    local win, paint = lib.NewPanel(UIParent, {0, 0, 0})
+    win:Hide()
+    win:SetSize(WIDTH, 80)
+    win:SetMovable(true); win:EnableMouse(true); win:SetClampedToScreen(true); win:RegisterForDrag("LeftButton")
+    assert(ns.Review.Movable(win, v.position, v.owner.ApplyPosition))
+    v.close = assert(lib.NewCloseButton(win, {onClose = v.owner.Hide, inset = -3}))
+    v.title = label(win, "GameFontHighlight", WIDTH - 54)
+    v.title:SetText(v.titleText)
+    place(v.title, win, 12, 9)
+    v.status = assert(lib.NewStatus(win))
+    -- Nonvisual layout group. Hide the entire binding, including any partially
+    -- constructed commands, before displaying one retry action.
+    v.body = CreateFrame("Frame", nil, win)
+    v.body:SetAllPoints(win)
+    v.more = label(v.body, "GameFontHighlightSmall", WIDTH - 24)
+    v.caption = label(v.body, "GameFontHighlightSmall", WIDTH - 174)
+    win:EnableMouseWheel(true)
+    win:SetScript("OnMouseWheel", function(_, delta) if not v.failed then v.page(-delta) end end)
+    win:HookScript("OnHide", function()
+        if v.position and not leaving then cfg().trackerOpen = false end
+    end)
+    win:RegisterEvent("PLAYER_REGEN_DISABLED"); win:RegisterEvent("PLAYER_REGEN_ENABLED")
+    win:SetScript("OnEvent", v.owner.Refresh)
+    v.frame, v.paint = win, paint
+    _G[v.name] = win
+    A.SpecialFrame(v.name)
+    if v.position then v.owner.ApplyPosition() else win:SetPoint("CENTER") end
+end
+
+-- Windows stay usable if one constructor goes missing. Retry paints the
+-- current model. It never repeats the click or the operation that preceded it.
+local function render(v)
+    local lib = assert(ns.LTTProvider(17, "NewControl", "ApplySurface", "NewStatus", "NewMove",
+        "NewCloseButton", "NewPanel", unpack(v.required)))
+    local c = cfg()
+    local bg, ink = (c.backgroundOpacity or 90) / 100, (c.textOpacity or 100) / 100
+    v.frame:SetScale((c.scale or 100) / 100)
+    assert(lib.ApplySurface(v.paint, bg, ink, ink))
+    v.title:SetAlpha(ink); v.status.frame:SetAlpha(ink)
+    v.more:SetAlpha(ink); v.caption:SetAlpha(ink)
+    v.up = v.up or ns.Command(v.body, L["Previous"], 82, 24, function() v.page(-MAXROWS) end)
+    v.down = v.down or ns.Command(v.body, L["Next"], 82, 24, function() v.page(MAXROWS) end)
+    v.up.ctCommand.SetOpacity(bg, ink, ink)
+    v.down.ctCommand.SetOpacity(bg, ink, ink)
+    v.more:Hide(); v.up:Hide(); v.down:Hide(); v.status.frame:Hide()
+    v.render(lib, bg, ink)
+    v.body:SetShown(ink > 0)
+end
+
+local function refresh(v)
+    if not (v.frame and v.frame:IsShown()) or v.failed then return end
+    if pcall(render, v) then return end
+    App.Log(v.name .. " presentation unavailable")
+    v.failed = true
+    v.body:Hide()
+    v.status.frame:SetAlpha(1)
+    place(v.status.frame, v.frame, 12, 34)
+    local ok, height = pcall(v.status.Render, WIDTH - 24, "error", L["Unavailable"],
+        L["The category list could not be displayed."], L["Retry"], function()
+            if not (v.failed and v.frame:IsShown()) then return end
+            v.failed = false
+            v.owner.Refresh()
+        end)
+    if ok and height then
+        v.frame:SetHeight(46 + height)
+        v.status.frame:Show()
+    else
+        v.frame:Hide()
+        ns.Slash.Print(L["The category list could not be displayed. Try again."])
     end
 end
 
-local function rowFrame(i)
-    local r = win.rows[i]
-    if r then return r end
-    r = CreateFrame("Button", nil, win)
-    r:SetSize(WIDTH - 24, ROW)
-    r:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
-    r:GetHighlightTexture():SetAlpha(0.35)
-    -- The standard plus and minus buttons of Blizzard's collapsible lists open and close the steps of a category.
-    r.toggle = CreateFrame("Button", nil, r)
-    r.toggle:SetSize(14, 14); r.toggle:SetPoint("LEFT", 0, 0)
-    r.toggle:SetScript("OnClick", function() Tracker.ToggleSteps(r.cat) end)
-    r.toggle:SetScript("OnEnter", function(self) A.Tooltip(self, self.tip) end)
-    r.toggle:SetScript("OnLeave", function() A.TooltipHide() end)
-    r.swatch = r:CreateTexture(nil, "ARTWORK"); r.swatch:SetSize(10, 10); r.swatch:SetPoint("LEFT", 16, 0)
-    r.label = text(r, "GameFontHighlightSmall", 98)
-    r.arrow = r:CreateTexture(nil, "OVERLAY")
-    r.arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow"); r.arrow:SetSize(10, 10); r.arrow:SetRotation(-math.pi / 2)
-    r.arrow:SetPoint("RIGHT", -2, 0)
-    r.detail = text(r, "GameFontHighlightSmall", 215, "RIGHT")
-    r:SetScript("OnClick", function(self) if self.stepData then Tracker.StepClick(self) else Tracker.RowMenu(self) end end)
-    r:SetScript("OnEnter", function(self) A.Tooltip(self, self.tip) end)
-    r:SetScript("OnLeave", function() A.TooltipHide() end)
-    win.rows[i] = r
-    return r
+local function open(v)
+    if not v.frame and not pcall(shell, v) then
+        ns.Slash.Print(L["The category list could not be displayed. Try again."])
+        return
+    end
+    v.failed = false
+    v.frame:Show()
+    v.owner.Refresh()
+    return v.frame:IsShown()
 end
 
-local function build()
-    win = CreateFrame("Frame", "CheckThatCategories", UIParent, "BackdropTemplate")
-    win:SetSize(WIDTH, 80)
-    win:SetMovable(true); win:EnableMouse(true); win:SetClampedToScreen(true); win:RegisterForDrag("LeftButton")
-    win:SetScript("OnDragStart", function(self) if not cfg().locked then self:StartMoving() end end)
-    win:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        local p, _, rp, x, y = self:GetPoint()
-        cfg().trackerPos = { p, rp, x, y }
-    end)
-    win:EnableMouseWheel(true)
-    win:SetScript("OnMouseWheel", function(_, delta) offset = offset - delta; Tracker.Refresh() end)
-    win.texts, win.rows = {}, {}
-    win.title = text(win, "GameFontHighlight", 200); place(win.title, 12, 9)
-    win.texts[#win.texts + 1] = win.title
-    win.title:SetText(L["Categories"])
-    -- No overall count in the header: each row says what happened to its steps, and the card's caption has the total.
-    win.caption = text(win, "GameFontHighlightSmall", WIDTH - 24); place(win.caption, 12, 28) -- only for "no run"
-    win.texts[#win.texts + 1] = win.caption
-    win.more = text(win, "GameFontHighlightSmall", WIDTH - 24 - 56)
-    win.texts[#win.texts + 1] = win.more
-    -- Page buttons beside the mouse wheel: 14 categories a page.
-    win.up = CreateFrame("Button", nil, win, "UIPanelButtonTemplate"); win.up:SetSize(26, 20); win.up:SetText("<")
-    win.down = CreateFrame("Button", nil, win, "UIPanelButtonTemplate"); win.down:SetSize(26, 20); win.down:SetText(">")
-    win.up:SetScript("OnClick", function() offset = offset - MAXROWS; Tracker.Refresh() end)
-    win.down:SetScript("OnClick", function() offset = offset + MAXROWS; Tracker.Refresh() end)
-    local close = CreateFrame("Button", nil, win, "UIPanelCloseButton"); close:SetPoint("TOPRIGHT", 3, 3)
-    close:SetScript("OnClick", function() Tracker.Hide() end)
-    win:SetScript("OnShow", function() Tracker.Refresh() end)
-    win:SetScript("OnHide", function() closeList(); if not leaving then cfg().trackerOpen = false end end) -- Esc, or the close button
-    A.SpecialFrame("CheckThatCategories")
-    Tracker.ApplyPosition()
-    Tracker.ApplyAppearance()
-    win:Hide()
+local function paging(v, total, visible, y)
+    place(v.more, v.body, 12, y)
+    v.more:SetText(L["Showing %d to %d of %d. Use the mouse wheel to see more."]:format(v.offset + 1, v.offset + visible, total))
+    v.more:Show()
+    ns.DisableCommand(v.up, v.offset == 0 and L["First page"] or nil)
+    ns.DisableCommand(v.down, v.offset + visible == total and L["Last page"] or nil)
+    v.up:Show(); v.down:Show()
 end
+
+Tracker.Panel = {open = open, refresh = refresh, label = label, place = place, paging = paging,
+    width = WIDTH, maxRows = MAXROWS}
+
+local v = {owner = Tracker, name = "CheckThatCategories", titleText = L["Categories"],
+    position = "trackerPos", required = {"NewTracker", "NewActionMenu"}, filterId = "all", offset = 0}
+Tracker.window = v
 
 function Tracker.ApplyPosition()
+    local win = v.frame
     if not win then return end
     local pos = cfg().trackerPos
     win:ClearAllPoints()
     if pos then win:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else win:SetPoint("LEFT", UIParent, "LEFT", 20, 0) end
 end
 
--- Pure black fill at the card's opacity, nothing drawn at zero, text and swatches at the text opacity.
-function Tracker.ApplyAppearance()
-    if not win then return end
-    local c = cfg()
-    local bg = (c.backgroundOpacity or 90) / 100
-    if bg > 0 then win:SetBackdrop(BACKDROP); win:SetBackdropColor(0, 0, 0, bg); win:SetBackdropBorderColor(0.3, 0.3, 0.3, bg)
-    else win:SetBackdrop(nil) end
-    local ta = (c.textOpacity or 100) / 100
-    for _, f in ipairs(win.texts) do f:SetAlpha(ta) end
-    for _, r in ipairs(win.rows) do r.swatch:SetAlpha(ta); r.label:SetAlpha(ta); r.detail:SetAlpha(ta); r.arrow:SetAlpha(ta) end
-    if win:IsShown() then Tracker.Refresh() end
+-- Expand downwards whatever anchor a profile saved.
+local function setHeight(height)
+    if math.abs(v.frame:GetHeight() - height) < 0.01 then return end
+    local top, left = v.frame:GetTop(), v.frame:GetLeft()
+    v.frame:SetHeight(height)
+    if type(top) == "number" and type(left) == "number" then
+        v.frame:ClearAllPoints(); v.frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+    end
 end
 
--- The list that stands in for a context menu where the game has none (or its menu failed): one button per item, nothing runs
--- until the player picks one. Esc closes only this list: it takes the key before UISpecialFrames can close the window.
-function Tracker.ItemList(row, items)
-    if not list then
-        list = CreateFrame("Frame", "CheckThatCategoryList", UIParent, "BackdropTemplate")
-        list:SetFrameStrata("DIALOG"); list:SetClampedToScreen(true); list:EnableMouse(true); list:EnableKeyboard(true)
-        list.buttons = {}
-        list:SetScript("OnKeyDown", function(self, key)
-            if key == "ESCAPE" then self:SetPropagateKeyboardInput(false); self:Hide() else self:SetPropagateKeyboardInput(true) end
-        end)
-    end
-    local c = cfg()
-    local bg = (c.backgroundOpacity or 90) / 100
-    if bg > 0 then list:SetBackdrop(BACKDROP); list:SetBackdropColor(0, 0, 0, bg); list:SetBackdropBorderColor(0.3, 0.3, 0.3, bg)
-    else list:SetBackdrop(nil) end
-    for i, it in ipairs(items) do
-        local b = list.buttons[i]
-        if not b then
-            b = CreateFrame("Button", nil, list, "UIPanelButtonTemplate"); b:SetSize(WIDTH - 40, ROW)
-            b:SetPoint("TOPLEFT", list, "TOPLEFT", 6, -6 - (i - 1) * ROW)
-            list.buttons[i] = b
-        end
-        b:SetText(it[1])
-        b:SetScript("OnClick", function() closeList(); it[2]() end)
-        b:Show()
-    end
-    for i = #items + 1, #list.buttons do list.buttons[i]:Hide() end
-    list:SetSize(WIDTH - 28, 12 + #items * ROW)
-    list:ClearAllPoints(); list:SetPoint("TOPLEFT", row, "BOTTOMLEFT", 0, 0)
-    list:Show()
+function Tracker.MenuOpen()
+    return (v.menu and v.menu.frame:IsVisible()) or (v.filter and v.filter.menu.frame:IsVisible())
 end
 
--- The items of one category row.
-function Tracker.RowMenu(row)
-    local items = Card.CategoryItems(row.cat)
+function v.page(direction)
+    if not v.run or not v.body:IsVisible() then return false end
+    local nextOffset = math.max(0, math.min(v.offset + direction, v.total - MAXROWS))
+    if nextOffset == v.offset then return false end
+    v.offset = nextOffset
+    Tracker.Refresh()
+    return true
+end
+
+local function current(id)
+    if v.body:IsVisible() and App.Current() == v.run and v.run and v.run.revision == v.revision then
+        return v.byId[id]
+    end
+end
+
+local function expand(id)
+    local entry = current(id)
+    if not entry or entry.step then return end
+    local key = entry.cat.id
+    v.expanded[key] = not v.expanded[key] or nil
+    App.Log(("tracker %s %s"):format(v.expanded[key] and "expand" or "collapse", key))
+    Tracker.Refresh()
+end
+
+local function more(id)
+    local entry = current(id)
+    if not entry or entry.step or A.InCombat() or v.run.endedAt or Card.NoteOpen() then return end
+    if v.menu.frame:IsVisible() then
+        v.menu.Close()
+        if v.menuId == id then return end
+    end
+    v.filter.menu.Close()
+    local items = Card.CategoryItems(entry.cat)
     if (App.RerunCount(ns.Run.FAILED) or 0) > 0 then
-        items[#items + 1] = { L["Rerun failed and unverified steps in all categories"], function() Card.AskRerun(ns.Run.FAILED) end }
+        items[#items + 1] = {L["Rerun failed and unverified steps in all categories"], function() Card.AskRerun(ns.Run.FAILED) end}
     end
-    if #items == 0 then ns.Slash.Print(L["Nothing to do in %s: it has no open step and no result to rerun."]:format(ns.Slash.Esc(row.cat.title))); return end
-    if not A.ContextMenu(row, items) then Tracker.ItemList(row, items) end
+    if #items == 0 then
+        ns.Slash.Print(L["Nothing to do in %s: it has no open step and no result to rerun."]:format(ns.Slash.Esc(entry.cat.title)))
+        return
+    end
+    local choices = {}
+    for i, item in ipairs(items) do choices[i] = {id = tostring(i), title = item[1]} end
+    local anchor = v.rows.Anchor(id, "secondary", v.menu.Close)
+    if not anchor then return end
+    v.menuId = id
+    v.menu.Open(anchor, choices, function(key)
+        local action = items[tonumber(key)]
+        if action and current(id) == entry and not A.InCombat() and not Card.NoteOpen() then action[2]() end
+    end, WIDTH - 30)
 end
 
--- A step's result as a mark and a color: the word is the main cue, so color is never the only one.
+local function jump(id)
+    local entry = current(id)
+    if not entry or not entry.target or v.run.endedAt or Card.NoteOpen() then return end
+    local ok, err = App.ShowStep(entry.target)
+    if not ok then ns.Slash.Print(err); Tracker.Refresh(); return end
+    v.selected, v.current = id, entry.target
+    Card.EndHold()
+    Card.Show()
+end
+
+local function bind(lib)
+    v.menu = v.menu or assert(lib.NewActionMenu(v.body))
+    v.rows = v.rows or assert(lib.NewTracker(v.body, {
+        rowHeight = ROW, search = false, fit = true, expandIcon = "box", outline = false,
+        items = function() return v.items end, selected = function() return v.selected end,
+        select = jump, expand = expand, secondary = more, page = v.page,
+    }))
+    v.filter = v.filter or assert(lib.NewControl(v.body, {
+        kind = "dropdown", width = 146, emphasis = "secondary", align = "right",
+        choices = {{id = "all", title = L["All checks"]}, {id = "open", title = L["Open"]},
+            {id = "review", title = L["Needs review"]}},
+        get = function() return v.filterId end,
+        disabled = function() if A.InCombat() then return L["Wait until combat ends."] end end,
+        set = function(id)
+            if not v.body:IsVisible() or A.InCombat() then return end
+            v.filterId, v.offset, v.fromTop = id, 0, true
+            Tracker.Refresh()
+        end,
+    }))
+end
+
 local STEP_MARK = {
     pass = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12|t", fail = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:12|t",
     partial = "|TInterface\\RaidFrame\\ReadyCheck-Waiting:12|t", unverified = "|TInterface\\RaidFrame\\ReadyCheck-Waiting:12|t",
 }
 local STEP_STATE = { pass = "green", fail = "red", partial = "yellow", unverified = "yellow", pending = "blue" }
 
-local expanded, expandedFor = {}, nil -- category ids whose steps show, for the run they were chosen in
+local function colored(word, state)
+    local c = Card.STATE_TEXT[state] or Card.STATE_TEXT.grey
+    return ("|cff%02x%02x%02x%s|r"):format(c[1] * 255, c[2] * 255, c[3] * 255, word)
+end
 
--- The flat list the window pages over: a row for each category, then a row for each step of an expanded one.
-local function flatten(rows)
-    local out = {}
-    for _, c in ipairs(rows) do
-        out[#out + 1] = { cat = c }
-        if expanded[c.id] then
-            for _, s in ipairs(App.CategorySteps(c.id)) do out[#out + 1] = { step = s, cat = c } end
+local function collect(cats, run)
+    local rows, targets = {}, {}
+    local currentStep = ns.Run.CurrentId(run)
+    if currentStep ~= v.current then
+        v.current = currentStep
+        local category = currentStep and run.cat[currentStep]
+        v.selected = category and ("category:" .. category) or nil
+    end
+    local blocked = Card.NoteOpen() and L["Save or cancel the note first."] or run.endedAt and L["This run has ended."]
+    -- Resolve a category to a step without picking it. A step and category
+    -- can have the same ID, so pass only the exact step to ShowStep.
+    for _, id in ipairs(run.order) do
+        local cat, state = run.cat[id], run.steps[id].verdict
+        if not targets[cat] and not (run.bg and run.bg[id]) and (state == "pending" or state == "unverified") then
+            targets[cat] = id
         end
     end
-    return out
-end
-
-function Tracker.ToggleSteps(c)
-    expanded[c.id] = not expanded[c.id] or nil
-    App.Log(("tracker %s %s"):format(expanded[c.id] and "expand" or "collapse", c.id))
-    Tracker.Refresh()
-end
-
--- A click on a step row shows that step. A step that is not offered does nothing.
-function Tracker.StepClick(row)
-    if not row.stepData.offered then return end
-    local ok, err = App.ShowStep(row.stepData.id)
-    if not ok then ns.Slash.Print(err); return end
-    Card.Refresh()
-end
-
-function Tracker.Refresh()
-    if not (win and win:IsShown()) then return end
-    local cats, overall, sum, run = App.Categories()
-    if run and run.runId ~= shownRun then shownRun, offset = run.runId, 0 end -- another run starts at the top
-    if run and run ~= expandedFor then expandedFor, expanded = run, {} end -- and collapsed
-    for _, r in ipairs(win.rows) do r:Hide() end
-    win.more:Hide(); win.up:Hide(); win.down:Hide()
-    local ta = (cfg().textOpacity or 100) / 100
-    if not cats then
-        win.caption:SetText(L["There is no run."]); win.caption:SetTextColor(0.67, 0.67, 0.67); win.caption:Show()
-        setHeight(52); return
+    for _, c in ipairs(cats) do
+        local counts = c.counts
+        if v.filterId == "all" or (v.filterId == "open" and c.picked and targets[c.id] and not run.endedAt)
+            or (v.filterId == "review" and counts.fail + counts.partial + counts.unverified > 0) then
+            rows[#rows + 1] = {cat = c, target = c.picked and targets[c.id]}
+            if v.expanded[c.id] then
+                for _, step in ipairs(App.CategorySteps(c.id)) do
+                    rows[#rows + 1] = {cat = c, step = step, target = step.offered and step.id}
+                end
+            end
+        end
     end
-    win.caption:Hide()
-    local rows = flatten(cats)
-    local visible = math.min(#rows, MAXROWS)
-    offset = math.max(0, math.min(offset, #rows - visible))
+    v.total = #rows
+    local visible = math.min(v.total, MAXROWS)
+    v.offset = math.max(0, math.min(v.offset, v.total - visible))
     for i = 1, visible do
-        local e = rows[i + offset]
-        local c, s = e.cat, e.step
-        local r = rowFrame(i)
-        r.cat, r.stepData = c, s or false -- false, not nil: a row frame is reused for either kind
-        place(r, 12, 30 + (i - 1) * ROW)
-        r.label:ClearAllPoints(); r.detail:ClearAllPoints()
-        if s then
-            -- a step: indented under its category, no menu arrow, no expand button
-            r.tip = L["%s (%s)"]:format(s.title, s.word) .. (s.offered and ("\n" .. L["Click to show this step."]) or "")
-            r.toggle:Hide(); r.arrow:Hide(); r.swatch:Hide()
-            r.label:SetPoint("LEFT", 44, 0); r.label:SetWidth(165)
-            r.detail:SetPoint("RIGHT", -4, 0); r.detail:SetWidth(120)
-            r.label:SetText(s.title)
-            r.detail:SetText((STEP_MARK[s.verdict] and (STEP_MARK[s.verdict] .. " ") or "") .. s.word)
-            local tc = Card.STATE_TEXT[STEP_STATE[s.verdict] or "grey"]
-            r.detail:SetTextColor(tc[1], tc[2], tc[3])
+        local entry = rows[v.offset + i]
+        local c, step = entry.cat, entry.step
+        local item = {disabledReason = blocked}
+        if step then
+            item.id = "step:" .. step.id
+            local word = (STEP_MARK[step.verdict] and STEP_MARK[step.verdict] .. " " or "") .. step.word
+            item.title = "    " .. step.title .. "  " .. colored(word, STEP_STATE[step.verdict])
+            item.tip = L["%s (%s)"]:format(step.title, step.word)
+            if entry.target then item.tip = item.tip .. "\n" .. L["Click to show this step."]
+            else item.disabledReason = step.word end
         else
-            r.tip = App.CategoryLine(c) .. "\n" .. L["Click for actions."]
-            r.toggle.tip = expanded[c.id] and L["Hide the steps of this category."] or L["Show the steps of this category."]
-            r.toggle:SetNormalTexture(expanded[c.id] and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up")
-            r.toggle:Show(); r.arrow:Show(); r.swatch:Show()
-            local sc = Card.STATE_COLOR[c.state]
-            r.swatch:SetColorTexture(sc[1], sc[2], sc[3], 1)
-            r.label:SetPoint("LEFT", 32, 0); r.label:SetWidth(98)
-            r.detail:SetPoint("RIGHT", -16, 0); r.detail:SetWidth(215)
-            r.label:SetText(c.title)
-            r.detail:SetText(App.RowDetail(c))
-            local tc = Card.STATE_TEXT[c.state]
-            r.detail:SetTextColor(tc[1], tc[2], tc[3])
+            item.id = "category:" .. c.id
+            item.title = c.title .. "  " .. colored(App.RowDetail(c), c.state)
+            item.tip = App.CategoryLine(c)
+            if entry.target then item.tip = item.tip .. "\n" .. L["Go to first open step: %s"]:format(c.title)
+            else item.disabledReason = L["No open step. Use More for other actions."] end
+            local open = not not v.expanded[c.id]
+            item.expand = {expanded = open, title = open and L["Hide the steps of this category."] or L["Show the steps of this category."]}
+            item.secondary = {icon = "more", title = L["More for %s"]:format(c.title),
+                disabledReason = blocked or A.InCombat() and L["Wait until combat ends."] or nil}
         end
-        r.swatch:SetAlpha(ta); r.label:SetAlpha(ta); r.detail:SetAlpha(ta); r.arrow:SetAlpha(ta); r.toggle:SetAlpha(ta)
-        r:Show()
+        v.items[i], v.byId[item.id] = item, entry
     end
-    local height = 36 + visible * ROW
-    if #rows > visible then
-        place(win.more, 12, height - 2)
-        win.more:SetText(L["Showing %d to %d of %d. Use the mouse wheel to see more."]:format(offset + 1, offset + visible, #rows))
-        win.more:SetTextColor(0.67, 0.67, 0.67); win.more:Show()
-        place(win.up, WIDTH - 12 - 56, height - 6); place(win.down, WIDTH - 12 - 28, height - 6)
-        win.up:SetEnabled(offset > 0); win.down:SetEnabled(offset + visible < #rows)
-        win.up:Show(); win.down:Show()
-        height = height + 22
-    end
-    setHeight(height + 8)
+    return visible
 end
+
+function v.render(lib, bg, ink)
+    bind(lib)
+    local cats, overall, sum, run = App.Categories()
+    if v.run ~= run then
+        v.run, v.expanded, v.offset, v.fromTop, v.selected, v.current = run, {}, 0, true, nil, nil
+        v.filterId = "all"
+    end
+    v.items, v.byId, v.revision = {}, {}, run and run.revision
+    v.rows.frame:SetAlpha(ink)
+    v.menu.SetOpacity(bg, ink, ink)
+    v.filter.SetOpacity(bg, ink, ink)
+    v.caption:SetShown(not not cats)
+    v.filter.frame:SetShown(not not cats)
+    local top = 32
+    local visible = 0
+    if cats then
+        v.caption:SetText(Card.Caption(overall, sum))
+        place(v.caption, v.body, 12, 35)
+        place(v.filter.frame, v.body, WIDTH - 158, 29)
+        assert(v.filter.Refresh())
+        top = math.max(64, 39 + v.caption:GetStringHeight())
+        visible = collect(cats, run)
+    end
+    local footer = v.total and v.total > visible and 58 or 10
+    local limit = math.min(MAX_HEIGHT, UIParent:GetHeight() / v.frame:GetScale() - 24) - top - footer
+    local ok, height = v.rows.Refresh(WIDTH - 24, math.max(ROW, math.floor(limit)), v.fromTop or v.lastOffset ~= v.offset)
+    assert(ok)
+    v.fromTop, v.lastOffset = nil, v.offset
+    v.rows.frame:SetShown(visible > 0)
+    if visible == 0 then
+        place(v.status.frame, v.frame, 12, top)
+        v.status.frame:Show()
+        setHeight(top + v.status.Render(WIDTH - 24, "info", cats and L["No matching checks"] or L["No run"],
+            cats and L["Choose a different filter."] or L["Start a checklist to see its categories."]) + 10)
+        return
+    end
+    place(v.rows.frame, v.body, 12, top)
+    if v.total > visible then
+        paging(v, v.total, visible, top + height)
+        place(v.up, v.body, WIDTH - 180, top + height + 22)
+        place(v.down, v.body, WIDTH - 94, top + height + 22)
+    end
+    setHeight(top + height + footer)
+end
+
+function Tracker.Refresh() refresh(v) end
+function Tracker.ApplyAppearance() Tracker.Refresh() end
 
 function Tracker.Show()
-    if not win then build() end
-    cfg().trackerOpen = true
-    win:Show()
-    App.Log("tracker open")
-    Tracker.Refresh()
+    if open(v) then
+        cfg().trackerOpen = true
+        App.Log("tracker open")
+    end
 end
 
 function Tracker.Hide()
     cfg().trackerOpen = false
-    if win then win:Hide() end
+    if v.frame then v.frame:Hide() end
 end
 
--- Called at logout and reload: the window hides with the interface, and that must not read as the player closing it.
 function Tracker.Leaving() leaving = true end
 
 function Tracker.Toggle()
-    if win and win:IsShown() then Tracker.Hide() else Tracker.Show() end
+    if v.frame and v.frame:IsShown() then Tracker.Hide() else Tracker.Show() end
 end
 
--- The window comes back after a reload if it was open.
 ns.Start(function()
     if cfg().trackerOpen then Tracker.Show() end
 end)

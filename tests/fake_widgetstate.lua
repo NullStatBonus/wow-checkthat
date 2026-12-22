@@ -36,6 +36,7 @@ local function levelOf(f, depth)
     local p = parentOf(f)
     return (p and levelOf(p, (depth or 0) + 1) or 0) + 1
 end
+M.levelOf = levelOf
 -- Both pins document that the search includes the receiver and its direct children by default.
 local function highestFrameLevel(frame, iterateAllChildren)
     local highest = levelOf(frame)
@@ -195,6 +196,10 @@ local function setter(frames, k, role, slot, defaults)
                     v[1] = font or name
                 end
                 t[slot] = v
+                -- Keep the current label for Button:SetText and the renderer, including rebindings.
+                if k == "SetFontString" then
+                    W[self].buttonLabel = W[v[1]] and kindOf(v[1]) == "fontstring" and v[1] or nil
+                end
             end
             if scrollEvent and oldOffset~=t[slot][1] and W[self].intrinsicScripts and W[self].intrinsicScripts[scrollEvent] then
                 runScript(self,scrollEvent,t[slot][1])
@@ -305,12 +310,25 @@ computeRect = function(self, depth, memo)
         if s[1] == "L" then left = x elseif s[1] == "R" then right = x else cx = x end
         if s[2] == "B" then bottom = y elseif s[2] == "T" then top = y else cy = y end
     end
+    local stretchW, stretchH = left and right, bottom and top
     if not left and not right and cx then left = cx - w / 2 end
     if left and not right then right = left + w elseif right and not left then left = right - w end
     if not bottom and not top and cy then bottom = cy - h / 2 end
     if bottom and not top then top = bottom + h elseif top and not bottom then bottom = top - h end
     if not left or not bottom then return nil end
-    return { l = left, b = bottom, w = right - left, h = top - bottom }
+    return { l = left, b = bottom, w = right - left, h = top - bottom, stretchW = stretchW, stretchH = stretchH }
+end
+
+-- Only opposing anchors override the requested dimensions. Keep raw dimensions
+-- while the frame has no resolved rectangle or an axis is not stretched.
+function M.resolvedSize(self)
+    local points = W[self] and W[self].s9 and W[self].s9.points
+    if not points or #points < 2 then return end
+    local r = rectOf(self)
+    if r then
+        local scale = effScale(self)
+        return r.stretchW and r.w / scale, r.stretchH and r.h / scale
+    end
 end
 
 -- CTProbe W7 measured natural GetStringWidth even when the text wraps.
@@ -1901,14 +1919,14 @@ end
 
 -- W23 measured these getters before any setters. Inventory.lua independently
 -- checks the two Frame results without a parent. No raised-stack value is inferred.
-local idleBuild = { era = "1.15.9.71313", forever = "1.60.1.71427" }
+local idleBuild = { ["1.15.9.71313"] = "era", ["1.60.1.71427"] = "forever", ["1.60.1.71542"] = "forever" }
 local idleKinds = { frame=true, button=true, checkbutton=true, colorselect=true, cooldown=true, editbox=true,
     messageframe=true, scrollframe=true, simplehtml=true, slider=true, statusbar=true }
 local idleRegions = { texture=true, fontstring=true, line=true }
 function M.idleClass(frames, k)
     if k ~= "GetRaisedFrameLevel" and k ~= "IsPreventingSecretValues" then return false end
     local surface = frames.surface
-    if surface and surface.build and idleBuild[surface.client] == surface.build then
+    if surface and surface.client and idleBuild[surface.build] == surface.client then
         -- W23 originally ran on Forever 71309. The 71427 focused reader omits these two getters.
         return surface.client == "era" and "measured" or "modeled"
     end
@@ -1964,17 +1982,10 @@ end
 -- UI units), the topmost first: a higher strata wins, then a higher level, then stack order, then creation order. Rectangles come from the
 -- anchors (rectOf); a frame with no rectangle takes no focus. Unmeasured: the real client also skips regions and mouse-disabled parents (gap W17).
 local STRATA = { WORLD = 1, BACKGROUND = 2, LOW = 3, MEDIUM = 4, HIGH = 5, DIALOG = 6, FULLSCREEN = 7, FULLSCREEN_DIALOG = 8, TOOLTIP = 9 }
-function M.framesAt(list, x, y, includePassive)
-    local hits = {}
-    for i, f in ipairs(list or {}) do
-        if type(f) == "table" and f ~= rawget(_G, "UIParent") then
-            local ok, on = pcall(function() return (includePassive or f:IsMouseEnabled()) and f:IsVisible() end)
-            local r = ok and on and rectOf(f)
-            if r and x >= r.l and x <= r.l + r.w and y >= r.b and y <= r.b + r.h then
-                hits[#hits + 1] = { f = f, strata = STRATA[strataOf(f)] or 4, level = levelOf(f), stack = stackOf(f), order = i }
-            end
-        end
-    end
+local function hitInfo(f,i)
+    return { f = f, strata = STRATA[strataOf(f)] or 4, level = levelOf(f), stack = stackOf(f), order = i }
+end
+local function sortHits(hits)
     table.sort(hits, function(a, b)
         if a.strata ~= b.strata then return a.strata > b.strata end
         if a.level ~= b.level then return a.level > b.level end
@@ -1987,11 +1998,48 @@ function M.framesAt(list, x, y, includePassive)
         end
         return a.order > b.order
     end)
+end
+function M.topVisual(list)
+    local hits = {}
+    for i,f in ipairs(list) do hits[i] = hitInfo(f,i) end
+    sortHits(hits)
+    return hits[1] and hits[1].f
+end
+-- Rank exported frame owners with the same comparator used for mouse focus.
+-- Capture supplies their original creation order, including when only a region is exported.
+function M.visualStack(owners)
+    local hits = {}
+    for f, i in pairs(owners) do hits[#hits + 1] = hitInfo(f, i) end
+    sortHits(hits)
+    local ranks = {}
+    for i, hit in ipairs(hits) do ranks[hit.f] = #hits - i + 1 end
+    return ranks
+end
+function M.framesAt(list, x, y, includePassive)
+    local hits = {}
+    for i, f in ipairs(list or {}) do
+        if type(f) == "table" and f ~= rawget(_G, "UIParent") then
+            local ok, on = pcall(function() return (includePassive or f:IsMouseEnabled()) and f:IsVisible() end)
+            local r = ok and on and rectOf(f)
+            if r and x >= r.l and x <= r.l + r.w and y >= r.b and y <= r.b + r.h then
+                hits[#hits + 1] = hitInfo(f,i)
+            end
+        end
+    end
+    sortHits(hits)
     local out = {}
     for _, h in ipairs(hits) do out[#out + 1] = h.f end
     return out
 end
 -- The edit box that holds the keyboard (wiki: API GetCurrentKeyBoardFocus), or nil.
 function M.keyboardFocus() return focused end
+-- Supply the same rectangle solver to the opt-in inspector without billing its work to the test.
+function M.inspect(callback)
+    local before = work.rectsComputed
+    local ok, value = pcall(callback, W, rectOf, effScale, levelOf, strataOf, fontSize, DEFAULT9.IsMouseEnabled)
+    work.rectsComputed = before
+    if not ok then error(value, 0) end
+    return value
+end
 M.X = X
 return M

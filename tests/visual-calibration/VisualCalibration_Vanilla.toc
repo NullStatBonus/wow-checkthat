@@ -1,0 +1,5 @@
+## Interface: 11509
+## Title: VisualCalibration (developer fixture)
+## Version: 1
+## SavedVariables: VisualCalibrationDB
+Core.lua

@@ -336,6 +336,20 @@ test("recent plans: newest first, no duplicates, capped, reusable without pastin
     T.eq(App.Recent()[1].id, id)
     local none, err = App.UseRecent("deadbeef"); T.ok(none == nil and err:find("no longer stored"))
 end)
+test("removing a different plan preserves the last import", function()
+    local db = boot()
+    assert(App.ImportPlan(assert(ns.Codec.Encode(plan()))))
+    local other = plan()
+    other.addon, other.macros, other.logs = "DontDoThat", nil, nil
+    table.remove(other.sections[1].steps, 1)
+    assert(App.ImportPlan(assert(ns.Codec.Encode(other))))
+    T.ok(App.RemovePlan("KeepThat"))
+    T.eq(db.ui.lastImport, "DontDoThat")
+    T.eq(db.ui.pendingStart, "DontDoThat")
+    T.ok(App.RemovePlan("DontDoThat"))
+    T.eq(db.ui.lastImport, nil)
+    T.eq(db.ui.pendingStart, nil)
+end)
 test("copyables and macro text re-check the allow list", function()
     local db = boot()
     local p = plan()
@@ -595,27 +609,9 @@ test("CategorySteps lists a category's steps in plan order with words, and ShowS
     run.endedAt = nil
 end)
 
-test("context menu: MenuUtil, then UIDropDownMenu, then false", function()
-    local Ad = ns.Adapter
-    local clicked
-    local items = { { "End run...", function() clicked = true end } }
-    for _, k in ipairs({ "MenuUtil", "UIDropDownMenu_Initialize", "ToggleDropDownMenu", "UIDropDownMenu_CreateInfo", "UIDropDownMenu_AddButton", "CreateFrame", "UIParent", "CheckThatMenu" }) do H.stub(_G, k, _G[k]) end
-    _G.MenuUtil, _G.UIDropDownMenu_Initialize = nil, nil
-    T.eq(Ad.ContextMenu({}, items), false, "no menu API")
-    local made
-    _G.MenuUtil = { CreateContextMenu = function(owner, gen)
-        gen(owner, { CreateButton = function(_, text, fn) made = { text, fn } end }) end }
-    T.eq(Ad.ContextMenu({}, items), true); T.eq(made[1], "End run..."); made[2](); T.ok(clicked)
-    _G.MenuUtil = { CreateContextMenu = function() error("boom") end }
-    T.eq(Ad.ContextMenu({}, items), false, "a failing menu falls back")
-    local added = {}
-    _G.UIDropDownMenu_Initialize = function(_, init) init() end
-    _G.ToggleDropDownMenu = function() end
-    _G.UIDropDownMenu_CreateInfo = function() return {} end
-    _G.UIDropDownMenu_AddButton = function(info) added[#added + 1] = info end
-    _G.CreateFrame, _G.UIParent = function() return {} end, {}
-    T.eq(Ad.ContextMenu({}, items), true, "a failing MenuUtil falls through to the dropdown")
-    T.eq(#added, #items)
+test("the game adapter supplies no competing dropdown renderer", function()
+    T.eq(ns.Adapter.ContextMenu, nil)
+    T.eq(ns.Adapter.SettingsLauncher, nil)
 end)
 -- Run history, run limit and plan pruning
 local function withRuns(n, char)

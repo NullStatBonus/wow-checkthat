@@ -5,6 +5,8 @@
 -- Children are the elements under <Frames> and the textures and font strings under <Layers>. Layout (<Anchors>, <Size>) is
 -- not kept. Lua 5.1 only: the module runs in the fake client and in the maintainer tool.
 local M = {}
+local visual = ... == "visual" -- separate parser instance used only by the optional renderer
+local runtime = visual or ... == "runtime" -- preserve ButtonText in live XML definitions
 
 local ENT = { lt = "<", gt = ">", amp = "&", quot = '"', apos = "'" }
 local function unescape(s)
@@ -166,7 +168,18 @@ local function widget(el, anim)
         historyLines = anim and el.tag == "EditBox" and tonumber(a.historyLines) or nil,
         -- #405: set only when the element writes it, so an inheriting instance can tell "not set" from false
         hiddenSet = a.hidden ~= nil or nil, setAllPoints = a.setAllPoints ~= nil and bool(a.setAllPoints) or nil }
+    if visual and (el.tag == "Texture" or PART[el.tag]) then
+        d.atlas = a.atlas
+        d.art = { file = a.file, useAtlasSize = bool(a.useAtlasSize), alpha = tonumber(a.alpha) }
+        for _, region in ipairs(el.children) do
+            if region.tag == "TexCoords" then
+                local v = region.attrs
+                d.art.uv = {tonumber(v.left) or 0, tonumber(v.right) or 1, tonumber(v.top) or 0, tonumber(v.bottom) or 1}
+            end
+        end
+    end
     if anim and el.tag == "ThumbTexture" then d.drawLayer = "OVERLAY" end
+    if runtime and PARTS_ON and el.tag == "FontString" then d.buttonText = false end
     for _, m in ipairs(d.secureMixin) do d.mixin[#d.mixin + 1] = m end
     if el.tag == "Font" or el.tag == "FontString" then d.font = { font = a.font, height = a.height, outline = a.outline } end
     for _, c in ipairs(el.children) do
@@ -243,9 +256,14 @@ local function widget(el, anim)
             if PARTS_ON and PART[c.tag] then r.part = PART[c.tag] end
             if anim and c.tag == "HighlightTexture" then r.drawLayer = "HIGHLIGHT" end
             d.children[#d.children + 1] = r
+        elseif visual and (c.tag == "NormalFont" or c.tag == "DisabledFont" or c.tag == "HighlightFont") then
+            d[c.tag] = c.attrs.style
         elseif c.tag == "ButtonText" or c.tag == "NormalFont" then
             local r = widget(c, anim); r.type = "FontString"; r.parentKey = r.parentKey or (c.tag == "ButtonText" and "Text" or nil)
-            if c.tag == "ButtonText" then d.children[#d.children + 1] = r end
+            if c.tag == "ButtonText" then
+                if runtime and PARTS_ON then r.buttonText = true end
+                d.children[#d.children + 1] = r
+            end
         elseif c.tag == "ScrollChild" then
             -- Level 9: keep both scrollChildName (for census frames) and the child widget (for addon XML templates with parentKey/children).
             for _, f in ipairs(c.children) do

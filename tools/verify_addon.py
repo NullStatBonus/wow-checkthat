@@ -11,6 +11,9 @@ import corpus_scan
 import ct
 
 REPORT_FORMAT = 18
+# Reviewed 71542 census refresh retained the exact 71427 GameRule enum and fixtures.
+# Only offline model-only pilot verification can accept this provenance.
+ARCHIVED_PILOT_BUILDS = {"forever": dict(census="1.60.1.71542", values="1.60.1.71427", gaps="1.60.1.71427")}
 
 
 def writer_version(value):
@@ -751,8 +754,8 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False, iss
                     return "missing"
                 expected = {"ActionButton1": "MainActionBarButtonContainer1", "ActionBarActionEventsFrame": None}
                 if client == "forever":
-                    expected["BackpackTokenFrame"] = ("UIParent" if capture.get("sourceBuild", build) == "1.60.1.71427"
-                                                       else "ContainerFrame1")
+                    source = capture.get("sourceBuild", build)
+                    expected["BackpackTokenFrame"] = "UIParent" if source in ("1.60.1.71427", "1.60.1.71542") else "ContainerFrame1"
                 for key, parent in expected.items():
                     frame = frames.get(key)
                     if (not frame or frame.get("parent") != parent
@@ -978,9 +981,10 @@ def calibration_sources(*, diagnose=False, gap_data=None, clients=None):
         clients = ct.CLIENT_ALIAS
     for cl in clients:
         census = read(cl)
-        rules = census.get("enums", {}).get("GameRule", {}) if census["build"] == gaps[cl]["build"] else None
-        builds[cl] = dict(census=census["build"], values=value_build(values[cl]),
-                          gaps=gap_build(gaps[cl], cl, rules, values[cl].get("functions"), diagnose=diagnose))
+        source_builds = dict(census=census["build"], values=value_build(values[cl]), gaps=gaps[cl]["build"])
+        same_rules = census["build"] == gaps[cl]["build"] or source_builds == ARCHIVED_PILOT_BUILDS.get(cl)
+        rules = census.get("enums", {}).get("GameRule", {}) if same_rules else None
+        builds[cl] = dict(source_builds, gaps=gap_build(gaps[cl], cl, rules, values[cl].get("functions"), diagnose=diagnose))
     return builds, {cl: value_inventory(values[cl], builds[cl]["census"]) for cl in builds}
 
 

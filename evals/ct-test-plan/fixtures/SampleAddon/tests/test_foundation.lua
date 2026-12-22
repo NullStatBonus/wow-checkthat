@@ -12,6 +12,7 @@ ct.test("foundation in one session", {
     ctx.slash("/sample alert")
     ctx.eq(ctx.ns.banner:IsShown(), true, "visible")
     ctx.eq(ctx.entry("display"), "Sample alert", "text")
+    if ctx.capture then ctx.capture("display", { banner = ctx.ns.banner }) end
     ctx.slash("/sample dismiss")
     ctx.eq(ctx.ns.banner:IsShown(), false, "hidden")
     ctx.slash("/sample testsettings off")

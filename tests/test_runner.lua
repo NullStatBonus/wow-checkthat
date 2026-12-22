@@ -191,6 +191,9 @@ local row = sample(st, "U7")
 assert(row.n == 2)
 row.n = 0
 assert(W.calibration()(st, "U7").n == 2)
+local forever = { surface = { client = "forever", build = H.clientSurface("forever", ".").build } }
+local _, origin = sample(forever, "U7")
+assert(origin == "1.60.1.71427")
 T.raises(function() sample(st, "../U7") end, "missing measurement")
 print("1 passed")
 ]])

@@ -679,12 +679,20 @@ function Run.AutoSettle(run, ctx, id, note)
         elseif it.state ~= "met" then allMet = false end
     end
     local due = step.timeout and (ctx.now - a.started) >= step.timeout
-    if due or broke then return Run.Verdict(run, ctx, id, "pass", note, "auto") end
+    -- Read a pending editor only at the point of recording, never on a poll or a background result.
+    local function record(hold)
+        if type(note) == "function" then
+            note = note()
+            if note == false then return nil end
+        end
+        return Run.Verdict(run, ctx, id, "pass", note, "auto", hold)
+    end
+    if due or broke then return record() end
     if hasTimed then return nil end -- a check that something did not happen waits for the timeout
     -- A step that asks for a reload is not settled before the reload happened. The recording read must agree with the
     -- live read: a check that flipped in between is left for the next refresh, never recorded as a failure.
     local waitingReload = step.reload == "after_action" and not a.reloaded
-    if allMet and #items > 0 and not waitingReload then return Run.Verdict(run, ctx, id, "pass", note, "auto", true) end
+    if allMet and #items > 0 and not waitingReload then return record(true) end
 end
 
 -- Seconds until an auto step with a timeout settles, counted from when its attempt opened; nil when none applies.

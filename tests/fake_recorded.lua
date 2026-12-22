@@ -51,6 +51,47 @@ local function empty(got)
     return true
 end
 
+-- Forever 71542, Friz at UI scale .99, 1440 physical pixels high. Each entry
+-- is the measured width in pixels of X<char>X, ASCII 32 to 122. These are
+-- contextual samples, not independent glyph advances.
+local friz = {
+    [10] = { em = 20,
+        34, 38, 42, 42, 40, 44, 46, 38, 36, 36, 42, 42, 34, 37, 34, 38,
+        42, 42, 42, 42, 42, 42, 42, 42, 42, 42, 34, 34, 39, 42, 39, 40,
+        46, 44, 42, 42, 44, 40, 38, 45, 45, 35, 35, 42, 40, 49, 44, 46,
+        40, 46, 42, 41, 40, 44, 42, 49, 43, 42, 42, 36, 37, 36, 39, 39,
+        39, 40, 41, 39, 41, 41, 36, 41, 41, 34, 34, 40, 34, 47, 41, 41,
+        41, 41, 36, 38, 36, 41, 40, 45, 40, 39, 39,
+    },
+    [12] = { em = 23,
+        39, 43, 48, 48, 46, 50, 52, 43, 41, 41, 48, 48, 39, 41, 39, 43,
+        48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 39, 39, 45, 48, 45, 45,
+        53, 50, 47, 47, 49, 46, 44, 51, 51, 40, 40, 48, 46, 56, 51, 50,
+        46, 51, 47, 46, 45, 50, 48, 56, 49, 48, 48, 41, 42, 41, 45, 45,
+        45, 45, 46, 45, 47, 45, 41, 47, 46, 39, 39, 45, 39, 54, 47, 46,
+        47, 47, 41, 44, 41, 46, 46, 52, 46, 45, 45,
+    },
+}
+local function frizWidth(st, self, font, size, text)
+    local sample = friz[size]
+    -- Era 71313 ships the same font file. Its two panel widths support this
+    -- estimate within three pixels. Exact recordings still take precedence.
+    local build = st.surface and st.surface.build
+    if not sample or (build ~= "1.60.1.71542" and build ~= "1.15.9.71313")
+        or font ~= "Fonts\\FRIZQT__.TTF" or text:find("[^ -z]") then return end
+    local screen = st.character and st.character.state().screen
+    if not (screen and screen.height) then return end
+    local scale = self:GetEffectiveScale() * screen.height / 768
+    local line = math.floor(size * scale + .5)
+    if line < 10 or line > 45 then return end
+    local total = 0
+    for i = 1, #text do total = total + sample[text:byte(i) - 31] end
+    -- Subtract two thirds of XXX per sample. Round once for the complete
+    -- string using the same physical line + 1 estimate as the renderer.
+    local width = total - #text * sample[string.byte("X") - 31] * 2 / 3
+    return math.floor(width * (line + 1) / sample.em + .5) / scale
+end
+
 return function(st, rec, ctx)
     local installed = {}
     local data = ctx.data or {}
@@ -538,6 +579,7 @@ return function(st, rec, ctx)
         frames.noAnswer9 = frames.noAnswer9 or {}
         local NO = frames.noAnswer9
         local S = setmetatable({}, { __mode = "k" })
+        frames.recordedWidgetState = S -- available to the opt-in visual inspector
         local M = {}
         local REGION = { texture = true, fontstring = true, line = true, masktexture = true, animationgroup = true, animation = true }
         local function kindOf(self) return tostring(rawget(self, "kind") or "Frame") end
@@ -696,9 +738,14 @@ return function(st, rec, ctx)
                     m.width, m.height, m.unbounded = (num(sample, "width") or 0) * k, (num(sample, "height") or 0) * k, (num(sample, "unbounded") or num(sample, "width") or 0) * k
                     m.lines, m.letters = num(sample, "lines") or 1, num(sample, "letters") or #text
                 elseif charW then
-                    local longest, n = 0, 0
-                    for line in (text .. "\n"):gmatch("([^\n]*)\n") do n = n + 1; longest = math.max(longest, #line) end
-                    m.unbounded, m.width, m.lines, m.height = longest * charW, longest * charW, math.max(n, 1), math.max(n, 1) * lineH
+                    local width, n = 0, 0
+                    for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+                        local estimate = frizWidth(st, self, font, size, line)
+                        if estimate then m.inferred = true end
+                        n = n + 1
+                        width = math.max(width, estimate or #line * charW)
+                    end
+                    m.unbounded, m.width, m.lines, m.height = width, width, math.max(n, 1), math.max(n, 1) * lineH
                 else return nil end
                 if text == "" then m.lines = 0 end
                 -- a width limit: wrapped text takes as many lines as the width needs; unwrapped text is cut (the recorded 60 point row for the long text)
@@ -723,6 +770,7 @@ return function(st, rec, ctx)
                 M[name] = function(self)
                     if not isFontString(self) then return NO end
                     local m = measure(self)
+                    if m and m.inferred and st.onChosen and field ~= "letters" then st.onChosen("widgetMethods." .. name, "inferred") end
                     if not m or m[field] == nil then return NO end
                     return m[field]
                 end
@@ -733,6 +781,7 @@ return function(st, rec, ctx)
                 if not isFontString(self) then return NO end
                 local m = measure(self)
                 if not m then return NO end
+                if m.inferred and st.onChosen then st.onChosen("widgetMethods.IsTruncated", "inferred") end
                 return m.truncated == true
             end
             M.SetWordWrap = function(self, v) if not isFontString(self) then return NO end state(self).wordWrap = v ~= false and v ~= nil end

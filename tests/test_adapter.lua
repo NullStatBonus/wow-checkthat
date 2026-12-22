@@ -81,17 +81,13 @@ test("BindLocation and InCombat read the game, and are nil for a missing, raisin
     T.eq(A.Env().InCombatLockdown(), true, "the guard still reads a missing function as in combat")
 end)
 
-test("Confirm closes an open dialog of the same key, so the new text shows", function()
-    local hidden, shown = {}, {}
-    local d, h, s = _G.StaticPopupDialogs, _G.StaticPopup_Hide, _G.StaticPopup_Show
-    _G.StaticPopupDialogs = {}
-    _G.StaticPopup_Hide = function(k) hidden[#hidden + 1] = k end
-    _G.StaticPopup_Show = function(k) shown[#shown + 1] = k end
-    T.ok(A.Confirm("first", function() end))
-    T.ok(A.Confirm("second", function() end))
-    T.eq(#hidden, 2, "each call closes an earlier dialog first")
-    T.eq(_G.StaticPopupDialogs["WOWCHECKTHAT_CONFIRM"].text, "second")
-    _G.StaticPopupDialogs, _G.StaticPopup_Hide, _G.StaticPopup_Show = d, h, s
+test("missing shared confirmation fails closed, even with stock dialogs installed", function()
+    local calls = 0
+    H.stub(_G, "StaticPopup_Show", function() calls = calls + 1 end)
+    H.stub(_G, "StaticPopupDialogs", {})
+    H.stub(ns, "Review", nil)
+    T.eq(A.Confirm("first", function() calls = calls + 1 end), false)
+    T.eq(calls, 0)
 end)
 -- Reads every member of a table global through the step reads, the way the census does.
 local function walkTable(name)
@@ -100,7 +96,8 @@ local function walkTable(name)
     local members, unknown, cursor = {}, false, nil
     while true do
         local ok, k, ty, keep, unk = A.CensusMember(h, cursor)
-        if not ok or k == nil then break end
+        T.ok(ok, "reaching the end of " .. name .. " must not report a failed read")
+        if k == nil then break end
         cursor = k
         if unk then unknown = true end
         if keep then members[k] = ty end

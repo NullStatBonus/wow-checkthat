@@ -27,20 +27,20 @@ Standard troubleshooting wording: **Turn recording on. Repeat the problem. Open 
 
 ## 2. Settings window
 
-AceConfig/AceGUI with a tree navigation sidebar and a scrolling content pane.
+The shared settings window uses a navigation sidebar and a scrolling content pane. At narrow widths, navigation uses a page selector.
 
 | Element | Decision |
 | --- | --- |
 | Standalone initial window | 600 x 460 logical units |
 | Window title | CheckThat |
-| Navigation | Ace tree; resizable; content scrolls |
+| Navigation | Shared sidebar or page selector; resizable; content scrolls |
 | Sliders | 1.5 Ace control widths |
 | Action buttons | Standard width; longer labels 1.5 widths |
 | Booleans | Checkbox, full width |
 | Body text | Full width, neutral `#DDDDDD`, wrapped |
 | Secondary text | Grey `#AAAAAA`, small |
 
-The same pages are registered in the game's Options > AddOns > CheckThat tree.
+The game's Options > AddOns > CheckThat launchers open the same shared pages.
 
 ### Pages
 
@@ -50,14 +50,14 @@ The same pages are registered in the game's Options > AddOns > CheckThat tree.
 | 2 | Plans | Imported plans (title, step count, ID) and removal |
 | 3 | Appearance | Card scale, background opacity, text opacity, position (Lock position, Reset position), and Play result sounds |
 | 4 | Advanced | Runs to keep (5–100, default 20), Keep the CT macro on the current step, Run addon self-checks after login, and Debug recording/report |
-| 5 | About | Name, version, purpose, key commands, and `/ct help` topics |
-| 6 | Profiles | Current profile and the standard AceDBOptions-3.0 control inline under **Manage profiles** |
+| 5 | Profiles | Shared page with Switch profile, Reset Profile, New, Existing Profiles, Copy From and Delete a Profile |
+| 6 | About | Name, version, purpose, key commands, and `/ct help` topics |
 
 Every page works when opened directly (`/ct settings <page>`). Each page starts with a heading, a purpose of one or two short sentences, then sections per task.
 
 ### Scope
 
-Settings use the shared **Default** profile until the player chooses another on the Profiles page. Profiles holds the standard AceDBOptions-3.0 control (choose, create, copy, reset, delete) inline under **Manage profiles**. Each login prints `Profile in use: <name>.` and each profile switch prints `Profile changed. Profile in use: <name>.` in chat. A switch, copy, or reset preserves the debug recording switch so active troubleshooting is never interrupted. Plans, runs, **Runs to keep**, and the debug log are account-wide and never copied between profiles.
+Settings use the shared **Default** profile until the player chooses another on the Profiles page. Use the shared Profiles renderer for every entry point. Its three sections contain six controls and stack their labels and actions at narrow widths. The shared renderer confirms Switch, Reset, Copy and Delete once. New creates and selects a unique name on Okay or Enter. Only unused named profiles can be deleted. If the shared Profiles API is unavailable, explain this on the page and keep other settings usable. A cancelled, closed or stale confirmation makes no changes. Each login prints `Profile in use: <name>.` and each profile switch prints `Profile changed. Profile in use: <name>.` in chat. A switch, copy, or reset preserves the debug recording switch so active troubleshooting is never interrupted. Plans, runs, **Runs to keep**, and the debug log are account-wide and never copied between profiles.
 
 ## 3. The checklist card
 

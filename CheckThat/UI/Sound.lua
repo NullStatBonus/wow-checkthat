@@ -44,6 +44,38 @@ function Sound.Preview(name)
     return play(name, "preview") and true or false
 end
 
+-- The selection belongs to the preview, not to the result-sound preference.
+function Sound.NewPicker(parent)
+    local lib = ns.LTTProvider and ns.LTTProvider(14, "NewSoundPicker")
+    if not lib then return nil end
+    local L = ns.L
+    local selected = "tick"
+    return lib.NewSoundPicker(parent, {
+        channel = Sound.CHANNEL,
+        sounds = {
+            { id = "tick", title = L["Player result"] },
+            { id = "chime-up", title = L["Automatic Pass"] },
+            { id = "chime-down", title = L["Automatic Fail"] },
+            { id = "attention", title = L["Needs review"] },
+            { id = "finish", title = L["Run complete"] },
+            { id = "silent", title = L["Silent"], silent = true },
+        },
+        strings = {
+            sound = L["Sound cue"], play = L["Play"], silent = L["Silent"],
+            missing = L["Sound unavailable"], failed = L["Playback failed"], empty = L["No sounds available"],
+        },
+        scope = ns.Settings.ProfileName,
+        get = function(key) if key == "sound" then return selected end end,
+        set = function(key, value)
+            if key == "sound" and (Sound.FILES[value] or value == "silent") then selected = value end
+        end,
+        play = function(name, channel)
+            if channel == Sound.CHANNEL and Sound.Preview(name) then return true end
+            return false, L["Playback failed"]
+        end,
+    })
+end
+
 -- The sound for a recorded result: by is "player" or "auto"; complete is true when no open step remains.
 function Sound.For(verdict, by, complete)
     if verdict == "unverified" then return "attention" end

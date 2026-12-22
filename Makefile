@@ -42,16 +42,20 @@ test-fast: build
 	@$(MAKE) --no-print-directory test-rego
 
 PLANS := dontdothat selftest checkthat-0.8 checkthat-0.16 checkthat-0.17 checkthat-0.20 checkthat-0.20.1 checkthat-0.21 checkthat-1.1 checkthat-1.1-probes-captures checkthat-0.16-picker checkthat-picker-fixture checkthat-openrun.owner checkthat-openrun.viewer sounds collect-session collect-fresh collect-checks collect-retry collect-v20 collect-v21 ctprobe-forever
-BUILT_PLANS := $(patsubst %,build/%.ct,$(PLANS)) build/keepthat.ct
+BUILT_PLANS := $(patsubst %,build/%.ct,$(PLANS)) build/keepthat.ct build/lootcheck.ct
 
 build: $(BUILT_PLANS)
 
-build/%.ct: plans/%.yaml tools/ct.py schema/test-plan.schema.json
+build/%.ct: plans/%.yaml tools/ct.py schema/test-plan.schema.json schema/test-plan-v2.schema.json
 	@mkdir -p build
 	@$(PY) tools/ct.py compile $< -o $@
 
 # the Lua tests open build/keepthat.ct, built from a fixture because KeepThat owns its plan
 build/keepthat.ct: tests/fixtures/keepthat.yaml tools/ct.py schema/test-plan.schema.json
+	@mkdir -p build
+	@$(PY) tools/ct.py compile $< -o $@
+
+build/lootcheck.ct: examples/LootCheck/plans/rendered.yaml tools/ct.py schema/test-plan.schema.json schema/test-plan-v2.schema.json
 	@mkdir -p build
 	@$(PY) tools/ct.py compile $< -o $@
 
@@ -111,7 +115,7 @@ test-py-fast:
 # a bundle of the plan tools (same layout as the checkout), and a private Python with PyYAML and
 # jsonschema. AGENT selects the user-scope skills folder (claude, codex, agy, all, or a comma/space list; default claude);
 # SKILL_DIR overrides AGENT with an explicit folder; SKILL_NO_VENV=1 skips the pip step (tests).
-BUNDLE := README.md CHANGELOG.md LICENSE CONTRIBUTING.md tools/ct.py tools/mutate.py tools/verify_addon.py tools/corpus_scan.py tools/ui_source.py tools/coverage.py tools/model-scopes.json tools/coverage_probe.lua tools/coverage_lod.lua tools/ct tools/ct.cmd schema/test-plan.schema.json $(wildcard docs/*.md) $(wildcard docs/contracts/*.md) $(wildcard docs/images/*.png) openspec/specs/test-plan-format/spec.md tools/sv2json.lua tools/replay_sv.lua tools/entry_runner.lua tools/addon_test.lua tools/dump_options.lua tools/lua51_check.lua tests/harness.lua tests/surface_data.lua $(wildcard tests/fake_*.lua) tests/replay.lua tests/replay_plan.lua requirements.txt tools/ct_tui.py requirements-tui.txt tests/manifests/README.md
+BUNDLE := README.md CHANGELOG.md LICENSE CONTRIBUTING.md tools/ct.py tools/mutate.py tools/verify_addon.py tools/corpus_scan.py tools/ui_source.py tools/coverage.py tools/model-scopes.json tools/coverage_probe.lua tools/coverage_lod.lua tools/ct tools/ct.cmd schema/test-plan.schema.json $(wildcard docs/*.md) $(wildcard docs/contracts/*.md) $(wildcard docs/images/*.png) openspec/specs/test-plan-format/spec.md tools/sv2json.lua tools/replay_sv.lua tools/entry_runner.lua tools/addon_test.lua $(wildcard tools/visual/*.py tools/visual/*.lua tools/visual/*.html tools/visual/*.cjs) tools/dump_options.lua tools/lua51_check.lua tests/harness.lua tests/surface_data.lua $(wildcard tests/fake_*.lua) tests/replay.lua tests/replay_plan.lua requirements.txt tools/ct_tui.py requirements-tui.txt tests/manifests/README.md
 # The whole addon folder: the fake client loads it for flow replay and the offline block. tools/events holds the
 # clients' event lists (offline level 4) and tools/clients their surfaces (level 5). Census manifests stay local and
 # are never bundled. Only the author entry and its shared modules ship. Keep imports and offline comparisons working.
@@ -120,8 +124,8 @@ BUNDLE += tools/ctprobe/author/README.md tools/ctprobe/author/CTProbe/CTProbe.lu
           tools/ctprobe/CTProbe/Recorder.lua tools/ctprobe/CTProbe/ProbeLists.lua tools/ctprobe/CTProbe/FreezeWrites.lua \
           tools/ctprobe/behavior/test_behavior.lua tools/ctprobe/freeze_writes/test_freeze_writes.lua \
           tools/ctprobe/table_keys/test_table_keys.lua tools/ctprobe/gaps.json
-BUNDLE += tools/plan_check.py tools/plan_observer.lua
-BUNDLE_DIR := CheckThat tools/events tools/clients tools/recordings tests/fixtures/Seeded examples/HelloCT examples/RowCheck evals/ct-test-plan/fixtures/SampleAddon
+BUNDLE += tools/plan_check.py tools/plan_observer.lua schema/test-plan-v2.schema.json docs/visual-setup.html docs/stock-windows.html
+BUNDLE_DIR := CheckThat tools/events tools/clients tools/recordings tests/fixtures/Seeded examples/HelloCT examples/RowCheck examples/LootCheck evals/ct-test-plan/fixtures/SampleAddon
 
 # Keep bundle lists out of recipe command lines, which can exceed Windows shell limits.
 export BUNDLE BUNDLE_DIR PYTHON3
@@ -167,5 +171,6 @@ check:
 	@for toc in CheckThat/CheckThat_*.toc; do sh tools/check-toc.sh "$$toc" || exit 1; done
 	@sh tools/check-tocs-match.sh
 	@bash tools/check-embeds.sh
+	@$(PYTHON3) tools/check_ltt.py
 	@sh tools/check-version.sh
 	@luajit tools/lua51_check.lua --globals CheckThat/CheckThat_Vanilla.toc CheckThat/CheckThat_Camelot.toc

@@ -1,170 +1,178 @@
 local ns, test, T, finish, H = dofile("tests/harness.lua")()
 -- The text window (report, results string, plan import) must draw above the card and the protected Run button.
-local st = H.stubClient()
-local real = _G.CreateFrame
-_G.CreateFrame = function(kind, name, ...)
-    local f = real(kind, name, ...)
-    f.SetFrameStrata = function(self, s) self.strata = s end -- the stub does not keep it; remember it for the test
-    return f
-end
+H.stubClient({ client = "era", widgets = true, gameData = true, level8 = true, level9 = true })
 H.loadToc(ns, "CheckThat/CheckThat_Vanilla.toc")
+local lib = LibStub("LibThatThat-1.0")
 local RANK = { BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5, FULLSCREEN = 6, FULLSCREEN_DIALOG = 7, TOOLTIP = 8 }
-test("the text window draws above the card and the Run button", function()
+
+-- Observe real constructors, including the window re-used on later requests.
+local window, request, report, history, paste, picker
+local newWindow, newMultiline, newControl = lib.NewWindow, lib.NewMultiline, lib.NewControl
+lib.NewWindow = function(host)
+    request = host
+    window = assert(newWindow(host))
+    return window
+end
+lib.NewMultiline = function(parent, options)
+    local field = assert(newMultiline(parent, options))
+    if options.mode == "paste" then paste = field else history = field end
+    return field
+end
+lib.NewControl = function(parent, options)
+    local view = assert(newControl(parent, options))
+    if options.kind == "dropdown" then picker = view end
+    return view
+end
+local function aboveCard(frame)
+    local card = CheckThatCard
+    -- Measured copy command from the built-in self-test, centered in the stub viewport.
+    local viewport = card.viewport.frame
+    local center = (viewport:GetTop() + viewport:GetBottom()) / 2
+    local anchor = assert(card.secureAnchor)
+    H.stub(anchor, "GetRight", function() return 1136 end)
+    H.stub(anchor, "GetTop", function() return center+11 end)
+    H.stub(anchor, "GetBottom", function() return center-11 end)
+    ns.Card.PlaceSecure()
+    T.ok(frame:IsVisible() and card.secure:IsShown())
+    local layer = assert(RANK[frame:GetFrameStrata()])
+    T.ok(layer > RANK[card.secure:GetFrameStrata()], "above the protected Run button")
+    T.ok(layer > RANK[card:GetFrameStrata()], "above the card")
+end
+local function escape(edit) edit:GetScript("OnEscapePressed")(edit) end
+local hint = "Press Ctrl+A to select everything, then Ctrl+C to copy."
+
+test("the native read-only window draws above both the card and Run", function()
     CheckThatDB = nil
-    ns.addon:OnInitialize(); ns.addon:OnEnable()
+    ns.addon:OnInitialize()
+    ns.addon:OnEnable()
+    assert(ns.App.ImportPlan(ns.BuiltIn.selftest))
+    assert(ns.App.Start("CheckThat"))
+    assert(ns.App.ShowStep("self.secure"))
     ns.Card.Show()
-    local card = _G.CheckThatCard
-    T.ok(card.secure, "the Run button exists")
-    ns.Export.Prompt("Results", "!CT1!x", nil, "Close", "", true, { choices = {} }) -- the stub frame answers any missing field with a function
-    local box = _G.CheckThatTextBox
-    T.ok(box, "the window exists")
-    T.ok(RANK[box.strata], "window strata is set: " .. tostring(box.strata))
-    T.ok(RANK[card.secure.strata] and RANK[box.strata] > RANK[card.secure.strata],
-        ("window (%s) must be above the Run button (%s)"):format(tostring(box.strata), tostring(card.secure.strata)))
-    T.ok(RANK[box.strata] > RANK[rawget(card, "strata") or "MEDIUM"], "and above the card")
+    T.ok(ns.Export.Show("Results", "!CT1!x", nil, "export"))
+    aboveCard(window.frame)
+    report = window
+    escape(history.edit)
 end)
-test("the report window is the AceGUI frame the sibling addons use", function()
-    local gui = LibStub("AceGUI-3.0")
-    local create, release = gui.Create, gui.Release
-    local made, freed = {}, {}
-    local function widget(kind)
-        local w = { kind = kind, callbacks = {} }
-        function w:SetTitle(t) self.title = t end
-        function w:SetStatusText(t) self.status = t end
-        function w:SetLayout() end
-        function w:SetCallback(n, fn) self.callbacks[n] = fn end
-        function w:AddChild(c) self.child = c end
-        function w:SetLabel() end
-        function w:DisableButton(b) self.buttonOff = b end
-        function w:SetText(t) self.text = t end
-        function w:SetFocus() self.focused = true end
-        function w:HighlightText(...) self.selected = select("#", ...) == 0 end
-        made[#made + 1] = w
-        return w
-    end
-    gui.Create = function(_, kind) return widget(kind) end
-    gui.Release = function(_, w) freed[#freed + 1] = w end
-    ns.Export.Show("Report", "line one\nline two")
-    ns.Export.Show("Second", "other")
-    gui.Create, gui.Release = create, release
-    local frame, box = made[1], made[2]
-    T.eq(frame.kind, "Frame"); T.eq(box.kind, "MultiLineEditBox"); T.eq(frame.child, box)
-    T.eq(frame.title, "Report")
-    T.eq(frame.status, "Press Ctrl+A to select everything, then Ctrl+C to copy.")
-    T.eq(box.text, "line one\nline two"); T.ok(box.buttonOff and box.focused and box.selected, "no button, focused, all selected")
-    box.text = "typed"; box.callbacks.OnTextChanged(box)
-    T.eq(box.text, "line one\nline two", "typing is undone")
-    T.eq(freed[1], frame, "a second report replaces the first window")
+
+test("Escape clears the report and stale dismissal cannot close a replacement", function()
+    local text = "line one\nline two"
+    T.ok(ns.Export.Show("Report", text))
+    T.eq(request.title, "Report")
+    T.eq(report.status:GetText(), hint)
+    local edit = history.edit
+    T.ok(edit:HasFocus() and ns.Export.IsOpen() and ns.Review.BlocksKeys())
+    T.eq(edit:GetText(), text)
+    edit:SetText("typed")
+    edit:GetScript("OnTextChanged")(edit, true)
+    T.eq(edit:GetText(), text)
+    escape(edit)
+    T.ok(not ns.Export.IsOpen() and not ns.Review.BlocksKeys())
+    T.eq(edit:GetText(), "", "release clears copied content")
+    T.ok(ns.Export.Show("Second", "other"))
+    local stale = edit:GetScript("OnEscapePressed")
+    T.ok(ns.Export.Show("Third", "more"))
+    stale(edit)
+    T.ok(ns.Export.IsOpen())
+    T.eq(edit:GetText(), "more")
+    escape(edit)
+    T.ok(not ns.Export.IsOpen())
 end)
-test("the import window is the same frame, with a recent plans list and an Import button", function()
-    local gui = LibStub("AceGUI-3.0")
-    local create, release = gui.Create, gui.Release
-    local made, freed = {}, {}
-    gui.Create = function(_, kind)
-        local w = { kind = kind, callbacks = {}, args = {} }
-        if kind == "MultiLineEditBox" then w.button = { SetText = function(b, t) b.text = t end } end -- the widget's own button frame
-        setmetatable(w, { __index = function(t, k) return function(self, ...) self.args[k] = { ... } end end })
-        function w:SetCallback(n, fn) self.callbacks[n] = fn end
-        function w:AddChild(c) end
-        made[#made + 1] = w
-        return w
-    end
-    gui.Release = function(_, w) freed[#freed + 1] = w end
-    local got, chose
-    ns.Export.Prompt("Paste a plan", "", function(s) got = s end, "Import", nil, nil,
-        { choices = { { id = "A", text = "Plan A" }, { id = "B", text = "Plan B" } }, onChoose = function(id) chose = id end })
-    local frame, dd, box = made[1], made[2], made[3]
-    T.eq(frame.kind, "Frame"); T.eq(dd.kind, "Dropdown"); T.eq(box.kind, "MultiLineEditBox")
-    T.eq(frame.args.SetTitle[1], "Paste a plan")
-    T.eq(box.button.text, "Import", "the box carries the Import button")
-    T.eq(dd.args.SetList[1].A, "Plan A"); T.eq(dd.args.SetList[2][2], "B", "plans keep their order")
-    box.callbacks.OnEnterPressed(box, "OnEnterPressed", "!CT1!abc")
-    gui.Create, gui.Release = create, release
-    T.eq(got, "!CT1!abc", "Import hands the text over"); T.eq(freed[#freed], frame, "and closes the window")
+
+local function prompt(accept, choose, first)
+    T.ok(ns.Export.Prompt("Paste a plan", "", accept, "Import", "Paste a plan", nil, {
+        choices = { {id="A",text=first or "Plan A"}, {id="B",text="Plan B"} }, onChoose = choose,
+    }))
+end
+
+test("paste and recent choices share one import window above the protected Run button", function()
+    local input, calls, chosen = nil, 0
+    prompt(function(value) input, calls = value, calls + 1 end)
+    aboveCard(window.frame)
+    local frame = window.frame
+    T.eq(request.title, "Paste a plan")
+    T.eq(paste.submit.title:GetText(), "Import")
+    T.ok(paste.edit:HasFocus())
+    T.ok(paste.SetDraft("!CT1!abc"))
+    paste.submit:Click()
+    T.ok(not ns.Export.IsOpen())
+    T.ok(not paste.Submit())
+    T.eq(calls, 1)
+    T.eq(input, "!CT1!abc")
+    prompt(nil, function(id) chosen=id end)
+    T.eq(frame, window.frame)
+    picker.buttons[1]:Click()
+    local rows = picker.menu.buttons
+    T.eq(rows[1].title:GetText(), "[ ] Plan A")
+    T.eq(rows[2].title:GetText(), "[ ] Plan B")
+    rows[2]:Click()
+    T.eq(chosen, "B")
+    T.ok(not ns.Export.IsOpen())
 end)
-test("the AceGUI frame draws above the card and the Run button", function()
-    local gui = LibStub("AceGUI-3.0")
-    local w = gui:Create("Frame")
-    local card = _G.CheckThatCard
-    T.ok(RANK[w.frame.strata] and RANK[w.frame.strata] > RANK[card.secure.strata], "frame (" .. tostring(w.frame.strata) .. ") above the Run button")
+
+test("an unavailable renderer opens neither a second editor nor an Ace fallback", function()
+    T.eq(LibStub("AceGUI-3.0", true), nil)
+    T.eq(LibStub("AceConfigDialog-3.0", true), nil)
+    H.stub(ns, "LTTProvider", function() end)
+    T.ok(not ns.Export.Show("Report", "local report"))
+    T.ok(not ns.Export.Prompt("Import", "", function() error("must not submit") end, "Import"))
+    T.ok(not ns.Export.IsOpen())
+    T.eq(rawget(_G, "CheckThatTextBox"), nil)
 end)
-test("the report falls back to the plain window when AceGUI is missing", function()
-    local gui = LibStub("AceGUI-3.0")
-    local create = gui.Create
-    gui.Create = nil
-    ns.Export.Show("Report", "fallback text")
-    gui.Create = create
-    T.ok(_G.CheckThatTextBox and _G.CheckThatTextBox.shown, "the plain window opens")
+
+test("the privacy note precedes the hint and is cleared on the next report", function()
+    local note = "The results include your character and realm name."
+    T.ok(ns.Export.Show("Results string", "!CT1!x", note, "export"))
+    T.eq(report.status:GetText(), note .. " " .. hint)
+    T.ok(ns.Export.Show("Report", "text"))
+    T.eq(report.status:GetText(), hint)
+    escape(history.edit)
+    T.ok(not ns.Export.IsOpen())
 end)
--- The stub widgets above answer any method, so they cannot catch a call the real widget lacks (in game the import window
--- fell back to the plain one: MultiLineEditBox has no SetButtonText). Check each call against the shipped widget source.
-test("every method the text windows call on an AceGUI widget exists in the shipped widget", function()
-    local function read(p) local f = assert(io.open(p)); local s = f:read("*a"); f:close(); return s end
-    local core = read("CheckThat/Libs/AceGUI-3.0/AceGUI-3.0.lua")
-    local function methods(widget)
-        local have = {}
-        for m in core:gmatch("WidgetBase%.(%w+) = function") do have[m] = true end
-        for m in core:gmatch("WidgetContainerBase%.(%w+) = function") do have[m] = true end
-        local f = io.open(("CheckThat/Libs/AceGUI-3.0/widgets/AceGUIWidget-%s.lua"):format(widget))
-        local src = f and f:read("*a") or read(("CheckThat/Libs/AceGUI-3.0/widgets/AceGUIContainer-%s.lua"):format(widget))
-        if f then f:close() end
-        for m in src:gmatch('%["(%w+)"%]%s*=%s*function') do have[m] = true end
-        for m in src:gmatch('self%.(%u%w+)%s*=%s*%w') do have[m] = true end -- DropDown sets its methods one by one
-        return have
-    end
-    local kinds = { w = "Frame", edit = "MultiLineEditBox", dd = "DropDown" }
-    local whole = read("CheckThat/Debug/Export.lua")
-    -- Only the AceGUI windows: the plain window's own frames (box.edit) are game frames, not AceGUI widgets.
-    local src = whole:match("local function aceShow.-\nfunction Export%.Show") .. whole:match("local function aceImport.-\nfunction Export%.Prompt")
-    local checked = 0
-    for var, widget in pairs(kinds) do
-        local have = methods(widget)
-        for m in src:gmatch("%f[%w]" .. var .. ":(%w+)%(") do
-            checked = checked + 1
-            T.ok(have[m], ("%s:%s: the shipped %s widget has no such method"):format(var, m, widget))
-        end
-    end
-    T.ok(checked > 15, "the calls were found: " .. checked)
+
+test("wrapped recent plan titles stay inside their own choice", function()
+    local long = ("Long plan title "):rep(8)
+    prompt(nil, function() end, long)
+    picker.buttons[1]:Click()
+    local rows = picker.menu.buttons
+    local b = rows[1]
+    T.eq(b.title:GetText(), "[ ] " .. long)
+    T.ok(b.title:GetWidth() < b:GetWidth())
+    T.ok(b.title:GetStringHeight() <= b:GetHeight())
+    T.ok(b.bottom <= rows[2].top)
+    picker.menu.Close()
+    paste.Cancel()
+    T.ok(not ns.Export.IsOpen())
 end)
-test("a note goes before the copy hint in the text window (#250)", function()
-    local gui = LibStub("AceGUI-3.0")
-    local create, release = gui.Create, gui.Release
-    local made = {}
-    gui.Create = function(_, kind)
-        local w = { kind = kind, args = {} }
-        setmetatable(w, { __index = function(t, k) return function(self, ...) self.args[k] = { ... } end end })
-        made[#made + 1] = w
-        return w
-    end
-    gui.Release = function() end
-    T.finally(function() gui.Create, gui.Release = create, release end)
-    ns.Export.Show("Results string", "!CT1!x", "The results include your character and realm name.")
-    T.eq(made[1].args.SetStatusText[1], "The results include your character and realm name. Press Ctrl+A to select everything, then Ctrl+C to copy.")
-    ns.Export.Show("Report", "text")
-    T.eq(made[#made - 1].args.SetStatusText[1], "Press Ctrl+A to select everything, then Ctrl+C to copy.", "no note: the hint alone")
-    gui.Create = nil
-    ns.Export.Show("Results string", "!CT1!x", "The results include your character and realm name.")
-    T.eq(_G.CheckThatTextBox.hint:GetText(), "The results include your character and realm name. Press Ctrl+C to copy.", "the plain window says it too")
-    _G.CheckThatTextBox:Hide()
+test("a failed paste stays local and Escape releases the verdict keys", function()
+    local attempts = 0
+    prompt(function()
+        attempts = attempts + 1
+        return false, "Invalid checksum"
+    end)
+    paste.SetDraft("!CT1!damaged")
+    paste.submit:Click()
+    T.eq(attempts, 1)
+    T.eq(paste.Draft(), "!CT1!damaged")
+    T.eq(window.status:GetText(), "Invalid checksum")
+    T.ok(paste.edit:HasFocus() and ns.Review.BlocksKeys())
+    escape(paste.edit)
+    T.ok(not ns.Export.IsOpen() and not ns.Review.BlocksKeys())
+    T.eq(paste.Draft(), "")
+    T.eq(attempts, 1)
 end)
-test("the plain import window holds each choice to one line inside its button", function()
-    local gui = LibStub("AceGUI-3.0")
-    local create = gui.Create
-    gui.Create = nil
-    T.finally(function() gui.Create = create end)
-    local long = { { id = "A", text = ("Long plan title "):rep(8) } }
-    ns.Export.Prompt("Import a plan", "", function() end, "Import", "hint", nil, { choices = long, onChoose = function() end })
-    ns.Export.OpenMenu()
-    local b = _G.CheckThatTextBox.menu.items[1]
-    local fs = { calls = {} }
-    function fs:SetWidth(w) self.calls.width = w end
-    function fs:SetWordWrap(on) self.calls.wrap = on end
-    rawset(b, "GetFontString", function() return fs end)
-    ns.Export.OpenMenu()
-    T.eq(fs.calls.wrap, false, "one line, cut with dots")
-    T.ok(fs.calls.width and fs.calls.width < 288, "narrower than the 288 button: " .. tostring(fs.calls.width))
-    _G.CheckThatTextBox:Hide()
+
+test("a second prompt cannot replace the first draft or take its acceptance", function()
+    local calls = 0
+    prompt(function() calls = calls + 1 end)
+    paste.SetDraft("!CT1!first")
+    T.ok(not ns.Export.Prompt("Other", "", function() calls = calls + 10 end, "Import"))
+    T.eq(paste.Draft(), "!CT1!first")
+    paste.submit:Click()
+    T.eq(calls, 1)
+    T.ok(not ns.Export.IsOpen())
 end)
+
 -- Game globals stay in Core/Adapter.lua. UI/ and Debug/ may build their own frames (AGENTS.md, Conventions).
 test("Model, Options and Core use no game globals outside the adapter", function()
     local GLOBALS = { "CreateFrame", "UIParent", "InCombatLockdown", "GetTime", "hooksecurefunc", "GameTooltip", "GetBuildInfo" }

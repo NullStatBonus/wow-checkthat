@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.7.1
+
+- Fixed: **Import a plan.** The paste box stayed small in a large window. It now uses the available space.
+
+## 1.7.0
+
+- New: **Category controls.** Use the plus button to see steps. Select the title to go to the first open step. Select More to see actions.
+- New: **Command copy.** Select a command to open its full text for copying.
+- Changed: **Progress.** The card shows one progress bar for the run. Select the totals to review results.
+- Changed: **Notes.** Save or cancel an open note before you change steps.
+- Changed: **Settings.** Open the same pages from the game settings, the card or a slash command.
+- Fixed: **Run button.** The button could stay in its old position when CheckThat could not locate the new command.
+- Fixed: **Category list.** A display error could replace the list with different controls. Select Retry to restore the list.
+
+## 1.6.0
+
+- New: **Results window.** Filter checks and read the note for a step without leaving your current run.
+- New: **Shared settings.** Choose a page in a wide window or use the list in a narrow window.
+- New: **Sound samples.** Listen to a cue in Appearance without recording a result.
+- New: **Settings shortcut.** Select Menu, then Settings on the test card. Your run stays open.
+- New: **Visual tests.** Addon authors can check text, layout and clicks in a browser before they test in the game.
+- New: **Plan version 2.** CheckThat accepts plans with visual checks and keeps your version 1 plans and runs.
+- Changed: **Checklist.** Scroll through long instructions while the result buttons stay in place.
+- Changed: **Profiles.** Use the shared page to manage settings. Delete only unused named profiles.
+- Changed: **Debug report.** The report shows the time and source of new messages.
+- Fixed: **Plan import.** An invalid plan closed the window and lost the text you pasted.
+- Fixed: **Rerun.** A background result could change which steps you reopened after you read the question.
+
 ## 1.5.0
 
 - New: **Focused runs.** Use the focus command from your guide to run the selected categories.

@@ -15,6 +15,37 @@ local function uisClient(client, source, clock, inspect)
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock, inspectUISource = inspect })
 end
 
+test("Forever panel reveal resizes a labelled tab using stock OnShow", function()
+    local source = H.uiSourceDir("forever")
+    local st = uisClient("forever", source)
+    local panel = CreateFrame("Frame", nil, UIParent)
+    local tab = CreateFrame("Button", "CalibrationTab", panel, "PanelTabButtonTemplate")
+    tab:SetWidth(116)
+    tab:SetText("Sample tab")
+    T.eq(tab.Text:GetText(), "Sample tab")
+    local events = {}
+    tab:HookScript("OnShow", function() events[#events+1] = "show" end)
+    tab:HookScript("OnHide", function() events[#events+1] = "hide" end)
+    panel:Hide()
+    tab:Hide()
+    tab:Show()
+    T.same(events, {"hide"})
+    local child = CreateFrame("Frame", nil, panel)
+    child:Hide()
+    local reveals = 0
+    child:SetScript("OnShow", function() reveals = reveals + 1 end)
+    panel:SetScript("OnShow", function() child:Show() end)
+    panel:Show()
+    panel:Show()
+    T.eq(reveals, 1)
+    T.same(events, {"hide", "show"})
+    if source then
+        T.eq(st.installedFrom["PanelTabButtonMixin.OnShow"], "blizzard-ui")
+        -- Native 71542 measured 78.33. Font metrics on this pin are approximate.
+        T.ok(math.abs(tab:GetWidth() - 78.33) < 5, "stock tab resized to fit the label")
+    end
+end)
+
 for _, client in ipairs({ "era", "forever" }) do
     test(client .. " missing boolean CVar passes through the public wrapper", function()
         local source = H.uiSourceDir(client)
@@ -5932,8 +5963,14 @@ for _, client in ipairs({"era", "forever"}) do
         StaticPopup_UpdateAll(1)
         T.eq(a.timeleft, 5)
         parent:Hide()
+        local c = StaticPopup_Show("CT_STACK", nil, nil, 3)
+        T.ok(c:IsShown() and not c:IsVisible())
+        T.eq(StaticPopup_FindVisible("CT_STACK", 3), c)
         StaticPopup_UpdateAll(1)
         T.eq(a.timeleft, 4)
+        T.eq(c.timeleft, 4)
+        c:Hide()
+        T.eq(StaticPopup_FindVisible("CT_STACK", 3), nil)
         st.advance(1)
         T.eq(a.timeleft, 3)
         StaticPopup_ClearFullScreenFrame()
@@ -7548,6 +7585,63 @@ test("feat/l9-uisource: the source is level 9 only", function()
     local surface = assert(H.clientSurface("era", "."))
     H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, uiSource = UIS })
     T.eq(Square(), nil, "level 8 ignores the source")
+end)
+
+test("Blizzard auction categories load on demand before ADDON_LOADED", function()
+    withRealData()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        local era = toc == ERA
+        local name = era and "Blizzard_AuctionUI" or "Blizzard_AuctionHouseUI"
+        local source = H.uiSourceDir(era and "era" or "forever")
+        W.withState(9, function(ctx)
+            local received, count = nil, 0
+            local listener = CreateFrame("Frame")
+            listener:RegisterEvent("ADDON_LOADED")
+            listener:SetScript("OnEvent", function(_, _, addon)
+                if addon == name then received, count = AuctionCategories, count + 1 end
+            end)
+            T.ok(C_AddOns.IsAddOnLoadOnDemand(name))
+            T.eq(AuctionCategories, nil)
+            ctx.state({ auctions = { subClasses = { [Enum.ItemClass.Recipe] = { 0, 1 } } } })
+            T.ok(C_AddOns.LoadAddOn(name))
+            T.eq(count, 1)
+            T.eq(received, AuctionCategories)
+            T.ok(C_AddOns.LoadAddOn(name))
+            T.eq(count, 1)
+            T.eq(received, AuctionCategories)
+            if not source then T.eq(AuctionCategories, nil); return end
+            T.ok(type(received) == "table" and #received > 1, name)
+            T.ok(ctx.uiSourceInstalled("AuctionCategories"))
+            T.ok(ctx.uiSourceInstalled("AuctionFrame_CreateCategory"))
+            local weapons = received[1]
+            T.eq(weapons.name, AUCTION_CATEGORY_WEAPONS)
+            local first = weapons.subCategories[1]
+            local axe = era and first or first.subCategories[1]
+            T.eq(axe.filters[1].classID, Enum.ItemClass.Weapon)
+            T.eq(axe.filters[1].subClassID, Enum.ItemWeaponSubclass.Axe1H)
+            T.eq(received[2].filters[1].classID, Enum.ItemClass.Armor)
+            local recipes
+            for _, category in ipairs(received) do
+                if category.name == AUCTION_CATEGORY_RECIPES then recipes = category end
+            end
+            T.eq(#recipes.subCategories, 2, "subclasses supplied before load")
+        end, toc, nil, source)
+    end
+end)
+
+test("Blizzard auction categories fail closed for incomplete sources", function()
+    W.withState(9, function()
+        local fired = false
+        local listener = CreateFrame("Frame")
+        listener:RegisterEvent("ADDON_LOADED")
+        listener:SetScript("OnEvent", function() fired = true end)
+        local loaded, reason = C_AddOns.LoadAddOn("Blizzard_AuctionHouseUI")
+        T.eq(loaded, false)
+        T.eq(reason, "CORRUPT")
+        T.ok(not C_AddOns.IsAddOnLoaded("Blizzard_AuctionHouseUI"))
+        T.eq(AuctionCategories, nil)
+        T.eq(fired, false)
+    end, FOREVER, nil, UIS)
 end)
 
 test("UI source installation in addon hooks follows each client load", function()
@@ -11834,6 +11928,8 @@ for _,client in ipairs({"era","forever"}) do
     test(label.."public linear view exposes padding, ranges and virtualization",function()
         trackingClient(client)
         local v=CreateScrollBoxListLinearView(4,3,2,1,6)
+        T.eq(v:HasBiaxalLayout(),false)
+        T.eq(ScrollBoxListBiaxalViewMixin:HasBiaxalLayout(),true)
         T.eq(v:GetPadding():GetLeft(),2)
         T.eq(v:GetSpacing(),6)
         T.eq(v:IsVirtualized(),true)
@@ -11843,6 +11939,23 @@ for _,client in ipairs({"era","forever"}) do
         v:SetDataRange(3,9)
         T.eq(v:IsDataIndexWithinRange(9),true)
         T.eq(v:IsDataIndexWithinRange(2),false)
+    end)
+    test(label.."initialized linear list delivers the stock resize callback",function()
+        local st=trackingClient(client)
+        if st.installedFrom["ScrollBoxListMixin.OnSizeChanged"]=="blizzard-ui" then
+            T.eq(st.installedFrom.CreateScrollBoxListLinearView,"blizzard-ui")
+        end
+        local box=CreateFrame("Frame",nil,UIParent,"WowScrollBoxList")
+        local bar=CreateFrame("EventFrame",nil,UIParent,"WowTrimScrollBar")
+        local view=CreateScrollBoxListLinearView()
+        view:SetElementExtentCalculator(function() return 40 end)
+        view:SetElementInitializer("Button",function() end)
+        ScrollUtil.InitScrollBoxListWithScrollBar(box,bar,view)
+        box:SetPoint("TOPLEFT",UIParent,"TOPLEFT")
+        local sizes={}
+        box:RegisterCallback("OnSizeChanged",function(_,w,h) sizes[#sizes+1]={w,h} end,box)
+        box:SetSize(240,200)
+        T.same(sizes,{{240,200}})
     end)
 end
 for _,client in ipairs({"era","forever"}) do
@@ -14452,7 +14565,9 @@ for _,client in ipairs({"era","forever"}) do
     local label="scroll layout gaps: "..client.." "
     local function sample()
         trackingClient(client)
-        local target=CreateFrame("Frame")
+        local viewport=CreateFrame("Frame")
+        viewport:SetSize(80,60)
+        local target=CreateFrame("Frame",nil,viewport)
         target:SetSize(80,60)
         local box={offset=0,visible=20,width=87}
         function box:GetWidth() return self.width end
@@ -19247,5 +19362,113 @@ for _,client in ipairs({"era","forever"}) do
         end)
     end
 end
+
+test("frame visibility transitions: descendants and reentrant parent scripts", function()
+    uisClient("forever", H.uiSourceDir("forever"))
+    local p = CreateFrame("Frame", nil, UIParent)
+    local c = CreateFrame("Frame", nil, p)
+    local g = CreateFrame("Frame", nil, c)
+    local hidden = CreateFrame("Frame", nil, p)
+    hidden:Hide()
+    local calls = {}
+    local function trace(f, name)
+        f:SetScript("OnShow", function() calls[#calls + 1] = name .. " show" end)
+        f:SetScript("OnHide", function() calls[#calls + 1] = name .. " hide" end)
+    end
+    trace(p, "p"); trace(c, "c"); trace(g, "g"); trace(hidden, "hidden")
+    p:Hide()
+    T.ok(c:IsShown() and not c:IsVisible())
+    c:Hide(); c:Show()
+    p:Show()
+    T.same(calls, {"p hide", "c hide", "g hide", "p show", "c show", "g show"})
+
+    calls = {}
+    p:SetScript("OnHide", function() c:Hide() end)
+    p:Hide()
+    T.same(calls, {"c hide", "g hide"})
+    c:Show()
+    p:Show()
+    calls = {}
+    p:SetScript("OnHide", function() p:Show() end)
+    p:Hide()
+    T.same(calls, {"c hide", "g hide", "p show", "c show", "g show"})
+end)
+
+test("Era stock panel tab resizes from atlas sides and natural label width", function()
+    local source = H.uiSourceDir("era")
+    if not source then return end
+    withRealData()
+    local st = uisClient("era", source)
+    T.eq(st.installedFrom["PanelTabButtonMixin.OnShow"], "blizzard-ui")
+    local panel = CreateFrame("Frame", nil, UIParent)
+    local tab = CreateFrame("Button", "CTEraTab", panel, "PanelTabButtonTemplate")
+    tab:SetWidth(116)
+    tab:SetText("Sample tab")
+    panel:Hide()
+    panel:Show()
+    T.eq(tab.Left:GetWidth(), 35)
+    T.eq(select(2, tab.Text:GetFont()), 10)
+    T.eq(tab:GetWidth(), tab.Text:GetStringWidth() + 24 + 70)
+    T.eq(tab:GetHeight(), 32)
+    T.eq(tab.Middle:GetWidth(), tab.Text:GetStringWidth() + 24)
+end)
+
+test("Forever stock tab uses the current bound label when its panel opens", function()
+    local source = H.uiSourceDir("forever")
+    local st = uisClient("forever", source)
+    if source then T.eq(st.installedFrom["PanelTabButtonMixin.OnShow"], "blizzard-ui") end
+    local panel = CreateFrame("Frame", nil, UIParent)
+    local tab = CreateFrame("Button", nil, panel, "PanelTabButtonTemplate")
+    tab:SetWidth(116)
+    tab:SetText("Sample tab")
+    T.eq(tab.Text:GetText(), "Sample tab")
+    panel:Hide()
+    panel:Show()
+    T.eq(tab:GetWidth(), tab.Text:GetStringWidth() + 20)
+    T.eq(tab:GetHeight(), 32)
+    local original = tab.Text
+    local replacement = tab:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    tab:SetFontString(replacement)
+    tab:SetText("New label")
+    T.eq(tab:GetFontString(), replacement)
+    T.eq(tab:GetText(), "New label")
+    T.eq(replacement:GetText(), "New label")
+    T.eq(original:GetText(), "Sample tab")
+end)
+
+test("XML button text resolves localization before root and nested OnLoad", function()
+    uisClient("forever", H.uiSourceDir("forever"))
+    local X = H.xmlModule()
+    local xml = [[<Ui>
+        <Button name="CTStockLabel" virtual="true"><ButtonText parentKey="Label"/></Button>
+        <Button name="CTRootLabel" inherits="CTStockLabel" text="BROWSE"><Scripts><OnLoad>self.loadedText = self:GetText()</OnLoad></Scripts></Button>
+        <Frame name="CTContainer"><Frames><Button parentKey="Child" inherits="CTStockLabel" text="literal example"><Scripts><OnLoad>self.loadedText = self:GetText()</OnLoad></Scripts></Button></Frames></Frame>
+    </Ui>]]
+    local definitions = X.items(X.parse(xml), true, false, true)
+    for _, item in ipairs(definitions) do
+        if item.def then H.compileXmlScripts(item.def, "CTButtonText.xml"); H.xmlWidget(item.def) end
+    end
+    T.eq(CTRootLabel.Label:GetText(), BROWSE)
+    T.eq(CTRootLabel.loadedText, BROWSE)
+    T.eq(CTContainer.Child.Label:GetText(), "literal example")
+    T.eq(CTContainer.Child.loadedText, "literal example")
+end)
+
+test("XML ButtonText binds its declared key and leaves decorative text separate", function()
+    local st = uisClient("forever", H.uiSourceDir("forever"))
+    local X = H.xmlModule()
+    local xml = [[<Ui><Button name="CTLabelProbe" virtual="true">
+        <ButtonText parentKey="Label"/>
+        <Layers><Layer level="ARTWORK"><FontString parentKey="Text"/></Layer></Layers>
+    </Button></Ui>]]
+    local definition = X.items(X.parse(xml), true, false, true)[1].def
+    st.frames.addonTemplates.CTLabelProbe = definition
+    local button = CreateFrame("Button", nil, UIParent, "CTLabelProbe")
+    button.Text:SetText("Decoration")
+    button:SetText("Caption")
+    T.eq(button:GetFontString(), button.Label)
+    T.eq(button.Label:GetText(), "Caption")
+    T.eq(button.Text:GetText(), "Decoration")
+end)
 
 W.finish()

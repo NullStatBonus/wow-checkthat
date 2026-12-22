@@ -1082,6 +1082,61 @@ return function(env)
     end
     -- Era browse pages and Forever replication share an 18-position item record.
     do
+        local auctionEvents, auctionHost, auctionInteraction
+        local function closeAuction()
+            if not S.auctions.open then return end
+            local close = global(client == "era" and "CloseAuctionHouse" or "C_AuctionHouse.CloseAuctionHouse")
+            close()
+        end
+        local function enableAuctionHostEvents()
+            if not st.ensureAuctionHost or auctionEvents then return end
+            auctionEvents = _G.CreateFrame("Frame")
+            rawset(auctionEvents, "_blizzard", true)
+            st.auctionHostEvents = true
+            auctionEvents:RegisterEvent("AUCTION_HOUSE_SHOW")
+            auctionEvents:RegisterEvent("AUCTION_HOUSE_CLOSED")
+            auctionEvents:SetScript("OnEvent", function(_, name)
+                if name == "AUCTION_HOUSE_CLOSED" then
+                    -- A queued native close may arrive after a new snapshot reopened the session.
+                    if S.auctions.open then return end
+                    if auctionHost and auctionHost:IsShown() then _G.HideUIPanel(auctionHost) end
+                    if auctionInteraction then
+                        auctionInteraction = nil
+                        event("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", _G.Enum.PlayerInteractionType.Auctioneer)
+                    end
+                    return
+                end
+                if not S.auctions.open then return end
+                -- Mainline GameEvent rejects trial accounts before loading the panel.
+                if client == "forever" and _G.GameLimitedMode_IsActive() then
+                    _G.UIErrorsFrame:AddExternalErrorMessage(_G.ERR_FEATURE_RESTRICTED_TRIAL)
+                    closeAuction()
+                    return
+                end
+                local panel = st.ensureAuctionHost()
+                if not panel then closeAuction(); return end
+                if auctionHost ~= panel then
+                    auctionHost = panel
+                    auctionHost:HookScript("OnHide", closeAuction)
+                end
+                -- Classic AuctionFrame_Show loads the panel before the kiosk check.
+                if client == "era" and _G.Kiosk.IsEnabled() then
+                    _G.UIErrorsFrame:AddMessage(_G.ERR_CLIENT_LOCKED_OUT, 1, 0.1, 0.1, 1)
+                    closeAuction()
+                    return
+                end
+                if not auctionHost:IsShown() then _G.ShowUIPanel(auctionHost) end
+                if not auctionHost:IsShown() then closeAuction(); return end
+                -- Camelot's auction bootstrap registers Auctioneer with the manager.
+                -- Dispatch once after a successful show. Native event order is unmeasured (gap R8).
+                if client == "forever" and S.auctions.open and not auctionInteraction then
+                    auctionInteraction = true
+                    event("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", _G.Enum.PlayerInteractionType.Auctioneer)
+                end
+            end)
+        end
+        -- Register before addon frames, just as UIParent owns the stock auction event.
+        enableAuctionHostEvents()
         local function isEnum(enum, value)
             if type(value) ~= "number" then return false end
             for _, member in pairs(enum or {}) do
@@ -1129,10 +1184,13 @@ return function(env)
                 a.notices = nil
             end
             S.auctions = a
+            enableAuctionHostEvents()
             if a.disabled == true then a.open = false end
             local open = old.open == true
-            if open ~= (a.open == true) then
-                events[#events + 1] = { open and "AUCTION_HOUSE_CLOSED" or "AUCTION_HOUSE_SHOW", n = 1 }
+            -- Reload replays fixture data without delivering its old events. The next
+            -- explicit open must still be able to create the new client's host.
+            if open ~= (a.open == true) or (a.open == true and st.ensureAuctionHost and not auctionHost) then
+                events[#events + 1] = { a.open == true and "AUCTION_HOUSE_SHOW" or "AUCTION_HOUSE_CLOSED", n = 1 }
             end
             if a.disabled == true and old.disabled ~= true then
                 events[#events + 1] = { "AUCTION_HOUSE_DISABLED", n = 1 }
@@ -1518,7 +1576,9 @@ return function(env)
                     local listing = {
                         name = sell.name, texture = sell.texture, itemID = sell.itemID, link = sell.link,
                         count = post.size, qualityID = sell.qualityID, usable = sell.usable, hasAllInfo = true,
-                        minBid = post.bid, buyoutPrice = post.buyout, saleStatus = 0,
+                        minBid = post.bid, buyoutPrice = post.buyout, bidAmount = 0, saleStatus = 0,
+                        -- Era AUCTION_DURATION_* (2/8/24h) start in AUCTION_TIME_LEFT2/3/4.
+                        timeLeft = post.duration + 1,
                     }
                     a.owner, a.requests = a.owner or {}, a.requests or {}
                     table.insert(a.owner, listing)
@@ -5818,6 +5878,8 @@ return function(env)
         api("CancelSell", function() market().sale = nil end)
         api("CloseAuctionHouse", function()
             local a = market()
+            -- OnHide and the server close can both reach this API.
+            if st.ensureAuctionHost and not a.open then return end
             a.open = false
             a.sale, a.quote, a.query, a.pending, a.browse, a.search = nil, nil, nil, nil, nil, nil
             fire("AUCTION_HOUSE_CLOSED")
@@ -6672,7 +6734,8 @@ return function(env)
             api("AreAllCollectionTypeFiltersChecked", function()
                 -- Forever 71427 reports default filters and an unchecked collection group together.
                 local f = filters()
-                if st.surface and st.surface.build == "1.60.1.71427" and f.collected == nil and f.uncollected == nil then return false end
+                if st.surface and (st.surface.build == "1.60.1.71427" or st.surface.build == "1.60.1.71542")
+                        and f.collected == nil and f.uncollected == nil then return false end
                 return both()
             end)
             for part, key in pairs({ AllFactions = "allFactions", AllRaces = "allRaces", Collected = "collected", Uncollected = "uncollected" }) do
@@ -7835,7 +7898,7 @@ return function(env)
         def("C_PaperDollInfo.CanAutoEquipCursorItem", function()
             -- CharacterModelFrame checks CursorHasItem separately. An idle true never supplies a drop target.
             local build = st.surface and st.surface.build
-            if not C().cursor and (build == "1.15.9.71313" or build == "1.60.1.71427") then return true end
+            if not C().cursor and (build == "1.15.9.71313" or build == "1.60.1.71427" or build == "1.60.1.71542") then return true end
             return cursorTarget() ~= nil
         end)
         local function drop(dst)

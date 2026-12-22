@@ -9,7 +9,8 @@ local function representativeParents(recorded, client, build)
         and events and events.root == true, "no comparable W13 action bar parents")
     if client == "forever" then
         local token = recorded.BackpackTokenFrame
-        local expected = build == "1.60.1.71427" and "UIParent" or "ContainerFrame1"
+        -- 71542 still creates the tracker on UIParent in ContainerFrame.lua.
+        local expected = (build == "1.60.1.71427" or build == "1.60.1.71542") and "UIParent" or "ContainerFrame1"
         T.ok(token and token.parent == expected, "no comparable W13 backpack token parent")
     end
 end
@@ -40,6 +41,7 @@ test("W13 rejects a capture without comparable frame parents", function()
     representativeParents(recorded, "era")
     recorded.BackpackTokenFrame = { parent = "UIParent" }
     representativeParents(recorded, "forever", "1.60.1.71427")
+    representativeParents(recorded, "forever", "1.60.1.71542")
     recorded.BackpackTokenFrame.parent = "ContainerFrame1"
     T.raises(function() representativeParents(recorded, "forever", "1.60.1.71427") end, "backpack token parent")
     representativeParents(recorded, "forever", "1.60.1.71346")

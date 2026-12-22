@@ -16,7 +16,7 @@
 --
 -- H.level8 loads this before tests/fake_blizzard.lua and the other hand ports. It clears st.generated for the names it installs, so
 -- a hand port skips them: Blizzard's definition wins where the source has one, the hand port stays where it does not.
--- Utility addons only: no UI panel is built (the panel addons are not read).
+-- Startup installs helpers. Stock panels are opt-in and loaded only on demand.
 local M = {}
 M.here = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "tests"
 -- Path fragments of the files whose names are never installed: Blizzard's scroll, input-icon, help-tip and tooltip widgets. Their mixins run an OnLoad
@@ -34,7 +34,7 @@ local inert = setmetatable({}, { __index = function(t, k) if type(k) ~= "number"
 local loadingNow = false -- a function that answered inert while a file loaded answers nothing afterwards, as the stub does
 local function inertCall() if loadingNow then return inert end end
 
--- Non-panel addons: helpers, mixins, colours and utility tables. A panel (Blizzard_AuctionHouseUI and the like) is never read.
+-- Startup helpers, mixins, colours and utility tables. Auction data loads separately on demand.
 M.ADDONS = { "Blizzard_SharedXMLBase", "Blizzard_SharedXML", "Blizzard_SharedXMLGame", "Blizzard_FrameXMLBase", "Blizzard_FrameXMLUtil",
     "Blizzard_Colors", "Blizzard_DebugUtil", "Blizzard_ShakeUtil", "Blizzard_UIParentUtil", "Blizzard_LFGUtil", "Blizzard_TimerunningUtil",
     "Blizzard_StaticPopup", "Blizzard_GamepadSharedUtility", "Blizzard_WeeklyRewardsUtil", "Blizzard_MapCanvasSecureUtil",
@@ -702,6 +702,7 @@ function M.index(folder, client, late)
         if readFile(toc) then index.macroUIToc = toc end
     end
     if not late then
+        index.trainerUI = readFile(folder .. "/Blizzard_TrainerUI/Blizzard_TrainerUI.toc") ~= nil
         -- Class identity depends on the factory's private registry. Load the
         -- active library before either client's fallback creates a root.
         local addon = client == "era" and "Blizzard_SharedXML" or "middleclass"
@@ -740,6 +741,16 @@ function M.index(folder, client, late)
         for _, addon in ipairs(bootstrap) do addons[#addons+1] = addon end
         addons[#addons+1] = "Blizzard_StatusTrayManager"
     end
+    local colorPicker = "ColorPickerFrameMixin.SetupColorPickerAndShow"
+    local panels = client == "era" and {
+        Blizzard_FrameXML = { ["Classic/ColorPickerFrame.xml"] = colorPicker },
+        Blizzard_UIPanels_Game = { ["Classic/MailFrame.xml"] = "MailFrame_OnLoad",
+            ["Vanilla/MerchantFrame.xml"] = "MerchantFrame_OnLoad" },
+    } or {
+        Blizzard_ColorPickerFrame = { ["Mainline/ColorPickerFrame.xml"] = colorPicker },
+        Blizzard_UIPanels_Game = { ["Mainline/MerchantFrame.xml"] = "MerchantFrame_OnLoad" },
+        Blizzard_MailFrame = { ["MailFrame.xml"] = "MailMixin.OnLoad" },
+    }
     for _, addon in ipairs(addons) do
         local toc = M.readToc(folder, addon, client, late)
         local skip = {}
@@ -763,6 +774,28 @@ function M.index(folder, client, late)
                             if def and def.mixin[1] and (def.name == "UIFrameManager" or def.name == "RPETutorialInterrupt_Frame"
                                     or def.name == "MainMenuBarMicroButton" or (def.inherits == "MainMenuBarMicroButton"
                                     and def.name ~= "GuildMicroButton" and def.name ~= "HelpMicroButton")) then
+                                index.managed = index.managed or {}
+                                index.managed[#index.managed+1] = def
+                            end
+                        end
+                    end
+                end
+            end
+            -- Keep stock roots on their selected TOC path. Existing census frames
+            -- retain their identity. Only MerchantFrame needs creation from XML.
+            if late and panels[addon] then
+                for _, rel in ipairs(xmls) do
+                    local method = panels[addon][rel]
+                    if method then
+                        local path = folder .. "/" .. addon .. "/" .. rel
+                        local color = method == colorPicker
+                        local X = (M.loadfile or loadfile)(M.here .. "/fake_xml.lua")(color and "runtime" or "visual")
+                        local tree = X.parse(readFile(path) or "", true)
+                        for _, item in ipairs(tree and X.items(tree, true, false, true) or {}) do
+                            local def = item.def
+                            if def and (not color or def.name == "ColorPickerFrame") then
+                                def.managedFile, def.managedMethod = path, method
+                                def.managedCreate = def.name == "MerchantFrame"
                                 index.managed = index.managed or {}
                                 index.managed[#index.managed+1] = def
                             end
@@ -1467,6 +1500,41 @@ function M.load(st, folder, client, env, late)
         for name in pairs(st.surface.game.templateNames) do if known[name] == nil then wanted[name] = true end end
         env.templates9 = env.templates9 or {}
         for name, tmpl in pairs(M.sourceTemplates(root, client, wanted)) do if env.templates9[name] == nil then env.templates9[name] = tmpl end end
+        -- Era's tab resize reads the XML dimensions and the intrinsic ButtonText width.
+        if client == "era" then
+            local tabFiles = {
+                PanelTabButtonTemplate = "Blizzard_SharedXML/Classic/SharedUIPanelTemplates.xml",
+                CharacterFrameTabButtonTemplate = "Blizzard_FrameXML/Classic/CharacterFrameTemplates.xml",
+            }
+            for name, path in pairs(tabFiles) do
+                if known[name] then
+                    local templateKey = root .. "|era|tab-layout|" .. name
+                    if templateCache[templateKey] == nil then
+                        templateCache[templateKey] = false
+                        local xml = readFile(root .. "/" .. path)
+                        if xml then
+                            local X = assert(M.loadfile(M.here .. "/fake_xml.lua"))("visual")
+                            for _, item in ipairs(X.items(X.parse(xml, true), true, true, true)) do
+                                local def = item.def
+                                if def and def.name == name then
+                                    for _, child in ipairs(def.children) do
+                                        if child.buttonText then child.visualLabel = true end
+                                    end
+                                    if name == "CharacterFrameTabButtonTemplate" then
+                                        local warnings = {}
+                                        env.compileXmlScripts(def, root .. "/" .. path, warnings)
+                                        assert(#warnings == 0, table.concat(warnings, "; "))
+                                    end
+                                    templateCache[templateKey] = def
+                                    break
+                                end
+                            end
+                        end
+                    end
+                    env.templates9[name] = templateCache[templateKey] or env.templates9[name]
+                end
+            end
+        end
     end
     if late and #index.files == 0 then return {} end
     -- Intrinsic frame types become templates level 9 reads.
@@ -1509,6 +1577,63 @@ function M.load(st, folder, client, env, late)
         st.generated[path] = nil
         st.installedFrom[path] = "blizzard-ui"
         installed[#installed + 1] = path
+    end
+    if not late then
+        -- Keep load-on-demand UI out of the startup census. The runner compiles
+        -- the matching TOC and its XML only when a caller requests this addon.
+        local era = client == "era"
+        local name = era and "Blizzard_AuctionUI" or "Blizzard_AuctionHouseUI"
+        local host = era and "AuctionFrame" or "AuctionHouseFrame"
+        local function panelFor(addon, frame, toc, validate)
+            local panel = {root = root, host = frame, toc = root .. "/" .. addon .. "/" .. toc}
+            local before = {}
+            function panel.scan(text, path)
+                local names = {}
+                M.scan(text, path, names)
+                for key in pairs(names) do
+                    if not before[key] then
+                        local value = rawget(_G, key)
+                        local previous = { value = value, methods = {} }
+                        if type(value) == "table" then
+                            for k, fn in pairs(value) do
+                                if type(fn) == "function" then previous.methods[k] = fn end
+                            end
+                        end
+                        before[key] = previous
+                    end
+                end
+            end
+            function panel.finish()
+                if validate then validate() end
+                for key, old in pairs(before) do
+                    local value = rawget(_G, key)
+                    if value ~= old.value and (type(value) == "table" or type(value) == "function") then installedPath(key) end
+                    if type(value) == "table" then
+                        for k, fn in pairs(value) do
+                            if type(k) == "string" and type(fn) == "function" and fn ~= old.methods[k] then
+                                installedPath(key .. "." .. k)
+                            end
+                        end
+                    end
+                end
+                before = nil
+            end
+            return panel
+        end
+        st.stockPanels = {
+            [name] = panelFor(name, host, name .. (era and "_Classic.toc" or ".toc"), function()
+                local categories = rawget(_G, "AuctionCategories")
+                assert(type(categories) == "table" and #categories > 0, "empty AuctionCategories")
+                assert(type(rawget(_G, "AuctionFrame_CreateCategory")) == "function", "missing category factory")
+            end),
+            Blizzard_TrainerUI = index.trainerUI and panelFor("Blizzard_TrainerUI", "ClassTrainerFrame", "Blizzard_TrainerUI.toc") or nil,
+        }
+        st.ensureAuctionHost = function()
+            if C_AddOns.LoadAddOn(name) then return rawget(_G, host) end
+        end
+        st.ensureTrainerHost = index.trainerUI and function()
+            if C_AddOns.LoadAddOn("Blizzard_TrainerUI") then return rawget(_G, "ClassTrainerFrame") end
+        end
     end
     if report.infrastructure and st.installInfrastructure then
         st.installInfrastructure(report.infrastructure, installedPath)
@@ -1826,6 +1951,8 @@ function M.load(st, folder, client, env, late)
         if type(value) == "function" and (isStub[value] or value == inertCall) then -- an alias of a stub: no definition
         elseif type(value) == "function" and type(target) == "function"
             and (st.generated[name] == target or (late and st.installedFrom[name] == "fake_blizzard.lua (nothing)")
+                -- Era loads this factory late. Its stock resize path needs the full list view, including acquire locks.
+                or (late and name == "CreateScrollBoxListLinearView" and st.installedFrom[name] == "fake_blizzard.lua")
                 or (late and st.installedFrom[name] == "fake_defaults.lua"
                     and (name == "ConvertSecondsToUnits" or name == "UICheckButtonFontString_SetParentKeyAlias" or name == "SharedTooltip_OnLoad"))
                 or (late and name == "InClickBindingMode" and st.installedFrom[name] == "character-state")) then
@@ -2161,6 +2288,20 @@ function M.load(st, folder, client, env, late)
     if late then
         st.uiSource = st.uiSource or { folder = folder, client = client, installed = {} }
         st.managedFrames = index.managed
+        -- Start window observers only when the selected TOC supplied the root
+        -- definition and its stock OnLoad provider was installed. Partial source
+        -- trees keep the ordinary event-only model.
+        for _, def in ipairs(index.managed or {}) do
+            if (def.name == "MailFrame" or def.name == "MerchantFrame") and st.installedFrom[def.managedMethod] == "blizzard-ui" then
+                local function ensureHost()
+                    local frame = rawget(_G, def.name)
+                    if frame and frame:GetWidth() > 0 and frame:GetScript("OnEvent") then return frame end
+                end
+                if def.name == "MailFrame" then st.ensureMailHost = ensureHost
+                else st.ensureMerchantHost = ensureHost end
+            end
+        end
+        if st.installStartupWindowEvents then st.installStartupWindowEvents() end
         st.uiSource.late = { files = #index.files, loaded = report.loaded, skipped = report.skipped, installed = installed }
         return installed
     end

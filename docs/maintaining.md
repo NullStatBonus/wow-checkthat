@@ -4,6 +4,8 @@ Contributor guide for maintaining CheckThat's own plans, client API surfaces, bu
 
 For local environment setup, coding rules, and pull request workflow, see [Contributing](../CONTRIBUTING.md). For tagging releases and publishing the addon, plugin, and toolkit zip, see [Publishing](publishing.md).
 
+For the optional browser tooling, see [renderer decisions and review checks](visual-decisions.md).
+
 ## Which probe to use
 
 Addon authors install the [single recorder](offline-and-recordings.md#3-install-ctprobe) from the toolkit. To recalibrate the simulator, use [CTProbe from the source checkout](https://github.com/NullStatBonus/wow-checkthat/blob/main/tools/ctprobe/README.md). Replace the installed folder when switching. Both variants share `CTProbeDB`.
@@ -27,6 +29,10 @@ Use companions only to test the client loader. `!CTEarly` observes startup order
 - The character tests use four files under `tests/character/`. The runner schedules each file independently. The original `tests/test_level9_character.lua` filter still selects all four. Direct invocation with `luajit tests/test_level9_character.lua` runs them in order in one process. Add new parts to `tests/character/parts.lua` so both entry points include them.
 - `make test` and `make test-fast` end with `make test-rego`, the change-gate rule tests (`conftest verify --policy policy`). Without conftest they print one skip line; CI and release jobs install it before running the suite. Installation errors stop the job.
 - `make mutate` is on demand. Its CI job is commented out in `ci.yml` because sampling noise failed pull requests. It runs each mutant's suite with one test process (`CT_JOBS=1`) because the mutants already run side by side. A suite that runs past `--timeout` is listed as timed out, apart from the killed and surviving mutants.
+
+## Visual verification
+
+The optional Visual plans workflow runs separate Chromium jobs for Era and Forever. Each job checks the installed toolkit files and compares the repaired sample’s visual results from the checkout and the packaged runner. For local setup, open [the agent guide](visual-setup.md). After editing that Markdown, run `python3 tools/build_agent_guide.py docs/visual-setup.md docs/visual-setup.html` and check the tabs with `node tools/visual-tests/guide.cjs`. The toolkit includes both versions. The [browser decisions](visual-decisions.md) describe the synthetic checks, limitations and evidence needed for native calibration.
 
 ## Change gates
 
@@ -142,7 +148,7 @@ CTProbe harvests static game data that is identical for every player:
 - For `/ctp harvest traits`, CTProbe uses talent result 10 for the twelve-result Era layout and 7 for the older layout. Earlier Era harvests can label eligibility as exceptional. Use the independent S5 reading to check that flag. Do not infer it from old harvests.
 - `/ctp collect` (v17, partitioned in v18) runs the full session in bounded parts that each stop for `/reload`. Forever item scans pace to 20 requests per frame. Since v18, harvested rows pack into JSON strings; `ct recordings` reads both v18 strings and v17 tables.
 
-`ct.py recordings --src <CTProbe.lua>` writes `tools/recordings/<client>-maps.json`, `-spells.json`, `-items.json`, `-atlases.json`, `-traits.json`, `-itemclasses.json`, `-spellflags.json`, and `-widgets.json` (`format` 1). It copies only named static fields, so ranks, loadouts, config names, GUIDs, and free text never enter a file. Run it once per client build and check file sizes before a pull request. Regenerate `tools/ctprobe/CTProbe/AtlasNames.lua` with `tools/ctprobe/gen_atlas_names.py` when Blizzard's UI source changes. Follow the session script in [`tools/ctprobe/README.md`](https://github.com/NullStatBonus/wow-checkthat/blob/main/tools/ctprobe/README.md).
+`ct.py recordings --src <CTProbe.lua>` writes `tools/recordings/<client>-maps.json`, `-spells.json`, `-items.json`, `-atlases.json`, `-traits.json`, `-itemclasses.json`, `-spellflags.json`, and `-widgets.json` (`format` 1). It copies only named static fields, so ranks, loadouts, config names, GUIDs, and free text never enter a file. Run it once per client build and check file sizes before a pull request. Regenerate `tools/ctprobe/CTProbe/AtlasNames.lua` with `tools/ctprobe/gen_atlas_names.py` when Blizzard's UI source changes. Include the pinned source trees for both clients. The list includes tiled atlases with a leading underscore. Only a client response supplies the file and coordinates. Follow the session script in [`tools/ctprobe/README.md`](https://github.com/NullStatBonus/wow-checkthat/blob/main/tools/ctprobe/README.md).
 
 ### Measure return values (level 9)
 
@@ -206,6 +212,10 @@ incomplete or stale checkout stops setup. Move that folder aside to preserve loc
 Checkout, inventory and baseline comparisons run concurrently across the configured clients.
 Each client writes its own reports. Combined reports use the configured order. To add a client,
 register its alias and source pin, then supply matching census data, TOC rules, layouts and tests.
+
+The same check rebuilds the [window inventory](stock-windows.html) in memory and compares it with the reviewed HTML. Investigate changed names, selected TOCs, startup errors and failed interaction tests first. Review the per-client status and evidence in the diff. A supplied frame never earns stock credit.
+
+After an intentional change, export both verified source paths from `build/ui-source.env` or prepare each pin with `tools/ui_source.py --prepare` and export its printed variable. From the checkout run `.venv/bin/python tools/window_report.py --write`, inspect the changed rows in `docs/stock-windows.html`, then rerun `make ui-source`. Edit `tools/window_report.html` for page changes. The browser workflow also checks filtering, keyboard use and offline export.
 
 To reproduce the pinned UI job in CI, run these commands from the repository root.
 
@@ -347,6 +357,8 @@ Vendor, trainer, and auction calls return nothing unless their window is open, s
 CTProbe v10 also measures what the level 7 fake client guesses (#298): new-frame defaults, combat and state-driver order, item data events, scanning tooltips, `ChatFrame1`'s chat events, `MODIFIER_STATE_CHANGED` and `Click` on a hidden button, in `CTProbeDB.measure`. The `!CTEarly` probe beside it records when CheckThat's global appears for an addon that loads first, for a frame made before AceAddon's frame and one made after, in one login (#286). CTProbe v15 adds `/ctp shapes`: the count and Lua type of what about 150 undocumented read-only functions return (never a value), saved in `CTProbeDB.shapes`. After `/reload`, `tools/ct shapes --src <CTProbe.lua>` merges it into `tools/clients/measured-shapes.json` (`format` 1, `clients.<era|forever>.<Name>` with `args`, `n` and `types`); run it on Era and Forever. A later run only adds or replaces functions. Follow the session script in [`tools/ctprobe/README.md`](https://github.com/NullStatBonus/wow-checkthat/blob/main/tools/ctprobe/README.md) on Era and Forever, then record the results in `docs/contracts.md`.
 
 ### Focused Forever refresh
+
+The current 1.60.1.71542 pin uses a fresh census and matching UI source. The following collection procedures describe older builds. Keep their version checks in place. The [71542 build comparison](contracts.md#forever-build-71542) explains the remaining evidence limits.
 
 The [Forever collection guide](https://github.com/NullStatBonus/wow-checkthat/blob/main/tools/ctprobe/forever-refresh.md) groups the 71346 and 71427 baseline, starter and background readings with separate catalog, widget, timing, companion and binding commands. Wait for pending callbacks to finish before switching commands. Reload after a timeout. Match S13 hashes to S4 node lists from the same build and class. Conflicting samples for one tree fail verification. Use the [focused checks](test-plan.md#17-focused-forever-readings-ctprobe) only for missing observations. Keep broad collection off. For a new Forever build, check the inventory fixture, behavior trace and finished RowCheck run separately from the 89 groups. On 71427, `/ctp inventory` completed all 352 queries. For a missing inventory, save first, run the command alone and wait for completion before reloading. Save before switching readers. A saved partial item scan lives in `CTProbeDB.itemRefresh` and resumes only on an explicit command. A timeout stops new requests. The probe leaves previous gap evidence intact. If a timeout repeats for the same item, keep the partial file for review.
 
