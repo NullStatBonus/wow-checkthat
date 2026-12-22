@@ -7856,16 +7856,18 @@ class ReleaseWorkflow(unittest.TestCase):
             self.assertCountEqual(parts, [f"{i + 1}/{len(parts)}" for i in range(len(parts))])
         self.assertIn("make ci-${{ matrix.suite }} SHARD=${{ matrix.shard }}",
                       [step.get("run") for step in jobs["suites"]["steps"]])
-        self.assertEqual(jobs["mutate"]["if"], "github.event_name != 'push'")
+        self.assertNotIn("mutate", jobs)
         for job in ("suites", "pinned-ui", "plan-handoff"):
             self.assertEqual(jobs[job]["if"], "github.event_name == 'workflow_dispatch'")
         self.assertNotIn("if", jobs["checks"])
         gate = jobs["test"]
         self.assertEqual(gate["if"], "always()")
-        linux = ["suites", "checks", "pinned-ui", "plan-handoff", "gates", "mutate"]
+        linux = ["suites", "checks", "pinned-ui", "plan-handoff", "gates"]
         self.assertCountEqual(gate["needs"], linux + ["windows"])
         for job in linux:
             self.assertIn('test "${{ needs.' + job + '.result }}" = success', gate["steps"][0]["run"])
+        ci = yaml.safe_load((Path(ROOT) / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        self.assertEqual(ci["concurrency"], {"group": "checkthat-${{ github.event_name }}-${{ github.ref }}", "cancel-in-progress": True})
         self.assertEqual(jobs["windows"]["uses"], "./.github/workflows/python-tools.yml")
         self.assertEqual(jobs["windows"]["needs"], "gates")
         self.assertIn("needs.gates.outputs.windows == 'true'", jobs["windows"]["if"])
@@ -7873,6 +7875,26 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertIn("workflow_call", triggers)
         self.assertNotIn("pull_request", triggers)
         self.assertEqual(triggers["push"]["branches"], ["main"])
+
+    @unittest.skipUnless(os.name == "posix", "exercise the Linux job shell")
+    def test_a_tag_that_is_not_on_main_stops_before_the_tests(self):
+        steps = self.workflow()["jobs"]["release"]["steps"]
+        names = [s.get("name") for s in steps]
+        guard = steps[names.index("Release only from main")]
+        self.assertLess(names.index("Release only from main"), names.index("Tests"))
+        self.assertEqual(guard["if"], "github.event_name == 'push'")
+        with tempfile.TemporaryDirectory() as tmp:
+            def git(*args):
+                subprocess.run(["git", "-c", "user.email=a@example.org", "-c", "user.name=test", *args], cwd=tmp, check=True, capture_output=True)
+            def run():
+                return subprocess.run(["bash", "-ec", guard["run"]], cwd=tmp, capture_output=True).returncode
+            git("init", "-q")
+            self.assertNotEqual(run(), 0, "no main to compare with")
+            git("commit", "-q", "--allow-empty", "-m", "a")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            self.assertEqual(run(), 0)
+            git("commit", "-q", "--allow-empty", "-m", "b")
+            self.assertNotEqual(run(), 0)
 
     @unittest.skipUnless(os.name == "posix", "exercise the Linux job shell")
     def test_gate_requires_the_current_windows_result_or_a_verified_exclusion(self):
@@ -7884,14 +7906,12 @@ class ReleaseWorkflow(unittest.TestCase):
             for name in jobs["test"]["needs"]:
                 if name == "windows":
                     continue
-                enabled = (name == "checks" or (name == "mutate" and event == "pull_request")
-                           or (event == "pull_request" if name == "gates"
-                                                  else event == "workflow_dispatch"))
+                enabled = name == "checks" or event == ("pull_request" if name == "gates" else "workflow_dispatch")
                 result = "failure" if name == failed else "success" if enabled else "skipped"
                 script = script.replace("${{ needs." + name + ".result }}", result)
             return script
 
-        for failed in ("checks", "mutate", "plan-handoff", "pinned-ui", "suites"):
+        for failed in ("checks", "plan-handoff", "pinned-ui", "suites"):
             with self.subTest(failed=failed):
                 self.assertNotEqual(subprocess.run(["bash", "-ec", selected("workflow_dispatch", failed)],
                                                    capture_output=True).returncode, 0)

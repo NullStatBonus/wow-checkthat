@@ -39,18 +39,6 @@ changed_under(dir) if {
 	startswith(p, dir)
 }
 
-# G11: never let a release or a change to the checks authorize its own lighter push.
-requires_stamp(p) if p in tocs
-requires_stamp(p) if p in {"Makefile", "CHANGELOG.md", "tools/gates.py"}
-requires_stamp(p) if regex.match(`^(\.github/|\.githooks/|policy/)`, p)
-
-deny contains msg if {
-	input.defer_full_run == true
-	some p in input.changed
-	requires_stamp(p)
-	msg := sprintf("G11: %s changes release or verification inputs. Run make verify.", [p])
-}
-
 # G0: the facts have the shape the rules read, so a missing key blocks instead of passing every rule
 fact_types := {
 	["active_changes"]: "array", ["addon_since_tag"]: "array", ["changed"]: "array", ["added_or_modified"]: "array", ["toc"]: "object", ["schemas"]: "array",

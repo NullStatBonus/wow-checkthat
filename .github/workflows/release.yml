@@ -29,6 +29,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # the packager reads tags and history
+      - name: Release only from main
+        if: github.event_name == 'push'
+        run: git merge-base --is-ancestor HEAD origin/main || { echo "This tag is not on main." >&2; exit 1; }
       - name: Install LuaJIT and Python
         run: sudo apt-get update && sudo apt-get install -y luajit python3 python3-venv
       - name: Python tools

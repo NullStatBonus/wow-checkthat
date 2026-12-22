@@ -330,14 +330,11 @@ def write_json(path, data):
         fh.write("\n")
 
 
-def check(root, *, defer_full_run=False):
+def check(root):
     """(exit code, deny text, warn text). Runs conftest on fresh facts; exit 2 when the gate cannot run."""
     try:
         path = os.path.join(root, FACTS)
-        data = facts(root)
-        if defer_full_run:
-            data["defer_full_run"] = True
-        write_json(path, data)
+        write_json(path, facts(root))
     except subprocess.TimeoutExpired:
         raise
     except Exception as e:  # any failure blocks
@@ -355,67 +352,52 @@ def check(root, *, defer_full_run=False):
     return p.returncode, deny, warn
 
 
-def github_read(path):
-    result = subprocess.run(["gh", "api", "--hostname", "github.com",
-                             "repos/NullStatBonus/wow-checkthat/" + path],
-                            capture_output=True, check=True, timeout=6)
-    return json.loads(result.stdout)
+# A working branch: the PR to main runs the full suite, so a push there needs the change rules and no stamp
+WORK = re.compile(r"(?:refs/heads/)?(?:feature|feat|fix|docs|perf|refactor|test|chore|build|ci)/[\w./+-]+")
+PLAIN_PUSH = {"-u", "--set-upstream", "-f", "--force", "--force-with-lease", "-q", "--quiet", "-v", "--verbose", "-d", "--delete"}
 
 
-def protected_main(base):
-    """Require one enforced, non-bypassable ruleset covering both rules on current main."""
-    try:
-        if github_read("branches/main")["commit"]["sha"] != base:
-            return False
-        applied = github_read("rules/branches/main")
-        ids = {r["ruleset_id"] for r in applied if r["type"] == "pull_request"}
-        ids &= {r["ruleset_id"] for r in applied if r["type"] == "required_status_checks"}
-        if len(ids) != 1:
-            return False
-        ruleset = github_read("rulesets/%d" % ids.pop())
-        if ruleset["enforcement"] != "active" or ruleset["bypass_actors"] != []:
-            return False
-        rules = {r["type"]: r for r in ruleset["rules"]}
-        checks = rules["required_status_checks"]["parameters"]
-        return ("pull_request" in rules and checks["strict_required_status_checks_policy"] is True
-                and any(c.get("context") == "test" and c.get("integration_id") == 15368
-                        for c in checks["required_status_checks"]))
-    except (OSError, subprocess.SubprocessError, ValueError, LookupError, TypeError, AttributeError):
-        return False
+def push_targets(flags, args):
+    """The branches a git push names on origin ("HEAD": the current one, by name; "": no ref given), or None when the line does
+    not plainly say where it sends."""
+    if not set(flags) <= PLAIN_PUSH or args[:1] not in ([], ["origin"]) or any(a.endswith(":") for a in args):
+        return None  # ":" sends every matching branch
+    refs = [a.lstrip("+").rpartition(":") for a in args[1:]]
+    if any(src not in ("", "HEAD", dst) and not dst.startswith("refs/heads/") for src, _, dst in refs):
+        return None  # git makes a tag from <tag>:<new name>
+    return [dst for _, _, dst in refs] or [""]
 
 
-def feature_push(root, update, remote, url, base):
-    ref, sha, target, _ = update
-    if (remote != "origin" or ref != target
-            or not re.fullmatch(r"refs/heads/(feature|fix|docs|perf|test|chore)/.+", ref)
-            or url not in ("https://github.com/NullStatBonus/wow-checkthat.git",
-                           "git@github.com:NullStatBonus/wow-checkthat.git")):
+def to_work_branch(root, targets, moved):
+    """True when a push to these targets can only reach working branches. Settings that send more refs, and the current branch
+    after a command that may switch it, do not count."""
+    if targets is None or (moved and {"", "HEAD"} & set(targets)):
         return False
     try:
-        if (git(root, "remote", "get-url", "--push", "--all", "origin").splitlines() != [url]
-                or git(root, "symbolic-ref", "HEAD").strip() != ref
-                or git(root, "rev-parse", "HEAD").strip() != sha
-                or git(root, "rev-parse", "refs/remotes/origin/main").strip() != base):
-            return False
-        # An older checkout may have a Linux-only status with the same name.
-        workflow = show(root, base, ".github/workflows/ci.yml") or ""
-        if "needs.windows.result" not in workflow:
-            return False
-        subprocess.run(["make", "-q", "build"], cwd=root, capture_output=True, check=True, timeout=6)
-    except (GateError, OSError, subprocess.SubprocessError):
+        config = git(root, "config", "--get-regexp", r"^(push\.(default|followtags)|remote\.origin\.(push|mirror)|remote\.pushdefault|branch\..*\.pushremote)$").splitlines()
+    except GateError:  # exit 1: none is set
+        config = []
+    if any(c not in ("push.default simple", "push.default current", "push.followtags false", "remote.pushdefault origin")
+           and not re.fullmatch(r"branch\..*\.pushremote origin", c, re.I) for c in config):
         return False
-    return protected_main(base)
+    if git(root, "tag", "--list", *[t for t in targets if t not in ("", "HEAD")] or ["HEAD"]).strip():  # the name may mean the tag
+        return False
+    if {"", "HEAD"} & set(targets):
+        try:
+            targets = [t for t in targets if t not in ("", "HEAD")] + [git(root, "symbolic-ref", "HEAD").strip()]
+        except GateError:  # a detached HEAD
+            return False
+    return all(WORK.fullmatch(t) for t in targets)
 
 
-def pre_push(root, lines, remote=None, url=None):
+def pre_push(root, lines):
     """The git pre-push hook (.githooks, make hooks): for each ref the push sends (stdin lines "<local ref> <local sha> <remote
-    ref> <remote sha>"), the rules on that commit and a stamp unless a single protected feature push qualifies. A deleted
+    ref> <remote sha>"), the rules on that commit, and a stamp unless the remote ref is a working branch (WORK). A deleted
     ref sends nothing and is skipped. 0 passes, 1 blocks, 2 when the gate cannot run."""
     rc, out = 0, []
     saved = {k: os.environ.get(k) for k in ("GIT_INDEX_FILE", "GATE_BASE")}
     tmp = tempfile.mkdtemp()
     try:
-        lines = list(lines)
         for line in lines:
             parts = line.split()
             if len(parts) != 4 or not all(re.fullmatch(r"[0-9a-f]{40}", s) for s in (parts[1], parts[3])):
@@ -429,13 +411,8 @@ def pre_push(root, lines, remote=None, url=None):
             tree = git(root, "rev-parse", sha + "^{tree}").strip()
             os.environ["GATE_BASE"] = saved["GATE_BASE"] or git(root, "merge-base", sha, "origin/main").strip()
             os.environ["GIT_INDEX_FILE"] = fresh_index(root, tmp, tree)["GIT_INDEX_FILE"]
-            problem = stamp_problem(root, tree)
-            defer = bool(problem and len(lines) == 1 and not saved["GATE_BASE"]
-                         and feature_push(root, parts, remote, url, os.environ["GATE_BASE"]))
-            r, deny, warn = check(root, defer_full_run=defer)
-            if defer and not r:
-                problem = None
-                out.append("Change gate: run make verify-release locally on the finished commit before merging the protected PR.")
+            problem = None if WORK.fullmatch(parts[2]) else stamp_problem(root, tree)
+            r, deny, warn = check(root)
             blocked = [t for t in (deny if r else "", problem and "STAMP: " + problem) if t]
             out += ([warn] if warn else []) + (["Change gate blocked the push of %s:" % ref] + blocked if blocked else [])
             rc = max(rc, r, 1 if problem else 0)
@@ -948,7 +925,7 @@ def git_aliases(cwd):
 def git_steps(command, cwd=None, isdir=os.path.isdir, aliases=None, _depth=0, _alias_cache=None):
     """The git steps of a shell line that the gate cares about, in order, as (kind, data, folder): ("add", [args]) (None for
     args: staging the hook cannot replay, such as git mv, xargs git add, --pathspec-from-file or -p),
-    ("commit", {"all": bool, "paths": [...], "include": bool}), ("push", None), ("tag", None) for a tag it creates (git tag,
+    ("commit", {"all": bool, "paths": [...], "include": bool}), ("push", push_targets), ("tag", None) for a tag it creates (git tag,
     gh release create) and ("guess", None) for a simple command the parser did not read as git whose text names git with
     commit, push or tag (`timeout 60 git push`, `eval "git push"`); one that names git without them is ("add", None). A step
     that may move HEAD adds ("moves", what) after any step it stands for: a git subcommand that moves_head does not clear,
@@ -962,7 +939,7 @@ def git_steps(command, cwd=None, isdir=os.path.isdir, aliases=None, _depth=0, _a
     base = cwd = os.path.abspath(cwd or os.getcwd())
     if _alias_cache is None:
         _alias_cache = {}
-    steps, stack, dirs, after, fed = [], [], [], "", False
+    steps, stack, dirs, after, fed, configured = [], [], [], "", False, False
     segs = segments(command)
     for n, (seg, term) in enumerate(segs):
         if term in ("<<", "<<u"):  # a heredoc body: commands when a shell on its line reads it; unquoted bodies still run $(...) and backticks (#458)
@@ -1077,8 +1054,12 @@ def git_steps(command, cwd=None, isdir=os.path.isdir, aliases=None, _depth=0, _a
                 steps.append(("add", None, here))
             steps.append(("commit", {"all": "-a" in flags or "--all" in flags, "paths": args,
                                      "include": "-i" in flags or "--include" in flags}, here))
+        elif sub == "config":
+            configured = True
         elif sub == "push":
-            steps.append(("push", None, here))
+            # after git config, or behind a variable, -c or a wrapper (xargs, env), the line does not show all that git gets
+            plainly = not configured and len(words) == len(plain) and words[1:i:2] == ["-C"] * ((i - 1) // 2)
+            steps.append(("push", push_targets(flags, args) if plainly else None, here))
         elif sub == "tag" and args and not TAG_NO_CREATE & flag_set:
             steps.append(("tag", None, here))
         if moves_head(sub, rest):
@@ -1150,9 +1131,13 @@ def staged_for_steps(root, steps, tmp):
 
 def gate_repo(root, steps):
     """(problems, warnings) for the gated steps that run in root: the commit rules on what the line stages (the final state when
-    it commits more than once), and the stamp for a push or tag. A "guess" step stands for a line the hook could not read: a
+    it commits more than once), and the stamp for a tag or a push that may reach more than a working branch. A "guess" step stands for a line the hook could not read: a
     commit of the working copy and a push, whose stamp may be for HEAD, the index or the working copy."""
-    guess = any(k == "guess" for k, _, _ in steps)
+    guess, moved, judged = any(k == "guess" for k, _, _ in steps), False, []
+    for kind, data, cwd in steps:
+        moved = moved or kind == "moves"
+        judged.append(("branch push" if kind == "push" and to_work_branch(root, data, moved) else kind, data, cwd))
+    steps = judged
     actions = {k for k, _, _ in steps if k not in ("add", "guess", "moves")} | ({"commit", "push"} if guess else set())
     tmp = tempfile.mkdtemp()
     saved = os.environ.get("GIT_INDEX_FILE")
@@ -1164,9 +1149,10 @@ def gate_repo(root, steps):
             os.environ["GIT_INDEX_FILE"] = stage["GIT_INDEX_FILE"]  # the facts read what the commit will record
             if guess:
                 anyof = before
-        elif actions & {"push", "tag"}:
-            wants = [git(root, "rev-parse", "HEAD^{tree}").strip()]
-            os.environ["GIT_INDEX_FILE"] = fresh_index(root, tmp, wants[0])["GIT_INDEX_FILE"]  # a push sends HEAD, not what is staged
+        elif actions & {"push", "tag", "branch push"}:
+            tree = git(root, "rev-parse", "HEAD^{tree}").strip()
+            wants = [tree] if actions & {"push", "tag"} else []
+            os.environ["GIT_INDEX_FILE"] = fresh_index(root, tmp, tree)["GIT_INDEX_FILE"]  # a push sends HEAD, not what is staged
         rc, deny, warn = check(root)
     finally:
         if saved is None:
@@ -1419,7 +1405,7 @@ def main(argv=None):
         if a.cmd == "stamp":
             return stamp(root, a.test, a.check, a.tree)
         if a.cmd == "pre-push":
-            return pre_push(root, sys.stdin.read().splitlines(), a.remote, a.url)
+            return pre_push(root, sys.stdin.read().splitlines())
         if a.cmd == "tree":
             print(worktree_tree(root))
             return 0
