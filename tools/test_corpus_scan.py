@@ -2694,7 +2694,8 @@ class SeedCacheTest(unittest.TestCase):
 
     def test_reuses_until_an_input_changes(self):
         self.assertEqual((self.runs(), self.runs()), (1, 0))
-        self.assertEqual(os.stat(self.entries()[0]).st_mode & 0o777, 0o600)
+        if os.name != "nt":  # Windows has no such mode
+            self.assertEqual(os.stat(self.entries()[0]).st_mode & 0o777, 0o600)
         self.write("tools/a.py", "b")
         self.assertEqual((self.runs(), self.runs()), (1, 0))
         self.write("tests/new.lua", "")

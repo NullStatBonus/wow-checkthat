@@ -1004,6 +1004,7 @@ class EmptyCalls(unittest.TestCase):
         self.assertEqual([n for n, _ in left], ["PlaySound", "UnitLevel", "C_Item.GetItemInfo", "GetQuestReward"])
 
 
+@unittest.skipUnless(shutil.which("luajit"), "needs luajit")
 class SharedLoad(unittest.TestCase):
     """Tests with equal options share one load (tools/fork_tests.lua). CT_FORK=0 loads the addon for each test, as before."""
     TESTS = """local ct = ...
