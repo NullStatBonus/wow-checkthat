@@ -49,14 +49,41 @@ local function introduction(group, heading, purpose)
 end
 
 local registry, window, launcher, provider, minor, profiles, shell
-function Options.Notify()
+function Options.Notify(profileChanged)
     if registry then registry.Notify(APP) end
+    -- Native pages have no registry binding for the window header.
+    if profileChanged and window then window.Refresh() end
 end
 
 local function planValues()
     local out = {}
-    for addon, rec in pairs(ns.App.db and ns.App.db.plans or {}) do out[addon] = addon .. " - " .. rec.plan.title end
+    for addon, rec in pairs(ns.App.db and ns.App.db.plans or {}) do
+        out[addon] = addon .. " · " .. ns.Slash.Esc(ns.App.ShortTitle(rec.plan.title))
+    end
     return out
+end
+
+local function totals(run)
+    local c = ns.Run.Counts(run)
+    local line = L["%d passed · %d failed · %d open"]:format(c.pass, c.fail, c.open)
+    if c.partial > 0 then line = line .. L[" · %d partial"]:format(c.partial) end
+    if c.skip > 0 then line = line .. L[" · %d skipped"]:format(c.skip) end
+    if c.unverified > 0 then line = line .. L[" · %d unverified"]:format(c.unverified) end
+    return line
+end
+
+local function runDetails(id)
+    local run = ns.App.db.runs[id or ""]
+    if not run then return L["Select a run first."] end
+    return totals(run) .. " · " .. ns.Slash.Esc(run.character) .. (run.endedAt and L[", ended"] or "")
+end
+
+local function planDetails(id)
+    local rec = ns.App.db.plans[id or ""]
+    if not rec then return L["Select a plan first."] end
+    local n = 0
+    for _,section in ipairs(rec.plan.sections) do n = n + #section.steps end
+    return (n == 1 and L["1 step"] or L["%d steps"]:format(n)) .. L[" · ID %s"]:format(tostring(rec.digest))
 end
 
 local function reviewAvailable()
@@ -65,88 +92,7 @@ end
 
 function Options.Home(order)
     local g = page(L["Home"], order)
-    introduction(g, L["Run a test plan"], L["Import a plan, start a run, and work through the checklist. CheckThat never plays for you."])
-    add(g, "h_run", { type = "header", name = L["Current run"] })
-    text(g, "runStatus", function() return ns.App.db and ns.App.Status() or L["No run."] end)
-    local TINT = { red = "|cffff6666", yellow = "|cffffd100", green = "|cff66ff66", blue = "|cff80bfff", grey = "|cffaaaaaa", off = "|cff888888" }
-    text(g, "categories", function()
-        if not ns.App.db then return "" end
-        local rows, overall, sum = ns.App.Categories()
-        if not rows or #rows < 2 then return "" end
-        local lines = {}
-        for _, r in ipairs(rows) do lines[#lines + 1] = TINT[r.state] .. ns.App.CategoryLine(r) .. "|r" end
-        lines[#lines + 1] = L["Overall: %s, %d passed, %d failed, %d open"]:format(ns.App.StateWord(overall, sum), sum.pass, sum.fail, sum.open)
-        return table.concat(lines, "\n")
-    end, function()
-        local rows = ns.App.db and ns.App.Categories()
-        return not rows or #rows < 2
-    end)
-    add(g, "openCard", { type = "execute", name = L["Open checklist"], func = function() ns.Card.Show() end })
-    add(g, "review", { type = "execute", name = L["View results"],
-        hidden = function() return not reviewAvailable() end,
-        disabled = function() return not (ns.App.db and ns.App.Current()) end,
-        func = function() if reviewAvailable() then ns.Review.Show() end end })
-    add(g, "export", { type = "execute", name = L["Export results"], func = function() ns.Card.ExportNow() end,
-        disabled = function() return not (ns.App.db and ns.App.Current()) end })
-    note(g, "exportUnavailable", grey(L["No run to export."]), function() return ns.App.db and ns.App.Current() end)
-    gap(g, "g1")
-    add(g, "h_start", { type = "header", name = L["Start a run"] })
-    note(g, "startHelp", grey(L["Import a plan first. Select a plan. Select the categories to test. Select Start run. Each plan keeps its own runs."]))
-    add(g, "import", { type = "execute", name = L["Import a plan"], func = function() ns.Card.ImportPrompt() end })
-    add(g, "pick", { type = "select", width = 1.5, name = L["Plan"], values = planValues,
-        get = function() return Options.state.pick end, set = function(_, v) Options.state.pick = v; Options.state.catPage = nil end })
-    local function hasPlan()
-        return Options.state.pick and ns.App.db and ns.App.db.plans[Options.state.pick]
-    end
-    note(g, "planUnavailable", grey(L["Select a plan first."]), hasPlan)
-    -- One checkbox per category of the picked plan, in plan order, all checked until one is cleared.
-    local SLOTS = 24
-    local function picks()
-        return ns.App.db and Options.state.pick and ns.App.Picks(Options.state.pick) or {}
-    end
-    local function anyPicked()
-        local list = picks()
-        if #list < 2 then return true end
-        for _, c in ipairs(list) do if c.picked and c.steps > 0 then return true end end
-        return false
-    end
-    local function pages() return math.max(1, math.ceil(#picks() / SLOTS)) end
-    local function page() return math.min(Options.state.catPage or 0, pages() - 1) end
-    local function at(i) return picks()[page() * SLOTS + i] end
-    for i = 1, SLOTS do
-        add(g, "cat" .. i, { type = "toggle", width = "full",
-            name = function()
-                local c = at(i)
-                if not c then return "" end
-                return c.steps == 1 and L["%s: 1 step"]:format(c.title) or L["%s: %d steps"]:format(c.title, c.steps)
-            end,
-            hidden = function() return #picks() < 2 or not at(i) end,
-            get = function() local c = at(i); return c and c.picked end,
-            set = function(_, v)
-                local c = at(i)
-                if c then ns.App.SetPick(Options.state.pick, c.id, v); if ns.Card and ns.Card.Refresh then ns.Card.Refresh() end end
-            end })
-    end
-    note(g, "pickNone", grey(L["Select at least one category."]), function() return anyPicked() end)
-    add(g, "pickPage", { type = "description", fontSize = "small", width = "full",
-        name = function()
-            local n, first = #picks(), page() * SLOTS
-            return grey(L["Showing %d to %d of %d."]:format(first + 1, math.min(n, first + SLOTS), n))
-        end, hidden = function() return #picks() <= SLOTS end })
-    add(g, "pickPrev", { type = "execute", width = 0.6, name = L["Previous page"],
-        hidden = function() return #picks() <= SLOTS end, disabled = function() return page() == 0 end,
-        func = function() Options.state.catPage = page() - 1; Options.Notify() end })
-    add(g, "pickNext", { type = "execute", width = 0.6, name = L["Next page"],
-        hidden = function() return #picks() <= SLOTS end, disabled = function() return page() >= pages() - 1 end,
-        func = function() Options.state.catPage = page() + 1; Options.Notify() end })
-    add(g, "start", { type = "execute", name = L["Start run"],
-        disabled = function() return not hasPlan() or not anyPicked() end,
-        func = function()
-            local run, err = ns.App.Start(Options.state.pick, ns.App.PickedIds(Options.state.pick))
-            if run then ns.Card.Show() else ns.Slash.Print(err) end
-            Options.Notify()
-        end })
-    gap(g, "g2")
+    text(g, "intro", L["Review saved test results or return to the checklist in progress."])
     local function noRuns() return not (ns.App.db and #ns.App.Runs() > 0) end
     local function chosen()
         local id = Options.state.run
@@ -155,7 +101,11 @@ function Options.Home(order)
     local askedOpen, askedDelete
     local function runValues()
         local out = {}
-        for _, row in ipairs(ns.App.db and ns.App.Runs() or {}) do out[row.id] = row.text end
+        for _, row in ipairs(ns.App.db and ns.App.Runs() or {}) do
+            local run = ns.App.db.runs[row.id]
+            local when = run.started and ns.App.env.date and ns.App.env.date("%m-%d %H:%M",run.started) or tostring(run.started or "?")
+            out[row.id] = when .. " · " .. ns.Slash.Esc(run.addon) .. " · " .. ns.Slash.Esc(ns.App.ShortTitle(run.planTitle or run.addon))
+        end
         return out
     end
     local function runOrder()
@@ -164,8 +114,8 @@ function Options.Home(order)
         return out
     end
     add(g, "h_runs", { type = "header", name = L["Past runs"], hidden = noRuns })
-    note(g, "runsHelp", grey(L["Pick a run in the list. Each row shows the pass, fail and open counts. Select Open run to see it on the checklist. Select Export run to copy its results. Select Delete run to remove it."]), noRuns)
-    add(g, "runPick", { type = "select", width = "full", name = L["Run"], hidden = noRuns, values = runValues, sorting = runOrder,
+    note(g, "runsHelp", grey(L["Choose a saved run to open, export or review."]), noRuns)
+    add(g, "runPick", { type = "select", width = 1.5, name = L["Run"], hidden = noRuns, values = runValues, sorting = runOrder,
         get = chosen, set = function(_, v) Options.state.run = v end })
     note(g, "runUnavailable", grey(L["Select a run first."]), function() return noRuns() or chosen() ~= nil end)
     note(g, "runOtherCharacter", grey(L["You cannot open an unfinished run from another character."]), function()
@@ -227,12 +177,64 @@ function Options.Home(order)
             Options.Notify()
         end })
     gap(g, "g3", noRuns)
+    local function viewed()
+        local db = ns.App.db
+        local run = db and db.runs[ns.App.ShownId()]
+        return run and run.endedAt and run or nil
+    end
+    add(g, "h_run", { type = "header", name = function()
+        return viewed() and L["Viewing saved run"] or L["Current run"]
+    end })
+    note(g, "runHelp", grey(L["Open the checklist to continue or review the recorded results."]))
+    text(g, "runStatus", function()
+        local run = ns.App.db and ns.App.db.runs[ns.App.ShownId() or ""]
+        if not run then return L["No run."] end
+        local status = ns.Slash.Esc(run.addon) .. " · " .. ns.Slash.Esc(run.planTitle or run.addon) .. " · " .. totals(run)
+        if run.endedAt then return status .. " · " .. ns.Slash.Esc(run.runId) end
+        if ns.Run.Counts(run).open == 0 then return L["%s (run complete)"]:format(status) end
+        return status
+    end)
+    local TINT = { red = "|cffff6666", yellow = "|cffffd100", green = "|cff66ff66", blue = "|cff80bfff", grey = "|cffaaaaaa", off = "|cff888888" }
+    text(g, "categories", function()
+        if not ns.App.db then return "" end
+        local rows, overall, sum = ns.App.Categories()
+        if not rows or #rows < 2 then return "" end
+        local lines = {}
+        for _, r in ipairs(rows) do lines[#lines + 1] = TINT[r.state] .. ns.App.CategoryLine(r) .. "|r" end
+        lines[#lines + 1] = L["Overall: %s, %d passed, %d failed, %d open"]:format(ns.App.StateWord(overall, sum), sum.pass, sum.fail, sum.open)
+        return table.concat(lines, "\n")
+    end, function()
+        local rows = ns.App.db and ns.App.Categories()
+        return not rows or #rows < 2
+    end)
+    add(g, "openCard", { type = "execute", name = L["Open checklist"], func = function() ns.Card.Show() end })
+    add(g, "review", { type = "execute", name = L["View results"],
+        hidden = function() return not reviewAvailable() end,
+        disabled = function() return not (ns.App.db and ns.App.Current()) end,
+        func = function()
+            local run = viewed()
+            if reviewAvailable() then ns.Review.Show(run and run.runId) end
+        end })
+    add(g, "export", { type = "execute", name = L["Export results"], func = function() ns.Card.ExportNow(ns.App.ShownId()) end,
+        disabled = function() return not (ns.App.db and ns.App.Current()) end })
+    add(g, "returnActive", { type = "execute", name = L["Return to active run"],
+        hidden = function() return not viewed() or not ns.App.OpenRecord() end,
+        func = function()
+            local active = viewed() and ns.App.OpenRecord()
+            if active and ns.App.OpenRun(active.runId) then
+                ns.Card.Refresh()
+                Options.Notify()
+            end
+        end })
+    note(g, "exportUnavailable", grey(L["No run to export."]), function() return ns.App.db and ns.App.Current() end)
+    gap(g, "g1")
     text(g, "next", L["Set the card size and opacity in Appearance. Collect problem reports in Advanced."])
     return g
 end
 
 function Options.Plans(order)
     local g = page(L["Plans"], order)
+    text(g, "summary", L["Manage imported plans and choose which checks to run."])
     introduction(g, L["Imported plans"], L["Each plan lists the steps for one addon. A run keeps the plan it started with."])
     text(g, "list", function()
         local lines = {}
@@ -242,33 +244,93 @@ function Options.Plans(order)
             lines[#lines + 1] = L["%s: %s (%d steps, ID %s)"]:format(addon, rec.plan.title, steps, tostring(rec.digest))
         end
         table.sort(lines)
-        return #lines > 0 and table.concat(lines, "\n") or L["No plans are imported. Use Import a plan in Home."]
+        return #lines > 0 and table.concat(lines, "\n") or L["No plans are imported. Select Import a plan below."]
     end)
     gap(g, "g1")
-    add(g, "h_remove", { type = "header", name = L["Remove a plan"] })
-    note(g, "removeHelp", grey(L["Removing a plan keeps its runs and results."]))
+    add(g, "h_start", { type = "header", name = L["Start a run"] })
+    note(g, "startHelp", grey(L["Choose the categories to include in this run."]))
+    add(g, "import", { type = "execute", name = L["Import a plan"], func = function() ns.Card.ImportPrompt() end })
     add(g, "pick", { type = "select", width = 1.5, name = L["Plan"], values = planValues,
-        get = function() return Options.state.remove end, set = function(_, v) Options.state.remove = v end })
-    note(g, "removeUnavailable", grey(L["Select a plan first."]), function()
-        return Options.state.remove and ns.App.db and ns.App.db.plans[Options.state.remove]
-    end)
-    local askedPlan
-    add(g, "remove", { type = "execute", name = L["Remove plan"],
-        confirm = function()
-            askedPlan = ns.App.db and ns.App.db.plans[Options.state.remove or ""]
-            return L["Remove this plan? Runs and results stay."]
+        get = ns.App.PendingPlan, set = function(_, v)
+            if not (ns.App.db and ns.App.db.plans[v]) then return end
+            local ui = ns.App.db.ui
+            ui.pendingStart, ui.lastImport = v, v
+            Options.state.catPage = nil
+            ns.Card.Refresh()
+        end })
+    local function hasPlan()
+        return ns.App.db and ns.App.db.plans[ns.App.PendingPlan()]
+    end
+    note(g, "planUnavailable", grey(L["Select a plan first."]), hasPlan)
+    -- One checkbox per category of the picked plan, in plan order, all checked until one is cleared.
+    local SLOTS = 24
+    local function picks()
+        return ns.App.db and ns.App.Picks(ns.App.PendingPlan()) or {}
+    end
+    local function anyPicked()
+        local list = picks()
+        if #list < 2 then return true end
+        for _, c in ipairs(list) do if c.picked and c.steps > 0 then return true end end
+        return false
+    end
+    local function pages() return math.max(1, math.ceil(#picks() / SLOTS)) end
+    local function page()
+        if Options.state.pagePlan ~= hasPlan() then
+            Options.state.pagePlan, Options.state.catPage = hasPlan(), nil
+        end
+        return math.min(Options.state.catPage or 0, pages() - 1)
+    end
+    local function at(i) return picks()[page() * SLOTS + i] end
+    for i = 1, SLOTS do
+        add(g, "cat" .. i, { type = "toggle", width = "full",
+            name = function()
+                local c = at(i)
+                if not c then return "" end
+                return c.steps == 1 and L["%s: 1 step"]:format(c.title) or L["%s: %d steps"]:format(c.title, c.steps)
+            end,
+            hidden = function() return #picks() < 2 or not at(i) end,
+            get = function() local c = at(i); return c and c.picked end,
+            set = function(_, v)
+                local c = at(i)
+                if c then ns.App.SetPick(ns.App.PendingPlan(), c.id, v); if ns.Card and ns.Card.Refresh then ns.Card.Refresh() end end
+            end })
+    end
+    note(g, "pickNone", grey(L["Select at least one category."]), function() return anyPicked() end)
+    add(g, "pickPage", { type = "description", fontSize = "small", width = "full",
+        name = function()
+            local n, first = #picks(), page() * SLOTS
+            return grey(L["Showing %d to %d of %d."]:format(first + 1, math.min(n, first + SLOTS), n))
+        end, hidden = function() return #picks() <= SLOTS end })
+    add(g, "pickPrev", { type = "execute", width = 0.6, name = L["Previous page"],
+        hidden = function() return #picks() <= SLOTS end, disabled = function() return page() == 0 end,
+        func = function() Options.state.catPage = page() - 1; Options.Notify() end })
+    add(g, "pickNext", { type = "execute", width = 0.6, name = L["Next page"],
+        hidden = function() return #picks() <= SLOTS end, disabled = function() return page() >= pages() - 1 end,
+        func = function() Options.state.catPage = page() + 1; Options.Notify() end })
+    add(g, "start", { type = "execute", name = function()
+            local rec = hasPlan()
+            return rec and L["Start run · %s"]:format(ns.Slash.Esc(ns.App.ShortTitle(rec.plan.title, 32))) or L["Start run"]
         end,
-        disabled = function() return not Options.state.remove or not (ns.App.db and ns.App.db.plans[Options.state.remove]) end,
+        disabled = function() return not hasPlan() or not anyPicked() end,
+        func = function() ns.Card.StartPicked() end })
+    gap(g, "g2")
+    add(g, "h_remove", { type = "header", name = L["Remove a plan"] })
+    note(g, "removeHelp", grey(L["Unloading keeps saved runs and results. The built-in self-test remains available in Import."]))
+    local askedPlan
+    add(g, "remove", { type = "execute", name = L["Unload plan"],
+        confirm = function()
+            askedPlan = ns.App.db and ns.App.db.plans[ns.App.PendingPlan() or ""]
+            return L["Unload this plan? Runs and results stay."]
+        end,
+        disabled = function() return not hasPlan() end,
         func = function()
-            local addon = Options.state.remove
+            local addon = ns.App.PendingPlan()
             local asked = askedPlan
             askedPlan = nil
             if asked and asked ~= ns.App.db.plans[addon or ""] then
                 ns.Slash.Print(L["The plan selection changed. Nothing was removed."]); return
             end
             ns.App.RemovePlan(addon)
-            if Options.state.pick == addon then Options.state.pick = nil end
-            Options.state.remove = nil
             if ns.Card and ns.Card.Refresh then ns.Card.Refresh() end -- an open Start screen of the plan goes at once
             Options.Notify()
         end })
@@ -340,17 +402,31 @@ function Options.Advanced(order)
     })
     note(g, "loginCheckHelp", grey(L["After login and out of combat, CheckThat runs the self-checks that your imported plans name. It prints one line in chat. This runs code from other addons, so leave it off unless you test them. It takes effect at the next login."]))
     gap(g, "g3")
-    add(g, "h_debug", { type = "header", name = L["Debug"] })
+    add(g, "h_debug", { type = "header", name = L["Recording"] })
     add(g, "debug", {
-        type = "toggle", width = "full", name = L["Record debug information"],
+        type = "toggle", width = "full", name = L["Enable debug recording"],
         get = function() return profile().debug end,
         set = function(_, value) profile().debug = value and true or false; ns.App.Log("debug " .. (value and "on" or "off")) end,
     })
     note(g, "debugHelp", grey(L["Turn recording on. Repeat the problem. Open the report. Press Ctrl+A, then Ctrl+C to copy it. Turn recording off."]))
-    note(g, "clearHelp", grey(L["Use /ct log clear to clear diagnostics after confirmation. Plans, runs and settings stay the same."]))
+    add(g, "h_report", { type = "header", name = L["Debug report"] })
+    note(g, "reportHelp", grey(L["Review the recorded events before sharing them."]))
+    add(g, "h_clear", { type = "header", name = L["Clear"] })
+    note(g, "clearHelp", grey(L["Use /ct log clear to clear diagnostics after confirmation. Settings and saved runs stay the same."]))
+    add(g, "clear", { type = "execute", name = L["Clear recording"], func = ns.Slash.ConfirmClear })
     add(g, "report", { type = "execute", width = 1.5, name = L["Show debug report"],
         func = function() ns.Export.Show(L["CheckThat debug report"], ns.Log.Report()) end })
     return g
+end
+
+function Options.Commands()
+    return {
+        { "ct", "/ct", L["Open the checklist."] },
+        { "import", "/ct import", L["Paste a plan string."] },
+        { "start", "/ct start <addon>", L["Start a run for an imported plan."] },
+        { "debug", "/ct debug on", L["Record diagnostics while you repeat a problem."] },
+        { "log", "/ct log", L["Copy the debug report to share it."] },
+    }
 end
 
 function Options.About(order)
@@ -358,16 +434,10 @@ function Options.About(order)
     add(g, "title", { type = "description", fontSize = "large", width = "full", name = L["CheckThat"] })
     note(g, "version", grey(L["Version %s"]:format(tostring(ns.version))))
     gap(g, "g0")
-    text(g, "what", L["Guides you through in-game test plans for WoW addons and records evidence for review."])
+    text(g, "what", L["Guide a test run and record evidence for review."])
     gap(g, "g1")
     add(g, "h_cmds", { type = "header", name = L["Commands"] })
-    local commands = {
-        { "ct", "/ct", L["Open the checklist."] },
-        { "import", "/ct import", L["Paste a plan string."] },
-        { "start", "/ct start <addon>", L["Start a run for an imported plan."] },
-        { "debug", "/ct debug on", L["Record diagnostics while you repeat a problem."] },
-        { "log", "/ct log", L["Copy the debug report to share it."] },
-    }
+    local commands = Options.Commands()
     for _, c in ipairs(commands) do
         text(g, "cmd_" .. c[1], L["|cffdddddd%s|r  %s"]:format(c[2], grey(c[3])))
     end
@@ -397,26 +467,48 @@ function Options.Tree()
     return built
 end
 
-local function formPage(lib, id, title)
-    local args, keys, items = Options.Tree().args[id].args, {}, {}
-    for key, widget in pairs(args) do keys[widget.order] = key end
+local function formPage(lib, id, title, tab, keys)
+    local args, items = Options.Tree().args[id].args, {}
+    if not keys then
+        keys = {}
+        for key, widget in pairs(args) do keys[widget.order] = key end
+    end
+    local summary = id == "home" and "intro" or id == "plans" and "summary"
+    if id == "plans" then
+        local ordered = {}
+        for _, key in ipairs(keys) do
+            if key == "list" then
+                ordered[#ordered+1], ordered[#ordered+2], ordered[#ordered+3] = "pick", "list", "import"
+            elseif key ~= "pick" and key ~= "import" and key ~= "planUnavailable" and
+                   (not key:match("^cat%d+$") or key=="cat1") then ordered[#ordered+1] = key end
+        end
+        keys = ordered
+    end
     for _, key in ipairs(keys) do
         local widget = args[key]
-        if widget.name ~= " " then
+        if key ~= summary and widget.name ~= " " then
             local item = { bind = { id, key } }
-            if widget.confirm then
-                item.target = id == "plans" and function() return ns.App.db.plans[Options.state.remove] end
+            if key=="pick" or key=="runPick" then
+                item = {create=ns.SettingsUI.Selector(lib,widget,key=="pick" and planDetails or runDetails)}
+            elseif key=="categories" or key=="cat1" then
+                item = {create=ns.SettingsUI.CategoryRows(lib,args,id=="plans")}
+            elseif key=="list" then
+                item = {description=L["No plans are imported. Select Import a plan below."], visible=function() return not next(ns.App.db.plans) end}
+            elseif widget.confirm then
+                item.target = id == "plans" and function() return ns.App.db.plans[ns.App.PendingPlan()] end
                     or function() return ns.App.db.runs[Options.state.run] end
             end
             items[#items + 1] = item
         end
     end
-    return assert(lib.NewFormPage({
-        id = id, title = title, app = APP, registry = registry, items = items,
+    local page = assert(lib.NewFormPage({
+        id = tab or id, title = title, app = APP, registry = registry, items = items,
         scope = ns.Settings.ProfileName, strings = {
             disabled = L["Unavailable"], unavailable = L["Confirm"], stale = L["Review this change before you continue."],
         },
     }))
+    if summary then page.help = args[summary].name end
+    return page
 end
 
 local function buildWindow(lib)
@@ -435,20 +527,47 @@ local function buildWindow(lib)
                 if ok and type(result) == "table" and result.id == id and type(result.render) == "function" then page = result end
             end
             page = page or { id = id, title = title } -- LTT reserves this route and supplies the unavailable state.
+        elseif id == "advanced" then
+            page = assert(lib.NewTabbedPage({ id = id, title = title, scope = ns.Settings.ProfileName, tabs = {
+                formPage(lib, id, L["Runs & macro"], "runs", {
+                    "h_store", "storeHelp", "runLimit", "h_macro", "macroFollowHelp", "macroFollow",
+                }),
+                formPage(lib, id, L["Self-check"], "selfcheck", { "loginCheckHelp", "loginCheck" }),
+                formPage(lib, id, L["Debug"], "debug", { "h_debug", "debugHelp", "debug", "h_report", "reportHelp", "report", "h_clear", "clearHelp", "clear" }),
+            }}))
         elseif id == "appearance" or id == "about" then
-            local render = id == "appearance" and ns.SettingsUI.Appearance or ns.SettingsUI.About
-            page = { id = id, title = title, render = render(lib) }
+            local ui = ns.SettingsUI
+            local tabs = id == "appearance" and {
+                { id = "card", title = L["Card"], render = ui.Appearance(lib) },
+                { id = "sound", title = L["Sound"], render = ui.Appearance(lib, true) },
+            } or {
+                { id = "about", title = L["About"], render = ui.About(lib) },
+                { id = "cli", title = L["CLI"], render = ui.CLI(lib) },
+            }
+            page = assert(lib.NewTabbedPage({ id = id, title = title, scope = ns.Settings.ProfileName, tabs = tabs }))
         else
             page = formPage(lib, id, title)
         end
         if page then
+            if id == "home" or id == "plans" then page.group = L["Setup"]
+            elseif id == "appearance" then page.group, page.help = L["Display"], L["Adjust the checklist card and result sounds."]
+            elseif id == "advanced" then page.help = L["Manage saved runs, macro behavior and troubleshooting."]
+            elseif id == "about" then page.help = L["Check the addon version, library providers and available commands."] end
             pages[#pages+1] = page
             categories[#categories+1] = { id = id, title = title }
         end
     end
     local view = assert(lib.NewSettingsWindow({
         native = true, app = APP, title = L["CheckThat"], icon = "Interface\\AddOns\\CheckThat\\Media\\icon.tga",
-        addonTitle = L["Addon"], scope = function() return (ns.Settings.ProfileName() or ""):gsub("|", "||") end,
+        addonTitle = L["Addon"],
+        formLayout = { headings = "rule", actions = "flow", maxWidth = 600 },
+        personalProfiles = true,
+        scope = function()
+            local name = ns.Settings.ProfileName()
+            local db = ns.addon.db
+            local shown = name and lib.ProfileDisplayName and lib.ProfileDisplayName(name, db.keys and db.keys.char, db.sv and db.sv.profiles)
+            return L["Profile: %s"]:format(shown or (name and ns.Slash.Esc(name)) or L["Unavailable"])
+        end,
         pages = pages, recovery = {
             message = function(_, title) return L["Could not load %s. Try again or select another page."]:format(title) end,
             retry = L["Retry"],
@@ -465,7 +584,7 @@ local function buildWindow(lib)
 end
 
 local function settingsWindow()
-    local lib, revision = ns.LTTProvider(17, "NewSettingsWindow", "NewFormPage", "NewSettingsRegistry")
+    local lib, revision = ns.LTTProvider(17, "NewSettingsWindow", "NewFormPage", "NewSettingsRegistry", "NewTabbedPage")
     if window and (provider ~= lib or minor ~= revision or profiles ~= lib.NewProfilesPage or shell ~= lib.NewSettingsWindow) then
         window.Close()
         if launcher then launcher.Release() end
@@ -495,6 +614,10 @@ function Options.Open(pageName)
     end
     if not view then ns.Slash.Print(L["Shared settings are unavailable."]); return false end
     ns.Adapter.CloseGameSettings()
+    if (pageName or "home")=="home" and ns.App.db and not ns.App.db.runs[Options.state.run or ""] then
+        local first = ns.App.Runs()[1]
+        Options.state.run = first and first.id
+    end
     return view.Open(pageName or "home")
 end
 

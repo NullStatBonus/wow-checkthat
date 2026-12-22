@@ -258,7 +258,7 @@ The repository SHALL provide `pre-commit` and `pre-push` hooks in `.githooks/` a
 
 #### Scenario: One protected feature branch
 - **WHEN** Git sends only the current non-release feature branch to the same branch on the canonical origin, based on current main, with a verified mandatory PR and a strict GitHub Actions test requirement
-- **THEN** the Git hook MAY defer the full suite to the PR while still enforcing the local change rules
+- **THEN** the Git hook MAY defer the full suite until the finished commit is verified locally before merge while still enforcing the local change rules
 - **AND** tags, releases, direct pushes to main, mixed updates, ambiguous destinations and unconfirmed protection SHALL retain the stamp requirement
 
 ### Requirement: One integration document revision per pull request

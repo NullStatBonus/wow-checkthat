@@ -96,7 +96,7 @@ Importing a valid plan SHALL open the checklist window and offer Start run and I
 - **THEN** the line under the heading says "1 step", not "1 steps"
 
 ### Requirement: Card layout hierarchy
-The card SHALL show header controls, resolved progress and totals, a prominent step title, optional Setup disclosure, Do, Expect, automatic checks, evidence warnings, notes and pinned result actions in that order. Listed tasks SHALL have checkboxes. Each command SHALL open a read-only copy view. When allowed, the protected Run button sits beside the first command. A collapsed card SHALL keep the title and progress caption.
+The card SHALL show header controls, a segmented progress strip and a caption with the run status and checked count, a prominent step title, optional Setup disclosure, Do, Expect, automatic checks, evidence warnings, notes and pinned result actions in that order. Listed tasks SHALL have checkboxes. Each command SHALL open a read-only copy view. When allowed, the protected Run button sits beside the first command. A collapsed card SHALL keep the title and progress caption.
 
 #### Scenario: Unverified step
 - **WHEN** a Pass has missing required evidence
@@ -357,11 +357,11 @@ The start screen SHALL stay at full card width even when the card is collapsed. 
 - **THEN** the heading reads "No plan yet" and only Import a plan is offered
 
 ### Requirement: The card shows a progress tracker
-The card SHALL show progress and labelled outcome totals using shared controls. Multiple categories SHALL have individually readable outcomes in Categories. Unknown totals SHALL never invent results. The collapsed card SHALL retain its caption.
+The card SHALL use shared controls for the outcome strip, status and checked count. Menu → Results SHALL show the labelled totals during the run. The completed card SHALL offer one Results action. Multiple categories SHALL have individually readable outcomes in Categories. Unknown totals SHALL never invent results. The collapsed card SHALL retain its caption.
 
 #### Scenario: Four categories
 - **WHEN** a plan has four categories
-- **THEN** the card shows a caption and labelled totals for four categories
+- **THEN** the card shows a caption and four stable segments in plan order, with unpicked slots dimmed
 
 #### Scenario: Nine categories
 - **WHEN** a plan has nine categories
@@ -372,7 +372,7 @@ The card SHALL show progress and labelled outcome totals using shared controls. 
 - **THEN** the strip keeps the caption
 
 ### Requirement: The start flow offers categories
-The Home page and the card start screen SHALL list each category of the chosen plan with a checkbox in plan order, all checked, with its step count. Start run SHALL be off, with a line saying why, when none is checked. A plan with one category SHALL show no list. The card start screen SHALL list up to eight categories inline. A plan with more SHALL show a Choose categories button that opens a window with the same checkboxes, fourteen rows at a time, scrolling with the mouse wheel and with page buttons. The Home page SHALL list twenty-four categories at a time with page buttons when the plan has more. Both lists SHALL change the same picked set.
+The Plans page and the card start screen SHALL list each category of the chosen plan with a checkbox in plan order, all checked, with its step count. Start run SHALL be off, with a line saying why, when none is checked. A plan with one category SHALL show no list. The card start screen SHALL list up to eight categories inline. A plan with more SHALL show a Choose categories button that opens a window with the same checkboxes, fourteen rows at a time, scrolling with the mouse wheel and with page buttons. The Plans page SHALL list twenty-four categories at a time with page buttons when the plan has more. Both lists SHALL change the same picked set.
 
 #### Scenario: Pick two
 - **WHEN** the tester clears two checkboxes and selects Start run
@@ -384,11 +384,11 @@ The Home page and the card start screen SHALL list each category of the chosen p
 
 #### Scenario: Thirty categories on the card
 - **WHEN** a plan has thirty categories and the tester selects Choose categories
-- **THEN** a window lists fourteen with page buttons, and a box cleared there is also cleared on Home
+- **THEN** a window lists fourteen with page buttons, and a box cleared there is also cleared on Plans
 
 #### Scenario: Thirty categories on Home
 - **WHEN** a plan has thirty categories
-- **THEN** Home lists twenty-four, and Next page shows the other six
+- **THEN** Plans lists twenty-four, and Next page shows the other six
 
 ### Requirement: A Categories window lists every category
 The movable Categories window SHALL show the category title, state in words, and passed, failed and open counts. Use a boxed plus or minus for expansion and More for category actions. The window SHALL show up to 14 rows. A longer list SHALL support wheel scrolling and page buttons with a visible range. Escape SHALL close only the top layer.

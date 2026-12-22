@@ -228,6 +228,7 @@ function paint(n, fonts, styled) {
     }
     const label=document.createElement('span')
     label.className='label'
+    if (n.kind==='EditBox' && n.wrap) Object.assign(label.style,{whiteSpace:'pre-wrap',overflowWrap:'anywhere',textOverflow:'clip'})
     if (n.fontEstimate && s.whiteSpace==='pre-wrap') label.style.overflow='visible'
     markup(label,n.text)
     el.append(label)

@@ -29,11 +29,12 @@ for _, client in ipairs({ "era", "forever" }) do
             view = assert(original(host))
             return view
         end)
-        H.stub(lib, "NewForm", function(parent, rows, changed)
-            local form = assert(createForm(parent, rows, changed))
-            if rows[2] and rows[2].heading == "Size and opacity" then appearance = form end
+        H.stub(lib, "NewForm", function(parent, rows, ...)
+            local form = assert(createForm(parent, rows, ...))
+            if rows[1] and rows[1].heading == "Size and opacity" then appearance = form end
             return form
         end)
+        H.stub(lib, "NewFeaturePage", function() error("About descriptions must not navigate") end)
         H.stub(lib, "NewAbout", function(...)
             about = assert(createAbout(...))
             return about
@@ -95,6 +96,16 @@ for _, client in ipairs({ "era", "forever" }) do
         assert(launch.Activate("profiles"))
         T.ok(view and view.frame:IsVisible(), "the actual LTT shell opens")
         T.eq(ns.Options.IsOpen(), true)
+        local function header(expected)
+            local count = 0
+            for _, region in ipairs({ view.frame:GetRegions() }) do
+                if region:GetObjectType() == "FontString" and region:IsVisible() and region:GetText() == expected then
+                    count = count + 1
+                end
+            end
+            T.eq(count, 1, "settings header " .. expected)
+        end
+        header("Profile: Default")
         T.eq(view.id, "profiles")
         T.eq(view.pane, nil, "Profiles uses the shared renderer")
         local profiles = assert(view.profiles)
@@ -156,6 +167,7 @@ for _, client in ipairs({ "era", "forever" }) do
         profiles.input:GetScript("OnEnterPressed")(profiles.input)
         tick()
         T.eq(db:GetCurrentProfile(), "LTT Fixture")
+        header("Profile: LTT Fixture")
         T.eq(db.profile.card.scale, 100)
         T.eq(db.profile.debug, true)
         T.eq(prompts, 2, "create needs no separate confirmation")
@@ -174,6 +186,7 @@ for _, client in ipairs({ "era", "forever" }) do
         question.confirm:Click()
         tick()
         T.eq(db:GetCurrentProfile(), db.keys.char)
+        header("Profile: " .. db.keys.char)
         T.eq(#writes, 3)
         profiles.switch.buttons[1]:Click()
         question.confirm:Click()
@@ -236,6 +249,11 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(profiles.input:GetText(), "")
         T.eq(view.status, nil, "the shared appearance renderer must load")
         T.eq(view.pane, nil, "custom appearance releases the Ace pane")
+        T.eq(view.tabs.buttons[1].title:GetText(), "Card")
+        T.eq(view.tabs.buttons[2].title:GetText(), "Sound")
+        view.tabs.buttons[2]:Click()
+        T.eq(view.status, nil)
+        view.tabs.buttons[1]:Click()
         local scale = assert(appearance.rows[3])
         local input = scale.inputs.value
         input:SetText("160")
@@ -252,10 +270,14 @@ for _, client in ipairs({ "era", "forever" }) do
         ns.Options.Open("about")
         T.eq(view.id, "about")
         T.eq(view.status, nil, "the shared About diagnostics renderer must load")
-        T.ok(about and not about.detail:IsShown())
-        about.toggle:Click()
-        T.ok(about.detail:IsShown(), "the diagnostics list expands")
+        T.ok(about and not about.copyControl and about.form.frame:IsVisible())
+        T.ok(about.cells[1][1]:IsVisible(), "library versions are shown immediately")
+        T.ok(about.cells[1][4]:GetText():find("Matching",1,true))
         T.eq(view.status, nil)
+        T.eq(view.tabs.buttons[2].title:GetText(), "CLI")
+        view.tabs.buttons[2]:Click()
+        T.ok(not about.form.frame:IsVisible())
+        T.eq(view.status, nil, "CLI renders")
         local appearancePage
         for _, page in ipairs(config.pages) do
             if page.id == "appearance" then appearancePage = page; break end
@@ -283,21 +305,76 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(view.pane, nil)
         local ids = {}
         T.ok(config.native and not config.fallback)
+        T.same(config.formLayout, { headings = "rule", actions = "flow", maxWidth = 600 })
+        T.eq(config.personalProfiles, true)
         for _, page in ipairs(config.pages) do
             ids[#ids+1] = page.id
             T.ok(page.render and not page.path, page.id)
             T.ok(ns.Options.Open(page.id))
             T.eq(view.status, nil, page.id .. " renders without recovery")
+            if page.id == "home" or page.id == "plans" then
+                local pick
+                for _,row in ipairs(view.form.rows) do
+                    if row.info and row.menu then pick = row end
+                end
+                T.ok(pick and pick.frame:IsVisible(), "stacked selector")
+                T.ok(pick.info:GetText():find(page.id == "home" and "passed" or "ID", 1, true))
+                pick.button.buttons[1]:Click()
+                T.ok(pick.menu.buttons[1]:IsVisible())
+                pick.button.buttons[1]:Click()
+                T.ok(not pick.menu.frame:IsShown(), page.id .. " second click closes the selector")
+                pick.button.buttons[1]:Click()
+                T.ok(pick.menu.buttons[1]:IsVisible())
+                pick.menu.Close()
+            elseif page.id == "advanced" then
+                local tabs = assert(view.tabs)
+                T.eq(#tabs.buttons, 3)
+                local runs = view.form
+                T.ok(runs and runs.frame:IsVisible())
+                for i, name in ipairs({"Runs & macro", "Self-check", "Debug"}) do
+                    T.eq(tabs.buttons[i].title:GetText(), name)
+                    tabs.buttons[i]:Click()
+                    T.eq(view.id, "advanced")
+                    T.eq(view.status, nil, name)
+                    T.ok(view.form.frame:IsVisible())
+                    T.eq(runs.frame:IsVisible(), i == 1)
+                end
+                local debugForm, reports = view.form, 0
+                local report = debugForm.rows[6].buttons[1]
+                local output = ns.Export.Show
+                H.stub(ns.Export, "Show", function() reports = reports + 1 end)
+                report:Click()
+                T.eq(reports, 1)
+                tabs.buttons[1]:Click()
+                T.eq(view.form, runs)
+                report:Click()
+                T.eq(reports, 1, "hidden report action is inactive")
+                tabs.buttons[3]:Click()
+                T.eq(view.form, debugForm)
+                report:Click()
+                T.eq(reports, 2, "returning to Debug fires the action once")
+                ns.Export.Show = output
+            end
+            header("Profile: Default")
         end
         T.same(ids, {"home", "plans", "appearance", "advanced", "profiles", "about"})
         local factory = lib.NewProfilesPage
+        local originalLauncher = launch
         H.stub(lib, "NewProfilesPage", nil)
         ns.Options.Open("profiles")
+        T.ok(launch ~= originalLauncher, "the old settings launcher is released on a provider change")
         T.ok(not view.profiles, "no substitute profile form")
         T.ok(ns.Options.Open("home"))
         lib.NewProfilesPage = factory
         T.ok(ns.Options.Open("profiles"))
         T.ok(view.profiles, "same provider regains Profiles")
+        db:SetProfile("a|cffff0000b")
+        tick()
+        header("Profile: a||cffff0000b")
+        local owner = ns.addon.db
+        ns.addon.db = nil
+        T.eq(config.scope(), "Profile: Unavailable")
+        ns.addon.db = owner
         local provider = ns.LTTProvider
         local unavailable = {}
         H.stub(ns.Slash, "Print", function(message) unavailable[#unavailable + 1] = message end)

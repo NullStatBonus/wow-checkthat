@@ -34,13 +34,13 @@ Debug log: `macroFollow on` and `off`, `macro set <step id>` each time the macro
 
 ## Card menu
 
-Use the small **<** and **>** buttons to browse steps. Click **−** to collapse the card or **+** to expand it. Your results stay in place. The standard Close button hides the card and keeps the run active.
+Use the small **<** and **>** buttons to browse steps. Click **−** to collapse the card or **+** to expand it. Your results stay in place. The **×** button hides the card and keeps the run active.
 
 Use **Pass**, **Partial**, **Fail** or **Skip** to record the current result. Select **Undo** to reopen the previous result.
 
 On the active run card, click **Menu** next to the CheckThat title. Click it again or press Escape to close the shared menu. **Menu**, **Categories** and **+ Add note** highlight when you point at them.
 
-Select **+ Add note** to write up to 200 bytes. Choose **Save** to keep it for the current attempt. Choose **Cancel** or press Escape in the field to discard the draft. Scrolling preserves your draft. Save or cancel an open note before changing steps or runs, importing, reloading or recording a verdict with a slash command.
+Select **+ Add note** to write up to 200 bytes. Select the green checkmark or press Enter to save it for this attempt. Select the red × beside the field or press Escape to discard your edits. Neither action records a verdict. Scrolling preserves your draft. Save or cancel an open note before changing steps or runs, importing, reloading or recording a verdict with a slash command.
 
 - **Import...** opens the same box as the Import a plan button, with the built-in self-test and your recent plans. Enlarge the import window to see more of a long plan. The paste box keeps your draft. Your run stays in place until you import or pick a plan.
 - **Settings** opens [Home](settings.md#opening-settings). Close settings to return to the same step with your results intact.
@@ -61,7 +61,7 @@ Choose Clear plan... in the card menu. CheckThat names the plan and asks first. 
 
 The start screen shows the plan title as its heading, with the count of steps this game client runs and "Ready to test. Select Start run." under it. A plan with no step for this client says "This plan is not for this game client. None of its steps run here." in amber, lists no categories and turns Start run off. With no plan the heading reads "No plan yet" and the line under it says "Select Import a plan to try the built-in self-test or paste a plan string." The start screen is always full width, also when a run is minimized, and its first button sits at the left edge. Under the step count a grey line lists the variables the plan reads: each log source's `global`, each `global-value` check's name and each `frame-text` check's name, sorted, up to six and then "and N more". It reads "Reads: MyAddonDB, OtherAddonDB. A results string can include what they hold." A `frame-shown` check is not listed: it saves only whether the frame is shown. A plan that reads none shows no line.
 
-Open `/ct import`. Paste a `!CT1!` string and select **Import**, or open **Choose a plan** to load **CheckThat self-test (built-in)** or a recent plan. Selecting a plan imports it immediately. **Start run** is a separate action.
+Open `/ct import`. Paste a `!CT1!` string and select **Import**, or open **Choose a plan** to load **CheckThat self-test (built-in)** or a recent plan. Selecting a plan imports it immediately. A successful import selects the same plan on Plans and the checklist. Starting from either screen or Choose categories asks before replacing an active run. The explicit `/ct start <addon>` command still starts directly.
 
 An invalid string stays in the editor so you can correct it. The 120,000-byte limit includes surrounding spaces. **Cancel** closes the window without importing. If the copy window is unavailable, close the active dialog and try the copy command again.
 
@@ -69,7 +69,7 @@ The self-test comes from `plans/selftest.yaml`. Importing it again uses the stor
 
 Debug log: `plan cleared <addon>`.
 
-**Remove plan** in Settings > Plans removes a loaded plan and keeps its runs, their results and the recent list. An open Start screen of that plan goes at once. Debug log: `plan removed <addon>`.
+**Unload plan** in Settings > Plans removes a loaded plan and keeps its runs, their results and the recent list. An open Start screen of that plan goes at once. Debug log: `plan removed <addon>`.
 
 ## End run
 
@@ -91,7 +91,7 @@ Home lists every stored run under Past runs, newest first. A row is short so the
 Pick a run, then choose:
 
 - **Open run.**
-  - An ended run shows its results on the card, read-only. Your current run stays as it was. Start a run, or open the current run, to return to it.
+  - An ended run shows its results on the card, read-only. Home labels it **Viewing saved run**. Results and export identify that plan and run. Use **Return to active run** to resume your unfinished checklist at the same step.
   - An unfinished run of your own becomes the current run. If another run of yours is active, CheckThat asks you to accept first. The question reads "Open this run? Your current run leaves the checklist and stays in Past runs." Past runs keeps it until Runs to keep deletes the oldest runs.
   - Opening the current run asks nothing.
   - The attempt that the opened run left open starts again, so lines that came from other runs do not count.
@@ -100,7 +100,7 @@ Pick a run, then choose:
 - **Export run.** Shows the results string. The line under it says "The results include your character and realm name.": every run records `character` as `Name-Realm`.
 - **Delete run.** Names the run in full and asks first.
 
-The Results window also opens from the card menu or the Home page's **View results**. **Needs review** shows failed, partial and unverified steps. The filter and selection stay in place when you close a copy window or reopen Results for the same run. Choose **Focus actions** to navigate Export results and Close with the arrow keys. Enter or Space activates the focused command. Escape releases action focus before closing the window. An open Results, Settings, report, import window or confirmation blocks card verdict keys.
+The Results window also opens from the card menu or the Home page's **View results**. Each row shows one check and its verdict in words and color. **Needs review** shows failed, partial and unverified steps. The filter and selection stay in place when you close a copy window or reopen Results for the same run. Choose **Focus actions** to navigate Export results and Close with the arrow keys. Enter or Space activates the focused command. Escape releases action focus before closing the window. An open Results, Settings, report, import window or confirmation blocks card verdict keys.
 
 Debug log: `run open asked <id>`, `run opened <id>`, `run delete asked <id>`, `run deleted <id>`, `run pruned <id>` and `run exported <id>`. A cancelled question leaves no `run opened` line.
 
@@ -346,7 +346,7 @@ A background check waits for its prerequisites even with the card closed. If a r
 - **Remove from run.** Remove from run (a row menu item) takes a picked category out of the run. It shows only for a category with no result. It refuses when a step of the category has a finished attempt, so no result is lost, and when it is the last picked category; a line says why. The shown step stays unless it was in the removed category, then the card moves to the next open step. Add to run brings it back. Log: `select <id>` and `deselect <id>`.
 - **Rerun.** Rerun category (a row menu item, and `/ct rerun <category>`) asks first, then reopens the steps that have a result. Earlier attempts stay in the export. Undo no longer reaches those steps. A step that Undo or a rerun reopened carries `reopened` in its saved record until it gets a new result or leaves the run. The report shows it as "awaiting retry", also when Undo removed the step's only attempt.
 - **Rerun failed.** `/ct rerun failed`, and the row menu item Rerun failed and unverified steps in all categories, asks first and then reopens every picked step whose result is fail or unverified, in every category. Passed steps stay. `failed` is reserved: a plan cannot use it as a category id, or as a section id when it declares no categories. The question and the message use the singular for one step.
-- **Progress.** The card shows one bar for the run. Select the totals for passed, partial, failed, skipped, unverified and pending steps to open Results. Background checks can update the Categories window while the card is closed.
+- **Progress.** The card shows the run status and the number of checks completed, even when collapsed. Up to eight categories have separate segments. Unpicked categories stay dark. Larger plans share one bar. Choose **Menu → Results** to see totals for passed, partial, failed, skipped, unverified and pending steps. Background checks can update the Categories window while the card is closed.
 - **Retry.** If the category list cannot display, select **Retry** to display the current list. Your selected categories, results and run stay intact.
 - **Colors.** Red: a step failed. Yellow: a step is partial or unverified. Green: every step has a result and one passed. Blue: some steps are still untested, whether or not others have results (the words say "untested" or "in progress"). Grey: every step skipped. A category you did not pick is shown dim. The same words and counts show on the Home page and in `/ct categories`.
 - **Appearance.** The tracker follows the card's scale and opacity settings. Zero background removes its panel fill and edge. Shared action and selection cues retain their styling.
