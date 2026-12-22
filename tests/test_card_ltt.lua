@@ -1,6 +1,6 @@
 local _, test, T, finish, H = dofile("tests/harness.lua")()
 
-local function setup(client)
+local function setup(client, controls)
     T.finally(H.snapshot())
     local st = H.stubClient({ client = client, widgets = true, gameData = true, level8 = true, level9 = true })
     local ns = {}
@@ -13,6 +13,15 @@ local function setup(client)
     local s = file:read("*a")
     file:close()
     local plan = assert(ns.App.ImportPlan(s))
+    if controls then
+        local lib = assert(ns.LTTProvider(17, "NewControl"))
+        local create = lib.NewControl
+        H.stub(lib, "NewControl", function(parent, options)
+            local view = assert(create(parent, options))
+            controls[view.frame] = options
+            return view
+        end)
+    end
     ns.Card.Show()
     return ns, st, plan, CheckThatCard
 end
@@ -49,7 +58,15 @@ for _, client in ipairs({"era", "forever"}) do
         T.ok(not ns.Review.menu)
         ns.Card.KeyVerdict("fail")
         T.eq(#(run.history or {}), 0, "an editor owns keyboard input")
-        card.noteButtons.buttons.save:Click()
+        local actions = card.noteButtons
+        T.ok(actions.frame:IsVisible() and actions.save and actions.cancel)
+        local point, anchor, edge, x, y = actions.frame:GetPoint()
+        T.eq(point, "TOPLEFT")
+        T.eq(anchor, card.note)
+        T.eq(edge, "TOPRIGHT")
+        T.ok(x > 0 and math.abs(y) <= 3, "actions beside the note")
+        T.eq(card.note:GetWidth() + x + actions.frame:GetWidth(), 356)
+        actions.save:Click()
         T.eq(card.noteValue, "Look again")
         T.ok(not ns.Card.NoteOpen())
         H.command(card.addNote):Click()
@@ -59,6 +76,27 @@ for _, client in ipairs({"era", "forever"}) do
         box:GetScript("OnEscapePressed")(box)
         T.eq(card.noteValue, "Look again")
         T.ok(not ns.Card.NoteOpen() and not box:HasFocus())
+        H.command(card.addNote):Click()
+        local function edit(text, key)
+            box:SetText(text)
+            box:GetScript("OnTextChanged")(box, true)
+            if key then box:GetScript(key)(box) end
+        end
+        edit(string.rep("é", 101), "OnEnterPressed")
+        T.ok(ns.Card.NoteOpen() and note.error:IsVisible())
+        T.eq(note.error:GetText(), "Use at most 200 bytes.")
+        T.eq(card.noteValue, "Look again")
+        actions.cancel:Click()
+        T.ok(not ns.Card.NoteOpen() and not box:HasFocus())
+        H.command(card.addNote):Click()
+        T.eq(box:GetText(), "Look again")
+        edit("Saved with Enter", "OnEnterPressed")
+        T.eq(card.noteValue, "Saved with Enter")
+        T.ok(not ns.Card.NoteOpen() and not box:HasFocus())
+        T.eq(#(run.history or {}), 0)
+        H.command(card.addNote):Click()
+        box:GetScript("OnEnterPressed")(box)
+        T.ok(not ns.Card.NoteOpen(), "Enter accepts an unchanged note")
         H.command(card.skip):Click()
         T.eq(run.steps[step.id].verdict, "skip")
         T.eq(#run.history, 1)
@@ -72,16 +110,24 @@ for _, client in ipairs({"era", "forever"}) do
         T.ok(not pcall(ns.Command, card, "Unavailable", 90, 24, function() n = n + 1 end))
         T.eq(n, 0)
     end)
-    test(client .. " compact steel header and verdict labels keep input and scale", function()
-        local ns, _, _, card = setup(client)
+    test(client .. " quiet header and shared verdict accents keep input and scale", function()
+        local controls = {}
+        local ns, _, _, card = setup(client, controls)
         H.command(card.start):Click()
         local run = ns.App.Current()
         local first = ns.Run.CurrentId(run)
+        T.ok(controls[card.headBtn].indicator)
+        for _, b in ipairs({card.headBtn, card.catBtn, card.fold, card.addNote}) do
+            T.eq(controls[b].emphasis, "quiet")
+        end
         for _, b in ipairs({card.prevBtn, card.nextBtn, card.collapse}) do
-            T.ok(b.ctCommand and H.command(b).buttonStyle == "steel")
+            T.eq(controls[b].emphasis, "quiet")
             T.eq(b:GetWidth() * b:GetScale(), 24)
             T.eq(b:GetHeight() * b:GetScale(), 22)
         end
+        T.eq(card.close:GetText(), "×")
+        T.eq(card.close:GetWidth(), 24)
+        T.ok(card.close:GetTop() <= card:GetTop())
         T.eq(card.prevBtn.ctCommand.GetText(), "<")
         T.eq(card.nextBtn.ctCommand.GetText(), ">")
         T.eq(card.collapse.ctCommand.GetText(), "-")
@@ -89,10 +135,16 @@ for _, client in ipairs({"era", "forever"}) do
         T.ok(ns.Run.CurrentId(run) ~= first)
         H.command(card.prevBtn):Click()
         T.eq(ns.Run.CurrentId(run), first)
+        local state = {pass="green", partial="yellow", fail="red", skip="grey"}
+        T.eq(controls[card.undo].accent, nil)
         for key, label in pairs({pass="Pass", partial="Partial", fail="Fail", skip="Skip"}) do
             T.eq(card[key].ctCommand.GetText(), label)
             T.ok(H.command(card[key]):IsVisible())
             T.eq(rawget(card[key], "accent"), nil)
+            T.eq(controls[card[key]].accent, ns.Card.STATE_TEXT[state[key]])
+            local mark = H.command(card[key]).accent
+            T.ok(mark:IsVisible())
+            T.eq(mark:GetHeight(), 2)
         end
         H.command(card.collapse):Click()
         T.eq(card.collapse.ctCommand.GetText(), "+")
@@ -104,6 +156,24 @@ for _, client in ipairs({"era", "forever"}) do
         T.ok(card.nextBtn:IsShown() and card.prevBtn:IsShown() and H.command(card.pass):IsVisible())
         T.eq(ns.Run.CurrentId(run), first)
         T.eq(#(run.history or {}), 0)
+    end)
+
+    test(client .. " card reserves the scrollbar only for whole units of overflow", function()
+        local ns, _, _, card = setup(client)
+        H.command(card.start):Click()
+        local screen = 900
+        H.stub(UIParent, "GetHeight", function() return screen end)
+        ns.Card.Refresh()
+        local fit = card:GetHeight() + 24
+        local view = card.viewport.frame
+        for _, extra in ipairs({0, .5, 42, 0}) do
+            screen = fit - extra
+            ns.Card.Refresh()
+            T.eq(card:GetWidth(), extra >= 1 and 408 or 380)
+            if view.ScrollBar then T.eq(view.ScrollBar:IsShown(), extra >= 1) end
+            if extra >= 1 then view:SetVerticalScroll(12) end
+        end
+        T.eq(view:GetVerticalScroll(), 0)
     end)
 
     test(client .. " offscreen, dismissed and hidden fields release movement keys", function()
@@ -252,15 +322,23 @@ for _, client in ipairs({"era", "forever"}) do
         ns.App.Verdict("fail", "sample note")
         ns.Card.Refresh()
         local lib = assert(ns.LTTProvider(17, "NewWindow"))
-        local create = lib.NewWindow
+        local create, data = lib.NewWindow, lib.NewDataTable
+        local options
+        H.stub(lib, "NewDataTable", function(parent, o)
+            options = o
+            return data(parent, o)
+        end)
         H.stub(lib, "NewWindow", function() return nil, "unavailable" end)
         T.eq(ns.Review.Show(run.runId), false, "no Results window means the request failed")
         lib.NewWindow = create
         T.ok(ns.Review.Show(run.runId))
         local v = ns.Review.window
         T.ok(v.frame:IsVisible())
+        T.eq(options.rowSeparator, true)
+        T.ok(v.totals.message:GetText():find("1 failed", 1, true))
         T.eq(v.table.buttons[1].cells[1]:GetText(), step.title, "the result row names the original check")
-        T.eq(v.table.buttons[1].cells[2]:GetText(), "Failed")
+        T.eq(v.table.buttons[1].cells[2]:GetText(), ns.Card.Colored("Failed", "red"))
+        T.eq(v.table.buttons[2].cells[2]:GetText(), ns.Card.Colored("Open", "blue"))
         v.table.buttons[1]:Click()
         T.ok(v.detail:GetText():find(step.title, 1, true), "the selected result names the original check")
         T.ok(v.detail:GetText():find("sample note", 1, true))

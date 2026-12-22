@@ -204,6 +204,14 @@ function App.Recent()
     return out
 end
 
+-- Home and the checklist offer the same plan, including after Resume clears pendingStart.
+function App.PendingPlan()
+    local db = App.db
+    if not db then return end
+    local addon = db.ui.pendingStart or db.ui.lastImport
+    if db.plans[addon] then return addon end
+end
+
 -- Make a recent plan the current one, as if it had just been imported.
 function App.UseRecent(digest)
     local plan = App.db.planStore[digest]

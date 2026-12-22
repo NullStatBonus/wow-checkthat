@@ -278,6 +278,19 @@ test("feat/l9-v17-consumers: font string metrics scale from the measured sizes a
     T.eq(ok(9, f, nil, REC), "returned [40, 20, 20, 40, 6, false, 1, true]")
 end)
 
+test("feat/l9-v17-consumers: each paragraph wraps independently, including blank lines", function()
+    local function f()
+        local fs = CreateFrame("Frame"):CreateFontString()
+        fs:SetFont("Fonts\\FRIZQT__.TTF", 10, "")
+        fs:SetWidth(24)
+        fs:SetText("abcdefgh\n\nabcdefgh")
+        local n, h = fs:GetNumLines(), fs:GetStringHeight()
+        fs:SetWordWrap(false)
+        return n, h, fs:GetNumLines(), fs:GetStringHeight(), fs:IsTruncated()
+    end
+    T.eq(ok(9, f, nil, REC), "returned [5, 50, 3, 30, true]")
+end)
+
 test("feat/l9-v17-consumers: the mouse is over the world, and a PlayerModel keeps what was set", function()
     T.eq(ok(9, function() WorldFrame = WorldFrame or CreateFrame("Frame"); local list = GetMouseFoci(); return #list, list[1] == WorldFrame end, nil, REC), "returned [1, true]")
     local function f()

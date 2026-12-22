@@ -259,6 +259,13 @@ function Slash.Run(args, deps)
     return { L["Unknown command. Use /ct help."] }
 end
 
+function Slash.ConfirmClear()
+    local shown = ns.Log.ConfirmClear(function(accept, cancel)
+        return ns.Adapter.Confirm(L["Clear the debug log? Plans, runs and settings stay."], accept, cancel)
+    end, function() Slash.Print(L["Debug log cleared."]) end)
+    if not shown then Slash.Print(L["The confirmation window is not available. The debug log stays as it is."]) end
+end
+
 function Slash.Register(addon)
     local deps = {
         tracker = function() if ns.Tracker then ns.Tracker.Toggle() end end,
@@ -287,12 +294,7 @@ function Slash.Register(addon)
         setDebug = function(on)
             return ns.Log.SetDebug(on, function(value) addon.db.profile.debug = value end)
         end,
-        confirmClear = function()
-            local shown = ns.Log.ConfirmClear(function(accept, cancel)
-                return ns.Adapter.Confirm(L["Clear the debug log? Plans, runs and settings stay."], accept, cancel)
-            end, function() Slash.Print(L["Debug log cleared."]) end)
-            if not shown then Slash.Print(L["The confirmation window is not available. The debug log stays as it is."]) end
-        end,
+        confirmClear = Slash.ConfirmClear,
         endRun = function() if ns.Card then ns.Card.ConfirmEnd() end end,
         verdict = function(cmd, note)
             local a, err, step = ns.App.Verdict(cmd, note)

@@ -104,19 +104,12 @@ test("player text has no contractions", function()
         T.ok(not bad, e.path .. ": contraction in " .. e.key)
     end
 end)
--- Not Markdown: the Setup fold marker pairs "- " with "+ " like a tree control. May only shrink.
-local MARKDOWN_ALLOWED = { ["- Setup: %s"] = true }
 test("player text has no Markdown", function()
-    local found = {}
     for _, e in ipairs(allKeys()) do
         local t = plainText(e.key)
         local why = t:find("`", 1, true) and "backtick" or t:find("**", 1, true) and "bold" or t:find("^%s*%- ") and "bullet"
             or t:find("\n%s*%- ") and "bullet" or t:find("%[[^%]]*%]%([^)]*%)") and "link" or (t:find("^#+ ") or t:find("\n#+ ")) and "heading" or nil
-        if why then found[e.key] = true end
-        T.ok(not why or MARKDOWN_ALLOWED[e.key], ("%s: Markdown (%s) in %s"):format(e.path, why or "", e.key))
-    end
-    for key in pairs(MARKDOWN_ALLOWED) do
-        T.ok(found[key], "stale allow list entry, remove it: " .. key)
+        T.ok(not why, ("%s: Markdown (%s) in %s"):format(e.path, why or "", e.key))
     end
 end)
 test("enUS returns the key, never errors on a missing entry", function()

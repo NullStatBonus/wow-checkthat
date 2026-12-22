@@ -97,7 +97,7 @@ The runner SHALL reuse verified client data within large level 9 batches when Lu
 
 ### Requirement: Deterministic test partitions
 
-CI SHALL run each discovered Lua file and Python scheduling unit in one partition of its suite independently of machine-local timings. Each partition SHALL fail for invalid selection, an empty selection, a missing result or a test failure.
+Manual full CI SHALL run each discovered Lua file and Python scheduling unit in one partition of its suite independently of machine-local timings. Each partition SHALL fail for invalid selection, an empty selection, a missing result or a test failure.
 
 #### Scenario: Different execution environments
 
@@ -111,7 +111,7 @@ CI SHALL run each discovered Lua file and Python scheduling unit in one partitio
 
 ### Requirement: Complete CI evidence
 
-The required test status SHALL depend on complete Lua and Python suites and required checks. Independent Python jobs SHALL build plans and fresh export, hit and probe fixtures.
+The required test status SHALL require package checks, startup on both clients and applicable PR policy and Windows checks. Finished candidates SHALL pass complete local verification before merge. Manual full CI SHALL require complete Lua and Python suites and integration checks. Independent Python jobs SHALL build plans and fresh export, hit and probe fixtures.
 
 #### Scenario: A producer does not write data
 

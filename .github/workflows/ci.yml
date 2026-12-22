@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: checkthat-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -15,15 +20,19 @@ jobs:
     needs: [suites, checks, pinned-ui, plan-handoff, gates, mutate, windows]
     runs-on: ubuntu-latest
     steps:
-      - name: Require every suite and check
+      - name: Require selected checks
         run: |
-          test "${{ needs.suites.result }}" = success
           test "${{ needs.checks.result }}" = success
-          test "${{ needs.pinned-ui.result }}" = success
-          test "${{ needs.plan-handoff.result }}" = success
+          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
+            test "${{ needs.suites.result }}" = success
+            test "${{ needs.pinned-ui.result }}" = success
+            test "${{ needs.plan-handoff.result }}" = success
+          fi
+          if [ "${{ github.event_name }}" != push ]; then
+            test "${{ needs.mutate.result }}" = success
+          fi
           if [ "${{ github.event_name }}" = pull_request ]; then
             test "${{ needs.gates.result }}" = success
-            test "${{ needs.mutate.result }}" = success
             case "${{ needs.gates.outputs.windows }}:${{ needs.windows.result }}" in
               true:success|false:skipped) ;;
               *) echo "Missing or unsuccessful Windows verification" >&2; exit 1 ;;
@@ -36,6 +45,7 @@ jobs:
     uses: ./.github/workflows/python-tools.yml
 
   suites:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -73,25 +83,19 @@ jobs:
       - name: Install conftest
         run: sh .github/install-conftest.sh
       - name: Tests
-        run: make build test-rego
+        run: make ci
       - name: Check standalone API coverage against the merge base
         if: github.event_name == 'pull_request'
         run: |
           base=$(mktemp -d)
           git archive HEAD^1 CheckThat tools tests | tar -xf - -C "$base"
           .venv/bin/python tools/coverage.py --check-base "$base"
-      - name: Checks
-        run: make check
       - name: Package the player addon without uploads
         uses: BigWigsMods/packager@v2
         with:
           args: -d -u
       - name: Verify the packaged player addon
         run: python3 tools/check_ltt.py .release/*.zip
-      - name: Build the toolkit archive
-        run: make build-toolkit
-      - name: Check the packaged toolkit on both simulated clients
-        run: .venv/bin/python tools/verify_toolkit.py build/CheckThat-toolkit-*.zip
       - name: Retain the two-client offline report
         if: always() && hashFiles('build/row-offline/report.json') != ''
         uses: actions/upload-artifact@v4
@@ -103,6 +107,7 @@ jobs:
             build/row-offline/plan.ct
 
   plan-handoff:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -116,6 +121,7 @@ jobs:
           .venv/bin/python tools/verify_toolkit.py --plans build/CheckThat-toolkit-*.zip
 
   pinned-ui:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -165,7 +171,7 @@ jobs:
 
   # Mutation check on changed CheckThat/*.lua files (#439): fails when surviving mutants rise against base.
   mutate:
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -178,4 +184,4 @@ jobs:
       - name: Build plans
         run: make build
       - name: Mutation check on changed files
-        run: python3 tools/mutate.py --compare-base $(git rev-parse HEAD^1) --jobs 2 --runner "luajit tests/run.lua --addon" --limit 20 --seed 1 --timeout 60
+        run: make mutation-check
