@@ -1688,7 +1688,7 @@ def venv_python(venv, platform=None):
 
 
 # The numbers of docs/agent-integration.md's ct-integration block. test_ct.AgentContract checks them against that block and the code (#336).
-CONTRACT = {"doc": 11, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 9}
+CONTRACT = {"doc": 11, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 10}
 CONTRACT_URL = "https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md"
 STAMP_RE = re.compile(r"^CheckThat integration: doc (\d+), api (\d+), plan (\d+), offline (\d+), ctx (\d+)\s*$", re.M)
 
@@ -7308,9 +7308,43 @@ def run_stage(argv):
     return code, out.getvalue()
 
 def cmd_check(a):
+    if not a.report:
+        return run_check(a)
+    import check_report
+    review = os.path.join("build", "review.json")
+    def written():
+        return os.stat(review).st_mtime_ns if os.path.isfile(review) else None
+    before = written()
+    code = run_check(a)
+    ran = getattr(a, "ran", {})  # stage: exit code
+    try:
+        tocs, plans = addon_tocs(a.addon), []
+        if ran.get("validate") == 0:
+            for path in a.plans:
+                plan = load_yaml(path)
+                plans.append((plan, encode(merge_sections(plan)).split("!")[2]))
+        tests = None
+        if "test" in ran or "check-plan" in ran:  # those stages keep no confidence, so the tests run once more
+            with tempfile.TemporaryDirectory() as folder:
+                results = os.path.join(folder, "tests.json")
+                run_stage(["test", a.addon, "--confidence", "--format", "json", "-o", results])
+                tests = check_report.read(results)
+        fresh = "check-plan" in ran and written() != before  # not the review of an earlier check
+        text = check_report.page(a.addon, plans, tocs, tests, check_report.read(review) if fresh else None, latest_runs(a.dest), getattr(a, "stopped", None))
+        write_out(a.report, text)
+        print("report: " + a.report)
+    except (OSError, ValueError) as e:
+        print("error: no report: %s" % e, file=sys.stderr)
+        return code or 2
+    return code
+
+def run_check(a):
     """Run the handoff commands in order and stop at the first that fails."""
     addon, plans = a.addon, a.plans
-    again = ["ct", "check", addon, *plans] + (["--visual"] if a.visual else [])
+    a.visual = a.visual or bool(a.visual_profile)
+    a.ran = {}
+    visual = (["--visual"] if a.visual else []) + (["--visual-profile", a.visual_profile] if a.visual_profile else [])
+    again = ["ct", "check", addon, *plans] + visual
 
     def stage(name, *commands, skip=None, note=None):
         if skip:
@@ -7322,10 +7356,12 @@ def cmd_check(a):
             outputs.append(out)
             if code:
                 break
+        a.ran[name] = code
         print("%-13s %-7s  %.1fs%s" % (name, "failed" if code else "ok", time.monotonic() - start,
                                        "  " + note(outputs) if note and not code and note(outputs) else ""), flush=True)
         if code:
             print(outputs[-1].rstrip())
+            a.stopped = name
             print("CHECK FAILED at %s." % name)
             fixed = again + (["--visual"] if "--visual to verify" in outputs[-1] and not a.visual else [])
             if "run ct init" not in outputs[-1]:
@@ -7361,7 +7397,7 @@ def cmd_check(a):
     code = stage("test", ["test", addon], skip="check-plan runs the tests" if runs_tests else None)
     if code:
         return code
-    code = stage("check-plan", ["check-plan", addon, *plans, "--out", os.path.join("build", "review.json")] + (["--visual"] if a.visual else []))
+    code = stage("check-plan", ["check-plan", addon, *plans, "--out", os.path.join("build", "review.json")] + visual)
     if code:
         return code
     if runs_tests:
@@ -7522,7 +7558,7 @@ def main(argv=None):
     ap_visual.add_argument("--name")
     ap_visual.add_argument("--baselines")
     p = sub.add_parser("init", help="write a starter test, tests/test_smoke.lua, for an addon with no ct test, and run it. It never overwrites a file"); p.add_argument("addon", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)")
-    p = sub.add_parser("check", help="run the handoff steps in order and stop at the first failure: validate, compile, lines, test, check-plan, verify-addon. It runs the addon's Lua: use addons you trust"); p.add_argument("addon", help="the addon's folder, the one with its TOC files"); p.add_argument("plans", nargs="*", help="YAML plans in handoff order. Without a plan, only the tests run"); p.add_argument("--visual", action="store_true", help="pass --visual to check-plan (ct: 2 plans need it)")
+    p = sub.add_parser("check", help="run the handoff steps in order and stop at the first failure: validate, compile, lines, test, check-plan, verify-addon. It runs the addon's Lua: use addons you trust"); p.add_argument("addon", help="the addon's folder, the one with its TOC files"); p.add_argument("plans", nargs="*", help="YAML plans in handoff order. Without a plan, only the tests run"); p.add_argument("--visual", action="store_true", help="pass --visual to check-plan (ct: 2 plans need it)"); p.add_argument("--visual-profile", choices=("local", "synthetic"), help="pass --visual and this profile to check-plan: synthetic works without the game's fonts"); p.add_argument("--report", metavar="FILE", help="also write one Markdown page with the offline, browser and game results for each client"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"), help="the evidence folder for --report (see ct collect)")
     ap.format_help = lambda: grouped_help(sub)
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv and not argv[0].startswith("-") and argv[0] not in sub.choices:
@@ -7530,6 +7566,7 @@ def main(argv=None):
         close = difflib.get_close_matches(argv[0], list(sub.choices), n=1)
         ap.exit(2, "unknown command '%s'.%s Run ct --help for the list\n" % (argv[0], " Did you mean '%s'?" % close[0] if close else ""))
     a = ap.parse_args(argv)
+    PARSED.setdefault("a", a)  # ct check and ct init run other commands inside: the first one is the author's
     if a.cmd == "init":
         return cmd_init(a)
     if a.cmd == "check":
@@ -8124,5 +8161,43 @@ def main(argv=None):
         return 1 if problems else 0
 
 
+PARSED = {}  # the options of the last ct command, for next_step
+
+
+def next_step(argv, code):
+    """The one command to run after this one, or None. Printed on stderr, so stdout keeps its format."""
+    a = PARSED.get("a")
+    if a is None or getattr(a, "json", False) or getattr(a, "watch", False) or getattr(a, "format", "text") in ("json", "junit"):
+        return None
+    cmd = a.cmd
+    report = "ct report" + (" --dest " + shlex.quote(a.dest) if getattr(a, "dest", None) not in (None, os.path.join(ROOT, "evidence")) else "")
+    first = getattr(a, "folder", None) or getattr(a, "plan", None) or "."
+    again = shlex.join(["ct"] + list(argv))
+    done = {
+        "setup": "ct doctor --tools",
+        "validate": "ct check ADDON_FOLDER " + shlex.quote(first),
+        "lines": "ct check ADDON_FOLDER " + shlex.quote(first),
+        "test": shlex.join(["ct", "check", first]),
+        "check-plan": "import the plan in game with /ct, run it, type /reload, then run: ct collect",
+        "collect": report,
+        "import-results": report,
+    }
+    failed = {
+        "validate": "fix the first error above, then run: " + again,
+        "lines": "fix the first line above in the plan or the addon, then run: " + again,
+        "test": "fix the first FAIL above, then run: %s (--name TEXT runs one test)" % again,
+        "check-plan": "fix the first problem above, then run: " + again,
+        "collect": "ct doctor",
+    }
+    if cmd == "collect" and code == 0 and not latest_runs(a.dest):
+        return "ct doctor (no run found yet)"
+    return done.get(cmd) if code == 0 else failed.get(cmd) if code == 1 else None
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    code = main()
+    hint = next_step(sys.argv[1:], code)
+    if hint:
+        sys.stdout.flush()
+        print("Next: " + hint, file=sys.stderr)
+    sys.exit(code)

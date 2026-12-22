@@ -145,6 +145,9 @@ Run `ct test NotePad`. All tests pass on both clients.
 | Time and frames | `ctx.advance(seconds)` |
 | Combat starts, ends | `ctx.combat(true)`, `ctx.combat(false)` |
 | Reload the UI | `ctx.reload()` |
+| Quit and log in again, crash | `ctx.quit()`, `ctx.crash()` |
+| Start from a file the game wrote | option `savedVariablesFile = "saved.lua"` (next to the test file) |
+| Text of the last save | `ctx.savedText()` |
 | Chat output | `ctx.said()` |
 | Character and server state | `ctx.character{...}`, `ctx.state{...}`, `ctx.mock(api, answers)` |
 | Checks | `ctx.eq`, `ctx.same`, `ctx.ok`, `ctx.raises` |

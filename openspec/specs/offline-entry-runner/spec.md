@@ -8330,3 +8330,26 @@ At level 9 the size queries SHALL reflect bounds from all-points anchors, includ
 - **WHEN** a level 9 addon initializes a stock scroll box with a linear view and changes its size
 - **THEN** the view reports a linear layout and the box delivers one callback with the new dimensions
 - **AND** the pinned Blizzard UI handles the resize without a source error on either client
+
+### Requirement: Read and write saved variables files
+At level 9 `ct test` SHALL start a test from a saved variables file, simulate a quit and a crash, and give the text of the last save. It SHALL read a file as data only and SHALL NOT write to disk.
+
+#### Scenario: Start from a file
+- **WHEN** a test names a file in `savedVariablesFile`
+- **THEN** the addon loads with the values in that file
+
+#### Scenario: Quit
+- **WHEN** a test calls `ctx.quit()`
+- **THEN** the logout events fire with a closing client, the variables are saved and the next login is a first login
+
+#### Scenario: Crash
+- **WHEN** a test changes a saved variable and calls `ctx.crash()`
+- **THEN** no logout event fires and the next login has the values of the last save
+
+#### Scenario: Damaged or hostile file
+- **WHEN** the file is cut short or holds code
+- **THEN** the test file fails with the line and the reason, and no text from the file runs
+
+#### Scenario: Numbers
+- **WHEN** a saved number needs more than 16 significant digits
+- **THEN** the next load has the number rounded to 16 digits

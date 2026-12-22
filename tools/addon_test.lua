@@ -25,20 +25,37 @@ package.loaded["checkthat.staticSnapshot"] = job.staticSnapshot
 package.loaded["checkthat.bundledSnapshot"] = job.bundledSnapshot
 
 local OPTIONS = { mocks = true, savedVariables = true, checkThat = true, clients = true, uncachedItems = true, character = true, perCharacter = true,
-    level = true, state = true, failOnError = true, predicts = true, delayedServer = true, scenario = true, optionalDeps = true }
+    level = true, state = true, failOnError = true, predicts = true, delayedServer = true, scenario = true, optionalDeps = true, savedVariablesFile = true }
 local CLIENTS = { era = true, forever = true }
 local LOAD_ORDER = { early = true, late = true, missing = true } -- when CheckThat's global is there (docs/addon-tests.md)
 local tests = {}
+-- savedVariablesFile: each file is read once, so tests that name it agree even when it changes during the run.
+local SavedFile = dofile(here .. "/tools/saved_file.lua")
+local savedFiles = {}
+local function readSaved(name, path)
+    if type(path) ~= "string" or path == "" then error(("ct.test %q: savedVariablesFile is a path, or { account = path, character = path }"):format(name), 3) end
+    if savedFiles[path] then return savedFiles[path] end
+    local full = path
+    if not (path:match("^[/\\]") or path:match("^%a:")) then full = (job.file:match("^(.*)[/\\][^/\\]*$") or ".") .. "/" .. path end -- beside the test file
+    local h, why = io.open(full, "rb")
+    if not h then error(("ct.test %q: savedVariablesFile: %s"):format(name, tostring(why)), 3) end
+    local text = h:read("*a")
+    h:close()
+    local vars, bad = SavedFile.read(text)
+    if not vars then error(("ct.test %q: savedVariablesFile %s, %s. What the game does with a damaged file is not measured."):format(name, path, bad), 3) end
+    savedFiles[path] = { vars = vars, text = text }
+    return savedFiles[path]
+end
 -- The test file's `...`: fields are only added, never removed or changed in meaning.
 -- client and interface say which client this run of the file is for, so a file can pick its mocks before it registers tests.
-local ct = { API = 9, client = job.client, interface = job.interface } -- 9: optional ctx.capture; 8: castResult; 7: scenario, delayedServer, ctx.settle, behavioral coverage; 6: ctx behavioral primitives; 5: predicts option; 4: failOnError; 3: ctx.character/state; 2: ctx.addonSent/level
+local ct = { API = 10, client = job.client, interface = job.interface } -- 10: savedVariablesFile, ctx.quit, ctx.crash and ctx.savedText; 9: optional ctx.capture; 8: castResult; 7: scenario, delayedServer, ctx.settle, behavioral coverage; 6: ctx behavioral primitives; 5: predicts option; 4: failOnError; 3: ctx.character/state; 2: ctx.addonSent/level
 function ct.test(name, options, fn)
     if fn == nil then fn, options = options, nil end
     if type(name) ~= "string" or name == "" then error("ct.test: the first value is the test's name", 2) end
     if type(fn) ~= "function" then error(("ct.test %q: the last value is the test function"):format(name), 2) end
     if options ~= nil and type(options) ~= "table" then error(("ct.test %q: the options are a table"):format(name), 2) end
     for k in pairs(options or {}) do
-        if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError, predicts, delayedServer or scenario)"):format(name, tostring(k)), 2) end
+        if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError, predicts, delayedServer, scenario or savedVariablesFile)"):format(name, tostring(k)), 2) end
     end
     local order = (options or {}).checkThat
     if type(order) == "table" then -- { api = n }: CheckThat's API as an older version had it (#339)
@@ -88,7 +105,16 @@ function ct.test(name, options, fn)
     if od ~= nil and type(od) ~= "boolean" then
         error(("ct.test %q: optionalDeps is true or false"):format(name), 2)
     end
-    tests[#tests + 1] = { name = name, options = options or {}, fn = fn }
+    local from, files = (options or {}).savedVariablesFile, nil
+    if from ~= nil then
+        if options.savedVariables ~= nil then error(("ct.test %q: use savedVariables or savedVariablesFile, not both"):format(name), 2) end
+        if lvl ~= nil and lvl < 9 then error(("ct.test %q: savedVariablesFile needs offline level 9"):format(name), 2) end
+        if type(from) ~= "table" then from = { account = from } end
+        for k in pairs(from) do if k ~= "account" and k ~= "character" then error(("ct.test %q: savedVariablesFile takes account and character, got %s"):format(name, tostring(k)), 2) end end
+        files = { account = from.account ~= nil and readSaved(name, from.account) or nil, character = from.character ~= nil and readSaved(name, from.character) or nil }
+        if not next(files) then error(("ct.test %q: savedVariablesFile is a path, or { account = path, character = path }"):format(name), 2) end
+    end
+    tests[#tests + 1] = { name = name, options = options or {}, fn = fn, savedFiles = files }
 end
 
 local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, handledErrors = {}, guessedKeys = {}, chosenDefaults = {}, mockAnswers = {}, warnings = {}, skippedScenarios = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
@@ -223,7 +249,7 @@ for index, t in ipairs(tests) do
         end
     end
     if forClient and named then
-        local spec = { toc = job.toc, uiHelpers = job.uiHelpers, level = t.options.level or Runner.LEVEL, mocks = t.options.mocks, savedVariables = t.options.savedVariables,
+        local spec = { toc = job.toc, uiHelpers = job.uiHelpers, level = t.options.level or Runner.LEVEL, mocks = t.options.mocks, savedVariables = t.options.savedVariables, savedFiles = t.savedFiles,
             uncachedItems = t.options.uncachedItems, state = t.options.state, character = t.options.character, perCharacter = t.options.perCharacter,
             delayedServer = t.options.delayedServer, recordings = job.recordings, steps = { { hook = "test" } } }
         local foe = t.options.failOnError

@@ -74,6 +74,15 @@ For `ct-test-plan`, the script scores each new or changed plan file with `evals/
 
 One run shows one sample. Run a scenario more than once before you compare two versions of a skill.
 
+Results of 22 December 2026, one run for each scenario and model:
+
+| Suite | Claude Sonnet 5.6 | Claude Haiku 5.5 | Time for each scenario |
+| --- | --- | --- | --- |
+| `ct-write-tests` | 3 of 3, 9 of 9 seeded faults caught | 3 of 3, 9 of 9 seeded faults caught | 1 to 2 minutes |
+| `ct-test-plan` | 4 of 4 | not run | 40 seconds to 2.5 minutes |
+
+The first Sonnet run of `kill-counter` failed. The sample addon said that it counted kills, but it counted every experience gain, and the agent wrote a failing test for that. The sample is corrected and the table shows the run after it.
+
 ## Compare installed guidance
 
 From a trusted checkout, run `.venv/bin/python tools/ct.py doctor --tools --compare-skills "$HOME/.codex/skills"`. Substitute the parent directory of both skills for another installation. For an extracted toolkit, use the directory containing `ct-test-plan` and `ct-verify`. This check does not compare `ct-write-tests`. For a plugin, use its `skills` directory.
