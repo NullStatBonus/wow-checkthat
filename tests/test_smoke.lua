@@ -165,6 +165,10 @@ test("smoke: importing a plan after a finished run restarts the flow", function(
     T.ok(_G.CheckThatCard.start.shown, "Start run is offered after importing a new plan")
     T.ok(not _G.CheckThatCard.resume.shown, "a finished run cannot be resumed")
     press(_G.CheckThatCard.start)
+    -- Completed checks leave the run open until End run. Replacing it still needs consent.
+    T.eq(ns.App.Current().addon, "KeepThat")
+    T.ok(ns.Review.confirm.frame:IsVisible())
+    ns.Review.confirm.confirm:Click()
     local run = ns.App.Current()
     T.eq(run.addon, "DontDoThat"); T.eq(ns.App.db.ui.pendingStart, nil)
     -- an unfinished run offers Resume when another plan is imported
@@ -259,14 +263,14 @@ test("smoke: a note stays with its step attempt", function()
     ns.Adapter.KeyboardFocus():ClearFocus() -- typing in chat leaves the note editor open
     T.eq(ns.Slash.Run("next", {card=ns.Card.Show})[1], "Save or cancel the note first.")
     T.eq(select(3, ns.App.Current()).id, first)
-    card.noteButtons.buttons.save:Click()
+    card.noteButtons.save:Click()
     T.eq(card.noteValue, "note for step one")
     ns.Card.Go(1)
     T.ok(select(3, ns.App.Current()).id ~= first)
     T.eq(card.noteValue, nil)
     press(card.addNote)
     T.eq(ns.Adapter.KeyboardFocus():GetText(),"","moving to another step clears the draft")
-    card.noteButtons.buttons.cancel:Click()
+    card.noteButtons.cancel:Click()
 end)
 test("smoke: a reload request on the last step tells the player to type /reload on the results screen", function()
     ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil
@@ -434,7 +438,7 @@ test("smoke: a note from another step is not saved by an automatic result", func
     ns.Card.Show()
     local card = _G.CheckThatCard
     draft(card, "belongs elsewhere")
-    card.noteButtons.buttons.save:Click()
+    card.noteButtons.save:Click()
     T.eq(card.noteValue, "belongs elsewhere")
     card.noteKey = "another/step/1" -- a collapsed refresh left it behind
     KeepThatDB.global.log[#KeepThatDB.global.log + 1] = "one"

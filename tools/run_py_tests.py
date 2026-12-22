@@ -8,7 +8,7 @@ dealt into N shards by their last measured time (build/py-test-times.json, writt
 there is none. A shard prints its output as one block, and only when it failed; the end shows the same totals and the
 same exit code as 'python -m unittest discover -s tools -p test_*.py'.
 
---fast skips every test that starts luajit or make, for make test-fast. The shard puts a folder first on PATH whose luajit and make
+--fast skips every test that starts luajit or make, for make test-py-fast. The shard puts a folder first on PATH whose luajit and make
 only note that they were started and fail; a test that started one (itself, through a shell string, or through a child process such
 as tools/ct.py) is reported skipped, whatever it did with the failure. A direct subprocess call of luajit or make raises SkipTest at
 once. A command named by its full path (/usr/bin/make) is not caught: name it by PATH.

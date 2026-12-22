@@ -41,7 +41,10 @@ local function prompt(lib, title, content, onAccept, label, hint, opts)
                 field = assert(lib.NewMultiline(body, { mode = "paste", maxBytes = ns.Codec.LIMITS.encoded,
                     submitTitle = label, cancelTitle = L["Cancel"], cancel = close,
                     limitReason = L["Plan string too long."], invalidReason = L["Check the plan string."],
-                    validate = function(s) return s:find("^%s*!CT1!") ~= nil, hint end,
+                    validate = function(s)
+                        if not s:find("^%s*!CT1!") then return false, L["Check the plan string."] end
+                        return true, L["%d bytes pasted."]:format(#s)
+                    end,
                     commit = function(s) return apply(request.accept, s) end }))
                 dropdown.frame:SetPoint("TOPLEFT")
                 field.frame:SetPoint("TOPLEFT", dropdown.frame, "BOTTOMLEFT", 0, -12)

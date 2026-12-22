@@ -7856,6 +7856,10 @@ class ReleaseWorkflow(unittest.TestCase):
             self.assertCountEqual(parts, [f"{i + 1}/{len(parts)}" for i in range(len(parts))])
         self.assertIn("make ci-${{ matrix.suite }} SHARD=${{ matrix.shard }}",
                       [step.get("run") for step in jobs["suites"]["steps"]])
+        self.assertNotIn("mutate", jobs)
+        for job in ("suites", "pinned-ui", "plan-handoff"):
+            self.assertEqual(jobs[job]["if"], "github.event_name == 'workflow_dispatch'")
+        self.assertNotIn("if", jobs["checks"])
         gate = jobs["test"]
         self.assertEqual(gate["if"], "always()")
         linux = ["suites", "checks", "pinned-ui", "plan-handoff", "gates"]
@@ -7863,8 +7867,7 @@ class ReleaseWorkflow(unittest.TestCase):
         for job in linux:
             self.assertIn('test "${{ needs.' + job + '.result }}" = success', gate["steps"][0]["run"])
         ci = yaml.safe_load((Path(ROOT) / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
-        self.assertEqual(ci["concurrency"], {"group": "ci-${{ github.event.pull_request.number || github.sha }}",
-                                             "cancel-in-progress": "${{ github.event_name == 'pull_request' }}"})
+        self.assertEqual(ci["concurrency"], {"group": "checkthat-${{ github.event_name }}-${{ github.ref }}", "cancel-in-progress": True})
         self.assertEqual(jobs["windows"]["uses"], "./.github/workflows/python-tools.yml")
         self.assertEqual(jobs["windows"]["needs"], "gates")
         self.assertIn("needs.gates.outputs.windows == 'true'", jobs["windows"]["if"])
@@ -7898,17 +7901,28 @@ class ReleaseWorkflow(unittest.TestCase):
         import yaml
         jobs = yaml.safe_load((Path(ROOT) / ".github/workflows/ci.yml").read_text())["jobs"]
         gate = jobs["test"]["steps"][0]["run"]
-        for name in jobs["test"]["needs"]:
-            if name != "windows":
-                gate = gate.replace('${{ needs.' + name + '.result }}', 'success')
+        def selected(event, failed=None):
+            script = gate.replace("${{ github.event_name }}", event)
+            for name in jobs["test"]["needs"]:
+                if name == "windows":
+                    continue
+                enabled = name == "checks" or event == ("pull_request" if name == "gates" else "workflow_dispatch")
+                result = "failure" if name == failed else "success" if enabled else "skipped"
+                script = script.replace("${{ needs." + name + ".result }}", result)
+            return script
+
+        for failed in ("checks", "plan-handoff", "pinned-ui", "suites"):
+            with self.subTest(failed=failed):
+                self.assertNotEqual(subprocess.run(["bash", "-ec", selected("workflow_dispatch", failed)],
+                                                   capture_output=True).returncode, 0)
         for event, scope, state, ok in [
             ("pull_request", "true", "success", True), ("pull_request", "false", "skipped", True),
             ("pull_request", "", "skipped", False), ("pull_request", "true", "skipped", False),
             ("pull_request", "true", "failure", False), ("pull_request", "true", "cancelled", False),
             ("pull_request", "true", "", False), ("pull_request", "false", "failure", False),
-            ("push", "", "skipped", True),
+            ("push", "", "skipped", True), ("workflow_dispatch", "", "skipped", True),
         ]:
-            script = (gate.replace("${{ github.event_name }}", event)
+            script = (selected(event)
                       .replace("${{ needs.gates.outputs.windows }}", scope)
                       .replace("${{ needs.windows.result }}", state))
             with self.subTest(event=event, scope=scope, state=state):
@@ -8134,11 +8148,16 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertEqual(upload["with"]["path"], "build/row-pinned/report.json")
         for job in (ci["jobs"]["checks"], self.workflow()["jobs"]["release"]):
             steps = job["steps"]
-            checks = [i for i, step in enumerate(steps) if "tools/verify_toolkit.py build/CheckThat-toolkit-*.zip" in step.get("run", "")]
-            self.assertEqual(len(checks), 1)
-            self.assertTrue(any("build-toolkit" in s.get("run", "") for s in steps[:checks[0]]))
-            if job != ci["jobs"]["checks"]:
+            if job == ci["jobs"]["checks"]:
+                checks = [i for i, step in enumerate(steps) if step.get("run") == "make ci"]
+                target = (Path(ROOT) / "Makefile").read_text().split("\nci:", 1)[1].split("\n\n", 1)[0]
+                self.assertIn("build-toolkit", target)
+                self.assertIn("tools/verify_toolkit.py $(TOOLKIT_ZIP)", target)
+            else:
+                checks = [i for i, step in enumerate(steps) if "tools/verify_toolkit.py build/CheckThat-toolkit-*.zip" in step.get("run", "")]
+                self.assertTrue(any("build-toolkit" in s.get("run", "") for s in steps[:checks[0]]))
                 self.assertEqual(steps[checks[0]]["id"], "validate")
+            self.assertEqual(len(checks), 1)
             upload = next(s for s in steps[checks[0]+1:] if s.get("with", {}).get("name") == "row-offline")
             self.assertEqual(upload["uses"], "actions/upload-artifact@v4")
             self.assertEqual(upload["with"]["path"].splitlines(), ["build/row-offline/report.json", "build/row-offline/guide.txt", "build/row-offline/plan.ct"])

@@ -163,7 +163,7 @@ function Settings.ProfileChanged(debug)
     local name = Settings.ProfileName() or "?"
     if ns.App then ns.App.Log("profile changed to " .. name) end
     if ns.Slash then ns.Slash.Print(L["Profile changed. Profile in use: %s."]:format(name)) end
-    if ns.Options then pcall(ns.Options.Notify) end -- a redraw that fails leaves the switch as it is
+    if ns.Options then pcall(ns.Options.Notify, true) end -- a redraw that fails leaves the switch as it is
 end
 
 -- Every saved setting as "key = value" lines for the status command.

@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.7.4
+
+- Changed: **Home and Plans.** Pick a saved run or plan above its summary. Category counts align on the right.
+- Changed: **Plans.** Unload plan keeps saved runs, results and recent plans.
+- Changed: **Advanced.** Debug separates recording, reports and clearing.
+- Changed: **About.** Getting started and library versions appear together.
+
+## 1.7.3
+
+- Changed: **Windows.** Keep past runs on Home and plan selection and start controls on Plans.
+- Changed: **Settings.** Use the compact category picker, highlighted command rows and spaced tracker footer.
+- Changed: **Close.** Use the shared slate button with a crimson hover.
+
+## 1.7.2
+
+- Changed: **Checklist.** The progress bar and verdict buttons show outcome colors again. The tracker indents checks below each category. Results shows a colored verdict on each row. Save a note with the checkmark or Enter, or discard edits with × or Escape.
+- Changed: **Saved runs.** Home identifies the run being viewed and lets you return to your active run.
+- Changed: **Settings.** Commands and menus fit their labels. Advanced separates Runs & macro, Self-check and Debug into tabs. About lists the version and opens the debug report.
+- Fixed: **Start run.** Home and the checklist now start the same selected plan. Both ask before replacing an unfinished run.
+- Fixed: **Settings.** The window showed a name without a label. It now identifies the active profile after each switch.
+
 ## 1.7.1
 
 - Fixed: **Import a plan.** The paste box stayed small in a large window. It now uses the available space.

@@ -170,13 +170,14 @@ local function build(lib)
             v.focus:SetPoint("TOPRIGHT")
             v.table = lib.NewDataTable(body, { columns={
                 {id="title", title=L["Check"], weight=2}, {id="word", title=L["Result"]} },
-                rowHeight=24, empty=L["No matching results."], selected=function() return selected end,
+                rowHeight=24, rowSeparator=true, empty=L["No matching results."], selected=function() return selected end,
                 select=function(id)
                     selected = id
                     v.details.frame:SetVerticalScroll(0)
                     v.Refresh()
                 end })
-            v.table.frame:SetPoint("TOPLEFT", 0, -36)
+            v.totals = lib.NewStatus(body)
+            v.totals.frame:SetPoint("TOPLEFT", 0, -36)
             v.details = lib.NewScrollArea(body)
             v.detail = v.details.body:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
             v.detail:SetJustifyH("LEFT")
@@ -196,7 +197,8 @@ local function build(lib)
             if rec and include(rec.verdict) then
                 local title = titles[id] or id
                 local word = labels[rec.verdict] or L["Unknown"]
-                rows[#rows+1] = { id=id, title=title, word=word, tip=title }
+                rows[#rows+1] = { id=id, title=title, tip=title,
+                    word=ns.Card.Colored(word, ns.Card.STEP_STATE[rec.verdict]) }
                 if id == selected then
                     local attempts = rec.attempts or {}
                     local last = attempts[#attempts]
@@ -210,8 +212,14 @@ local function build(lib)
                 end
             end
         end
-        local height = math.max(96, math.floor((v.frame:GetHeight()-168)*.68))
-        local y = height + 44
+        local counts = ns.Run.Counts(run)
+        local line = L["%d passed · %d partial · %d failed\n%d skipped · %d unverified · %d pending"]:format(
+            counts.pass, counts.partial, counts.fail, counts.skip, counts.unverified, counts.pending)
+        local totalsHeight = v.totals.Render(width, "info", L["All results"], line)
+        v.table.frame:ClearAllPoints()
+        v.table.frame:SetPoint("TOPLEFT", 0, -36 - totalsHeight)
+        local height = math.max(96, math.floor((v.frame:GetHeight()-168-totalsHeight)*.68))
+        local y = height + 44 + totalsHeight
         v.table.Render(rows, width, height, nil, resetOffset and 0 or nil)
         v.detail:SetWidth(width-28)
         v.detail:SetText(detail or L["Select a row to read the full title and note."])
@@ -226,7 +234,9 @@ local function build(lib)
         status=function()
             local run = live()
             if not run then return L["There is no run."] end
-            return L["%s · %s"]:format(run.client or L["Unknown"], ns.Slash.Esc(App.RunText(runId)))
+            local title = ns.Slash.Esc(App.RunText(runId))
+            if run.endedAt then title = L["%s · %s"]:format(runId, title) end
+            return L["%s · %s"]:format(run.client or L["Unknown"], title)
         end,
         actions={
             { title=L["Export results"], run=function(v)

@@ -21,7 +21,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 ## 2. Settings window
 
 1. **Open the window.** Type `/ct settings`.
-   Check: a window titled CheckThat opens with Home, Plans, Appearance, Advanced, Profiles and About in that order. Narrow the window to use the page selector.
+   Check: a window titled CheckThat opens with Home, Plans, Appearance, Advanced, Profiles and About in that order. The active profile appears below CheckThat. Narrow the window to use the page selector.
    Log: none; on screen only.
 2. **Game Settings entries.** Open Esc, Options, AddOns, CheckThat.
    Check: CheckThat and its five pages are listed and open.
@@ -33,7 +33,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
    Check: no background or border is drawn. The text stays readable.
    Log: none; on screen only.
 5. **New profile.** Needs `/ct debug on`, the Default profile, and no saved profile named `Test`. In Profiles (`/ct settings profiles`), enter `Test` in New and press Enter.
-   Check: chat says "Profile changed. Profile in use: Test." The card has the default size and opacity.
+   Check: the header reads **Profile: Test**. Chat says "Profile changed. Profile in use: Test." The card has the default size and opacity.
    Log: one `profile changed to Test`.
 6. **Cancel switch.** With Test active and the Default switch question open, press Escape.
    Check: the question closes. Test remains active.
@@ -54,7 +54,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
    Check: chat says "Debug recording is on."
    Log: `[ct] debug on`.
 2. **Import opens the window.** Type `/ct import` and choose "CheckThat self-test (built-in)" at the top of the "Choose a plan" list. Then type `/ct start CheckThat`.
-   Check: the window opens at once with the plan title as its heading, "N steps. Ready to test. Select Start run." under it, and a Start run button. After you select Start run (or type `/ct start CheckThat`) the card shows "Turn debug recording on" (the card records its result by itself once you type the command) with a copyable command, a progress bar and Pass, Partial, Fail, Skip and Undo at the bottom.
+   Check: the window opens at once with the plan title as its heading, "N steps. Ready to test. Select Start run." under it, and a Start run button. After you select Start run (or type `/ct start CheckThat`) the card shows "Turn debug recording on" (the card records its result by itself once you type the command) with one copyable command and a progress bar. A short card has no scrollbar. Pass, Partial, Fail and Skip have colored underlines. Undo has none.
    Log: `[ct] run started`.
 3. **Choose a plan.** Type `/ct import` again, open the "Choose a plan" list, then press Escape.
    Check: the editable import window is titled "Import a plan" and has a plan selector. The list shows "CheckThat self-test (built-in)" first and only once. Escape closes the list. The import window stays open and the current step stays selected.
@@ -99,10 +99,10 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 15. **Delete a past run.** Under Past runs, pick a run and press Delete run. Press Accept.
    Check: the question names the run and comes first. After Accept the run leaves the list. With no run left, Past runs disappears.
    Log: `[ct] run delete asked`, then `[ct] run deleted`.
-16. **Runs to keep.** Keep at least six runs. On Advanced, drag Runs to keep down to 5 and back up to 15. Then start a run.
+16. **Runs to keep.** Keep at least six runs. In Advanced → Runs & macro, drag Runs to keep down to 5 and back up to 15. Then start a run.
    Check: the list keeps every run while you drag. Lower the slider to 5 and start a run: the list keeps five runs and the oldest are gone. The run on the card stays.
    Log: `[ct] run pruned`.
-17. **Macro follows the step.** On Advanced, turn on Keep the CT macro on the current step. Drag the CT macro from the macro window to a bar and bind a key to it. Bind keys to Pass and Skip under Key Bindings, AddOns, CheckThat. Start a run with a plan that has commands. Play three steps with only those keys. End the run, start it again and press the macro key once.
+17. **Macro follows the step.** In Advanced → Runs & macro, turn on Keep the CT macro on the current step. Drag the CT macro from the macro window to a bar and bind a key to it. Bind keys to Pass and Skip under Key Bindings, AddOns, CheckThat. Start a run with a plan that has commands. Play three steps with only those keys. End the run, start it again and press the macro key once.
    Check: each press of the macro key runs the commands of the step on the card, and the Pass key moves the card on. The macro never records a result by itself. After the restart the macro key runs the commands of the first step, and chat shows no warning about the macro.
    Log: `[ct] macroFollow on`, then `[ct] macro set <step id>` for each step with a new macro text, and `[ct] macro run <step id>` for each key press on the step the macro was written for. No `[ct] macro not set` line.
 
@@ -218,7 +218,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 Import `build/selftest.ct` first (`/ct import`). It has 16 steps in five categories: Card and Run button, Log evidence, Facts, Unit checks and Lua errors.
 
 1. **Pick categories.** On the start screen, clear the "Lua errors" box and press Start run.
-   Check: the progress bar shows 14 checks in this run. No Lua errors steps appear.
+   Check: the caption counts 14 checks. The bar has five segments. The unpicked segment stays dark. No Lua errors steps appear.
    Log: `Categories: overall blue` and `  errors: off (not picked), 0 of 0 done` in the `/ct log` report.
 2. **Typed facts.** Type `/ct run self.typed`, then click Run on the card.
    Check: the card records Pass by itself and the progress count increases.
@@ -707,7 +707,7 @@ Use the [browser review example](addon-tests.md#optional-browser-review) with th
 Run this coordinated check on Classic Era and WoW Forever at 100% game UI scale. Use a character without an important active run. Type `/ct debug on`, then `/ct import` and paste `build/checkthat-picker-fixture.ct`. This check explicitly asks you to select **Start run**. Mark step 1 **Fail** on purpose and leave step 2 open. Skip the key check if you have no verdict key bound. Open settings from the card and keep the windows open where the next check needs them. Repeat the overlap check at 75% game UI scale.
 
 1. **Compact navigation.** Resize Settings to a narrow window.
-   Check: the page selector remains usable. Home, Plans, Appearance, Advanced, Profiles and About stay in order.
+   Check: the page selector remains usable. Home, Plans, Appearance, Advanced, Profiles and About stay in order. Open Advanced and switch between Runs & macro, Self-check and Debug. Only the selected tab’s controls should appear.
    Log: on-screen check.
 2. **Draft cancellation.** In Appearance's Scale number field, type a different valid value. Press Escape.
    Check: the saved value returns. Your checklist remains on the same step.
@@ -716,10 +716,10 @@ Run this coordinated check on Classic Era and WoW Forever at 100% game UI scale.
    Check: no sound plays and the result-sound setting stays as you left it.
    Log: no sound line for preview.
 4. **Independent expansion.** In Categories, press the plus button on a category other than the current one.
-   Check: the steps expand. The window grows until it reaches its height limit. A scrollbar appears only if the rows no longer fit. The current card and its results stay in place.
+   Check: the steps appear indented under their category with a line between checks. The window grows until it reaches its height limit. A scrollbar appears only if the rows no longer fit. The current card and its results stay in place.
    Log: `tracker expand <category>`, no verdict or step change.
 5. **Result filtering.** Open Results from the card Menu. Select Needs review.
-   Check: the failed step appears with its full result available when selected. Passed and untouched steps are absent.
+   Check: the totals still cover the whole run. Each check has its own row with a written verdict. Select the failed step to read its full result. Passed and untouched steps are absent.
    Log: run and attempt records do not change.
 6. **Keyboard focus.** Choose Focus actions in Results and press Right.
    Check: focus moves to the next footer button without exporting or closing the window.
@@ -771,8 +771,8 @@ Run this coordinated check on Classic Era and WoW Forever at 100% game UI scale.
 21. **Note guard.** With an unsaved note on a manual step, type `/ct next`.
     Check: CheckThat asks you to save or cancel. The step and draft stay in place.
     Log: no new verdict or step change.
-22. **Dismiss the note.** Select **Cancel** in the note editor.
-    Check: the note editor closes. You can use the card again.
+22. **Save and discard notes.** Select the red × beside the field. Add a new note and press Enter. Reopen it, change the text and press Escape. Reopen it once more, edit and select the green checkmark.
+    Check: the × and Escape discard only the draft. Enter and the checkmark save the note. The same step stays open.
     Log: no new verdict.
 23. **Command clipping.** On a long step with an allowed command, scroll the first command out of view.
     Check: Run disappears. No button stays where the command used to be.

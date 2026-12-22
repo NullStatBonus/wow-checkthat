@@ -1,7 +1,7 @@
 name: Python tools on Windows
 
-# The Python tools (tools/ct.py) run on the testers' Windows PCs: paths, file times and text encoding differ there. Linux runs the
-# whole suite in ci.yml, and macOS adds nothing Linux does not cover, so only Windows runs here. It runs when something the tools
+# The Python tools (tools/ct.py) run on the testers' Windows PCs: paths, file times and text encoding differ there. Manual CI runs
+# the full Linux suite. This workflow covers Windows. It runs when something the tools
 # read or write changes, not for a change to the addon or its Lua tests alone.
 on:
   push:
