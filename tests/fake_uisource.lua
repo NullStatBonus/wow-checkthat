@@ -137,7 +137,12 @@ end
 -- The intrinsic frame types the XML of the utility addons declare (<Button name="EventButton" mixin="EventButtonMixin" intrinsic="true">): a
 -- template of that name with its mixin and the methods its scripts call, which the harness applies to a frame of that type before the
 -- frame's own template (Blizzard_SharedXML/Shared/Frame/EventButton.xml, EventFrame.xml, ...). Returns { [name] = template }.
+local intrinsicCache = package.loaded["checkthat.uiSourceIntrinsics"] or {}
+package.loaded["checkthat.uiSourceIntrinsics"] = intrinsicCache
 function M.intrinsics(folder, client)
+    -- One XML scan for each folder and client. A caller reads the templates and never changes them.
+    local key = folder .. "\0" .. client
+    if intrinsicCache[key] then return intrinsicCache[key] end
     local X = M.loadfile(M.here .. "/fake_xml.lua")()
     local gameTypes = M.GAME_TYPES[client] or M.GAME_TYPES.forever
     local out, seen = {}, {}
@@ -169,6 +174,7 @@ function M.intrinsics(folder, client)
         local toc = readFile(folder .. "/" .. addon .. "/" .. addon .. ".toc")
         if toc then for _, rel in ipairs(M.tocFiles(toc, gameTypes, "xml")) do readXml(folder .. "/" .. addon .. "/" .. rel) end end
     end
+    intrinsicCache[key] = out
     return out
 end
 
@@ -1894,9 +1900,10 @@ function M.load(st, folder, client, env, late)
     local names = {}
     for name in pairs(index.byName) do names[#names + 1] = name end
     table.sort(names)
+    -- A frame holds the fake client's own state (st, st.frames). Following it would search every frame of the client.
     local function containsInert(t, depth, seen)
         if t == inert then return true end
-        if type(t) ~= "table" or (depth or 0) > 4 then return false end
+        if type(t) ~= "table" or t == st or t == st.frames or (depth or 0) > 4 then return false end
         seen = seen or {}
         if seen[t] then return false end
         seen[t] = true

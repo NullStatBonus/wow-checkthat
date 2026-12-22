@@ -5,7 +5,7 @@ local names = { "SetMoveEnabled", "SetTurnEnabled", "Stuck", "PortGraveyard" }
 for _, client in ipairs({ W.ERA, W.FOREVER }) do
     test(client.." addon calls to secure-only actions fail clean checks outside combat", function()
         W.withState(9, function(ctx, st)
-            ctx.assertClean({ allowTaint = true }) -- Separate startup taint tracked in #866.
+            ctx.assertClean()
             local before = W.J(UnitIsDeadOrGhost("player"), GetUnitSpeed("player"), GetRealZoneText())
             for i, name in ipairs(names) do
                 T.eq(select("#", _G[name]()), 0)

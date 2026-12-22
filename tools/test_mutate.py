@@ -268,6 +268,28 @@ class Mutate(unittest.TestCase):
         b = self.run_main("--root", d, "--list", "--limit", "3", "--seed", "7")[1]
         self.assertEqual(a, b); self.assertIn("3 mutants", a)
 
+    def test_the_sample_keeps_the_same_mutants_when_other_code_changes(self):
+        d = self.project()
+        path = os.path.join(d, "CheckThat", "Core", "A.lua")
+        lines = "".join("function F%d(x) return x == %d end\n" % (i, i) for i in range(40))
+        with open(path, "w", newline="\n") as f: f.write(lines)
+        before = mutate.add_keys(mutate.mutants(d, ["CheckThat/Core/A.lua"]))
+        with open(path, "w", newline="\n") as f: f.write("function New(y) return y == true end\n" + lines)
+        after = mutate.add_keys(mutate.mutants(d, ["CheckThat/Core/A.lua"]))
+        old = {m["key"] for m in mutate.sample_mutants(before, 20, 1)}
+        new = {m["key"] for m in mutate.sample_mutants(after, 20, 1)}
+        added = len(after) - len(before)
+        self.assertEqual(len(old), 20)
+        self.assertGreaterEqual(len(old & new), 20 - added)
+        self.assertEqual(len({m["key"] for m in after}), len(after), "every mutant has its own key")
+
+    def test_a_repeated_line_keeps_its_own_key_in_the_sample(self):
+        d = self.project()
+        with open(os.path.join(d, "CheckThat", "Core", "A.lua"), "w", newline="\n") as f: f.write("x = y == 1\n" * 9)
+        ms = mutate.add_keys(mutate.mutants(d, ["CheckThat/Core/A.lua"]))
+        for m in mutate.sample_mutants(ms, 3, 1):
+            self.assertEqual(m["key"][-1], m["line"])
+
     def test_the_text_report_gives_the_score_and_the_survivors(self):
         text = mutate.report([{"state": "killed", "file": "f", "line": 1, "op": "eq", "before": "==", "after": "~="},
                               {"state": "survived", "file": "f", "line": 2, "op": "bool", "before": "true", "after": "false"}], "md")
@@ -305,6 +327,19 @@ class Mutate(unittest.TestCase):
             f.write("assert(Untested(1) == true and Untested(2) == false)\n")
         code2, out2, err2 = self.run_main("--root", d, "--compare-base", "HEAD~1", "--runner", "luajit tests/test_a.lua")
         self.assertEqual(code2, 0, out2 + err2)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_compare_base_stops_once_the_base_has_as_many_survivors(self):
+        import subprocess
+        d = self.project()
+        env = self._init_git(d)
+        with open(os.path.join(d, "CheckThat", "Core", "A.lua"), "a", encoding="utf-8") as f:
+            f.write("\n-- a comment only\n")
+        subprocess.run(["git", "add", "-A"], cwd=d, env=env, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "comment"], cwd=d, env=env, check=True)
+        code, out, err = self.run_main("--root", d, "--compare-base", "HEAD~1", "--runner", "luajit tests/test_a.lua")
+        self.assertEqual(code, 0, out + err)
+        self.assertRegex(out, r"Base \(.*\): (\d+) survived \(\d+ not run: they cannot change the result\); Head: \1 survived")
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_compare_base_skips_base_when_head_has_zero_survivors(self):
