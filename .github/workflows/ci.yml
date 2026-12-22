@@ -27,6 +27,8 @@ jobs:
             test "${{ needs.suites.result }}" = success
             test "${{ needs.pinned-ui.result }}" = success
             test "${{ needs.plan-handoff.result }}" = success
+          fi
+          if [ "${{ github.event_name }}" != push ]; then
             test "${{ needs.mutate.result }}" = success
           fi
           if [ "${{ github.event_name }}" = pull_request ]; then
@@ -169,7 +171,7 @@ jobs:
 
   # Mutation check on changed CheckThat/*.lua files (#439): fails when surviving mutants rise against base.
   mutate:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

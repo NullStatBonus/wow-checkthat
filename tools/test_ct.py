@@ -7856,7 +7856,8 @@ class ReleaseWorkflow(unittest.TestCase):
             self.assertCountEqual(parts, [f"{i + 1}/{len(parts)}" for i in range(len(parts))])
         self.assertIn("make ci-${{ matrix.suite }} SHARD=${{ matrix.shard }}",
                       [step.get("run") for step in jobs["suites"]["steps"]])
-        for job in ("suites", "pinned-ui", "plan-handoff", "mutate"):
+        self.assertEqual(jobs["mutate"]["if"], "github.event_name != 'push'")
+        for job in ("suites", "pinned-ui", "plan-handoff"):
             self.assertEqual(jobs[job]["if"], "github.event_name == 'workflow_dispatch'")
         self.assertNotIn("if", jobs["checks"])
         gate = jobs["test"]
@@ -7883,7 +7884,8 @@ class ReleaseWorkflow(unittest.TestCase):
             for name in jobs["test"]["needs"]:
                 if name == "windows":
                     continue
-                enabled = (name == "checks" or (event == "pull_request" if name == "gates"
+                enabled = (name == "checks" or (name == "mutate" and event == "pull_request")
+                           or (event == "pull_request" if name == "gates"
                                                   else event == "workflow_dispatch"))
                 result = "failure" if name == failed else "success" if enabled else "skipped"
                 script = script.replace("${{ needs." + name + ".result }}", result)
