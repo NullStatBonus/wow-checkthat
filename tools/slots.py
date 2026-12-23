@@ -243,6 +243,9 @@ def main(argv):
             os.set_inheritable(fd, True)  # the command keeps the lock until it ends
             os.environ[HELD] = path
         out = os.open(argv[1], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        if os.name == "nt":  # execvp ends this process there, which would free the slot too early
+            import subprocess
+            return subprocess.call(argv[2:], stdout=out, stderr=out)
         os.dup2(out, 1)
         os.dup2(out, 2)
         os.execvp(argv[2], argv[2:])

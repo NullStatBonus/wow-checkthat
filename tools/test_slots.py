@@ -1,5 +1,5 @@
 """tools/slots.py: the test slots that all runs on this computer share. Memory and load are given, never produced."""
-import json, os, subprocess, sys, tempfile, unittest
+import json, os, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -88,6 +88,7 @@ class Slots(unittest.TestCase):
             self.assertEqual(f.read(), "ran\n")
         self.assertIn("In use: 0", slots.status())
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_the_lua_runner_and_ct_run_their_tests_in_slots(self):
         env = dict(os.environ, CT_SLOTS="2")
         p = subprocess.run(["luajit", "tests/run.lua", "test_json.lua"], cwd=ROOT, env=env, capture_output=True, text=True)
