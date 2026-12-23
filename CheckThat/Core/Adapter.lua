@@ -799,7 +799,7 @@ end
 function Adapter.Confirm(text, onAccept, onCancel)
     if not ns.Review then return false end
     ns.Review.Cancel()
-    local lib = ns.LTTProvider(17, "NewConfirmation", "NewPanel", "NewStatus")
+    local lib = ns.LTTProvider(18, "NewConfirmation", "NewPanel", "NewStatus")
     if not lib or Adapter.InCombat() then return false end
     return ns.Review.Confirm(lib, text, onAccept, onCancel)
 end

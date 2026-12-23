@@ -120,5 +120,6 @@ From 1.0 these `tools/ct.py` commands keep their arguments and output: a change 
 - `recordings`
 - `test`
 - `mutate`
+- `slots`
 
 `census`, `census-diff`, `shapes`, `values`, `gaps`, `behavior` and `visual` are maintainer tools. Their help starts with "maintainer tool, output may change". Use `check-plan --visual` as the author handoff gate and `visual` to inspect a test. Keep the toolkit version in CI and local author sessions in sync because these tools' report formats and options may evolve. The census manifests and the recordings have their own `format`. `from-md` writes a plan and `sv2json` prints saved variables as they are, so their output follows the plan format and the game's data. `decode` prints the plan or run as it is, and those carry `ct` and `formatRev` ([Results format](results-format.md)). The evidence folder's bookkeeping file `refused.json` is not a promise. `sv2json` and the reader inside `collect` give the same JSON: a table is an array only when its surviving keys are exactly 1 to N, a string key beats a number key with the same text (`["1"]` over `[1]`), and a bytecode file does not load.

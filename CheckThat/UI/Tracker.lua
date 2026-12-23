@@ -60,7 +60,7 @@ end
 -- Windows stay usable if one constructor goes missing. Retry paints the
 -- current model. It never repeats the click or the operation that preceded it.
 local function render(v)
-    local lib = assert(ns.LTTProvider(17, "NewControl", "ApplySurface", "NewStatus", "NewMove",
+    local lib = assert(ns.LTTProvider(18, "NewControl", "ApplySurface", "NewStatus", "NewMove",
         "NewCloseButton", "NewPanel", unpack(v.required)))
     local c = cfg()
     local bg, ink = (c.backgroundOpacity or 90) / 100, (c.textOpacity or 100) / 100
@@ -211,14 +211,14 @@ local function jump(id)
 end
 
 local function bind(lib)
-    v.menu = v.menu or assert(lib.NewActionMenu(v.body))
+    v.menu = v.menu or assert(lib.NewActionMenu(v.body, {rgb = {0, 0, 0}}))
     v.rows = v.rows or assert(lib.NewTracker(v.body, {
         rowHeight = ROW, search = false, fit = true, expandIcon = "plain", outline = false,
         items = function() return v.items end, selected = function() return v.selected end,
         select = jump, expand = expand, secondary = more, page = v.page,
     }))
     v.filter = v.filter or assert(lib.NewControl(v.body, {
-        kind = "dropdown", width = 120, emphasis = "quiet", align = "right",
+        kind = "dropdown", width = 120, popupRgb = {0, 0, 0}, emphasis = "quiet", align = "right",
         choices = {{id = "all", title = L["All checks"]}, {id = "open", title = L["Open"]},
             {id = "review", title = L["Needs review"]}},
         get = function() return v.filterId end,
