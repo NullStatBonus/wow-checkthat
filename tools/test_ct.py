@@ -1091,6 +1091,36 @@ ct.test("sees the global", function(ctx) assert(Made.n == 0, "global changed") e
                 "ct.test('reads it', function() assert(count == 1) end)\n")
             self.assertEqual([r["ok"] for r in ct.addon_tests(folder)["results"]], [True, True, True])
 
+    def test_item_data_is_decoded_once_for_the_copies_that_follow(self):
+        # The loader stands in for the harness: one client data table whose items are built on the first read.
+        script = """local Fork, dir = dofile("tools/fork_tests.lua"), arg[1]
+local function build(_, key)
+    if key ~= "items" then return nil end
+    local f = io.open(dir .. "/builds", "ab"); f:write("x"); f:close()
+    return { [1] = "bundled" }
+end
+local data = setmetatable({ maps = {}, spells = {} }, { __index = function(t, k) local v = build(t, k); rawset(t, k, v); return v end })
+package.loaded["checkthat.harvestCache"] = { client = data, absent = false }
+local tests, current = {}
+for i, reads in ipairs({ false, true, true, true, false, true }) do tests[i] = { reads = reads } end
+local results = Fork.run(tests, dir .. "/run", function(forkPoint)
+    forkPoint()
+    local seen = current.reads and data.items[1] or "none"
+    if current.reads then data.items[1] = "changed" end
+    return { seen = seen }
+end, function(test) current = test end, {}, {})
+for _, test in ipairs(tests) do io.write(results[test] and results[test].seen or "missing", " ") end
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "run.lua").write_text(script)
+            env = {k: v for k, v in os.environ.items() if k != "CT_FORK"}
+            run = subprocess.run(["luajit", os.path.join(folder, "run.lua"), folder], cwd=ROOT, env=env, capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(run.stdout.split(), ["none", "bundled", "bundled", "bundled", "none", "bundled"])
+            # Once in the first copy that reads it and once in the process the other copies start from.
+            self.assertEqual(Path(folder, "builds").read_text(), "xx")
+            self.assertFalse(Path(folder, "run.items").exists())
+
     def test_two_fixtures_never_share_a_load(self):
         with tempfile.TemporaryDirectory() as folder:
             os.mkdir(os.path.join(folder, "tests"))
