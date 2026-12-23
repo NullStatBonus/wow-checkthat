@@ -6758,7 +6758,8 @@ function H.level8(st, env)
         local fn = loadfile(here .. "/fake_recorded.lua")
         if fn then
             local ctx = { data = env.data, client = env.client, blizzard = H.blizzardFrames,
-                part = H.state9.getPart, has = H.dataHas, width = function(f) return W[f] and W[f].w or 0 end }
+                part = H.state9.getPart, has = H.dataHas, width = function(f) return W[f] and W[f].w or 0 end,
+                visibleLines = H.state9.visibleLines }
             for _, path in ipairs(fn()(st, env.recorded or {}, ctx)) do installed[#installed + 1] = path end
         end
     end

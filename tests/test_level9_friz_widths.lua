@@ -36,7 +36,7 @@ test("Friz estimates follow displayed scale and leave other fonts alone", functi
         T.eq(width("WWWW"), fallback, "outside the calibrated pixel range")
         parent:SetScale(1)
         seen = {}
-        T.eq(width("||||"), fallback, "escape sequences")
+        T.eq(width("||||"), fallback / 2, "an escaped pipe is one character")
         fs:SetFont("Fonts\\Custom.ttf", 12, "")
         T.eq(width("WWWW"), fallback)
         T.eq(next(seen), nil)
