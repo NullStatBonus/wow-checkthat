@@ -1029,6 +1029,7 @@ def export_form(run):
     for rec in (run.get("steps") or {}).values():
         for a in rec.get("attempts") or []:
             a.pop("snapshots", None)
+            a.pop("openCoverage", None)
             a.pop("reloaded", None)   # set when the game reloads with the attempt open; it does not change the revision
     run.pop("current", None)   # the step the card shows: browsing moves it without a new revision
     run.pop("snapshots", None)   # the run's start positions (scope run): saved variables only, like an attempt's
@@ -7504,6 +7505,8 @@ def main(argv=None):
     p.add_argument("--jobs", type=int, help="parallel test processes (default: available CPUs up to 8)")
     p.add_argument("--ui-source", action="store_true", help="require both pinned local Blizzard UI trees for level 9 scenarios and seeded controls")
     p.add_argument("--offline-only", action="store_true", help="check only the offline criteria in CI")
+    p.add_argument("--require-attempt-writer", metavar="VERSION", help="fail unless one finished run per client has every matched attempt opened and finished by this CheckThat version")
+    p.add_argument("--require-error-coverage", action="store_true", help="fail when a matched attempt did not record confirmed Lua error coverage (formatRev 10)")
     guides = p.add_mutually_exclusive_group()
     guides.add_argument("--handoff", metavar="DIR", help="write plan.ct and a replayed guide.txt for remaining client checks")
     guides.add_argument("--diagnostic-handoff", metavar="DIR", help="replay cards linked to scenario defaults without granting verification")

@@ -75,7 +75,7 @@ end
 -- Strings that break the 20-word rule today. This list may only shrink.
 -- Two command lists in /ct help and the run summary line (4 long sentences in 3 strings).
 local LONG_ALLOWED = {
-    ["Diagnostics: /ct debug on, /ct debug off, /ct log, /ct log clear (confirmation required), /ct fact (report a test fact during a run), /ct census (record the names available in this game session), /ct sound <name> (play one result sound)."] = true,
+    ["Diagnostics: /ct debug on, /ct debug off, /ct log, /ct log clear (confirmation required), /ct fact (report a test fact during a run), /ct census (record the names available in this game session), /ct checkerrors (send a test error to see whether CheckThat receives Lua errors), /ct sound <name> (play one result sound)."] = true,
     ["Runs: /ct import, /ct start <addon>, /ct end, /ct pass, /ct partial [note], /ct fail [note], /ct skip, /ct undo, /ct back, /ct next, /ct export, /ct macro, /ct macrorun <step id>, /ct reload. Categories: /ct categories, /ct tracker, /ct run <category or step id>, /ct rerun <category>, /ct rerun failed (retries the failed and unverified steps of all categories)."] = true,
     ["%s: %d pass, %d partial, %d fail, %d unverified, %d skipped, %d left, %d not for this client or character (revision %d, saved on reload)"] = true,
 }

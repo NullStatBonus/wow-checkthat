@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.0
+
+- New: **Error check.** Type `/ct checkerrors` to see if CheckThat can receive Lua errors. The game may show the test error.
+- New: **Results.** Each result now records the CheckThat version that wrote it.
+- Changed: **Results.** A result now shows when CheckThat could not confirm that it sees Lua errors.
+
 ## 1.7.4
 
 - Changed: **Home and Plans.** Pick a saved run or plan above its summary. Category counts align on the right.
