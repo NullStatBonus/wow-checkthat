@@ -5,6 +5,11 @@ Needs PyYAML and jsonschema (see requirements.txt). Run via .venv/bin/python too
 """
 import argparse, base64, collections, contextlib, copy, glob, hashlib, importlib.util, io, json, math, operator, os, re, shlex, shutil, subprocess, sys, tempfile, textwrap, time, zlib
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:  # python -I leaves out the script's own folder
+    sys.path.append(HERE)
+import slots  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCHEMA = os.path.join(ROOT, "schema", "test-plan.schema.json")
 SCHEMA_V2 = os.path.join(ROOT, "schema", "test-plan-v2.schema.json")
@@ -1655,7 +1660,10 @@ def write_out(path, text):
 
 def run_luajit(cmd, cwd=None, timeout=None, *, env=None):
     try:
-        return subprocess.run(["luajit"] + cmd, capture_output=True, text=True, cwd=cwd, timeout=timeout, env=env)
+        with slots.slot(os.path.basename(cmd[0]) if cmd else "") as held:  # the timeout starts after the wait
+            if held:
+                env = dict(os.environ if env is None else env, **held)
+            return subprocess.run(["luajit"] + cmd, capture_output=True, text=True, cwd=cwd, timeout=timeout, env=env)
     except FileNotFoundError:
         raise ValueError("this command needs luajit, which is not installed. Install it with: %s (ct doctor checks the tools)" % luajit_hint())
 
@@ -6512,7 +6520,7 @@ JSON_FORMAT = 1
 # maintainer tools: their help says the output may change.
 # from-md, sv2json and drift are stable because the shipped skills run them.
 STABLE_COMMANDS = ("init", "check", "check-plan", "verify-addon", "validate", "compile", "coverage", "replay", "offline", "replay-flow", "lines", "decode", "from-md", "sv2json",
-                   "collect", "doctor", "drift", "capture-drift", "report", "show", "browse", "status", "import-results", "diff", "trend", "setup", "recordings", "test", "mutate")
+                   "collect", "doctor", "drift", "capture-drift", "report", "show", "browse", "status", "import-results", "diff", "trend", "setup", "recordings", "test", "mutate", "slots")
 MAINTAINER_COMMANDS = ("visual", "census", "census-diff", "shapes", "values", "gaps", "behavior")
 MAINTAINER_NOTE = "maintainer tool, output may change: "
 
@@ -7538,6 +7546,7 @@ def main(argv=None):
     p.add_argument("--require-evidence", action="store_true", help="require current, checked evidence for every prediction (needs --expect-version)")
     p = sub.add_parser("capture-drift", help="emit /ctp record commands for steps where offline predictions drifted from real runs"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons()); p.add_argument("--tests", help="addon folder whose ct test suite (predicts option) is also compared"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--expect-version", dest="expect_version"); p.add_argument("--format", choices=("text", "json"), default="text")
     p = sub.add_parser("mutate", help="run mutation testing against an addon's ct test suite"); p.add_argument("addon", help="addon checkout folder"); p.add_argument("--files", nargs="+", help="glob(s) to limit mutated files"); p.add_argument("--limit", type=int, default=0); p.add_argument("--seed", type=int, default=1); p.add_argument("--jobs", type=int, default=1); p.add_argument("--timeout", type=int, default=60); p.add_argument("--client", choices=("era", "forever")); p.add_argument("--format", choices=("md", "json"), default="md"); p.add_argument("--list", action="store_true", dest="list_only")
+    sub.add_parser("slots", help="show how many test processes may run on this computer, its free memory and load, and which runs hold a slot (CT_SLOTS=N sets the limit, CT_SLOTS=off turns it off)")
     p = sub.add_parser("census-diff", help="maintainer tool, output may change: compare two client census JSON snapshots and report API, widget, enum, CVar, frame, and template changes"); p.add_argument("old", help="older census JSON"); p.add_argument("new", help="newer census JSON"); p.add_argument("--format", choices=("text", "json"), default="text")
     p = sub.add_parser("report", help="summarize the collected runs: pass, fail and unverified steps (md, json or junit)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--expect-version", dest="expect_version", help="warn about a run that tested another version of the addon (default: the ## Version: of the TOC from --addon-src or the --plan file's offline.toc)"); p.add_argument("--addon-src", dest="addon_src", help="the addon's folder (the one with its TOC): its ## Version: is the expected version when --expect-version is not given"); p.add_argument("--plan", dest="plan_file", help="warn about a run made from another version of this plan file")
     p.add_argument("--format", choices=("md", "json", "junit"), default="md", help="md also writes REPORT.md; json and junit go to stdout (or --out)")
@@ -8061,6 +8070,9 @@ def main(argv=None):
             print("error:", e, file=sys.stderr); return 2
         captured = capture_drift_commands(rep, empty_calls, nil_reads)
         print(json.dumps({"format": JSON_FORMAT, "capture": captured}, indent=1) if a.format == "json" else capture_drift_text(captured))
+        return 0
+    if a.cmd == "slots":
+        print(slots.status())
         return 0
     if a.cmd == "mutate":
         sys.path.insert(0, os.path.join(ROOT, "tools"))

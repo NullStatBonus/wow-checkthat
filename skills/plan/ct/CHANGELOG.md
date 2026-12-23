@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.1
+
+- Changed: **Menus and questions.** Menus, confirmations and the import box now have a black background.
+- Changed: **Settings.** A confirmation shows a warning only when you cannot use the action.
+- Fixed: **Settings.** Some settings did not reopen after another addon loaded a newer shared library. They now open again.
+
 ## 1.8.0
 
 - New: **Error check.** Type `/ct checkerrors` to see if CheckThat can receive Lua errors. The game may show the test error.

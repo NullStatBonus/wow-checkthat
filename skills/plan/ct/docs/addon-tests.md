@@ -337,7 +337,7 @@ Options:
 - **`--client era|forever|both`** — Run one client only. Defaults to `both` (every client your folder has a TOC for).
 - **`--name TEXT`** — Run only tests whose name contains `TEXT`.
 - **`--recordings DIR`** — Add your own recordings folder created with `ct recordings -o` ([Record what your addon needs](offline-and-recordings.md#record-what-your-addon-needs)).
-- **`-j N` / `--jobs N`** — Limit parallel test processes. By default, each selected client gets a worker for the first file. Extra workers take more files, up to eight workers or the CPU count. Use `-j 1` for serial execution. Output stays in client and file order.
+- **`-j N` / `--jobs N`** — Limit parallel test processes. By default, each selected client gets a worker for the first file. Extra workers take more files, up to eight workers or the CPU count. Use `-j 1` for serial execution. Output stays in client and file order. All runs on one computer also [share its test slots](#share-one-computer).
 - **`--fail-fast`** — Stop running further test files after the first failing file (runs serially so the first failing file stops subsequent files).
 - **`--no-optional-deps`** — Skip optional sibling addons by default. Required dependencies still load.
 - **`--watch`**, **`--watch-interval SECONDS`**, **`--once`** — Rerun when source or tests change. The poll interval defaults to 1 second. Use `--once` with watch mode to exit after one run.
@@ -354,6 +354,25 @@ Exit codes:
 - **`0`** — Every test passed (and `--strict`, if set, found no gate failures).
 - **`1`** — One or more tests failed, a test file had a load or runtime error, or a requested gate failed.
 - **`2`** — `ct test` could not start: no Classic Era or Forever TOC found, TOC files do not share an addon name, no matching test file calls `ct.test`, no TOC for the requested `--client`, no test matches `--name`, `--jobs` is less than `1`, or every test was excluded by `clients`.
+
+### Share one computer
+
+All test runs of one user share a small number of test slots, also across terminals, worktrees and AI sessions. Each test process holds one slot. A second run waits its turn, so your computer stays usable.
+
+The toolkit calculates the limit from your computer: half the CPUs, or one slot for each 2 GB of memory when that is fewer. A computer with 10 CPUs and 16 GB gets 5 slots. Before each further test process starts, the toolkit also checks three things:
+
+- At least 35% of the memory stays free after the new process takes about 1 GB.
+- macOS does not report memory pressure.
+- The load is at most 80% of the CPUs.
+
+If a check fails, one test process at a time continues. The toolkit never stops a running test. Tests run at a low priority. The time a test waits for a slot does not count toward its time limit.
+
+A run that waits prints the reason, such as `5 of 5 test slots are in use`. Use `ct slots` to see the limit, the free memory, the load and which runs hold a slot.
+
+- `CT_SLOTS=N` sets the limit yourself, such as `CT_SLOTS=2 ct test`. The memory and load checks still apply.
+- `CT_SLOTS=off` turns slots off for that run. Slots are also off when `CI` is set.
+
+`-j N` sets how many files one run tries to test at once. It cannot go above the shared limit. Toolkits from before this feature do not use the slots.
 
 ### Start from a saved variables file
 

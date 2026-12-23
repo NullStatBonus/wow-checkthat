@@ -32,6 +32,8 @@ import sys
 import tempfile
 import threading
 
+import slots
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COPY = ("CheckThat", "tests", "tools", "build", "docs", "examples", "plans", "schema", "README.md")
 
@@ -280,7 +282,7 @@ def prepare(root, dest):
 # The process groups running now: Ctrl-C reaches only this process (each group has its own session), so main kills them.
 LIVE = set()
 LIVE_LOCK = threading.Lock()
-STOPPING = threading.Event()  # set by kill_live: no new command starts
+STOPPING = slots.STOP  # set by kill_live: no new command starts
 
 
 def kill_group(p):
@@ -303,6 +305,11 @@ def kill_live():
 
 
 def run_group(cmd, cwd, timeout, env=None):
+    with slots.slot("mutation") as held:  # the timeout starts after the wait
+        return _run_group(cmd, cwd, timeout, dict(os.environ if env is None else env, **held))
+
+
+def _run_group(cmd, cwd, timeout, env):
     """subprocess.run with a timeout that also ends the command's children. The runner starts luajit through sh, and killing only
     the runner would leave luajit running: the command gets its own process group and the whole group is killed on a timeout
     or a Ctrl-C."""
