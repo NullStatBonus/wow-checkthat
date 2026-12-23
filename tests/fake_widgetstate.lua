@@ -384,18 +384,44 @@ local function fontSize(self)
     return (f and tonumber(f[2]) or 12) * (scale and scale[1] or 1)
 end
 local function letters(s) return #(s:gsub("[\128-\191]", "")) end
+-- The lines a font string draws: { text = visible characters, inline = width of its |T and |A textures }. A texture takes its
+-- declared width, then its height, then the font size, whatever its path. Markup that is not closed stays text. (gap W7)
+local function visibleLines(text, size)
+    text = tostring(text or "")
+    local out = {}
+    if text:find("|", 1, true) then
+        text = text:gsub("||", "\1"):gsub("|H[^|]*|h(.-)|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub(NAMED_COLOR, "")
+            :gsub("|r", ""):gsub("|n", "\n")
+    end
+    for line in (text .. "\n"):gmatch("(.-)\n") do
+        local inline = 0
+        local function texture(fields)
+            local height, width = fields:match("^[^:]*:([^:]*):?([^:]*)")
+            height, width = tonumber(height) or 0, tonumber(width) or 0
+            inline = inline + (width > 0 and width or height > 0 and height or size)
+            return ""
+        end
+        line = line:gsub("|T([^|]*)|t", texture):gsub("|A:?([^|]*)|a", texture):gsub("\1", "|")
+        out[#out + 1] = { text = line, letters = letters(line), inline = inline }
+    end
+    return out
+end
+M.visibleLines = visibleLines
+local function rawText(self)
+    if W[self] and W[self].buttonLabel then return W[self].buttonLabel:GetText() end
+    return rawget(self, "text")
+end
 local function unbounded(self, text)
-    local w = 0
-    for line in ((text or textOf(self)) .. "\n"):gmatch("(.-)\n") do w = math.max(w, letters(line)) end
-    return w * fontSize(self) * 0.5
+    local w, size = 0, fontSize(self)
+    for _, line in ipairs(visibleLines(text or rawText(self), size)) do w = math.max(w, line.letters * size * 0.5 + line.inline) end
+    return w
 end
 local function wraps(self) local v = slots(self).WordWrap; return v == nil or v[1] ~= false end
 local function lineCount(self)
-    local s = textOf(self)
-    if s == "" then return 0 end
+    if textOf(self) == "" then return 0 end
     local n, width, size = 0, W[self] and W[self].w or 0, fontSize(self)
-    for line in (s .. "\n"):gmatch("(.-)\n") do
-        local lw = letters(line) * size * 0.5
+    for _, line in ipairs(visibleLines(rawText(self), size)) do
+        local lw = line.letters * size * 0.5 + line.inline
         n = n + ((width > 0 and wraps(self) and lw > width) and math.ceil(lw / width) or 1)
     end
     return n
@@ -1192,7 +1218,7 @@ function X.GetUnboundedStringWidth(self) return unbounded(self) end
 X.GetStringWidth = X.GetUnboundedStringWidth
 X.GetWrappedWidth = boundedWidth
 function X.GetUnboundedStringWidthForText(self, text)
-    return unbounded(self, textOf({ text = text }))
+    return unbounded(self, tostring(text or ""))
 end
 function X.CopyFontObject(self, other)
     record(self, "CopyFontObject", other)

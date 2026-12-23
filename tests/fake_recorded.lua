@@ -741,10 +741,10 @@ return function(st, rec, ctx)
                 elseif charW then
                     local width, n = 0, 0
                     local wrap = limit > 0 and state(self).wordWrap ~= false
-                    for line in (text .. "\n"):gmatch("([^\n]*)\n") do
-                        local estimate = frizWidth(st, self, font, size, line)
+                    for _, line in ipairs(ctx.visibleLines(text, size)) do
+                        local estimate = frizWidth(st, self, font, size, line.text)
                         if estimate then m.inferred = true end
-                        local span = estimate or #line * charW
+                        local span = (estimate or line.letters * charW) + line.inline
                         n = n + (wrap and math.max(1, math.ceil(span / limit)) or 1)
                         width = math.max(width, span)
                     end
