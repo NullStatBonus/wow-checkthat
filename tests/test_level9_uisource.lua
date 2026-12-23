@@ -8166,6 +8166,7 @@ test("managed positions: Era dragging reserves space and custom bars opt out", f
     uisClient("era", false)
     local bar = MultiBarBottomLeft
     bar:Show()
+    StanceBar:Show() -- hidden after login for a character without stances
     for _, f in ipairs({bar, SecondaryStatusTrackingBarContainer, StanceBar}) do
         f.systemInfo = { isInDefaultPosition = true }
     end

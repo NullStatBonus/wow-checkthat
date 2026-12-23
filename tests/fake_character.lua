@@ -19012,6 +19012,7 @@ return function(env)
         ["1.15.9.71313"] = { ACCOUNT_MONEY = true, SUPER_TRACKING_CHANGED = true, HONOR_LEVEL_UPDATE = true },
         ["1.60.1.71427"] = { PLAYERBANKBAGSLOTS_CHANGED = true },
         ["1.60.1.71542"] = { PLAYERBANKBAGSLOTS_CHANGED = true },
+        ["1.60.1.71619"] = { PLAYERBANKBAGSLOTS_CHANGED = true },
     }
     function build.unavailableEvents(v)
         need(type(v) == "table", "unavailableEvents maps unconfirmed events to true")

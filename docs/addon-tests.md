@@ -210,6 +210,7 @@ Pass a table as the optional second argument to `ct.test`.
 | Option | What it controls |
 | --- | --- |
 | `savedVariables`, `perCharacter` | Starting saved variables and separate stores keyed by `Name-Realm`. |
+| `savedVariablesFile` | [A saved variables file](#start-from-a-saved-variables-file) that the game wrote, such as one from a bug report. |
 | `character`, `state`, `uncachedItems` | First character, level 9 state reapplied on reload, and item IDs whose data starts uncached. |
 | `mocks` | API answers installed before the addon loads, including named recordings. |
 | `clients`, `level` | Selected clients (`era` or `forever`) and offline level (7–9, default 9). |
@@ -354,6 +355,27 @@ Exit codes:
 - **`1`** — One or more tests failed, a test file had a load or runtime error, or a requested gate failed.
 - **`2`** — `ct test` could not start: no Classic Era or Forever TOC found, TOC files do not share an addon name, no matching test file calls `ct.test`, no TOC for the requested `--client`, no test matches `--name`, `--jobs` is less than `1`, or every test was excluded by `clients`.
 
+### Start from a saved variables file
+
+Test with a file that the game wrote, for example from a player's bug report or an older version of your addon. Put a copy next to your test file and name it in `savedVariablesFile`:
+
+```lua
+ct.test("opens a version 2 file", { savedVariablesFile = "saved-v2.lua" }, function(ctx)
+    ctx.eq(MyAddonDB.version, 3, "upgraded")
+    ctx.quit()  -- saves, then logs in again
+    MyAddonDB.note = "not saved yet"
+    ctx.crash() -- loses the note
+    ctx.eq(MyAddonDB.note, nil)
+    ctx.ok(ctx.savedText():find('["version"] = 3,', 1, true), "the text of the last save")
+end)
+```
+
+- Use `{ account = "saved.lua", character = "saved-char.lua" }` when the addon also has a file per character. The character file goes to the first character.
+- The file is read as data. Code in it never runs. A damaged file fails the test file with the line and the reason. What the game does with a damaged file is not measured (#1060).
+- A variable that your TOC does not declare is left out, with a warning.
+- Nothing is written to disk. `ctx.savedText()` has sorted keys, and leaves out the comments the game writes for values it skips.
+- Remove character, realm and account names before you commit a player's file.
+
 ### Require specific outcomes
 
 A `HIGH` confidence result means the runner detected no listed simulation problems. An empty callback can earn it. To check which behaviors ran, give each test a stable `scenario` and list its expected assertion labels by client. For example, the bag counter above uses this JSON file.
@@ -467,6 +489,9 @@ JSON format 10 keeps raw `nilReads`. Look for the global and label in `scenarios
 | `ctx.ok(value, what)` | Raises `what: expected a true value, got value` when `value` is `false` or `nil`. |
 | `ctx.raises(fn, text, what)` | Calls `fn` and raises unless `fn` raises an error containing plain `text` (or any error when `text` is `nil`). Returns the error string. |
 | `ctx.reload(options)` | Simulates `/reload`: fires logout events, serializes saved variables, and reloads your addon fresh (`ctx.ns` updates to the new table). Pass `{ character = { name = "Alt", realm = "Realm" } }` to switch characters (account saved variables carry over; per-character ones switch to that character's store). |
+| `ctx.quit(options)` | Level 9: logs out, saves and logs in again as a new session. `PLAYER_ENTERING_WORLD` says it is the first login. Takes the `character` option of `ctx.reload`. |
+| `ctx.crash()` | Level 9: ends the session with no logout event and no save, then logs in again with the last saved values. |
+| `ctx.savedText(file)` | Level 9: the text of the last save. `file` is `"account"` (default) or `"character"`. |
 | `ctx.entry(name, ...)` | Calls an entry your addon registered under its own name with `CheckThat.Entry`, running as addon code, and returns its values. Returns `nil` when no such entry exists. Raises if the entry raises or during combat. |
 | `ctx.reports()` | Returns a list of `[addon] key=value` strings recorded by `CheckThat.Report` in the current load. |
 | `ctx.run(event, info)` | `ct test` only. `"start"` opens a run of a plan for your addon; `"end"` ends it, firing `CheckThat.OnRun`, updating `CheckThat.ActiveRun`, and toggling `CheckThat.Report`. `info` may set `plan` (default `"Test plan"`), `digest`, `runId`, `addon` (default yours), and `reason` for `"end"` (`"ended"`, `"replaced"`, or `"deleted"`). An open run survives `ctx.reload()`. |
@@ -534,6 +559,7 @@ At level 9, widgets also follow the client on these points:
 - `Button:Click()` does nothing on a disabled button, or inside its own click.
 - `Slider` and `StatusBar` keep the value between the minimum and the maximum.
 - `EditBox:SetText` and `Insert` run `OnTextChanged(self, false)` in the next frame, if the box is visible. Call `ctx.advance(0.1)` before you check the result. `SetMaxLetters` cuts the text. A numeric box takes typed digits only.
+- `ScrollFrame:GetVerticalScrollRange()` is 0 until the frame after `SetScrollChild`. Call `ctx.advance(0.1)` before you check it. `ctx.scroll` acts in a later frame, as a player does.
 - `SetPoint` raises for an unknown point, an anchor to itself and an anchor cycle. `CreateFrame` raises for an unknown frame type.
 - `StartMoving` raises until `SetMovable(true)`.
 
@@ -2100,7 +2126,7 @@ With local client source, restart the test process after you change source files
 | --- | --- | --- |
 | **Client APIs & data** | Level 8 default answers: an idle character in Stormwind City (unit, group, map, screen), CVars, the Settings API, `C_AddOns`, addon messages, `C_EncodingUtil`, Blizzard's Lua helpers (`CallbackRegistryMixin`, pools, `CreateFont`, `CreateDataProvider`). Level 9 adds typed defaults for documented functions (0, false, an empty string or nil; the answered-nothing report marks each `(typed default)`), an idle character's bags and no skill lines, `WorldMapFrame` data providers and pins, curve objects, `ScrollBox` tree views, `MenuUtil`, `AnchorUtil`, `BackdropTemplateMixin` and more Blizzard helpers. Per-client globals, `C_` namespaces, `Enum.*`, `SOUNDKIT`, `RAID_CLASS_COLORS`, `WOW_PROJECT_ID`, localized enUS strings, named frames, and Blizzard Lua helpers (`CopyTable`, `strsplit`, `strtrim`, `Mixin`, `GenerateClosure`, `CreateColor`, etc.). | Real server return values (unless recorded with CTProbe) and non-enUS localized strings. |
 | **TOC & Lua 5.1** | Real TOC load order, XML `<Script>`/`<Include>`, `C_AddOns.GetAddOnMetadata`/`IsAddOnLoaded`, hidden `io`/`os`/`debug`/`require`, and Lua 5.1 syntax scan. Level 8: dependencies from sibling folders, TOC load conditions and variables, XML frames, virtual templates, inline handlers, and `<Script>` bodies. Level 9: virtual fonts, XML `<Size>` and `<Anchors>` before `OnLoad`, about 1,300 more Blizzard templates, warnings for unknown templates, and case-insensitive `GetAddOnMetadata` for any TOC field. | On-screen XML layout and visual rendering. |
-| **SavedVariables & reload** | Account and per-character SavedVariables, `/reload` lifecycle (`PLAYER_LEAVING_WORLD`, `ADDONS_UNLOADING`, `PLAYER_LOGOUT`, `PLAYER_ENTERING_WORLD`), and character switching (`perCharacter`). | Disk persistence across full client restarts. |
+| **SavedVariables & reload** | Account and per-character SavedVariables, `/reload` lifecycle (`PLAYER_LEAVING_WORLD`, `ADDONS_UNLOADING`, `PLAYER_LOGOUT`, `PLAYER_ENTERING_WORLD`), character switching (`perCharacter`), and quit, crash and a file the game wrote (`savedVariablesFile`). | Writing to a real `WTF` folder, the `.bak` copy, and what the game does with a damaged file. |
 | **Frames & events** | Real widget methods/getters (level 8: typed widget methods, one metatable per type; level 9: auto-paired widget state, scaled `GetRect`, `ctx.moveCursor` focus, census child frames, `GameTooltip:IsOwned`), Blizzard template children and mixins, `RegisterEvent`/`RegisterUnitEvent`/`RegisterAllEvents`, `HookScript("OnEvent")`, `Click()`, per-client event existence and payload arity, and common templates. | On-screen rendering, font rendering, and real mouse movement. |
 | **Clock & combat** | Virtual clock (`1/32` s frames), `C_Timer` (level 9: nested timers run on the next frame), visible `OnUpdate`, `PLAYER_REGEN_DISABLED`/`ENABLED`, `InCombatLockdown()`, `SetAttribute`/`OnAttributeChanged`, `[combat]`/`[mod]` state drivers, and level 9 `SecureHandler*` snippets. | Protected frame execution, `ADDON_ACTION_BLOCKED` taint paths, and full restricted-environment taint. |
 | **Dialogs & chat** | `StaticPopup_Show` (slots 1–4, buttons, editbox, timeouts, escape, exclusive/override), `ChatFrame1` default `CHAT_MSG_` routing, known sender class colors, `showTimestamps` on sender lines, `ChatFrame_AddMessageEventFilter`, `ctx.slash`, `ctx.said`, and `ctx.sent`. | Blizzard built-in slash commands (`/s`, emotes), real chat server delivery and raid icon expansion. |
@@ -2140,7 +2166,7 @@ With local client source, restart the test process after you change source files
 - **`ctx.entry` ambiguity.** `ctx.entry` returns `nil` both when an entry is missing and when it returns nothing. Check the boolean return value of `CheckThat.Entry(...)` to confirm registration succeeded.
 - **Sandbox boundaries.** Your test function runs with Lua's standard libraries (`io`, `os`, `require`, etc.). Addon code invoked by `ctx.fire`, `ctx.advance`, `ctx.slash`, and `ctx.reload` runs in the restricted WoW environment without those libraries. A function you call directly from a test (such as `SlashCmdList["HELLOCT"]()`) runs with the test's libraries.
 - **Trust.** `ct test` executes your addon and test Lua with your user permissions. Only run it on code you trust.
-- **Stability.** `ct test`, `ct.API` (`9` adds optional `ctx.capture`; `8` adds explicit spellcast outcomes, `ctx.itemTextColors` and `ctx.namedTextColors`, `7`: `delayedServer`, `scenario`, `ctx.settle()`, `--confidence-min`; `6`: behavioral UI primitives `ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`; `5`: `predicts` option for `ct drift`; `4`: `failOnError` option; `3`: `ctx.character` and the `state` option; `2`: `ctx.addonSent` and the `level` option; `1` before), `ct.test`, `ct.client`, `ct.interface`, and every `ctx` field are stable: future releases only add to them.
+- **Stability.** `ct test`, `ct.API` (`10` adds `savedVariablesFile`, `ctx.quit`, `ctx.crash` and `ctx.savedText`; `9` adds optional `ctx.capture`; `8` adds explicit spellcast outcomes, `ctx.itemTextColors` and `ctx.namedTextColors`, `7`: `delayedServer`, `scenario`, `ctx.settle()`, `--confidence-min`; `6`: behavioral UI primitives `ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`; `5`: `predicts` option for `ct drift`; `4`: `failOnError` option; `3`: `ctx.character` and the `state` option; `2`: `ctx.addonSent` and the `level` option; `1` before), `ct.test`, `ct.client`, `ct.interface`, and every `ctx` field are stable: future releases only add to them.
 - **Interactions.** Reports count calls to `ctx.moveCursor`, `click`, `hover`, `leave`, `type`, `key`, `drag`, `scroll`, `settle`, `slash` and `entry`, including attempts that raise. Switching hover targets counts once. Use named assertions to verify results.
 - **Confidence audit.** Pass `--confidence` (and optionally `--confidence-min HIGH|PARTIAL|LOW`) to `ct test` to print and gate on a per-client behavioral confidence verdict (`UNTESTED`, `LOW`, `PARTIAL`, `HIGH`) showing scenarios, interactions, unmodeled stubs, typed and chosen defaults, mock matches and misses, guessed keys, nil reads, and handled errors.
 - **Durability alerts.** Set `ctx.character({ equipment = { [16] = { id = 123, pendingAlertStatus = 1 } } })`. Call `UpdateInventoryAlertStatus()` to apply all pending values once. Read the main hand with `GetInventoryAlertStatus(9)`. Use 0 for clear, 1 for warning and 2 for critical. Zero durability still forces 2. A repair clears pending warnings on repaired items.

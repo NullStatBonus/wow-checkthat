@@ -2087,7 +2087,8 @@ end
 
 -- W23 measured these getters before any setters. Inventory.lua independently
 -- checks the two Frame results without a parent. No raised-stack value is inferred.
-local idleBuild = { ["1.15.9.71313"] = "era", ["1.60.1.71427"] = "forever", ["1.60.1.71542"] = "forever" }
+local idleBuild = { ["1.15.9.71313"] = "era", ["1.60.1.71427"] = "forever", ["1.60.1.71542"] = "forever",
+    ["1.60.1.71619"] = "forever" }
 local idleKinds = { frame=true, button=true, checkbutton=true, colorselect=true, cooldown=true, editbox=true,
     messageframe=true, scrollframe=true, simplehtml=true, slider=true, statusbar=true }
 local idleRegions = { texture=true, fontstring=true, line=true }

@@ -34,7 +34,7 @@ ct.test("visual calibration panel", function(ctx)
     ctx.eq(batch.scroll.offset, 8, "scroll offset")
     ctx.ok(batch.scroll.contentHeight > batch.scroll.rect[4], "scroll viewport clips content")
     ctx.ok(batch.tab.unavailable or batch.tab.rect[3] > 0, "tab geometry or explicit absence")
-    if not override and batch.build == (forever and "71542" or "71313") then
+    if not override and (batch.build == (forever and "71542" or "71313") or forever and batch.build == "71619") then
         local pixels = batch.physical[2] / batch.viewport[2]
         ctx.ok(math.abs(batch.clip.width * pixels - (forever and 148 or 209)) <= (forever and 1.01 or 3.01),
             "clipped label width within measured tolerance")

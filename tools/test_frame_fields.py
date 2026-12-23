@@ -81,7 +81,8 @@ class FrameLayout(unittest.TestCase):
 <Frame name="Host"><Size x="200" y="100"/><Anchors><Anchor point="CENTER"/></Anchors><Frames>
 <Frame parentKey="Part" inherits="PartTemplate"><Anchors><Anchor point="LEFT" relativeKey="$parent.Fill" x="5"/></Anchors></Frame>
 <Frame parentKey="Fill" setAllPoints="true"/><Frame parentKey="Bare"/></Frames></Frame>
-<Frame name="Bar" inherits="EditModeBarSystemTemplate"><Size x="9" y="8"/><Anchors><Anchor point="TOP"/></Anchors></Frame></Ui>"""
+<Frame name="Late" hidden="true"/>
+<Frame name="Bar" hidden="true" inherits="EditModeBarSystemTemplate"><Size x="9" y="8"/><Anchors><Anchor point="TOP"/></Anchors></Frame></Ui>"""
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_layout_merges_templates_and_leaves_out_what_edit_mode_places(self):
@@ -92,13 +93,16 @@ class FrameLayout(unittest.TestCase):
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).symlink_to(source / path)
             (root / "tools/clients").mkdir()
-            (root / "tools/clients/era.json").write_text(json.dumps({"frames": {"Host": {}, "Bar": {}}}))
+            (root / "tools/clients/era.json").write_text(json.dumps({"frames": {"Host": {}, "Bar": {}, "Late": {}}}))
+            (root / "tests/fixtures/CTProbe").mkdir(parents=True)
+            (root / "tests/fixtures/CTProbe/login-frames.json").write_text(json.dumps({"clients": {"era": {"hidden": ["Late"]}}}))
             ui = root / "ui/Interface/AddOns/Blizzard_Host"
             ui.mkdir(parents=True)
-            (ui / "Host.xml").write_text(self.XML)
+            (ui / "Host.xml").write_text(self.XML.replace('<Frame name="Host">', '<Frame name="Host" hidden="true">'))
+            (ui / "Host.lua").write_text('UIPanelWindows["Host"] = { area = "left" }')
             done = subprocess.run(["luajit", str(root / "tools/frame_fields_from_source.lua"), "--layout", "era=" + str(root / "ui")],
                                   capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stderr)
             got = json.loads((root / "tools/clients/frame-layout.json").read_text())["clients"]["era"]
-            self.assertEqual(got, {"Bar": {"z": [9, 8]}, "Host": {"z": [200, 100], "a": [["CENTER"]], "c": {
+            self.assertEqual(got, {"Bar": {"z": [9, 8]}, "Late": {"h": True}, "Host": {"h": True, "z": [200, 100], "a": [["CENTER"]], "c": {
                 "Part": {"z": [30, 20], "a": [["LEFT", "=$parent.Fill", "LEFT", 5, 0]]}, "Fill": {"all": True}}}})

@@ -1790,3 +1790,25 @@ The verifier SHALL recognize an expected missing global only for a declared clie
 
 - **WHEN** the scenario contains only a list or checks and events
 - **THEN** existing validation and attribution are unchanged
+
+### Requirement: Share one report
+`ct check --report FILE` SHALL write one page with the offline, browser and game results for each client. It SHALL NOT change the exit code of the check or name a character.
+
+#### Scenario: Matching run
+- **WHEN** the evidence folder holds a run of the same plan digest and addon version
+- **THEN** the page shows its passed cards and build in the game row
+
+#### Scenario: Other run
+- **WHEN** only runs of another plan or addon version exist
+- **THEN** the game row says that no matching run exists
+
+#### Scenario: Failed check
+- **WHEN** a stage of the check fails
+- **THEN** the page names the stage and does not use results of an earlier check
+
+### Requirement: Name the next command
+Commands on the path from a first test to a collected run SHALL print one next command on standard error. Machine formats SHALL print none.
+
+#### Scenario: Tests pass
+- **WHEN** `ct test ADDON` passes in text format
+- **THEN** standard error ends with `Next: ct check ADDON` and standard output does not change

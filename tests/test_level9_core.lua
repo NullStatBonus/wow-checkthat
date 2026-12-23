@@ -8505,6 +8505,7 @@ for _, client in ipairs({ "era", "forever" }) do
         local calls = {}
         H.stub(_G,"TakeInboxMoney",function(i) calls[#calls+1] = i; box[i].money = 0 end)
         H.stub(_G,"TakeInboxItem",function(i,j) calls[#calls+1] = i*100+j end)
+        MailFrame:Show()
         local b = OpenAllMail
         if client == "forever" then T.ok(MailFrame.InboxFrame.OpenAllMail == b) end
         T.eq(b.mailIndex,1)

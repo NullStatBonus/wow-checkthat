@@ -1004,6 +1004,41 @@ class EmptyCalls(unittest.TestCase):
         self.assertEqual([n for n, _ in left], ["PlaySound", "UnitLevel", "C_Item.GetItemInfo", "GetQuestReward"])
 
 
+class NextStep(unittest.TestCase):
+    """Each command of the main path ends with the one command to run next, on stderr (ct.next_step)."""
+
+    def hint(self, argv, code):
+        with unittest.mock.patch.dict(ct.PARSED, clear=True), unittest.mock.patch.object(ct, "cmd_check", return_value=code), tempfile.TemporaryDirectory() as empty:
+            argv = [empty if x == "EMPTY" else x for x in argv]
+            with unittest.mock.patch("sys.stdout", io.StringIO()), unittest.mock.patch("sys.stderr", io.StringIO()):
+                try:
+                    ct.main(argv)
+                except (SystemExit, OSError, ValueError):
+                    pass
+            return ct.next_step(argv, code)
+
+    def test_the_next_command(self):
+        for argv, code, want in ((["test", "--client", "era", "EMPTY"], 0, "ct check "), (["test", "EMPTY"], 1, "--name TEXT"), (["validate", "no.yaml"], 0, "ct check ADDON_FOLDER no.yaml"),
+                                 (["validate", "no.yaml"], 1, "ct validate no.yaml"), (["collect", "--src", "no", "--dest", "EMPTY"], 0, "ct doctor")):
+            with self.subTest(argv=argv, code=code):
+                self.assertIn(want, self.hint(argv, code))
+
+    def test_no_hint(self):
+        for argv, code in ((["test", "EMPTY", "--format=json"], 0), (["test", "EMPTY"], 2), (["decode", "x"], 0)):
+            with self.subTest(argv=argv, code=code):
+                self.assertIsNone(self.hint(argv, code))
+
+    def test_the_hint_stays_off_stdout(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "bad.yaml")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("ct: 1\n")
+            p = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "ct.py"), "validate", path], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 1)
+        self.assertNotIn("Next:", p.stdout)
+        self.assertIn("Next: fix the first error above", p.stderr)
+
+
 @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
 class SharedLoad(unittest.TestCase):
     """Tests with equal options share one load (tools/fork_tests.lua). CT_FORK=0 loads the addon for each test, as before."""
@@ -1104,6 +1139,36 @@ class AddonTests(unittest.TestCase):
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
             code = ct.main(["test"] + list(argv))
         return code, buf.getvalue(), err.getvalue()
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_a_missing_method_is_named_at_the_line_of_the_test(self):
+        folder = self.folder({"tests/test_missing.lua": """local ct = ...
+ct.test("missing", function(ctx)
+    local f = CreateFrame("Frame", nil, UIParent)
+    f:NoSuchMethod()
+end)
+"""}, bare=True)
+        code, out, _ = self.run_test(folder)
+        self.assertEqual(code, 1)
+        self.assertIn("test_missing.lua:4: attempt to call method 'NoSuchMethod' (a nil value)", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_a_player_scrolls_in_a_later_frame_than_the_code_before(self):
+        folder = self.folder({"tests/test_scroll.lua": """local ct = ...
+ct.test("scroll", function(ctx)
+    local s, c = CreateFrame("ScrollFrame", nil, UIParent), CreateFrame("Frame", nil, UIParent)
+    s:SetSize(100, 50); s:SetPoint("CENTER"); c:SetSize(100, 200)
+    s:EnableMouseWheel(true)
+    local range
+    s:SetScript("OnMouseWheel", function(self) range = self:GetVerticalScrollRange() end)
+    s:SetScrollChild(c)
+    ctx.eq(s:GetVerticalScrollRange(), 0)
+    ctx.scroll(s, -1)
+    ctx.eq(range, 150)
+end)
+"""}, bare=True)
+        code, out, _ = self.run_test(folder)
+        self.assertEqual(code, 0, out)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_gap_trace_observes_callers_without_altering_confidence(self):
@@ -3694,7 +3759,7 @@ end)
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL  forever  tests/test_a_raises.lua: the test file raised", out); self.assertIn("setup broke", out)
         self.assertIn("tests/test_b_empty.lua: the test file registers no test (ct.test)", out)
-        self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError, predicts, delayedServer or scenario)", out)
+        self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError, predicts, delayedServer, scenario or savedVariablesFile)", out)
         self.assertIn('checkThat is "early", "late", "missing" or { api = n }, got sometimes', out)
         self.assertIn("test: 1 passed, 4 failed", out, "the other files still ran")
 

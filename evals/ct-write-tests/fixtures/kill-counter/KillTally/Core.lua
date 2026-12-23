@@ -1,4 +1,4 @@
--- KillTally counts the enemies the player kills and keeps the total between sessions.
+-- KillTally counts how often the player gains experience, from any source, and keeps the total between sessions.
 -- /tally prints the total. /tally reset sets it to 0.
 local name = ...
 
