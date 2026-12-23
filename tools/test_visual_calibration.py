@@ -9,7 +9,7 @@ cal = runpy.run_path(str(Path(__file__).parent / "visual-tests/calibrate.py"))
 
 def sample():
     # Six positions plus a repeated click, with a bottom-left origin.
-    return dict(format=1, version="1.60.1", build="71542", interface=16001,
+    return dict(format=1, version="1.60.1", build="71619", interface=16001,
                 physical=[5120, 1440], scale=.64, viewport=[4266.6667,1200], locale="enUS",
                 panel=dict(rect=[1873.3333,399,520,402]), clip=dict(width=123.33), tab=dict(rect=[0,0,78.33,20]),
                 clicks=[dict(id=name, button="LeftButton", cursor=[x,768-y]) for x,y,name in (
@@ -23,7 +23,7 @@ class Calibration(unittest.TestCase):
         data = cal["normalize"](sample(), "forever")
         self.assertEqual(data["clicks"][2:4], [[1445,349,"passive-low"], [1443,349,"passive-low"]])
         self.assertAlmostEqual(data["panel"][1],255.36)
-        self.assertEqual(data["build"], "1.60.1.71542")
+        self.assertEqual(data["build"], "1.60.1.71619")
         self.assertEqual(data["missing"], [])
         with self.assertRaisesRegex(ValueError, "client"):
             cal["normalize"](sample(), "era")
@@ -63,6 +63,10 @@ class Calibration(unittest.TestCase):
         self.assertEqual(cal["status"](data,["level-low"]+hits[1:]),1)
         self.assertEqual(cal["status"](dict(data,missing=["inset edge"]),hits),3)
         self.assertEqual(cal["status"](dict(data,build="1.60.1.70000"),hits),3)
+        # An older capture still reads and keeps its build. It does not verify the bundled one.
+        older = cal["normalize"](dict(sample(), build="71542"), "forever")
+        self.assertEqual(older["build"], "1.60.1.71542")
+        self.assertEqual(cal["status"](older,hits),3)
 
     def test_diagnostic_text_cannot_break_out_of_report(self):
         payload = cal["html"]({"warnings":["</script><script>unexpected</script>"]})

@@ -1,7 +1,8 @@
 local _, test, T, finish, H = dofile("tests/harness.lua")()
 
 test("candidate calibration only credits the current Forever build", function()
-    local current, previous, oldest = "1.60.1.71542", "1.60.1.71427", "1.60.1.71309"
+    local current, previous, oldest = "1.60.1.71619", "1.60.1.71427", "1.60.1.71309"
+    local earlier = "1.60.1.71542"
     local ns = {}
     assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", ns)
     local pipe = assert(io.popen("mktemp -d"))
@@ -28,6 +29,7 @@ test("candidate calibration only credits the current Forever build", function()
     record("W27", { invalid = { v = "unknown", sourceBuild = "1.60.1.1" }, fresh = fresh })
     record("W28", { fresh = fresh, additional = { v = "implicit current" } })
     record("W29", { fresh = fresh })
+    record("W30", { second = second, earlier = { v = "earlier", sourceBuild = earlier } })
     local getenv, useDir = os.getenv, true
     H.stub(os, "getenv", function(key)
         if key == "CT_CALIBRATION_DIR" then return useDir and dir or nil end
@@ -46,6 +48,8 @@ test("candidate calibration only credits the current Forever build", function()
     sample(st, "W24", function(value, source) values[#values + 1] = { value, source } end)
     T.same(values, { { "current", current } })
     T.same({ sample(st, "W25") }, { "previous", previous, "second" })
+    -- A reading taken on 71542 is still accepted and keeps its own build.
+    T.same({ sample(st, "W30") }, { "earlier", earlier, "earlier" })
     local function unexpected() error("replay must not start") end
     T.raises(function() sample(st, "W26", unexpected) end, "observation build mismatch")
     T.raises(function() sample(st, "W27", unexpected) end, "observation build mismatch")

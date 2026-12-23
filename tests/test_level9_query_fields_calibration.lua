@@ -26,7 +26,7 @@ for _, client in ipairs(W.BOTH) do
         W.final(function(ctx, st)
             local build = measurements.GetCVarBool.player.build
             current = build == st.surface.build
-            T.ok(current or name == "forever" and build == "1.60.1.71427" and st.surface.build == "1.60.1.71542")
+            T.ok(current or name == "forever" and build == "1.60.1.71427" and st.surface.build == "1.60.1.71619")
             local total = 0
             local function compare(path, values)
                 local ns, member = path:match("^([^.]+)%.(.+)$")

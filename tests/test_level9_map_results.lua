@@ -16,7 +16,7 @@ for _, client in ipairs(W.BOTH) do
                     else
                         T.eq(name, "forever")
                         T.eq(sample.build, "1.60.1.71427")
-                        T.eq(st.surface.build, "1.60.1.71542")
+                        T.eq(st.surface.build, "1.60.1.71619")
                         archived = archived + 1
                     end
                     T.eq(select("#", C_Map.GetMapGroupID(tonumber(key))), sample.n, key)

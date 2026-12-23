@@ -11,7 +11,7 @@ package.loaded["checkthat.measuredValuesFile"] = NO_MEASURED
 package.loaded["checkthat.recordedBundled"] = false
 -- Load outside the addon sandbox. Keep observations independent of the simulator's providers.
 local candidateLog = os.getenv("CT_CALIBRATION_LOG")
-local foreverBuildOrder = { ["1.60.1.71309"] = 1, ["1.60.1.71346"] = 2, ["1.60.1.71427"] = 3, ["1.60.1.71542"] = 4 }
+local foreverBuildOrder = { ["1.60.1.71309"] = 1, ["1.60.1.71346"] = 2, ["1.60.1.71427"] = 3, ["1.60.1.71542"] = 4, ["1.60.1.71619"] = 5 }
 local json = {}
 assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", json)
 local function decode(file, open)
@@ -41,7 +41,8 @@ local function calibration(path)
         local client = assert(data[surface.client], "missing calibration client")
         local label = surface.client .. " " .. id
         -- An archived oracle still checks the new model, but earns no current evidence.
-        local prior = surface.client == "forever" and surface.build == "1.60.1.71542" and client.build == "1.60.1.71427"
+        local prior = surface.client == "forever" and (surface.build == "1.60.1.71542" or surface.build == "1.60.1.71619")
+            and client.build == "1.60.1.71427"
         -- The parallel runner splits the bundled file. External candidate directories still require an exact match.
         local archive = prior and (not dir or dir == package.loaded["checkthat.splitCalibration"]) and (not path or path == source)
         if preview then
