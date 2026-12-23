@@ -780,6 +780,15 @@ Run this coordinated check on Classic Era and WoW Forever at 100% game UI scale.
 24. **Command return.** Out of combat, scroll back to the first command.
     Check: Run returns beside the correct command.
     Log: no blocked action.
+25. **Black popups.** Open the card menu, the filter and a row's **More** (•••) menu in Categories, the filter in Results, the selector on Home and `/ct import`.
+    Check: each menu and the paste box are black. The text is easy to read.
+    Log: on-screen check.
+26. **Settings question.** On **Settings → Plans**, select **Unload plan**. Do not confirm yet.
+    Check: a black question opens. It shows no "Unavailable" text.
+    Log: no plan change.
+27. **Keep the plan.** Select **Cancel**.
+    Check: the plan is still in the list.
+    Log: no plan change.
 
 Save the session at normal logout. One `/reload` at the end also works if the reviewer needs the data immediately.
 

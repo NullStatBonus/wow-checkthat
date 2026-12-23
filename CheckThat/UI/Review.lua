@@ -85,7 +85,7 @@ end
 function Review.Confirm(lib, text, accept, cancel)
     watchCombat()
     if Review.factory ~= lib.NewConfirmation then
-        Review.confirm = lib.NewConfirmation(UIParent)
+        Review.confirm = lib.NewConfirmation(UIParent, { rgb = {0, 0, 0} })
         Review.factory = lib.NewConfirmation
     end
     local dialog = Review.confirm
@@ -115,13 +115,13 @@ end
 
 function Review.Menu(owner, items)
     if visible(Review.menu) then Review.menu.Close(); return true end
-    local lib = ns.LTTProvider(17, "NewActionMenu", "NewPanel")
+    local lib = ns.LTTProvider(18, "NewActionMenu", "NewPanel")
     if not lib or A.InCombat() then return false end
     watchCombat()
     local menu = Review.menu
     if not menu or Review.menuFactory ~= lib.NewActionMenu then
         if menu then menu.Close() end
-        menu = lib.NewActionMenu(owner)
+        menu = lib.NewActionMenu(owner, { rgb = {0, 0, 0} })
         Review.menu, Review.menuFactory = menu, lib.NewActionMenu
     end
     local entries = {}
@@ -140,7 +140,7 @@ for _, key in ipairs({ "pending", "pass", "partial", "fail", "skip", "unverified
 end
 
 local function provider()
-    return ns.LTTProvider(17, "NewWindow", "NewPanel", "NewStatus", "NewDataTable", "NewScrollArea",
+    return ns.LTTProvider(18, "NewWindow", "NewPanel", "NewStatus", "NewDataTable", "NewScrollArea",
         "NewControl", "NewActionMenu")
 end
 function Review.Available() return provider() ~= nil end
@@ -230,7 +230,7 @@ local function build(lib)
         resetOffset = nil
         return y + dh
     end
-    return lib.NewWindow({ title = L["Results"], width=630, height=520, render=render,
+    return lib.NewWindow({ title = L["Results"], width=630, height=520, popupRgb={0, 0, 0}, render=render,
         status=function()
             local run = live()
             if not run then return L["There is no run."] end

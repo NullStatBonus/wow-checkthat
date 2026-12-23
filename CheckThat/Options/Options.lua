@@ -504,7 +504,7 @@ local function formPage(lib, id, title, tab, keys)
     local page = assert(lib.NewFormPage({
         id = tab or id, title = title, app = APP, registry = registry, items = items,
         scope = ns.Settings.ProfileName, strings = {
-            disabled = L["Unavailable"], unavailable = L["Confirm"], stale = L["Review this change before you continue."],
+            disabled = L["Unavailable"], unavailable = L["Unavailable"], stale = L["Selection changed. Try again."],
         },
     }))
     if summary then page.help = args[summary].name end
@@ -561,7 +561,7 @@ local function buildWindow(lib)
         native = true, app = APP, title = L["CheckThat"], icon = "Interface\\AddOns\\CheckThat\\Media\\icon.tga",
         addonTitle = L["Addon"],
         formLayout = { headings = "rule", actions = "flow", maxWidth = 600 },
-        personalProfiles = true,
+        personalProfiles = true, popupRgb = {0, 0, 0},
         scope = function()
             local name = ns.Settings.ProfileName()
             local db = ns.addon.db
@@ -584,7 +584,7 @@ local function buildWindow(lib)
 end
 
 local function settingsWindow()
-    local lib, revision = ns.LTTProvider(17, "NewSettingsWindow", "NewFormPage", "NewSettingsRegistry", "NewTabbedPage")
+    local lib, revision = ns.LTTProvider(18, "NewSettingsWindow", "NewFormPage", "NewSettingsRegistry", "NewTabbedPage")
     if window and (provider ~= lib or minor ~= revision or profiles ~= lib.NewProfilesPage or shell ~= lib.NewSettingsWindow) then
         window.Close()
         if launcher then launcher.Release() end
