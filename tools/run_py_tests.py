@@ -13,9 +13,12 @@ only note that they were started and fail; a test that started one (itself, thro
 as tools/ct.py) is reported skipped, whatever it did with the failure. A direct subprocess call of luajit or make raises SkipTest at
 once. A command named by its full path (/usr/bin/make) is not caught: name it by PATH.
 Test ids (module.Class or module.Class.test_name) limit the run. -j defaults to the number of cores, at most 8 (CT_JOBS).
+Each shard also waits for a test slot, which all runs on this computer share (tools/slots.py).
 """
 import argparse, io, json, os, subprocess, sys, tempfile, time, unittest
 from concurrent.futures import ThreadPoolExecutor, as_completed
+
+import slots
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -140,6 +143,16 @@ def worker(names, out_path, fast):
     return 0
 
 
+def finished(pending):
+    try:
+        yield from as_completed(pending)
+    except KeyboardInterrupt:  # Ctrl-C: the shards that wait never start
+        slots.STOP.set()
+        for future in pending:
+            future.cancel()
+        raise
+
+
 def deal(classes, weight, n):
     """Longest first into the lightest shard."""
     shards = [[0, []] for _ in range(n)]
@@ -222,7 +235,11 @@ def main():
             return times[cls] / counts[cls]
         return 0.01 * len(found[unit])
 
-    shards = deal(list(found), weight, jobs)
+    # Smaller shards give a slot back sooner, so another run on this computer gets its turn.
+    sharing = slots.setting() != 0
+    if sharing and not a.j:
+        jobs = min(jobs, slots.limit())
+    shards = deal(list(found), weight, jobs * 3 if sharing else jobs)
     if a.list:
         for i, s in enumerate(shards, 1):
             print("shard %d: %d units, %d tests" % (i, len(s), sum(len(found[c]) for c in s)))
@@ -238,7 +255,8 @@ def main():
         # a test id (module.Class.test) runs by name; a class runs whole
         names = [t for c in classes for t in (found[c] if a.ids else [c])]
         cmd = [sys.executable, os.path.abspath(__file__), "--worker"] + names + ["--out", out] + (["--fast"] if a.fast else [])
-        p = subprocess.run(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        with slots.slot("Python tests") as held:
+            p = subprocess.run(cmd, cwd=ROOT, env=dict(env, **held), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         try:
             with open(out) as fh:
                 res = json.load(fh)
@@ -260,9 +278,9 @@ def main():
         total["errors"] += 1
         print("---- %s: the module failed to load ----\n%s" % (tid, err))
     new_times = dict(times)
-    with ThreadPoolExecutor(max_workers=len(shards) or 1) as pool:
+    with ThreadPoolExecutor(max_workers=min(jobs, len(shards)) or 1) as pool:
         pending = [pool.submit(run, item) for item in enumerate(shards, 1)]
-        for future in as_completed(pending):
+        for future in finished(pending):
             i, code, text, res = future.result()
             if res is None:
                 crashed += 1
@@ -290,7 +308,7 @@ def main():
     extras = ", ".join(x for x in ("failures=%d" % total["failures"] if total["failures"] else "", "errors=%d" % total["errors"] if total["errors"] else "",
                                    "skipped=%d" % total["skipped"] if total["skipped"] else "",
                                    "unexpected successes=%d" % total["unexpected"] if total["unexpected"] else "") if x)
-    print("\nRan %d tests in %.3fs (%d processes)\n" % (total["run"], time.time() - start, len(shards)))
+    print("\nRan %d tests in %.3fs (%d processes)\n" % (total["run"], time.time() - start, min(jobs, len(shards))))
     print(("FAILED" if bad else "OK") + (" (%s)" % extras if extras else ""))
     return 1 if bad else 0
 

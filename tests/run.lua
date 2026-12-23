@@ -167,6 +167,7 @@ local script = tmp .. "/job.sh"
 local sf = assert(io.open(script, "w"))
 sf:write([[
 entry=$1
+slots=$5
 f=${1%@*}
 unset CT_TEST_PART
 case "$entry" in *@*) export CT_TEST_PART="${entry##*@}" ;; esac
@@ -187,10 +188,11 @@ esac
 if [ -n "${CT_CALIBRATION_DIR:-}" ]; then
     set -- -e 'package.loaded["checkthat.splitCalibration"] = os.getenv("CT_CALIBRATION_DIR")' "$@"
 fi
-if [ -n "${CT_RUN_TESTNAME+x}" ]; then
-    luajit "$@" "$f" "$CT_RUN_TESTNAME" >"$out" 2>&1
+if [ -n "${CT_RUN_TESTNAME+x}" ]; then set -- "$@" "$f" "$CT_RUN_TESTNAME"; else set -- "$@" "$f"; fi
+if [ "$slots" = true ]; then
+    python3 tools/slots.py exec "$out" luajit "$@" # waits for a test slot, then becomes luajit
 else
-    luajit "$@" "$f" >"$out" 2>&1
+    luajit "$@" >"$out" 2>&1
 fi
 echo "$entry $?"
 ]])
@@ -199,10 +201,15 @@ local list = assert(io.open(tmp .. "/files.txt", "w"))
 for _, file in ipairs(files) do list:write(file, "\n") end
 list:close()
 
-local env = testName and ("CT_RUN_TESTNAME=" .. shq(testName) .. " ") or "unset CT_RUN_TESTNAME; "
+-- All runs on this computer share the test slots of tools/slots.py. CI has the machine to itself.
+local slots = os.getenv("CT_SLOTS") or ""
+slots = slots ~= "off" and slots ~= "0" and (slots ~= "" or (os.getenv("CI") or "") == "")
+    and readCmd("test -f tools/slots.py && python3 -c 'print(1)' 2>/dev/null"):find("1", 1, true) ~= nil
+local env = "export CT_SLOT_NOTICE=" .. shq(tmp .. "/slot-notice") .. "; "
+env = env .. (testName and ("CT_RUN_TESTNAME=" .. shq(testName) .. " ") or "unset CT_RUN_TESTNAME; ")
 -- -I{} runs one file for each line (it implies one argument at a time). The last line is xargs' own exit code: it stops early
 -- (125 and up) when a job is killed by a signal, and io.popen's close does not give the code in LuaJIT.
-local p = io.popen(env .. "xargs -P " .. jobs .. " -I{} sh " .. shq(script) .. " {} " .. shq(tmp) .. " " .. tostring(prepare) .. " " .. tostring(surfaces) .. " < " .. shq(tmp .. "/files.txt") .. "; echo \"xargs-exit $?\"")
+local p = io.popen(env .. "xargs -P " .. jobs .. " -I{} sh " .. shq(script) .. " {} " .. shq(tmp) .. " " .. tostring(prepare) .. " " .. tostring(surfaces) .. " " .. tostring(slots) .. " < " .. shq(tmp .. "/files.txt") .. "; echo \"xargs-exit $?\"")
 
 local failed, skipped, ran = {}, 0, 0
 local reported, xargsExit = {}, nil
