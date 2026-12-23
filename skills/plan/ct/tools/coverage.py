@@ -464,7 +464,8 @@ def _event_report(client, surface, manifest, weights, rows):
     # The generated lists only show registration. ExpansionTrial consumes an optional fifth field.
     expansion = "UPDATE_EXPANSION_LEVEL"
     if (surface["build"] == manifest["build"]
-            and (client, surface["build"]) in {("era", "1.15.9.71313"), ("forever", "1.60.1.71427"), ("forever", "1.60.1.71542")}
+            and (client, surface["build"]) in {("era", "1.15.9.71313"), ("forever", "1.60.1.71427"), ("forever", "1.60.1.71542"),
+                                            ("forever", "1.60.1.71619")}
             and catalog.get(expansion) == {"documented": False}):
         catalog[expansion] = {"required": 4, "payload": 5}
         references[expansion] = "https://warcraft.wiki.gg/wiki/Event:UPDATE_EXPANSION_LEVEL"

@@ -17,7 +17,7 @@ Thanks for helping. CheckThat tests World of Warcraft Classic Era and Forever ad
    python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
    make test-fast FOCUS=test_plan.lua  # during development, select only the affected test file
    make ci       # routine Linux checks and the packaged toolkit smoke test
-   make verify-release  # only on the finished, clean commit before merge
+   make verify-release  # only before a release tag
    make check    # TOC, embeds and version checks; CI and the release workflow run the same
    make verify   # make test and make check, then a stamp of the tested tree (build/verify.json)
    make gates    # the change rules (policy/gates.rego) on your branch against main

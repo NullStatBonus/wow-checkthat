@@ -2263,6 +2263,19 @@
    ],
    "title": "Error raised by SetScript and HookScript for a script the widget type lacks",
    "reason": "Record the pcall result and message of `CreateFrame(\"Frame\"):SetScript(\"OnClick\", fn)` and of `HookScript`. The simulator raises from the measured `HasScript` lists."
+  },
+  {
+   "id": "R18",
+   "category": "R",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    1060
+   ],
+   "title": "Saved variables file: key order, depth limit, the .bak copy and a damaged file",
+   "reason": "Close the client, cut a copy of a test addon's saved variables file short, start again and compare what loads. An addon cannot reach its own file."
   }
  ]
 }

@@ -485,30 +485,20 @@ bind("EditModeManagerFrameMixin",manager,m)
 if not m.numLayouts then m:UpdateLayoutCounts(C_EditMode.GetLayouts().layouts) end
 m.LayoutDropdown=CreateFrame("DropdownButton",nil,m,"WowStyle1DropdownTemplate")
 m.LayoutDropdown:SetWidth(220)
--- Harness EditBox:SetText records text without dispatching the change script.
-local function prepareBox(box,limit)
-    box:SetMaxLetters(limit)
-    local set=box.SetText
-    box.SetText=function(self,text)
-        local previous=self:GetText()
-        set(self,text)
-        local changed=self:GetScript("OnTextChanged")
-        if changed and self:GetText()~=previous then changed(self,false) end
-    end
-end
 for _,name in ipairs({"EditModeLayoutDialog","EditModeImportLayoutDialog","EditModeUnsavedChangesDialog"}) do
     local f=_G[name]
     f:Hide()
     st.applyTemplate(f,name.."Template")
     if name~="EditModeUnsavedChangesDialog" then
-        prepareBox(f.LayoutNameEditBox,30)
-        f.CharacterSpecificLayoutCheckButton.Button:SetScript("PreClick",function(b) b:SetChecked(not b:GetChecked()) end)
+        f.LayoutNameEditBox:SetMaxLetters(30)
+        st.textNow(f.LayoutNameEditBox)
     end
     if name=="EditModeImportLayoutDialog" then
         local box=f.ImportBox.EditBox
         ScrollingEdit_OnLoad(box)
         box.Instructions=box.Instructions or box:CreateFontString(nil,"ARTWORK","GameFontDisableSmall")
-        prepareBox(box,f.ImportBox.maxLetters)
+        box:SetMaxLetters(f.ImportBox.maxLetters)
+        st.textNow(box)
     end
 end
 m:SetupEditModeDialogs()

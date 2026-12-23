@@ -8,7 +8,7 @@
 
 **CheckThat provides modeled or measured answers for 99.98% of weighted addon usage on both Classic Era and Forever.** Every API or data name in the headline categories used by at least three addon families has one of those answers. Event delivery is measured separately.
 
-The table is a historical snapshot. The Forever harness now uses [71542](contracts.md#forever-build-71542). Measurements from 71427 retain their original build and earn no current-build credit.
+The table is a historical snapshot. The Forever harness now uses [71619](contracts.md#forever-build-71619). Measurements from 71427 retain their original build and earn no current-build credit.
 
 This snapshot covers what the scanned addons call or read at offline level 9. A rarely used API can still be critical to your addon. For a release decision, [check your own scenarios](#check-your-addon).
 
@@ -27,6 +27,8 @@ This snapshot covers what the scanned addons call or read at offline level 9. A 
 Each family contributes one unit per name it uses in a category. A name used by ten families counts ten times, even if one addon calls it thousands of times. The last row counts distinct names used by at least three families, without weighting.
 
 The headline includes global and `C_*` APIs, widget methods, hooks, frames, tables, templates, enums, values and strings. **Calls alone** account for 16,063 of 16,067 weighted uses on Era (99.98%) and 16,392 of 16,393 on Forever (99.99%). Scripts, XML features, Lua features and events stay outside the headline.
+
+This number counts names that have an answer. It does not count behaviors. A covered name can still differ from the game in an order, a limit or an error. The [widget contracts](contracts/ui.md) say which behaviors are measured, come from source or are chosen. Report a difference as a bug.
 
 ## What triggers an event
 

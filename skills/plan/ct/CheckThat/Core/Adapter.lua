@@ -649,6 +649,7 @@ local oursHandler, previousHandler, blocked
 -- Both client error frames receive type 0 (error) and type 1 (warning).
 -- Leave Blizzard in charge of stack collection and dispatch. Never read locals.
 local observedFrame, observedHandler, observing
+local confirmedHandler -- the handler under which the observed frame passed us a message in this session
 function Adapter.HookErrors(make, record)
     local get, set = _G.geterrorhandler, _G.seterrorhandler
     if type(get) ~= "function" or type(set) ~= "function" then return nil end
@@ -664,10 +665,12 @@ function Adapter.HookErrors(make, record)
             local installed = pcall(hook, frame, "DisplayMessageInternal", function(self, msg, kind, stack)
                 if not observing or self ~= observedFrame or secret(kind) or kind ~= 0 or secret(msg) then return end
                 if secret(stack) then stack = nil end
+                local got, handler = pcall(get)
+                if got and handler == observedHandler then confirmedHandler = handler end
                 pcall(record, msg, stack)
             end)
             if not installed then observing, blocked = false, true; return nil, "blocked" end
-            observedFrame, observedHandler = frame, current
+            observedFrame, observedHandler, confirmedHandler = frame, current, nil
         end
         observing, blocked = true, false
         if current ~= observedHandler then return nil, "replaced" end
@@ -715,10 +718,15 @@ function Adapter.ErrorHookState()
     if not ok then return "off" end
     if observing then
         if current == observedHandler and _G.ScriptErrorsFrame == observedFrame then return "current" end
+        confirmedHandler = nil -- another handler or frame: what reached the frame before says nothing now
         return "blocked"
     end
     if oursHandler ~= nil then return current == oursHandler and "current" or "replaced" end
     return blocked and "blocked" or "off"
+end
+-- True while errors are watched on the client's error frame and it has passed us nothing from the current handler yet.
+function Adapter.ErrorUnconfirmed()
+    return observing and (confirmedHandler == nil or confirmedHandler ~= observedHandler) or false
 end
 -- The call stack as one string (debugstack), without the frames of the handler. Locals are never read. nil when the
 -- client has no debugstack or it raises.

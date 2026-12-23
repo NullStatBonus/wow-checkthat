@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REMOTE = "https://github.com/Gethe/wow-ui-source.git"
 PINS = {
     "era": ("wus-classic_era", "7ad9be457306c17e91c6a4dac64a4c118342c41d"),
-    "forever": ("wus-forever", "d3c9f5a2632e742b0314bd01ac547abf30d4b8f5"),
+    "forever": ("wus-forever", "2b3f09328bec9bc7ccc08aa3a15090d0307d86ac"),
 }
 
 

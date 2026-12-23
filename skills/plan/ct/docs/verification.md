@@ -20,6 +20,25 @@
 | Turn a failed value into a repeatable test | [Replay a discrepancy](#replay-a-discrepancy) |
 | Integrate with an existing project | [Repository and CI layout](adopting.md) · [Coding agent procedure](agent-integration.md#procedure) |
 
+## Use the cheapest stage that can prove it
+
+Prove each outcome once, at the first stage that can. Move on only with what is left.
+
+| Stage | Use it for | Run it |
+| --- | --- | --- |
+| Offline: `ct test` | Logic, events, saved settings, both clients, errors, combat blocks | After every edit. Add `--name` for one test and `--watch` to rerun on save. |
+| Browser: `ct test --render` | Layout, clipping, colors, whether a player can reach a button | When the look of a screen changes. Skip it when no screen changed. |
+| Plan check: `ct check-plan` | Whether the plan, its steps and its tests agree | Once, before you send the plan. |
+| In game: `/ct` | Client rendering, real servers, other players, feel, open measurements | Only for the steps the plan check leaves open. |
+
+`ct check ADDON PLAN --report report.md` also writes one page to share: offline, browser and game results for each client, and the open points. Add `--dest EVIDENCE` with the folder of `ct collect`. Only a game run of the same plan and addon version counts. The tests run once more for it. The page has no character names. Without the game's fonts, add `--visual-profile synthetic`.
+
+`ct check ADDON PLAN` runs `validate`, `compile`, `lines`, `ct test`, `check-plan` and `verify-addon --offline-only` in order. It stops at the first failure. It skips `ct test` when `check-plan` runs the tests. It skips `verify-addon` when the addon lacks a TOC or scenarios for one client.
+
+`check-plan` and `verify-addon` end with one line, such as `PLAN CHECK PASSED. 2 cards still need a live run.` or `OFFLINE FAILED:` and the first cause.
+
+A later stage does not repeat an earlier one. If a tester finds a fault, [replay it offline](#replay-a-discrepancy) first, then fix it.
+
 ## Start from a known toolkit
 
 Run `ct doctor --tools`. Use **1.6.0** or a compatible newer toolkit for these examples. An older download may lack these commands. When reviewing an unreleased change, use the tools and examples from the same [development checkout](setup.md). The in-game addon alone does not install the CLI.
@@ -48,7 +67,7 @@ To adapt this pattern, add a stable `scenario` ID to a test, name the checks tha
 ct verify-addon HelloCT HelloCT/plans/hello.yaml --expect-version 0.1.0 --offline-only --faults HelloCT/tests/faults.json --out build/offline.json --handoff build/review
 ```
 
-This maintainer command runs more slowly than `ct test`. The original must pass. Then the verifier changes temporary copies and checks that each failure reaches the named assertion with the expected diagnostic.
+This command runs more slowly than `ct test`. The original must pass. Then the verifier changes temporary copies and checks that each failure reaches the named assertion with the expected diagnostic.
 
 | Defect in [faults.json](../examples/HelloCT/tests/faults.json) | What the test must catch |
 | --- | --- |
@@ -118,7 +137,7 @@ Keep a file named `NAME.review.json` next to `NAME.yaml`. It stays outside the g
 
 When an addon checks for a missing provider, [test its fallback](addon-tests.md#test-an-expected-absence) in a required scenario. The same plan's offline block can reuse that evidence for the matching client, build and TOC. Each negative control runs the probe again. Standalone offline runs get no such credit. Use `uncachedItems` to test a cold item cache without supplying mock answers.
 
-With absence evidence, `check-plan` report format 2 includes raw `nilReads` and the accepted or unverified names for each affected client. `verify-addon` format 19 includes the evidence in the confidence and scenario results. The handoff still requires the plan's own assertions and controls.
+With absence evidence, `check-plan` report format 2 includes raw `nilReads` and the accepted or unverified names for each affected client. `verify-addon` format 19 and later include the evidence in the confidence and scenario results. The handoff still requires the plan's own assertions and controls.
 
 Give CI the same command. Supply all plans for one addon in import order to check the whole journey. Use `--expect-version VERSION` for a fixed target, `--ui-source` for verified local UI code or `--hooks FILE` for one plan's trusted replay hooks. The check creates missing imports in `build/`. Recompile stale ones explicitly with `ct compile plans/NAME.yaml -o build/NAME.ct`. Rerun after edits to plans, reviews, tests, hooks, addon or toolkit. An import digest covers the compiled plan only.
 

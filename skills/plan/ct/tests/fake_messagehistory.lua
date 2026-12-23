@@ -466,3 +466,22 @@ end
 st.frames.eventTypes.ScrollingMessageFrame={name="ScrollingMessageFrame",type="ScrollingMessageFrame",intrinsic=true,
     mixin={"ScrollingMessageFrameMixin"},scripts=scripts,children={{parentKey="FontStringContainer",type="Frame"}},
     keyValues={{"isScrollingMessageFrame","true","boolean"},{"allowScroll","true","boolean"},{"smartNavRightStickMaxScrollSpeed","25","number"}}}
+
+-- The chat windows are ScrollingMessageFrames with these lines (FloatingChatFrameTemplate; the limits were measured by CTProbeWidgets). AddMessage keeps feeding ctx.said().
+function st.keepHistory(f,limit)
+    local shared,write=ScrollingMessageFrameMixin,f.AddMessage
+    for _,key in ipairs({"GetNumMessages","GetMessageInfo","GetMaxLines","SetMaxLines","Clear","BackFillMessage",
+        "MarkDisplayDirty","PackageEntry","UnpackageEntry","GetScrollOffset","SetScrollOffset","GetMaxScrollRange","GetNumVisibleLines"}) do
+        f[key]=shared[key]
+    end
+    f.historyBuffer=CreateCircularBuffer(limit)
+    f.scrollOffset,f.visibleLines=0,{}
+    function f:AddMessage(...)
+        shared.AddMessage(self,...)
+        write(self,...)
+    end
+end
+for i=1,10 do
+    local f=_G["ChatFrame"..i]
+    if f and not rawget(f,"historyBuffer") then st.keepHistory(f,i==2 and st.surface and st.surface.client=="era" and 300 or 128) end
+end

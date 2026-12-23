@@ -86,7 +86,7 @@ end
 
 local function tokens(list)
     local t,i={},0
-    for k in (list or ""):gmatch("[^,]+") do
+    for k in tostring(list or ""):gmatch("[^,]+") do -- strsplit takes a number too
         i=i+1
         t[tonumber(k) or k:match("^%s*(.-)%s*$")]=i
     end

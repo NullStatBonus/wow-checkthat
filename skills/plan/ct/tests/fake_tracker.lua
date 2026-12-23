@@ -329,7 +329,7 @@ local function layoutIfPresent(frame)
     local methods=(getmetatable(frame) or {}).__index
     local fn=rawget(frame,"Layout")
     if fn==nil then
-        if type(methods)=="table" then fn=rawget(methods,"Layout")
+        if type(methods)=="table" then fn=rawget(methods,"Layout") or st.frames.meta8.frame and rawget(st.frames.meta8.frame.__index,"Layout")
         elseif type(methods)=="function" then fn=methods(frame,"Layout") end
     end
     if type(fn)=="function" then fn(frame) end

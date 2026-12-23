@@ -2,7 +2,7 @@
 
 The saved run record is the contract between CheckThat and every tool that reads a run: `ct`, `ct browse`, `ct-verify`, and your own scripts. It uses the same layout in three places: `CheckThatDB.global.runs` in saved variables, the string produced by `/ct export`, and `evidence/runs/<id>/r<revision>.json` after `ct collect`. Its JSON Schema is `schema/run-results.schema.json`. For in-game behavior of these fields, see [Feature reference](features.md).
 
-Current: **ct 1, formatRev 9.**
+Current: **ct 1, formatRev 10.**
 
 ## Two version numbers
 
@@ -15,7 +15,7 @@ Other stamps on a run record:
 
 - `formatRev` on a run is the newest revision that wrote it. It never decreases if an older CheckThat updates the run.
 - `formatRev` on an attempt is the revision that finished that attempt. One run can contain attempts from multiple versions.
-- `writerVersion` is the CheckThat TOC `Version` that last updated the run (absent if unknown).
+- `writerVersion` on a run is the CheckThat TOC `Version` that last updated the run (absent if unknown). On an attempt it is the version that opened the attempt, and `finishedWriter` names the version that recorded the result when it differs.
 - `targetVersion` is the TOC `Version` of the addon under test when the run started (absent if unknown; never `"unknown"`).
 - `revision` counts updates to one run so newer collected copies can be distinguished from older ones. It is not a format version.
 
@@ -24,7 +24,7 @@ Other stamps on a run record:
 1. **Refuse a higher `ct`, or a non-integer `ct`** (`2.0` counts as `2`; `"2"` and `1.5` are refused). An absent `ct` means an early revision-1 run: read it. Check `ct` before reading any other key, and report the file name and version so the user knows to update their tools.
 2. **Accept a higher `formatRev`.** Higher revisions only add optional keys. Ignore keys you do not recognize.
 3. **A missing key means unknown.** Never treat a missing key as `0`, `false`, or `""`, and do not invent a `formatRev` when none is present.
-4. **Accept unknown values in open lists.** `by`, `evidence`, and `at` on an attempt, and `kind`, `scope`, and `since` on an outcome, are open lists that may grow without raising `ct`: display unknown values as-is. `verdict` and `result` are closed lists.
+4. **Accept unknown values in open lists.** `by`, `evidence`, `at`, and `errorCoverage` on an attempt, and `kind`, `scope`, and `since` on an outcome, are open lists that may grow without raising `ct`: display unknown values as-is. `verdict` and `result` are closed lists.
 5. **Do not assume a key exists from `formatRev` alone.** An attempt can drop text to stay within size limits (`trimmed`), and normalized older runs gain `categories`. Always check for the key you need.
 6. **Never write back into a collected run file.**
 
@@ -42,6 +42,7 @@ Runs saved before `formatRev` existed have no `formatRev` stamp. The table below
 
 | formatRev | Since | Adds |
 | --- | --- | --- |
+| 10 | 1.8.0 | On an attempt: `writerVersion` (the CheckThat version when it opened, absent if unknown) and `finishedWriter` (the version at the result, only when it differs or the opening one is absent; `"unknown"` when the opening one is known and the other is not). On a finished attempt: `errorCoverage` (`unconfirmed` or `blocked`; absent means confirmed for formatRev 10 and later). Saved variables only, like `snapshots`: `openCoverage` on an open attempt. |
 | 9 | 1.5.0 | An error log position can include `blind: true` if capture was unavailable when it opened (saved variables only). An attempt that crosses a client update keeps its opening `build` and adds `finishedBuild` when the verdict is recorded. Earlier attempts omit this field. Ending the run leaves completed attempts unchanged. |
 | 8 | 1.1.0 | `callWait: true` on an attempt whose entry call was refused in combat and has not run again yet. `captures` on a finished attempt with a pass or partial result: `{ name = text }`, the values its passing `capture` checks took (plan revision 4). Absent when none. A later step of the run reads them as `{name}`. |
 | 7 | 1.0.0 | `times` in a saved log position (an attempt's or the run's `snapshots`): timestamps of the tail lines of an `entries` log. Saved variables only, like `snapshots`. |

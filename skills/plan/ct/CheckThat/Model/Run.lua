@@ -18,7 +18,7 @@ end
 -- The format of the saved run record (docs/results-format.md). MAJOR is the `ct` key: it rises only for a change that breaks a
 -- reader (a key removed, renamed or given another meaning), and a CheckThat that knows an older major leaves such a run alone.
 -- FORMAT_REV rises with every additive change (a new optional key). It only ever goes up on a run.
-Run.MAJOR, Run.FORMAT_REV = 1, 9 -- 9: finishedBuild when an attempt spans a client update
+Run.MAJOR, Run.FORMAT_REV = 1, 10 -- 10: writerVersion, finishedWriter and errorCoverage on an attempt
 
 -- An absent ct is a run from before it was kept. Any present ct that is not a whole number from 1 up to MAJOR is a run this version
 -- cannot read: a higher major, but also a text, a fraction or a table, which a writer that knows more may use.
@@ -29,11 +29,25 @@ function Run.Opaque(run)
     return c > Run.MAJOR
 end
 
+-- The CheckThat version that is writing now, or nil when the game could not say.
+local function writer()
+    local v = ns.version
+    if type(v) == "string" and v ~= "" and v ~= "unknown" then return v end
+end
+
 -- Says which format and which CheckThat wrote the latest content of a run.
 local function stamp(run)
     if (run.formatRev or 0) < Run.FORMAT_REV then run.formatRev = Run.FORMAT_REV end
-    local v = ns.version
-    if type(v) == "string" and v ~= "" and v ~= "unknown" then run.writerVersion = v end
+    run.writerVersion = writer() or run.writerVersion
+end
+
+local RANK = { blocked = 1, unconfirmed = 2, confirmed = 3 }
+
+-- What every new attempt keeps about its opening. openCoverage lives until the verdict (saved variables only).
+local function opened(a)
+    a.writerVersion = writer()
+    a.openCoverage = ns.Errors.Coverage()
+    return a
 end
 
 -- ctx: { plan, client, build, character, now, env, selected }
@@ -457,8 +471,8 @@ local function backgroundAttempt(run, ctx, id, final)
         end
         return
     end
-    local a = { n = #rec.attempts + 1, started = ctx.now, at = "background", build = ctx.build,
-        snapshots = ns.Evidence.Snapshot(ctx.plan, ctx.env, step, run.snapshots) }
+    local a = opened({ n = #rec.attempts + 1, started = ctx.now, at = "background", build = ctx.build,
+        snapshots = ns.Evidence.Snapshot(ctx.plan, ctx.env, step, run.snapshots) })
     rec.attempts[a.n] = a
     return step, a, true
 end
@@ -528,7 +542,7 @@ function Run.JudgeAtStart(run, ctx, ids)
             and not Run.Unmet(ctx, step) and #Run.Blocked(ctx, step) == 0 then
             local last = rec.attempts[#rec.attempts]
             if not (last and not last.verdict) then
-                rec.attempts[#rec.attempts + 1] = { n = #rec.attempts + 1, started = ctx.now, at = "start", build = ctx.build }
+                rec.attempts[#rec.attempts + 1] = opened({ n = #rec.attempts + 1, started = ctx.now, at = "start", build = ctx.build })
                 local a = Run.Verdict(run, ctx, id, "pass", nil, "auto", true)
                 if a then n = n + 1 else table.remove(rec.attempts) end
             end
@@ -551,7 +565,7 @@ function Run.Begin(run, ctx, id)
     -- An async step reads the whole retained log on every attempt, as at run start: its evidence was written before
     -- the run, so a retry after Undo or Redo can still find it.
     local snaps = not (step and step.async) and ns.Evidence.Snapshot(ctx.plan, ctx.env, step, run.snapshots) or nil
-    local a = { n = #rec.attempts + 1, started = ctx.now, snapshots = snaps, build = ctx.build }
+    local a = opened({ n = #rec.attempts + 1, started = ctx.now, snapshots = snaps, build = ctx.build })
     -- After the runner settled the last attempt as unverified, the retry waits for the player: no loop of automatic results.
     -- (Undo resets the step to pending: that is the player acting, so the retry may settle itself.)
     if last and last.by == "auto" and last.verdict == "unverified" and rec.verdict == "unverified" then a.noauto = true end
@@ -747,6 +761,12 @@ function Run.Verdict(run, ctx, id, verdict, note, by, holdUnlessMet)
     a.claimed, a.by = verdict, by
     a.verdict, a.note, a.finished = effective, note, ctx.now
     if ctx.build ~= (a.build or run.build) then a.finishedBuild = ctx.build end
+    local w = writer()
+    if w ~= a.writerVersion then a.finishedWriter = w or "unknown" end
+    -- The weaker of the error coverage at the two ends. An attempt opened before formatRev 10 has no reading of its opening.
+    local open, done = RANK[a.openCoverage or ""] and a.openCoverage or "unconfirmed", ns.Errors.Coverage()
+    local weaker = RANK[open] < RANK[done] and open or done
+    a.errorCoverage, a.openCoverage = weaker ~= "confirmed" and weaker or nil, nil
     -- The values this attempt's passing capture checks took (formatRev 8), kept only with a pass or partial result; absent otherwise.
     a.captures = GIVES[effective] and took or nil
     a.formatRev = Run.FORMAT_REV -- the format this attempt was written in (a run can hold attempts of several versions)
@@ -801,7 +821,7 @@ function Run.Export(run)
     out.snapshots = nil -- the run's start positions, as bulky as an attempt's
     -- Only the attempt records carry snapshots; a step may legitimately be named "snapshots".
     for _, rec in pairs(out.steps or {}) do
-        for _, a in ipairs(rec.attempts or {}) do a.snapshots = nil end
+        for _, a in ipairs(rec.attempts or {}) do a.snapshots, a.openCoverage = nil, nil end
     end
     return out
 end
@@ -847,7 +867,7 @@ function Run.End(run, now)
     if run.endedAt then return false end
     for _, rec in pairs(run.steps) do
         local a = rec.attempts[#rec.attempts]
-        if a and not a.verdict then a.snapshots = nil end
+        if a and not a.verdict then a.snapshots, a.openCoverage = nil, nil end
     end
     run.snapshots = nil
     Run.Touch(run, now)

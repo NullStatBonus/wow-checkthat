@@ -218,9 +218,10 @@ local function installEditControls()
     function edit:OnTextChanged(userInput)
         local parent = self:GetParent()
         if not self.hasAutoComplete or not g.AutoCompleteEditBox_OnTextChanged(self, userInput) then
-            local callback = g.StaticPopupDialogs[parent.which].EditBoxOnTextChanged
+            local info = g.StaticPopupDialogs[parent.which]
+            local callback = info and info.EditBoxOnTextChanged
             if callback then callback(self, parent.data)
-            elseif forever and parent.dialogInfo.hasConfirmationEditBox then
+            elseif forever and parent.dialogInfo and parent.dialogInfo.hasConfirmationEditBox then
                 g.StaticPopup_StandardConfirmationTextHandler(self, parent.dialogInfo.confirmationString)
             end
         end
@@ -630,14 +631,7 @@ function popup.initEdit(d)
     box.Instructions = box:CreateFontString(nil, "ARTWORK", "UserScaledFontGameDisableSmall")
     box.Instructions:SetPoint("TOPLEFT", 8, 0)
     box.Instructions:SetPoint("BOTTOMRIGHT", -8, 0)
-    local setText = box.SetText
-    function box:SetText(text)
-        setText(self, text)
-        if self:IsShown() then
-            local changed = self:GetScript("OnTextChanged")
-            if changed then changed(self, false) end
-        end
-    end
+    st.textNow(box)
     for _, event in ipairs({"OnAttributeChanged", "OnEnterPressed", "OnEscapePressed", "OnTextChanged"}) do
         box:SetScript(event, box[event])
     end

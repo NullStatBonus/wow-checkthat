@@ -25,6 +25,8 @@ local function slots(self)
 end
 local function parentOf(self) return W[self] and W[self].parent end
 local function kindOf(self) return tostring(type(self) == "table" and rawget(self, "kind") or ""):lower() end
+local textChanged
+local function kindName(self) return tostring(rawget(self, "kind") or "Frame") end
 local function D(...) local t = pack(...); return function() return unpack(t, 1, t.n) end end
 
 -- Frame level and strata: a new frame is one above its parent's level and takes its parent's strata (wiki: API Frame GetFrameLevel,
@@ -167,8 +169,8 @@ local function setter(frames, k, role, slot, defaults)
             local wasEnabled = enable and self:IsEnabled()
             -- /ctp quick: enabling numeric mode with alphabetic text moves the cursor to zero.
             if k == "SetNumeric" and (...) and kindOf(self) == "editbox" and not (t[slot] and t[slot][1])
-                    and tostring(rawget(self, "text") or ""):match("^%a+$") then
-                t.cursor = 0
+                    and tostring(rawget(self, "text") or ""):find("%D") then
+                t.cursor, t.dropText = 0, true
             end
             if k == "Clear" then t.cooldown, t.messages = nil, nil end
             if role == "en" then
@@ -200,6 +202,16 @@ local function setter(frames, k, role, slot, defaults)
                 if k == "SetFontString" then
                     W[self].buttonLabel = W[v[1]] and kindOf(v[1]) == "fontstring" and v[1] or nil
                 end
+                -- A button gives its label the button's font when the label has none of its own.
+                local label = (k == "SetFontString" or k == "SetNormalFontObject") and W[self].buttonLabel
+                local font = label and t.NormalFontObject
+                if font and font[1] and not label:GetFont() then label:SetFontObject(font[1]) end
+            end
+            if t.dropText then -- a numeric box keeps no letters (measured, gap W23)
+                local before = tostring(rawget(self, "text"))
+                t.dropText, self.text = nil, ""
+                textChanged(self, before)
+                runScript(self, "OnTextSet")
             end
             if scrollEvent and oldOffset~=t[slot][1] and W[self].intrinsicScripts and W[self].intrinsicScripts[scrollEvent] then
                 runScript(self,scrollEvent,t[slot][1])
@@ -207,8 +219,11 @@ local function setter(frames, k, role, slot, defaults)
             if enable and self:IsEnabled() ~= wasEnabled then
                 runScript(self, wasEnabled and "OnDisable" or "OnEnable")
             end
-            if oldZoom and self:GetZoom() ~= oldZoom and frames.st and frames.st.fireEvent then
+            -- HereBeDragons sets and restores the zoom inside this event's handler, so a nested change sends no second event.
+            if oldZoom and self:GetZoom() ~= oldZoom and frames.st and frames.st.fireEvent and not t.zooming then
+                t.zooming = true
                 local dispatched, err = frames.st.fireEvent("MINIMAP_UPDATE_ZOOM")
+                t.zooming = nil
                 if not dispatched then error(err, 2) end
             end
         end
@@ -279,6 +294,21 @@ local function rectOf(self, depth, memo)
     local hit = memo[self]
     if hit ~= nil then return hit or nil end
     local r = computeRect(self, depth, memo)
+    -- A scroll child without its own anchors sits at the top left of its scroll frame, and the scroll offsets move it
+    -- (measured on both clients, gap W23).
+    local owner = W[self] and W[self].parent
+    if owner and W[owner] and W[owner].scrollChild == self then
+        local sc, view = effScale(self), not r and rectOf(owner, depth, memo) or nil
+        if view then
+            local w, h = (W[self].w or 0) * sc, (W[self].h or 0) * sc
+            r = { l = view.l, b = view.b + view.h - h, w = w, h = h }
+        end
+        if r then
+            local s = slots(owner)
+            r.l = r.l - (s.HorizontalScroll and tonumber(s.HorizontalScroll[1]) or 0) * sc
+            r.b = r.b + (s.VerticalScroll and tonumber(s.VerticalScroll[1]) or 0) * sc
+        end
+    end
     memo[self] = r or false
     return r
 end
@@ -498,8 +528,24 @@ end
 -- The texture part a button's XML made (<NormalTexture file=.../>), and the part now, if any (nil: none made, nothing is made here).
 function M.setPart(self, p, r) local t = slots(self); t.parts = t.parts or {}; t.parts[p] = r end
 function M.getPart(self, p, initial) return part(self, p, initial and "default") end
+local function dependsOn(region, target, seen)
+    if region == target then return true end
+    if seen[region] or not W[region] then return false end
+    seen[region] = true
+    for _, p in ipairs(slots(region).points or {}) do
+        if type(p.rel) == "table" and dependsOn(p.rel, target, seen) then return true end
+    end
+    return false
+end
+-- An anchor can change the size, so the next frame lays out again.
+local function relayout(self)
+    local frames = rawget(self, "_frames8")
+    if frames and frames.l9 then frames.sizeDirty = true end
+    if W[self] then W[self].xmlPlaced = nil end
+end
 function X.SetPoint(self, point, a, b, c, d)
     record(self, "SetPoint", point, a, b, c, d)
+    relayout(self)
     local rel, relPoint, x, y
     if type(a) == "number" or (_G.issecretvalue and _G.issecretvalue(a)) then x, y = a, b
     else
@@ -508,6 +554,18 @@ function X.SetPoint(self, point, a, b, c, d)
     end
     if type(rel) == "string" then rel = rawget(_G, rel) end
     if rel == true then rel = nil end
+    local side = type(point) == "string" and point:upper()
+    if not SIDES[side] then error(kindName(self) .. (point == nil and ':SetPoint(): Usage: ("point" [, region or nil] [, "relativePoint"] [, offsetX, offsetY]'
+        or ":SetPoint(): Invalid region point " .. tostring(point)), 2) end
+    point = side
+    if type(relPoint) == "string" then
+        if not SIDES[relPoint:upper()] then error(kindName(self) .. ":SetPoint(): Unknown region point " .. relPoint, 2) end
+        relPoint = relPoint:upper()
+    end
+    if rel == self then error("Action[SetPoint] failed because[Cannot anchor to itself]: attempted from: " .. kindName(self) .. ":SetPoint.", 2) end
+    if type(rel) == "table" and dependsOn(rel, self, {}) then
+        error("Action[SetPoint] failed because[Cannot anchor to a region dependent on it]: attempted from: " .. kindName(self) .. ":SetPoint.", 2)
+    end
     local pts = pointsOf(self)
     local function offset(v)
         if _G.issecretvalue and _G.issecretvalue(v) then return v end
@@ -550,6 +608,7 @@ end
 function X.ClearAllPoints(self) record(self, "ClearAllPoints"); slots(self).points = {} end
 function X.SetAllPoints(self, rel)
     record(self, "SetAllPoints", rel)
+    relayout(self)
     if type(rel) == "string" then rel = rawget(_G, rel) end
     if type(rel) ~= "table" then rel = parentOf(self) end
     slots(self).points = { { point = "TOPLEFT", rel = rel, relPoint = "TOPLEFT", x = 0, y = 0 },
@@ -712,9 +771,25 @@ function M.dragOrigin(frame)
     if r then return r.l + r.w / 2, r.b + r.h / 2, effScale(frame) end
 end
 
+local STRATA = { WORLD = 1, BACKGROUND = 2, LOW = 3, MEDIUM = 4, HIGH = 5, DIALOG = 6, FULLSCREEN = 7, FULLSCREEN_DIALOG = 8, TOOLTIP = 9 }
+function X.SetFrameStrata(self, strata)
+    H.usage(self, type(strata) == "string" and (STRATA[strata:upper()] or strata:upper() == "PARENT" or strata:upper() == "BLIZZARD"), "SetFrameStrata", "strata")
+    record(self, "SetFrameStrata", strata)
+    slots(self).FrameStrata = { n = 1, strata }
+end
+
 -- StartMoving and StartSizing begin a drag, StopMovingOrSizing ends it (wiki: API Frame StartMoving, IsDragging).
-function X.StartMoving(self) record(self, "StartMoving"); slots(self).dragging = true end
-function X.StartSizing(self, ...) record(self, "StartSizing", ...); slots(self).dragging = true end
+-- A frame CreateFrame made starts out fixed. Stock frames may be movable in ways the census does not hold, so they are not judged.
+function X.StartMoving(self)
+    record(self, "StartMoving")
+    if W[self] and W[self].createdAs and not self:IsMovable() then error("Frame:StartMoving(): Frame is not movable", 2) end
+    slots(self).dragging = true
+end
+function X.StartSizing(self, ...)
+    record(self, "StartSizing", ...)
+    if W[self] and W[self].createdAs and not self:IsResizable() then error("Frame:StartSizing(): Frame is not resizable", 2) end
+    slots(self).dragging = true
+end
 function X.StopMovingOrSizing(self) record(self, "StopMovingOrSizing"); slots(self).dragging = false end
 
 -- ToolWindowOwnerMixin and TableInspector use window coordinates as anchor targets.
@@ -1171,9 +1246,71 @@ end
 function M.namedTextColors(frames, font)
     return textColors(frames, font, "namedTextColors")
 end
+-- Button:SetText makes the label a button has none of yet, so GetFontString() answers it afterwards.
+local function newLabel(self)
+    local frames = rawget(self, "_frames8")
+    if not frames then return end
+    local label = H.makeRegion(frames, self, nil, "FontString")
+    W[label].needsFont = nil -- SetText on a button without a font raises nothing
+    local font = slots(self).NormalFontObject
+    if font and font[1] then label:SetFontObject(font[1]) end
+    label:SetPoint("CENTER")
+    self:SetFontString(label)
+    return label
+end
+-- Letters an edit box keeps (SetMaxLetters counts characters; 0 is no limit).
+local function limited(self, v, used)
+    local limit = slots(self).MaxLetters
+    limit = limit and tonumber(limit[1]) or 0
+    if limit <= 0 or type(v) ~= "string" and type(v) ~= "number" then return v end
+    local out, n = {}, used or 0
+    for ch in tostring(v):gmatch("[^\128-\191][\128-\191]*") do
+        n = n + 1
+        if n > limit then break end
+        out[#out + 1] = ch
+    end
+    return table.concat(out)
+end
+-- Measured on both clients (CTProbeWidgets, gap W23): OnTextChanged waits for the next frame and a visible box, and several changes send
+-- one event. Its second value is false after SetText and true after Insert.
+-- ctx.type reports its own changes.
+function textChanged(self, before, inserted)
+    local t, frames = slots(self), rawget(self, "_frames8")
+    if t.typing or tostring(rawget(self, "text") or "") == before then return end
+    t.textInserted = inserted or nil
+    if t.textDirty then return end
+    if t.textNow then return runScript(self, "OnTextChanged", false) end
+    if not frames then return end
+    frames.textDirty = frames.textDirty or {}
+    t.textDirty = true
+    table.insert(frames.textDirty, self)
+end
+-- Stock dialogs whose models react to SetText at once, before a test moves the clock (chosen, gap W23).
+function H.textNow(box) slots(box).textNow = true end
+function H.textInserted(box) return slots(box).textInserted == true end
+function H.takeChangedText(frames, visible)
+    local due, wait = {}, {}
+    for _, box in ipairs(frames.textDirty or {}) do
+        local shown = visible(box)
+        if shown then slots(box).textDirty = nil end
+        table.insert(shown and due or wait, box)
+    end
+    frames.textDirty = wait[1] and wait or nil
+    return due
+end
 function X.SetText(self, v)
     if W[self] and W[self].buttonLabel then return W[self].buttonLabel:SetText(v) end
     local kind = kindOf(self)
+    if (kind == "button" or kind == "checkbutton") and v ~= nil and v ~= "" then
+        local label = newLabel(self)
+        if label then return label:SetText(v) end
+    end
+    local before = kind == "editbox" and tostring(self.text or "")
+    local setText = before and tostring(v or "") ~= before
+    if before then
+        v = limited(self, v)
+        if self:IsNumeric() and tostring(v or ""):find("%D") then v = "" end -- measured: a numeric box drops the whole text (gap W23)
+    end
     if kind == "fontstring" and v ~= nil and v ~= "" and W[self].needsFont and not W[self].font then
         local object = slots(self).FontObject
         if not (object and object[1]) then error("FontString:SetText(): Font not set", 2) end
@@ -1183,7 +1320,20 @@ function X.SetText(self, v)
     if kind == "editbox" then
         local t = slots(self)
         t.selection, t.cursor = nil, #tostring(v or "")
+        textChanged(self, before)
+        if setText and not t.typing then runScript(self, "OnTextSet") end -- measured: at once, also on a hidden box (gap W23)
     end
+end
+-- A frame passes between SetText and the player's next key, so a change that waits is reported before the first typed letter.
+function M.setTyping(self, on)
+    local t, frames = slots(self), rawget(self, "_frames8")
+    local list = on and t.textDirty and frames and frames.textDirty
+    if list then
+        t.textDirty = nil
+        for i = #list, 1, -1 do if list[i] == self then table.remove(list, i) end end
+        runScript(self, "OnTextChanged", t.textInserted == true)
+    end
+    t.typing = on or nil
 end
 -- SimpleEditBoxAPI. GetHistoryLines is the capacity, independent of the stored lines.
 local function trimHistory(t)
@@ -1271,9 +1421,11 @@ function X.Insert(self, s)
     local t = slots(self)
     local first, last = t.cursor or 0, t.cursor or 0
     if t.selection then first, last = unpack(t.selection) end
-    s = tostring(s)
-    self.text = text:sub(1, first) .. s .. text:sub(last + 1)
-    t.selection, t.cursor = nil, first + #s
+    local head, tail = text:sub(1, first), text:sub(last + 1)
+    s = limited(self, tostring(s), letters(head .. tail)) -- a full box takes no more and keeps what follows the cursor: chosen (gap W23)
+    self.text = head .. s .. tail
+    t.selection, t.cursor = nil, math.min(first + #s, #self.text)
+    textChanged(self, text, true)
 end
 function X.SetNumber(self, n) record(self, "SetNumber", n); X.SetText(self, tostring(n)) end
 function X.GetNumber(self) return tonumber(rawget(self, "text")) or 0 end
@@ -1467,7 +1619,7 @@ function X.IsInterpolating(self)
 end
 function M.setStatusValue(self, value, interpolation)
     local s, from = ws(self), X.GetInterpolatedValue(self)
-    s.value, s.ease = tonumber(value) or 0, nil
+    s.value, s.ease = H.inRange(self, tonumber(value) or 0), nil
     if interpolation == 1 and s.value ~= from then -- Enum.StatusBarInterpolation.ExponentialEaseOut
         s.ease = { from = from, start = _G.GetTime() }
     end
@@ -1496,7 +1648,8 @@ for _, p in ipairs(PARTS) do
         if r then r:SetTexture(tex); if blend then r:SetBlendMode(blend) end end
     end
     X["Get" .. p .. "Texture"] = function(self)
-        local initial = not p:match("^Color") and (p ~= "StatusBar" or kindOf(self) ~= "statusbar")
+        -- A bar CreateFrame made has no fill texture yet (W23). A stock bar's XML gave it one.
+        local initial = not p:match("^Color") and (p ~= "StatusBar" or kindOf(self) ~= "statusbar" or W[self] and W[self].census)
         return M.getPart(self, p, initial)
     end
     X["Clear" .. p .. "Texture"] = function(self) record(self, "Clear" .. p .. "Texture"); M.setPart(self, p, false) end
@@ -1890,17 +2043,32 @@ end
 X.IsObjectLoaded = function() return true end
 X.GetHighestFrameLevel = highestFrameLevel
 X.GetOnUpdateMode = function() return 1 end
-X.GetFontObjectForAlphabet = function(self) local v = slots(self).FontObject; return v and v[1] or nil end
+-- Every stock font is a family, so it answers for each alphabet. The fake client holds one font for them all (chosen, gap W23).
+X.GetFontObjectForAlphabet = function(self)
+    local v = slots(self).FontObject
+    return v and v[1] or kindOf(self) == "font" and self or nil
+end
 local function scrollRange(self, h)
     local child = W[self] and W[self].scrollChild
     if type(child) ~= "table" then return 0 end
+    local frames, t = rawget(self, "_frames8"), slots(self)
+    if t.rangeTick and frames and t.rangeTick == (frames.tick9 or 0) then return 0 end -- measured: 0 until the next frame (gap W23)
     local cs, ss = (W[child] and (h and W[child].h or W[child].w)) or 0, (W[self] and (h and W[self].h or W[self].w)) or 0
     return math.max(0, cs - ss)
 end
 function X.GetVerticalScrollRange(self) return scrollRange(self, true) end
 function X.GetHorizontalScrollRange(self) return scrollRange(self, false) end
+-- Measured on both clients (CTProbeWidgets scroll.*, gap W23): the child gets one anchor at the top left and loses its own.
+function M.scrollChildSet(self, child)
+    slots(self).rangeTick = (rawget(self, "_frames8") or {}).tick9 or 0
+    if type(child) == "table" and child.ClearAllPoints and child.SetPoint then
+        child:ClearAllPoints()
+        child:SetPoint("TOPLEFT", self, "TOPLEFT", 0, 0)
+    end
+end
 function X.UpdateScrollChildRect(self)
     record(self, "UpdateScrollChildRect")
+    slots(self).rangeTick = nil
     local t, x, y = slots(self), scrollRange(self, false), scrollRange(self, true)
     if x == (t.rangeX or 0) and y == (t.rangeY or 0) then return end
     t.rangeX, t.rangeY = x, y
@@ -1919,7 +2087,8 @@ end
 
 -- W23 measured these getters before any setters. Inventory.lua independently
 -- checks the two Frame results without a parent. No raised-stack value is inferred.
-local idleBuild = { ["1.15.9.71313"] = "era", ["1.60.1.71427"] = "forever", ["1.60.1.71542"] = "forever" }
+local idleBuild = { ["1.15.9.71313"] = "era", ["1.60.1.71427"] = "forever", ["1.60.1.71542"] = "forever",
+    ["1.60.1.71619"] = "forever" }
 local idleKinds = { frame=true, button=true, checkbutton=true, colorselect=true, cooldown=true, editbox=true,
     messageframe=true, scrollframe=true, simplehtml=true, slider=true, statusbar=true }
 local idleRegions = { texture=true, fontstring=true, line=true }
@@ -1981,7 +2150,6 @@ end
 -- Mouse focus (wiki: API GetMouseFoci; Frame EnableMouse): the visible, mouse-enabled frame whose rectangle holds the point (x, y in
 -- UI units), the topmost first: a higher strata wins, then a higher level, then stack order, then creation order. Rectangles come from the
 -- anchors (rectOf); a frame with no rectangle takes no focus. Unmeasured: the real client also skips regions and mouse-disabled parents (gap W17).
-local STRATA = { WORLD = 1, BACKGROUND = 2, LOW = 3, MEDIUM = 4, HIGH = 5, DIALOG = 6, FULLSCREEN = 7, FULLSCREEN_DIALOG = 8, TOOLTIP = 9 }
 local function hitInfo(f,i)
     return { f = f, strata = STRATA[strataOf(f)] or 4, level = levelOf(f), stack = stackOf(f), order = i }
 end
@@ -2015,13 +2183,22 @@ function M.visualStack(owners)
     for i, hit in ipairs(hits) do ranks[hit.f] = #hits - i + 1 end
     return ranks
 end
+local function holds(r, x, y) return r and x >= r.l and x <= r.l + r.w and y >= r.b and y <= r.b + r.h end
+-- A scroll frame shows only the part of its child inside its own rectangle, so the rest takes no mouse (unmeasured, chosen, gap W17).
+local function scrolledAway(f, x, y)
+    local up, steps = W[f] and W[f].parent, 0
+    while up and W[up] and steps < 50 do
+        if W[up].scrollChild == f and not holds(rectOf(up), x, y) then return true end
+        f, up, steps = up, W[up].parent, steps + 1
+    end
+end
 function M.framesAt(list, x, y, includePassive)
     local hits = {}
     for i, f in ipairs(list or {}) do
         if type(f) == "table" and f ~= rawget(_G, "UIParent") then
             local ok, on = pcall(function() return (includePassive or f:IsMouseEnabled()) and f:IsVisible() end)
             local r = ok and on and rectOf(f)
-            if r and x >= r.l and x <= r.l + r.w and y >= r.b and y <= r.b + r.h then
+            if holds(r, x, y) and not scrolledAway(f, x, y) then
                 hits[#hits + 1] = hitInfo(f,i)
             end
         end

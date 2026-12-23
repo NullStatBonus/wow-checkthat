@@ -391,7 +391,7 @@ return function(env)
     -- C3 captures metadata separately from current values. Replay can select an archived build.
     function st.has71427CVarMetadata()
         local build = st.cvarBuild or st.surface and st.surface.build
-        return env.level9 and client == "forever" and (build == "1.60.1.71427" or build == "1.60.1.71542")
+        return env.level9 and client == "forever" and (build == "1.60.1.71427" or build == "1.60.1.71542" or build == "1.60.1.71619")
     end
     -- The 71427 census read empty strings for these six names. Both Forever C3
     -- captures saw no info and no default. Select that state only during C3 replay.
@@ -1931,10 +1931,30 @@ return function(env)
             end
             return unpack(out)
         end
+        local walked, samples = {}, nil
+        local REGIONS = { Texture = true, FontString = true, Font = true, AnimationGroup = true }
         d.EnumerateFrames = function(f)
             local list = st.frames or {}
-            if f == nil then return list[1] end
-            for i = 1, #list do if list[i] == f then return list[i + 1] end end
+            if not samples then
+                -- Stock frames are built when something reads them. The walk starts with one plain frame of each widget type the client has, so
+                -- an addon that adds methods to each type it meets reaches them all.
+                samples = {}
+                local from = #list
+                local kinds = {}
+                for kind in pairs(st.surface and st.surface.widgets or {}) do if not REGIONS[kind] then kinds[#kinds + 1] = kind end end
+                table.sort(kinds)
+                for _, kind in ipairs(kinds) do
+                    local ok, sample = pcall(_G.CreateFrame, kind)
+                    if ok and type(sample) == "table" then sample:Hide(); samples[#samples + 1] = sample; samples[sample] = #samples end
+                end
+                for i = from + 1, #list do samples[list[i]] = samples[list[i]] or 0 end -- and the parts they brought
+            end
+            if f ~= nil and samples[f] then return samples[samples[f] + 1] or list[1] end
+            if f == nil then return samples[1] or list[1] end
+            if list[walked[f] or 0] ~= f then for i = 1, #list do walked[list[i]] = i end end
+            local at = walked[f] and walked[f] + 1
+            while at and samples[list[at]] do at = at + 1 end
+            return at and list[at]
         end
         -- A spell with no cost lists no power cost: an empty table (wiki: API GetSpellPowerCost: costs is a list; Blizzard code walks it
         -- with ipairs).
