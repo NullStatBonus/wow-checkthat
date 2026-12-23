@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs ct-test-plan and ct-verify with the plan-tools bundle and a private Python venv.
+# Installs ct-test-plan, ct-verify and ct-write-tests with the plan-tools bundle and a private Python venv.
 # Usage (from the checkout root, invoked by make install-skill):
 #   AGENT=claude|codex|agy|all (or comma/space-separated list)
 #   SKILL_DIR=<dir> (optional; overrides AGENT)
@@ -23,7 +23,8 @@ fi
 
 tmp=""
 tmp2=""
-trap 'rm -rf "$tmp" "$tmp2"' EXIT
+tmp3=""
+trap 'rm -rf "$tmp" "$tmp2" "$tmp3"' EXIT
 
 first_dest=""
 
@@ -40,7 +41,8 @@ install_one() {
 
     tmp=$(mktemp -d "$dest/.ct-test-plan.XXXXXX") || exit 1
     tmp2=$(mktemp -d "$dest/.ct-verify.XXXXXX") || exit 1
-    cp -R skills/ct-test-plan/. "$tmp" && cp -R skills/ct-verify/. "$tmp2" || {
+    tmp3=$(mktemp -d "$dest/.ct-write-tests.XXXXXX") || exit 1
+    cp -R skills/ct-test-plan/. "$tmp" && cp -R skills/ct-verify/. "$tmp2" && cp -R skills/ct-write-tests/. "$tmp3" || {
         echo "install-skill: copying the skills failed" >&2
         exit 1
     }
@@ -59,13 +61,14 @@ install_one() {
             exit 1
         }
     fi
-    rm -rf "$dest/ct-test-plan" "$dest/ct-verify" && mv "$tmp" "$dest/ct-test-plan" && mv "$tmp2" "$dest/ct-verify" || {
+    rm -rf "$dest/ct-test-plan" "$dest/ct-verify" "$dest/ct-write-tests" && mv "$tmp" "$dest/ct-test-plan" && mv "$tmp2" "$dest/ct-verify" && mv "$tmp3" "$dest/ct-write-tests" || {
         echo "install-skill: replacing the earlier copy failed" >&2
         exit 1
     }
     tmp=""
     tmp2=""
-    echo "installed ct-test-plan and ct-verify to $dest"
+    tmp3=""
+    echo "installed ct-test-plan, ct-verify and ct-write-tests to $dest"
     if [ -z "$first_dest" ]; then
         first_dest=$dest
     fi

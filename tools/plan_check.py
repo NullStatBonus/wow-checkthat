@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import sys
 
 import yaml
 
@@ -331,7 +332,7 @@ def verify_behavior(args, reviews, tocs, pins, report, proofs):
                   for k, f in faults.items() if set(active).intersection(f["clients"])}
         controls = corpus_scan.author_controls(args.addon, checks, selected, got, args.jobs, pins or ()) if checks else {}
         if "seeds" not in cache:
-            cache["seeds"] = corpus_scan.seeded_report(args.jobs, sources=tuple(pins or ()))
+            cache["seeds"] = corpus_scan.cached_seeded_report(args.jobs, sources=tuple(pins or ()), pins=pins)
             cache["builds"] = verify.calibration_sources()[0]
         seeds = cache["seeds"]
         # Only claims with real evidence enter the offline verifier. A human judgment never earns credit.
@@ -360,7 +361,10 @@ def verify_behavior(args, reviews, tocs, pins, report, proofs):
             if not target["offline"]:
                 report["problems"].append(f"{cl}: offline verification failed, confidence {target['confidence']}, "
                                           f"blocked {assessment['workflow']['blocked']}, conditional "
-                                          f"{assessment['workflow']['conditional']}, controls {target['controls']}")
+                                          f"{assessment['workflow']['conditional']}, controls {target['controls']}"
+                                          + (" (invalid control: the unchanged addon did not pass this scenario at HIGH confidence, "
+                                             "so the fault proves nothing yet)" if "invalid control" in target["controls"].values() else "")
+                                          + ("" if seeds["ok"] else ", the toolkit self-test failed"))
 
 
 def run(args, report):
@@ -430,8 +434,23 @@ def summary(report):
             for card in data["cards"]:
                 if card.get("live"):
                     yield f"  In game  {card['id']} — {card['live']}"
-    yield from report["problems"]
+    # A failed card also fails every card of its scenario. Print the causes and count the rest; the JSON report keeps them all.
+    follow_on = [p for p in report["problems"] if p.endswith(" must pass and predict this card")]
+    causes = [p for p in report["problems"] if p not in follow_on]
+    if causes and follow_on:
+        yield from causes
+        yield f"{len(follow_on)} card checks did not pass because of this. The JSON report (--out) lists them."
+    else:
+        yield from report["problems"]
 
+
+def verdict(report):
+    """One plain line for the end of the text output."""
+    if not report["ready"]:
+        causes = [p for p in report["problems"] if not p.endswith(" must pass and predict this card")] or report["problems"]
+        return "PLAN CHECK FAILED: " + (str(causes[0]).splitlines()[0] if causes else "see the report")
+    cards = len({(plan["artifact"], card["id"]) for plan in report["plans"] for data in plan["clients"].values() for card in data["cards"]})
+    return "PLAN CHECK PASSED. %d card%s still need%s a live run." % (cards, "" if cards == 1 else "s", "s" if cards == 1 else "")
 
 def command(args):
     report = dict(format=1, ready=False, plans=[], routes={}, problems=[])
@@ -485,6 +504,8 @@ def command(args):
         print(*summary(report), sep="\n")
     else:
         print(json.dumps(report, indent=2))
+    # stderr: without --out, stdout is the JSON report.
+    print(verdict(report), file=sys.stderr)
     if report["ready"]:
         return 0
     if getattr(args, "visual", False):

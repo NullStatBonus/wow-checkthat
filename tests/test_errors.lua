@@ -487,4 +487,114 @@ test("a failed client observer cannot prove clean execution", function()
     ns.Adapter.ReleaseErrors()
 end)
 
+
+-- #1002: coverage, and the player's check of it.
+local function frameClient()
+    ns.Adapter.ReleaseErrors()
+    local list, t = bind()
+    local real, realGet = _G.geterrorhandler(), _G.geterrorhandler
+    local c = { list = list, t = t, shown = 0 }
+    local frame = { DisplayMessageInternal = function() end }
+    H.stub(_G, "ScriptErrorsFrame", frame)
+    H.stub(_G, "hooksecurefunc", function(f, method, fn)
+        local original = f[method]
+        f[method] = function(...) original(...); fn(...) end
+    end)
+    c.forwarding = function(msg) c.shown = c.shown + 1; frame:DisplayMessageInternal(msg, 0) end
+    c.swallowing = function() end
+    local handler = real
+    H.stub(_G, "geterrorhandler", function() return handler end)
+    c.set = function(fn) handler = fn end
+    return c
+end
+local function check() return ns.Slash.Run("checkerrors", {}) end
+local RECEIVED = "CheckThat received the test error. It can see Lua errors."
+local MISSED = "CheckThat did not receive the test error. Do not rely on error checks now."
+local CHANGED = "CheckThat received the test error, but another addon changed the error handler. Reload before you use error checks."
+
+test("a forwarding handler is unconfirmed until a message arrives, and the marker is not an error", function()
+    local c = frameClient()
+    c.set(c.forwarding)
+    ns.Errors.Hook()
+    T.eq(ns.Errors.Coverage(), "unconfirmed"); T.eq(ns.Errors.Covered(), true)
+    T.eq(c.shown, 0, "nothing is sent without the command")
+    local out = check()
+    T.same(out, { RECEIVED, "The game may show the test error." })
+    T.eq(c.shown, 1); T.eq(#c.list, 0, "the marker is not recorded"); T.eq(ns.Errors.Coverage(), "confirmed")
+end)
+test("a real error through the error frame confirms coverage", function()
+    local c = frameClient()
+    c.set(c.forwarding)
+    ns.Errors.Hook()
+    geterrorhandler()("Interface/AddOns/Test/a.lua:1: boom")
+    T.eq(#c.list, 1); T.eq(ns.Errors.Coverage(), "confirmed")
+end)
+test("a handler installed first that swallows errors stays unconfirmed", function()
+    local c = frameClient()
+    c.set(c.swallowing)
+    ns.Errors.Hook()
+    T.eq(check()[1], MISSED)
+    T.eq(ns.Errors.Coverage(), "unconfirmed"); T.eq(#c.list, 0)
+end)
+test("a new handler starts again, and one set after the watch blocks coverage", function()
+    local c = frameClient()
+    c.set(c.forwarding)
+    ns.Errors.Hook(); check()
+    c.set(c.swallowing)
+    T.eq(ns.Errors.Coverage(), "blocked")
+    T.eq(check()[1], MISSED)
+    c.set(c.forwarding)
+    T.eq(ns.Errors.Coverage(), "unconfirmed", "the earlier message no longer counts")
+    c.set(function(msg) c.forwarding(msg) end)
+    T.eq(check()[1], CHANGED); T.eq(ns.Errors.Coverage(), "blocked")
+    ns.Adapter.ReleaseErrors()
+    H.stub(_G, "ScriptErrorsFrame", { DisplayMessageInternal = function() end })
+    ns.Errors.Hook()
+    T.eq(ns.Errors.Coverage(), "unconfirmed", "a new frame has passed nothing")
+end)
+test("a new error frame has passed nothing, even with the same handler", function()
+    local c = frameClient()
+    c.set(c.forwarding)
+    ns.Errors.Hook(); check()
+    H.stub(_G, "ScriptErrorsFrame", { DisplayMessageInternal = function() end })
+    ns.Errors.Hook()
+    T.eq(ns.Errors.Coverage(), "unconfirmed")
+end)
+test("after a reload the error frame must pass a message again", function()
+    local c = frameClient()
+    c.set(c.forwarding)
+    ns.Errors.Hook(); check()
+    T.eq(ns.Errors.Coverage(), "confirmed")
+    -- A reload runs the file again: its state is gone and the game's frame has no hook of ours.
+    H.stub(_G, "ScriptErrorsFrame", { DisplayMessageInternal = function() end })
+    H.stub(ns, "Adapter", ns.Adapter)
+    assert(loadfile("CheckThat/Core/Adapter.lua"))("CheckThat", ns)
+    ns.Errors.Hook()
+    T.eq(ns.Errors.Coverage(), "unconfirmed")
+end)
+test("with no run open the check leaves no hook behind", function()
+    local list, t = bind(false)
+    ns.Adapter.ReleaseErrors()
+    local before = geterrorhandler()
+    T.eq(check()[1], RECEIVED)
+    T.eq(geterrorhandler(), before); T.eq(#list, 0)
+end)
+test("BugGrabber's list is confirmed coverage, and its copy of the marker is never a line", function()
+    ns.Adapter.ReleaseErrors()
+    local list, t = bind()
+    local db = { BugGrabberDB = { errors = {} } }
+    ns.Errors.Bind(list, function() return t.now end, function() return true end, db)
+    local grab, real = takeSlotLikeBugGrabber()
+    local grabbing = function(msg) table.insert(db.BugGrabberDB.errors, { message = msg, counter = 1 }) end
+    real(grabbing)
+    ns.Errors.Hook(); ns.Errors.Sample()
+    T.eq(ns.Errors.Coverage(), "confirmed")
+    T.eq(check()[1], RECEIVED)
+    grabbing("Interface/AddOns/Test/a.lua:1: after")
+    T.eq(ns.Errors.Sample(), 1); T.eq(#list, 1); T.ok(list[1]:find("after", 1, true), list[1])
+    real(function() end)
+    db.BugGrabberDB = nil
+    T.eq(ns.Errors.Coverage(), "blocked")
+    _G.seterrorhandler = real
+end)
 finish()

@@ -18,6 +18,8 @@ This review covers the [original 51 gaps](https://github.com/NullStatBonus/wow-c
 
 We rechecked **Forever 1.60.1.71542** against its clean census, event list and pinned UI source. All 27 original decisions and three limited behaviors still apply. This review confirms scope. Native observations retain their original build numbers.
 
+**Forever 1.60.1.71619** has the same generated API documentation and event list as 71542, so the same scope decisions apply. [The build comparison](contracts.md#forever-build-71619) lists what differs. No behavior on this list was observed again on 71619.
+
 | Decision | Classic Era | Forever | Total |
 |---|---:|---:|---:|
 | Required workflows with conditional tests | 1 | 1 | 2 |

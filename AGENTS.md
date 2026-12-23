@@ -34,7 +34,7 @@ Maintainers with a local `wow-addon-ux` checkout can consult **CheckThat, Settin
 - Fill real gaps only. Before adding a level 9 model, run `make ui-source`, check the matching source inventory and CTProbe evidence, and reuse existing providers. Fix loader, XML wiring or engine dependencies where needed. Do not port working Blizzard Lua or add behavior to intentional empty hooks. Before committing new models run `make ui-source BASE=<trusted pre-change tree>` and resolve overlaps (see docs/maintaining.md).
 - Cover each new behavior with a focused test. Confirm it fails for the intended reason before the fix and passes after it. If the code already exists, temporarily break the behavior to confirm the test catches it.
 - During edits, run only affected tests. Once behavior and output formats settle, run the affected callers together and each affected end-to-end workflow once. Reuse passing results until a relevant input changes or a failure needs investigation.
-- Before you push a working branch, run the tests for what changed. The full suite runs once, on the finished commit (see Testing by development stage):
+- Before you push a working branch, run the tests for what changed. The full suite runs once per piece of work (see Testing by development stage):
   - Docs, `README.md`, `CONTRIBUTING.md`: `.venv/bin/python tools/run_py_tests.py test_ct.ToolkitLinks test_ct.AgentContract test_ct.NamedTools test_ct.ReadmeSkills`, `luajit tests/test_readme.lua` and `luajit tests/test_docs_settings.lua` (a few seconds).
   - `CheckThat/`: the module's tests, `test_smoke`, `test_layers`, `test_locale` and `make check`.
   - `tests/harness.lua`, `tests/fake_*.lua`: the level 9 files that use the changed model.
@@ -89,8 +89,9 @@ Maintainers with a local `wow-addon-ux` checkout can consult **CheckThat, Settin
 ## OpenSpec, Git, and releases
 
 - **Change gates.** Keep the checks in `policy/gates.rego` for commits, pushes, tags and PRs. Fix a false block in the rule and its test. Never bypass a hook. See `docs/maintaining.md` (Change gates).
-- **Working branches.** Run the tests for what changed (see Testing), then push the branch by name: `feature/`, `feat/`, `fix/`, `docs/`, `perf/`, `refactor/`, `test/`, `chore/`, `build/` or `ci/`. The hook checks the rules. The push needs no `make verify`. The merge needs `make verify-release`.
-- **Merge checks.** Require local verification on the finished commit plus the GitHub test status, including packaging, policy and applicable Windows checks. Keep post-merge CI on `main`.
+- **Working branches.** Run the tests for what changed (see Testing), then push the branch by name: `feature/`, `feat/`, `fix/`, `docs/`, `perf/`, `refactor/`, `test/`, `chore/`, `build/` or `ci/`. The hook checks the rules. Neither the push nor the merge needs `make verify` or `make verify-release`.
+- **Merge checks.** Require the green GitHub `test` check and the owner's approval. Do not add a local full run. Keep post-merge CI on `main`.
+- **Stacked PRs.** Merge each child PR into its parent branch first. Then merge the parent into `main` once, so GitHub checks the whole stack in one run.
 - **Releases, tags and all other pushes.** Require a passing `make verify` stamp for the exact tree being pushed or tagged. This includes direct pushes to `main` and any push the hook cannot read. Reuse a valid stamp. `make verify` already runs `make test` and `make check`. Use `JOBS=2` to limit memory.
 - Follow the matching workflow under `.claude/skills/`. The archive procedure is in `.claude/skills/openspec-archive-change/SKILL.md` (`/opsx:archive` in Claude Code).
 - **Bump the version only when addon code changed.** Addon code is any file under `CheckThat/`, the folder `.pkgmeta` ships. A change that touches only tools, tests, skills, docs, README, `Makefile`, `openspec/` or CI leaves both TOC versions, `CHANGELOG.md` and the release tag alone. Archive it without a bump. Check `git diff --stat` for `CheckThat/` before you bump.
@@ -120,5 +121,7 @@ Maintainers with a local `wow-addon-ux` checkout can consult **CheckThat, Settin
 
 - **During development, run FOCUSED tests only.** Use `make test-fast FOCUS=...` or the smallest relevant test command. Exercise affected player flows on both simulated clients. Do not run exhaustive suites on intermediate edits, saves, pushes or playtest installs.
 - `make ci` reproduces the routine automated checks. GitHub runs these on PRs and main. Keep manual full runs for independent reproduction.
-- **Only after implementation and focused checks are complete**, commit the finished candidate and run `make verify-release` locally before merge. This runs CI checks and the full suite, including `make integration`. Keep logs and the exact commit. A failure blocks merge.
-- Immediately before merge, require `make verify-status` on the clean PR head, green required GitHub checks and any required owner playtest approval. A different commit or dirty tree invalidates the result. Return to focused tests during fixes, then repeat full verification once work is complete. For coordinated changes verify each affected repository.
+- **Run the full suite once per piece of work.** Run `make test` when the code is complete and name the commit in the PR. Fix a failure and rerun only the tests that failed.
+- **Do not repeat the full suite** after a merge from the base branch, a conflict fix, a review fix or a docs edit. Run focused tests for the files that changed. Repeat it only when the owner asks.
+- Before merge, require the green GitHub `test` check, the owner's approval and any required owner playtest. Do not run `make verify-release` for a merge.
+- Run `make verify-release` only before a release tag. A failure blocks the tag.

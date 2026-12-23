@@ -20,6 +20,7 @@ CheckThat never plays for you. Every in-game action stays a real click or keypre
 
 - **First test?** [Set up Python and LuaJIT](docs/setup.md), then [run the starter addon](docs/getting-started.md) without WoW.
 - **Want to see what your addon draws?** [Try visual testing](docs/visual-setup.md) with the bundled example. No game files needed.
+- **Your own addon?** Run `ct init MyAddon` to add a first test. Run `ct check MyAddon plan.yaml` before you give a plan to a player.
 - **Already have tests?** [Verify a workflow](docs/verification.md) on both clients, catch a deliberate defect and read the confidence report.
 - **Adding CheckThat to a project?** Start with [repository layout and CI](docs/adopting.md) or the [coding agent procedure](docs/agent-integration.md#procedure).
 - **Running a test plan in WoW?** Install **CheckThat** from CurseForge or Wago (no Python, LuaJIT, or build tools needed):

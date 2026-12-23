@@ -3710,6 +3710,7 @@ for _, client in ipairs({ "era", "forever" }) do
             local popup=GuildControlPopupFrame
             popup:Show()
             GuildControlPopupFrameDropdownButton_ClickedRank(2)
+            GuildControlPopupFrameEditBox:SetFocus() -- enables Accept (FriendsFrame.xml OnEditFocusGained)
             GuildControlPopupFrameEditBox:SetText("Deputy")
             GuildControlPopupAcceptButton:Click()
             T.eq(GuildControlGetRankName(2),"Deputy")
@@ -8504,6 +8505,7 @@ for _, client in ipairs({ "era", "forever" }) do
         local calls = {}
         H.stub(_G,"TakeInboxMoney",function(i) calls[#calls+1] = i; box[i].money = 0 end)
         H.stub(_G,"TakeInboxItem",function(i,j) calls[#calls+1] = i*100+j end)
+        MailFrame:Show()
         local b = OpenAllMail
         if client == "forever" then T.ok(MailFrame.InboxFrame.OpenAllMail == b) end
         T.eq(b.mailIndex,1)
@@ -11196,6 +11198,7 @@ for _, toc in ipairs({ERA, FOREVER}) do
             local pending = e.handleCursorChange
             frame:SetSize(120, 40)
             e:SetSize(120, 120)
+            frame:UpdateScrollChildRect() -- as the next frame does
             ScrollingEdit_OnUpdate(e, 0)
             local down = frame:GetVerticalScroll()
             ScrollingEdit_OnCursorChanged(e, 0, -25, 1, 10)
@@ -13607,7 +13610,6 @@ for _, client in ipairs({"era", "forever"}) do
         ChatConfig_UpdateCheckboxes(CombatConfigMessageSourcesDoneBy)
         local pet = CombatConfigMessageSourcesDoneByCheckbox2Check
         T.ok(pet:GetChecked())
-        pet:SetChecked(false)
         pet:Click()
         T.eq(first.sourceFlags[COMBATLOG_FILTER_MY_PET], false)
         COMBAT_CONFIG_MESSAGESOURCES_TO[7].func(nil, true)
@@ -13637,19 +13639,16 @@ for _, client in ipairs({"era", "forever"}) do
         ChatConfig_UpdateTieredCheckboxFrame(CombatConfigMessageTypesLeft)
         local group = CombatConfigMessageTypesLeftCheckbox1
         T.ok(group:GetChecked())
-        group:SetChecked(false)
         group:Click()
         T.eq(events.SWING_DAMAGE, GRAY_CHECKED)
         T.eq(events.SWING_MISSED, UNCHECKED_DISABLED)
         T.ok(CombatConfigMessageTypesLeftCheckbox1_1:GetChecked())
         T.eq(CombatConfigMessageTypesLeftCheckbox1_2:IsEnabled(), false)
-        group:SetChecked(true)
         group:Click()
         T.eq(events.SWING_DAMAGE, true)
         T.eq(events.SWING_MISSED, UNCHECKED_ENABLED)
         T.eq(HasMessageType("SWING_MISSED"), false)
         local miss = CombatConfigMessageTypesLeftCheckbox1_2
-        miss:SetChecked(true)
         miss:Click()
         T.eq(events.SWING_MISSED, true)
     end)
@@ -14183,7 +14182,6 @@ for _,client in ipairs({"era","forever"}) do
         local i=init(template,toggle,function() return {{value=false,disabled=true}} end)
         local r=row(template,i)
         i.GetSettingIntercept=function() return function(v) return v end end
-        r.Checkbox:SetChecked(true)
         r.Checkbox:Click()
         T.eq(r.Checkbox:GetChecked(),false)
         T.eq(toggle:GetValue(),false)

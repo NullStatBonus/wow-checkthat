@@ -38,7 +38,7 @@
     ]
   },
   "forever": {
-    "build": "1.60.1.71542",
+    "build": "1.60.1.71619",
     "required": [
       "PLAYERBANKBAGSLOTS_CHANGED"
     ],

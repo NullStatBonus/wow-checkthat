@@ -11,7 +11,7 @@ package.loaded["checkthat.measuredValuesFile"] = NO_MEASURED
 package.loaded["checkthat.recordedBundled"] = false
 -- Load outside the addon sandbox. Keep observations independent of the simulator's providers.
 local candidateLog = os.getenv("CT_CALIBRATION_LOG")
-local foreverBuildOrder = { ["1.60.1.71309"] = 1, ["1.60.1.71346"] = 2, ["1.60.1.71427"] = 3, ["1.60.1.71542"] = 4 }
+local foreverBuildOrder = { ["1.60.1.71309"] = 1, ["1.60.1.71346"] = 2, ["1.60.1.71427"] = 3, ["1.60.1.71542"] = 4, ["1.60.1.71619"] = 5 }
 local json = {}
 assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", json)
 local function decode(file, open)
@@ -41,7 +41,8 @@ local function calibration(path)
         local client = assert(data[surface.client], "missing calibration client")
         local label = surface.client .. " " .. id
         -- An archived oracle still checks the new model, but earns no current evidence.
-        local prior = surface.client == "forever" and surface.build == "1.60.1.71542" and client.build == "1.60.1.71427"
+        local prior = surface.client == "forever" and (surface.build == "1.60.1.71542" or surface.build == "1.60.1.71619")
+            and client.build == "1.60.1.71427"
         -- The parallel runner splits the bundled file. External candidate directories still require an exact match.
         local archive = prior and (not dir or dir == package.loaded["checkthat.splitCalibration"]) and (not path or path == source)
         if preview then
@@ -131,7 +132,49 @@ end
 
 local FX = "tests/fixtures/Level9/"
 local ERA, FOREVER = "tests/fixtures/MockAddon/Hook.toc", "tests/fixtures/MockAddon/MockAddon_Camelot.toc"
+-- A loaded client that waits at its first step (a paused coroutine). Each test's function runs in a copy of the process that goes on from
+-- there, so the client is built once and no test sees another. The ordinary path stays for a test that stubs something the client may
+-- read, gives its own spec, or changes a local that it reads later. CT_FORK=0 turns this off.
+local Fork = dofile("tools/fork_tests.lua")
+local waiting, HELD = {}, 2 -- the newest clients: each holds its own memory
+local forkFile = Fork.available and os.tmpname()
+if forkFile then os.remove(forkFile) end
+local skip = { [_G] = true, [T] = true, [H] = true, [Runner] = true, [package] = true, [test] = true, [Fork] = true }
+for _, lib in ipairs({ string, table, math, os, io, debug, coroutine, package.loaded }) do skip[lib] = true end
+local function held(level, toc)
+    local key = level .. "\0" .. toc
+    for i, c in ipairs(waiting) do
+        if c.key == key then table.insert(waiting, 1, table.remove(waiting, i)); return c end
+    end
+    local c = { key = key }
+    local back = H.snapshot()
+    local co = coroutine.create(function()
+        return Runner.run({ toc = toc, level = level, steps = { { hook = "t" } } }, { hooks = { t = function(...) return c.fn(...) end },
+            loaded = function(_, st) c.st = st end, forkPoint = function() c.enter = H.snapshot(); coroutine.yield(c) end })
+    end)
+    local ok, state = coroutine.resume(co)
+    back(true)
+    if not ok or state ~= c then c.failed = true else c.co = co end
+    table.insert(waiting, 1, c)
+    waiting[HELD + 1] = nil
+    return c
+end
+local function forked(level, fn, toc, withClient)
+    if not forkFile or H.stubbed() or level < 9 then return nil end
+    local c = held(level, toc)
+    if c.failed then return nil end
+    return Fork.call(function()
+        local before = Fork.fingerprint({ fn }, skip)
+        c.enter(true)
+        c.fn = withClient and function(ctx) return fn(ctx, c.st) end or fn
+        local ok, r = coroutine.resume(c.co)
+        if H.unwind() then return nil end -- the ordinary run reports a cleanup that fails
+        if ok and before and Fork.fingerprint({ fn }, skip) == before then return r end
+    end, forkFile)
+end
 local function at(level, fn, toc, spec)
+    local shared = spec == nil and forked(level, fn, toc or ERA)
+    if shared then return shared, shared.steps[#shared.steps] end
     local s = { toc = toc or ERA, level = level, steps = { { hook = "t" } } }
     for k, v in pairs(spec or {}) do s[k] = v end
     local r = Runner.run(s, { hooks = { t = fn } })
@@ -240,7 +283,7 @@ local function charError(spec, text)
 end
 local function withState(level, fn, toc, spec, uiSource)
     local st
-    local r = Runner.run(spec and (function() local s = { toc = toc or ERA, level = level, steps = { { hook = "t" } } }; for k, v in pairs(spec) do s[k] = v end; return s end)()
+    local r = spec == nil and uiSource == nil and forked(level, fn, toc or ERA, true) or Runner.run(spec and (function() local s = { toc = toc or ERA, level = level, steps = { { hook = "t" } } }; for k, v in pairs(spec) do s[k] = v end; return s end)()
         or { toc = toc or ERA, level = level, steps = { { hook = "t" } } }, { uiSource = uiSource, loaded = function(_, s) st = s end, hooks = { t = function(ctx) return fn(ctx, st) end } })
     local s = r.steps[#r.steps]
     T.ok(s and s.ok, tostring(s and s.detail))
@@ -264,7 +307,10 @@ local function widgetColor(r,g,b,a)
     local function channel(x) return math.floor(x * 255 + .5) / 255 end
     return {channel(r),channel(g),channel(b),a and channel(a)}
 end
-return { inventory = inventory, widgetColor = widgetColor, probeReaders = probeReaders, calibration = calibration, Runner = Runner, FAKE_MEASURED = FAKE_MEASURED, withRealData = withRealData, FX = FX, ERA = ERA, FOREVER = FOREVER, at = at, ok = ok,
+local api = { inventory = inventory, widgetColor = widgetColor, probeReaders = probeReaders, calibration = calibration, Runner = Runner, FAKE_MEASURED = FAKE_MEASURED, withRealData = withRealData, FX = FX, ERA = ERA, FOREVER = FOREVER, at = at, ok = ok,
     both = both, BOTH = BOTH, helpers = helpers, HB = HB, helpers2 = helpers2, finish = finishAll, handled = handled, snippet = snippet, withMeasured = withMeasured, J = J, watch = watch, charError = charError,
     withState = withState, REC = REC, tmpTree = tmpTree, final = final }
+skip[api] = true -- the helpers hold the waiting clients: nothing a test changes
+for _, v in pairs(api) do if type(v) == "function" then skip[v] = true end end
+return api
 end

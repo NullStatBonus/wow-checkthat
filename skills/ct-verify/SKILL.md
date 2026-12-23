@@ -116,7 +116,7 @@ Trace section and step `requires`, setup, required addons, character or location
 
 When a step failed because of the plan and not the addon (a circular assertion, an unreadable log, a pattern stricter than the line), say so in the report and point the author to the `ct-test-plan` skill's "Revise after a run" section. You still never edit the plan.
 
-For a reproduced numeric fact failure, cite the run, step ID, fact key and addon version. Point the author to the `ct replay --fact` fixture workflow in `$CT/docs/verification.md`.
+For a reproduced numeric fact failure, cite the run, step ID, fact key and addon version. Point the author to the `ct replay --fact` fixture workflow in `$CT/docs/verification.md`. To turn an addon fault into an offline regression test, point to the `ct-write-tests` skill (`write-tests` in the plugin).
 
 Start with the `status` result (healthy or not) in one line. Give separate foundation and live feature counts for each client and build, including pending, skipped, deselected, inapplicable and missing records. Show the denominator and the scope it covers. Print one table per run (step, effective, claimed, by, evidence, citation), then the cross-character results, then a short list of: contradicted steps, unverified steps, steps with no evidence, and suggested assertions or log lines. Say what you could not judge and why (partial input, plan not established, missing role). Do not edit the plan; the author decides what to change. Do not commit the evidence folder.
 

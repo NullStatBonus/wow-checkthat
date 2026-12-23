@@ -784,3 +784,11 @@ Run this coordinated check on Classic Era and WoW Forever at 100% game UI scale.
 Save the session at normal logout. One `/reload` at the end also works if the reviewer needs the data immediately.
 
 **Author evidence.** Use the packaged addon for both client runs. Record the ZIP runtime checksum and test with and without a peer library provider, including both load orders. Compare each copied report to its source snapshot, including Unicode and line breaks. Check settings, selected run, steps, attempts and captures before and after Cancel, reload and profile changes. For Profiles, inspect the six controls at wide and narrow sizes. Verify a single prompt and one operation per accepted Switch, Reset, Copy or Delete, and no changes on cancellation or stale confirmation. With only the Profiles helper missing, check that Profiles explains its unavailability and the other pages still open. With only an older provider available, check for a local error and no alternate settings window. Record any unverified opacity, font fit, focus, or overlap separately. The offline tests do not establish native appearance or keyboard behavior.
+
+## 31. Lua error coverage
+
+Run this on Classic Era and WoW Forever with only CheckThat enabled. Type `/ct debug on` first.
+
+1. Type `/ct checkerrors`.
+   Check: the chat says that CheckThat received the test error. The game may show the error.
+   Log: `errors error check: received, coverage confirmed`, and no new line in the error list.

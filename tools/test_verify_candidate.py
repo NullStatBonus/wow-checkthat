@@ -30,7 +30,7 @@ class Candidate(unittest.TestCase):
         mocked = patch.object(verify_addon, "calibration_sources", return_value=(self.builds, self.inventories))
         mocked.start()
         self.addCleanup(mocked.stop)
-        self.data = dict(format=18, verified=True, offlinePassed=True, addon="RowCheck", version="0.1.0", replayPassed=True,
+        self.data = dict(format=20, verified=True, offlinePassed=True, addon="RowCheck", version="0.1.0", replayPassed=True,
                          strictFailures=0, seededControlsPassed=True, conflictingRevisions=0, unreadableRevisions=0,
                          planDigest=ct.encode(self.plan).split("!")[2], clients={}, private="sensitive")
         for client, builds in self.builds.items():
@@ -244,9 +244,9 @@ class Candidate(unittest.TestCase):
                     if change == "missing":
                         del data["format"]
                     elif change == "previous":
-                        data["format"] = 17
+                        data["format"] = 19
                     elif change == "float":
-                        data["format"] = 18.0
+                        data["format"] = 20.0
                     elif change == "conflict":
                         row["probeConflicts"] = {"row.restore": ["open-fail"]}
                     elif change == "session":

@@ -12,7 +12,7 @@
 
 `ct test` needs LuaJIT (`ct doctor --tools` checks your setup; see [Set up the tools](setup.md)). For copy-pasteable patterns (Era vs. Forever API splits, async item loads, combat drivers, character switching, chat filters, and CTProbe recordings), see the [Testing cookbook](recipes.md).
 
-Pass the folder that holds your addon's `.toc` files:
+No tests yet? `ct init MyAddon` writes a first one that loads your addon on each client it supports. Then pass the folder that holds your addon's `.toc` files:
 
 ```sh
 ct test HelloCT
@@ -37,6 +37,8 @@ From the toolkit root, run:
 ```sh
 ct test examples/HelloCT --require-scenarios examples/HelloCT/tests/scenarios.json
 ```
+
+Tests with the same options share one load of the addon on macOS and Linux. Each one then runs in its own copy, so nothing leaks between them. Twenty tests cost little more than one. When a test changes a local that a later test reads, `ct test` loads the addon for each remaining test instead. Set `CT_FORK=0` to always do that. Windows does it by default.
 
 HelloCT ships both Classic Era and WoW Forever TOCs, so the runner executes both tests on each client. A fresh load can list `HelloCTDB` under `Globals read as nil in this run`. The saved variable starts as `nil` until the addon initializes it.
 
@@ -208,6 +210,7 @@ Pass a table as the optional second argument to `ct.test`.
 | Option | What it controls |
 | --- | --- |
 | `savedVariables`, `perCharacter` | Starting saved variables and separate stores keyed by `Name-Realm`. |
+| `savedVariablesFile` | [A saved variables file](#start-from-a-saved-variables-file) that the game wrote, such as one from a bug report. |
 | `character`, `state`, `uncachedItems` | First character, level 9 state reapplied on reload, and item IDs whose data starts uncached. |
 | `mocks` | API answers installed before the addon loads, including named recordings. |
 | `clients`, `level` | Selected clients (`era` or `forever`) and offline level (7–9, default 9). |
@@ -352,6 +355,27 @@ Exit codes:
 - **`1`** — One or more tests failed, a test file had a load or runtime error, or a requested gate failed.
 - **`2`** — `ct test` could not start: no Classic Era or Forever TOC found, TOC files do not share an addon name, no matching test file calls `ct.test`, no TOC for the requested `--client`, no test matches `--name`, `--jobs` is less than `1`, or every test was excluded by `clients`.
 
+### Start from a saved variables file
+
+Test with a file that the game wrote, for example from a player's bug report or an older version of your addon. Put a copy next to your test file and name it in `savedVariablesFile`:
+
+```lua
+ct.test("opens a version 2 file", { savedVariablesFile = "saved-v2.lua" }, function(ctx)
+    ctx.eq(MyAddonDB.version, 3, "upgraded")
+    ctx.quit()  -- saves, then logs in again
+    MyAddonDB.note = "not saved yet"
+    ctx.crash() -- loses the note
+    ctx.eq(MyAddonDB.note, nil)
+    ctx.ok(ctx.savedText():find('["version"] = 3,', 1, true), "the text of the last save")
+end)
+```
+
+- Use `{ account = "saved.lua", character = "saved-char.lua" }` when the addon also has a file per character. The character file goes to the first character.
+- The file is read as data. Code in it never runs. A damaged file fails the test file with the line and the reason. What the game does with a damaged file is not measured (#1060).
+- A variable that your TOC does not declare is left out, with a warning.
+- Nothing is written to disk. `ctx.savedText()` has sorted keys, and leaves out the comments the game writes for values it skips.
+- Remove character, realm and account names before you commit a player's file.
+
 ### Require specific outcomes
 
 A `HIGH` confidence result means the runner detected no listed simulation problems. An empty callback can earn it. To check which behaviors ran, give each test a stable `scenario` and list its expected assertion labels by client. For example, the bag counter above uses this JSON file.
@@ -465,6 +489,9 @@ JSON format 10 keeps raw `nilReads`. Look for the global and label in `scenarios
 | `ctx.ok(value, what)` | Raises `what: expected a true value, got value` when `value` is `false` or `nil`. |
 | `ctx.raises(fn, text, what)` | Calls `fn` and raises unless `fn` raises an error containing plain `text` (or any error when `text` is `nil`). Returns the error string. |
 | `ctx.reload(options)` | Simulates `/reload`: fires logout events, serializes saved variables, and reloads your addon fresh (`ctx.ns` updates to the new table). Pass `{ character = { name = "Alt", realm = "Realm" } }` to switch characters (account saved variables carry over; per-character ones switch to that character's store). |
+| `ctx.quit(options)` | Level 9: logs out, saves and logs in again as a new session. `PLAYER_ENTERING_WORLD` says it is the first login. Takes the `character` option of `ctx.reload`. |
+| `ctx.crash()` | Level 9: ends the session with no logout event and no save, then logs in again with the last saved values. |
+| `ctx.savedText(file)` | Level 9: the text of the last save. `file` is `"account"` (default) or `"character"`. |
 | `ctx.entry(name, ...)` | Calls an entry your addon registered under its own name with `CheckThat.Entry`, running as addon code, and returns its values. Returns `nil` when no such entry exists. Raises if the entry raises or during combat. |
 | `ctx.reports()` | Returns a list of `[addon] key=value` strings recorded by `CheckThat.Report` in the current load. |
 | `ctx.run(event, info)` | `ct test` only. `"start"` opens a run of a plan for your addon; `"end"` ends it, firing `CheckThat.OnRun`, updating `CheckThat.ActiveRun`, and toggling `CheckThat.Report`. `info` may set `plan` (default `"Test plan"`), `digest`, `runId`, `addon` (default yours), and `reason` for `"end"` (`"ended"`, `"replaced"`, or `"deleted"`). An open run survives `ctx.reload()`. |
@@ -476,7 +503,7 @@ These helpers act in the fake client. The input helpers accept a frame or its gl
 | Helper | What it does |
 | --- | --- |
 | `ctx.capture(label[, bindings])` | Optional ctx 9, level 9. Available during visual capture only. Record the current scene and optionally pause for input. For a rendered plan, label is the card ID and bindings maps its target alias to the live frame. |
-| `ctx.click(frame, button)` | Dispatches a click, defaulting to `"LeftButton"`. Checks visibility and whether the frame accepts input. |
+| `ctx.click(frame, button)` | Dispatches a click, defaulting to `"LeftButton"`. Checks visibility and whether the frame accepts input. At level 9 it warns when the frame has no place on the screen, because a player cannot click it. |
 | `ctx.hover(frame)`, `ctx.leave(frame)` | Exercise enter and leave scripts. Moving to another target leaves the previous one. Omit the frame from `ctx.leave()` to leave the current target. |
 | `ctx.type(editBox, text, pressEnter)` | Focuses the box, inserts characters and dispatches `OnChar` and `OnTextChanged`. Pass `true` to dispatch `OnEnterPressed` after typing. |
 | `ctx.key(frame, keyName)` | Dispatches `OnKeyDown` then `OnKeyUp` on a visible frame with keyboard input enabled. |
@@ -525,6 +552,16 @@ For automatic repeat, seed a spellbook row with `autoRepeat = true` before addin
 Use `open = true` on `ctx.character` areas `trainer`, `tradeskill` and Era `craft`, or on `ctx.state` area `auctions`, to deliver the panel opening event. A replacement snapshot without the flag closes that panel. You can seed background data without opening a panel.
 
 ### Input and effect events
+
+At level 9, widgets also follow the client on these points:
+
+- A click flips a `CheckButton` before `PreClick`. Read `GetChecked()` in the handler. Do not call `SetChecked` before the click in a test.
+- `Button:Click()` does nothing on a disabled button, or inside its own click.
+- `Slider` and `StatusBar` keep the value between the minimum and the maximum.
+- `EditBox:SetText` and `Insert` run `OnTextChanged(self, false)` in the next frame, if the box is visible. Call `ctx.advance(0.1)` before you check the result. `SetMaxLetters` cuts the text. A numeric box takes typed digits only.
+- `ScrollFrame:GetVerticalScrollRange()` is 0 until the frame after `SetScrollChild`. Call `ctx.advance(0.1)` before you check it. `ctx.scroll` acts in a later frame, as a player does.
+- `SetPoint` raises for an unknown point, an anchor to itself and an anchor cycle. `CreateFrame` raises for an unknown frame type.
+- `StartMoving` raises until `SetMovable(true)`.
 
 At level 9, an accepted `ctx.click` delivers `GLOBAL_MOUSE_DOWN` and `GLOBAL_MOUSE_UP` before the corresponding frame scripts. `IsMouseButtonDown` sees the button held during the down phase. A pass-through click skips that target.
 
@@ -2089,7 +2126,7 @@ With local client source, restart the test process after you change source files
 | --- | --- | --- |
 | **Client APIs & data** | Level 8 default answers: an idle character in Stormwind City (unit, group, map, screen), CVars, the Settings API, `C_AddOns`, addon messages, `C_EncodingUtil`, Blizzard's Lua helpers (`CallbackRegistryMixin`, pools, `CreateFont`, `CreateDataProvider`). Level 9 adds typed defaults for documented functions (0, false, an empty string or nil; the answered-nothing report marks each `(typed default)`), an idle character's bags and no skill lines, `WorldMapFrame` data providers and pins, curve objects, `ScrollBox` tree views, `MenuUtil`, `AnchorUtil`, `BackdropTemplateMixin` and more Blizzard helpers. Per-client globals, `C_` namespaces, `Enum.*`, `SOUNDKIT`, `RAID_CLASS_COLORS`, `WOW_PROJECT_ID`, localized enUS strings, named frames, and Blizzard Lua helpers (`CopyTable`, `strsplit`, `strtrim`, `Mixin`, `GenerateClosure`, `CreateColor`, etc.). | Real server return values (unless recorded with CTProbe) and non-enUS localized strings. |
 | **TOC & Lua 5.1** | Real TOC load order, XML `<Script>`/`<Include>`, `C_AddOns.GetAddOnMetadata`/`IsAddOnLoaded`, hidden `io`/`os`/`debug`/`require`, and Lua 5.1 syntax scan. Level 8: dependencies from sibling folders, TOC load conditions and variables, XML frames, virtual templates, inline handlers, and `<Script>` bodies. Level 9: virtual fonts, XML `<Size>` and `<Anchors>` before `OnLoad`, about 1,300 more Blizzard templates, warnings for unknown templates, and case-insensitive `GetAddOnMetadata` for any TOC field. | On-screen XML layout and visual rendering. |
-| **SavedVariables & reload** | Account and per-character SavedVariables, `/reload` lifecycle (`PLAYER_LEAVING_WORLD`, `ADDONS_UNLOADING`, `PLAYER_LOGOUT`, `PLAYER_ENTERING_WORLD`), and character switching (`perCharacter`). | Disk persistence across full client restarts. |
+| **SavedVariables & reload** | Account and per-character SavedVariables, `/reload` lifecycle (`PLAYER_LEAVING_WORLD`, `ADDONS_UNLOADING`, `PLAYER_LOGOUT`, `PLAYER_ENTERING_WORLD`), character switching (`perCharacter`), and quit, crash and a file the game wrote (`savedVariablesFile`). | Writing to a real `WTF` folder, the `.bak` copy, and what the game does with a damaged file. |
 | **Frames & events** | Real widget methods/getters (level 8: typed widget methods, one metatable per type; level 9: auto-paired widget state, scaled `GetRect`, `ctx.moveCursor` focus, census child frames, `GameTooltip:IsOwned`), Blizzard template children and mixins, `RegisterEvent`/`RegisterUnitEvent`/`RegisterAllEvents`, `HookScript("OnEvent")`, `Click()`, per-client event existence and payload arity, and common templates. | On-screen rendering, font rendering, and real mouse movement. |
 | **Clock & combat** | Virtual clock (`1/32` s frames), `C_Timer` (level 9: nested timers run on the next frame), visible `OnUpdate`, `PLAYER_REGEN_DISABLED`/`ENABLED`, `InCombatLockdown()`, `SetAttribute`/`OnAttributeChanged`, `[combat]`/`[mod]` state drivers, and level 9 `SecureHandler*` snippets. | Protected frame execution, `ADDON_ACTION_BLOCKED` taint paths, and full restricted-environment taint. |
 | **Dialogs & chat** | `StaticPopup_Show` (slots 1–4, buttons, editbox, timeouts, escape, exclusive/override), `ChatFrame1` default `CHAT_MSG_` routing, known sender class colors, `showTimestamps` on sender lines, `ChatFrame_AddMessageEventFilter`, `ctx.slash`, `ctx.said`, and `ctx.sent`. | Blizzard built-in slash commands (`/s`, emotes), real chat server delivery and raid icon expansion. |
@@ -2129,7 +2166,7 @@ With local client source, restart the test process after you change source files
 - **`ctx.entry` ambiguity.** `ctx.entry` returns `nil` both when an entry is missing and when it returns nothing. Check the boolean return value of `CheckThat.Entry(...)` to confirm registration succeeded.
 - **Sandbox boundaries.** Your test function runs with Lua's standard libraries (`io`, `os`, `require`, etc.). Addon code invoked by `ctx.fire`, `ctx.advance`, `ctx.slash`, and `ctx.reload` runs in the restricted WoW environment without those libraries. A function you call directly from a test (such as `SlashCmdList["HELLOCT"]()`) runs with the test's libraries.
 - **Trust.** `ct test` executes your addon and test Lua with your user permissions. Only run it on code you trust.
-- **Stability.** `ct test`, `ct.API` (`9` adds optional `ctx.capture`; `8` adds explicit spellcast outcomes, `ctx.itemTextColors` and `ctx.namedTextColors`, `7`: `delayedServer`, `scenario`, `ctx.settle()`, `--confidence-min`; `6`: behavioral UI primitives `ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`; `5`: `predicts` option for `ct drift`; `4`: `failOnError` option; `3`: `ctx.character` and the `state` option; `2`: `ctx.addonSent` and the `level` option; `1` before), `ct.test`, `ct.client`, `ct.interface`, and every `ctx` field are stable: future releases only add to them.
+- **Stability.** `ct test`, `ct.API` (`10` adds `savedVariablesFile`, `ctx.quit`, `ctx.crash` and `ctx.savedText`; `9` adds optional `ctx.capture`; `8` adds explicit spellcast outcomes, `ctx.itemTextColors` and `ctx.namedTextColors`, `7`: `delayedServer`, `scenario`, `ctx.settle()`, `--confidence-min`; `6`: behavioral UI primitives `ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`; `5`: `predicts` option for `ct drift`; `4`: `failOnError` option; `3`: `ctx.character` and the `state` option; `2`: `ctx.addonSent` and the `level` option; `1` before), `ct.test`, `ct.client`, `ct.interface`, and every `ctx` field are stable: future releases only add to them.
 - **Interactions.** Reports count calls to `ctx.moveCursor`, `click`, `hover`, `leave`, `type`, `key`, `drag`, `scroll`, `settle`, `slash` and `entry`, including attempts that raise. Switching hover targets counts once. Use named assertions to verify results.
 - **Confidence audit.** Pass `--confidence` (and optionally `--confidence-min HIGH|PARTIAL|LOW`) to `ct test` to print and gate on a per-client behavioral confidence verdict (`UNTESTED`, `LOW`, `PARTIAL`, `HIGH`) showing scenarios, interactions, unmodeled stubs, typed and chosen defaults, mock matches and misses, guessed keys, nil reads, and handled errors.
 - **Durability alerts.** Set `ctx.character({ equipment = { [16] = { id = 123, pendingAlertStatus = 1 } } })`. Call `UpdateInventoryAlertStatus()` to apply all pending values once. Read the main hand with `GetInventoryAlertStatus(9)`. Use 0 for clear, 1 for warning and 2 for critical. Zero durability still forces 2. A repair clears pending warnings on repaired items.
@@ -2157,7 +2194,7 @@ With local client source, restart the test process after you change source files
 - **Chosen defaults.** Level 9 reports tracked assumptions such as zero joined chat channels in `chosenDefaults`. Each client lists the API names once, without arguments. A passing test that uses one earns at most PARTIAL. The test can still pass `--strict`. A HIGH threshold or `verify-addon` rejects it. Check the assumptions your addon depends on. Exercise other values with mocks, or supply measured answers. Calls made by the test itself do not count. LuaJIT can drop the caller of a tail call. For reliable attribution in helpers called directly from tests, store the API result in a local before returning it.
 - **Mock answers.** `mockAnswers` counts addon calls by API and client. A rule that explicitly returns nothing counts as `matched`. A call outside every rule returns nothing and counts as `unmatched`. A miss limits confidence to PARTIAL and blocks HIGH and release verification. Ordinary assertions and `--strict` keep their behavior. Test code can still inspect total calls through `ctx.mockCalls`. A match shows the addon used a fixture. It provides no independent evidence about game behavior.
 - **Report versions.** JSON format 9 adds `scenarios[].fidelity` when a required scenario has call details. Otherwise, with `--ui-source`, JSON format 8 adds the checked commit as `confidence.<client>.uiSourcePin`. JUnit reports `uiSourcePin.<client>`. Without this option, JSON format 7 adds `measuredCalls` when there are measured answers in a confidence or scenario report, or when you request `--require-current-measurements`. Otherwise confidence with configured UI counts uses `ct test` JSON format 6. Otherwise confidence with mock calls uses format 5. Without mock calls, chosen defaults use format 4 and other reports keep their earlier format. The `verify-addon` report added chosen defaults in format 8 and adds mock counts in format 9 for both scenarios and offline blocks. Counts of zero may be absent. The report omits mock arguments and return values.
-- **First login.** `nilReads` includes every observed name. The confidence report lists expected initializations in `freshSavedReads`. A variable must belong to the addon's own TOC, have no seed, be read as nil exactly once during the initial login sequence after saved data is assigned, and have a value by the end of login. One unexplained read in any test or reload on that client still lowers confidence. Strict census checks use the raw names.
+- **First login.** `nilReads` includes every observed name. The confidence report lists expected initializations in `freshSavedReads`. A variable must belong to the addon's own TOC, have no seed, be read as nil exactly once during the initial login sequence after saved data is assigned, and have a value by the end of login. A global that the client does not have, that your files read as nil while they load and then create, is also expected (an embedded LibStub does this). It needs no `expectedAbsent` entry: that entry says the global stays absent, so it fails for a global your addon creates. One unexplained read in any test or reload on that client still lowers confidence. Strict census checks use the raw names.
 - **Mutation testing.** Run `ct mutate <addon-folder> [--files GLOB ...] [--limit N] [--seed N] [--jobs N] [--client era|forever] [--format md|json] [--list]` to apply single-operator Lua mutations to your addon's files and measure how many your `ct test` suite kills.
 - **Visual checks.** The [RowCheck example](../examples/RowCheck/README.md) verifies selection, scroll state and vertical row bounds offline and asks the player to check text clipping after a reload.
 - **What unit tests do not replace.** Keep a short in-game plan ([Write a plan](authoring-plans.md)) for UI layout, protected buttons, combat interactions, and live server behavior.
@@ -2165,6 +2202,8 @@ With local client source, restart the test process after you change source files
 ## Check that a test catches a known defect
 
 Use `ct verify-addon --faults FILE` to require a particular assertion to catch a broken version of your addon. The shared seed suite tests the toolkit. This option tests the submitted addon in separate temporary copies. Run it only on code you trust.
+
+`ct check-plan` and `ct verify-addon` reuse a passing self-test of the toolkit. They run it again when the toolkit, LuaJIT or the UI source pins change. Set `CT_FRESH_CONTROLS=1` to run it again now.
 
 ```sh
 ct verify-addon examples/HelloCT examples/HelloCT/plans/hello.yaml --expect-version 0.1.0 --offline-only --faults examples/HelloCT/tests/faults.json
@@ -2181,7 +2220,7 @@ In report format 18, read `clients.<client>.workflow.authorFaults` for each faul
 
 ## Verify both clients
 
-The maintainer command `ct verify-addon` uses the packaged simulator by default. It ignores local UI source settings unless you pass `--ui-source`. Use trusted addon folders. This command runs Lua tests with local file access.
+`ct verify-addon` uses the packaged simulator by default. It ignores local UI source settings unless you pass `--ui-source`. Use trusted addon folders. This command runs Lua tests with local file access.
 
 ```sh
 ct verify-addon examples/RowCheck examples/RowCheck/plans/row.yaml --expect-version 0.1.0 --offline-only --out build/row-offline.json
@@ -2265,6 +2304,8 @@ Format 14 adds `clients.<client>.uiSourcePin` only in source mode. Compare the G
 Format 13 adds `observations` for unresolved steps on each client. An empty list means no matching addon and plan title supplied a record for that step. Each observation shows the plan category, selection when known, saved verdict, retry flag, revision, build and whether the run ended. Check `samePlan` and `sameVersion` before comparing an observation to the current request. These details explain the status without granting verification. They omit names, run IDs, notes and logs.
 
 For a reopened card, use `/ct tracker` on the original character. If all selected cards have results, collect the latest save without repeating the checks.
+
+Format 20 adds `completeAttemptWriters` per client. It lists the CheckThat versions for which one finished run matched every required step, with each matched attempt opened and finished by that version. `unknown` means an attempt lacks a version, and `mixed` means that known versions differ. `completeRunWriters` keeps its meaning: it names the version that last saved the run. Add `--require-attempt-writer VERSION` to fail unless each client lists that version. Add `--require-error-coverage` to fail when a matched attempt has a `formatRev` below 10 or an `errorCoverage` value, which means that CheckThat could not confirm that it received Lua errors. Both flags need live evidence, so they do not work with `--offline-only`. A failed requirement appears in `requirementFailures`.
 
 Format 12 adds `completeRunWriters` per client. Each listed CheckThat version wrote a finished run that matched every required step. Missing or invalid versions appear as `unknown`. Older reports omit this field. An empty list can accompany a verified addon when different runs cover different steps. The RowCheck release pilot requires the entire selection and reload sequence in one run per client.
 

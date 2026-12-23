@@ -1,0 +1,7 @@
+## Interface: 11509
+## Title: CTProbeSaved
+## Notes: Companion of CTProbe (#1060): how the game writes and reads a saved variables file. Runs by itself. Development probe, not shipped.
+## Dependencies: CTProbeSavedOdd
+## SavedVariables: CTProbeSavedValues, CTProbeSavedSeen, CTProbeSavedNever
+
+CTProbeSaved.lua

@@ -567,6 +567,32 @@ A run SHALL carry `ct` (the major version), `formatRev` (the newest revision tha
 - **WHEN** a run with a higher `formatRev` is changed by this version
 - **THEN** its `formatRev` stays at the higher value
 
+### Requirement: An attempt says which CheckThat wrote it
+An attempt SHALL carry `writerVersion`, the CheckThat version when it opened, omitted when unknown. A verdict recorded by another version, or on an attempt without `writerVersion` by a known one, SHALL add `finishedWriter`, with the text `unknown` when only the version at the verdict is unknown. A reader SHALL NOT infer a version for an attempt that has none, and a later save of the run SHALL NOT change the attempt's versions.
+
+#### Scenario: One version
+- **WHEN** one version opens an attempt and records its result
+- **THEN** the attempt holds `writerVersion` and no `finishedWriter`
+
+#### Scenario: An update while the step is open
+- **WHEN** a newer version records the result of an open attempt
+- **THEN** the attempt keeps `writerVersion` and holds the newer version in `finishedWriter`
+
+#### Scenario: A later save
+- **WHEN** a newer version only changes the run after the result
+- **THEN** the attempt keeps the versions it had
+
+### Requirement: A run records weak Lua error coverage
+CheckThat SHALL report coverage as `confirmed` (its handler holds the slot, BugGrabber's list is readable, or the observed error frame has received a message from the current handler in this session), `unconfirmed` (the frame is observed and nothing has arrived) or `blocked` (nothing records errors). A finished attempt SHALL carry `errorCoverage` when the weaker of the coverage at its opening and at its verdict is not `confirmed`. Coverage SHALL NOT change a verdict. The player command `/ct checkerrors` SHALL send one marked message through the current handler and say whether it arrived. CheckThat SHALL NOT record the marker as an error and SHALL NOT send it without the command.
+
+#### Scenario: A handler that swallows errors
+- **WHEN** a handler installed before CheckThat drops errors and the player types `/ct checkerrors`
+- **THEN** CheckThat says that it did not receive the test error and coverage stays `unconfirmed`
+
+#### Scenario: The marker is not evidence
+- **WHEN** the marker reaches CheckThat or BugGrabber's list
+- **THEN** the error list holds no line for it
+
 ### Requirement: A run of a newer major format is kept aside untouched
 When the addon loads, a run whose `ct` is higher than the major it knows, or is present and not a whole number, SHALL be moved, as the same table, out of the runs the addon uses, SHALL NOT be counted, shown, resumed, pruned or changed, and its plan SHALL be kept (when the run names none, the plans stored at that moment). The addon SHALL tell the player how many such runs there are.
 

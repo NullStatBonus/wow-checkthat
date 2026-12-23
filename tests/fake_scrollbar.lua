@@ -24,7 +24,7 @@ local b={}
 for key,fn in pairs(C) do if type(fn)=="function" then b[key]=fn end end
 function b:GetBackStepper() return self.Back end
 function b:GetForwardStepper() return self.Forward end
-function b:GetThumbAnchor() return self.thumbAnchor end
+function b:GetThumbAnchor() return self.thumbAnchor or "TOPLEFT" end -- ScrollBar.xml
 function b:GetPanRepeatDelay() return self.panDelay end
 function b:GetPanRepeatTime() return self.panRepeatTime end
 function b:GetTrackExtent() return self:GetFrameExtent(self:GetTrack()) end

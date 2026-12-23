@@ -290,8 +290,19 @@ local function compileToc(Lua51, H, path, tocOpts)
         else
             chunk, lerr = loadfile(file)
             if not chunk then
-                if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = lerr, warnings = ownWarn } end
-                return false, lerr
+                local split = lerr:find("has more than 65536 constants", 1, true)
+                if split then
+                    local f = assert(io.open(file, "rb")); local text = f:read("*a"); f:close()
+                    text = Lua51.split(text)
+                    chunk = text and compileChunk(text, "@" .. file)
+                end
+                if split and not chunk then
+                    lerr = lerr .. " (a limit of LuaJIT; the game's Lua 5.1 allows 262144, so this file can still load in the game)"
+                end
+                if not chunk then
+                    if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = lerr, warnings = ownWarn } end
+                    return false, lerr
+                end
             end
             items[#items + 1] = { chunk = chunk, moduleFile = tocOpts and tocOpts.l9 and tocOpts.client == "forever" and file:gsub("\\", "/") }
         end
@@ -376,8 +387,13 @@ end
 -- What the game writes for a saved variable: strings, numbers, booleans and tables with such keys. Functions, userdata
 -- and threads are dropped, two references to one table come back as two tables, and a reference to a table the copy is
 -- already inside is dropped.
-local function savedCopy(v, inside)
+local SavedFile -- tools/saved_file.lua, set by Runner.run
+-- file is true for a save at level 9. Measured on both clients (CTProbeSaved): infinity and not-a-number are saved as nil, minus
+-- zero comes back as zero, a number keeps 16 significant digits, and a frame comes back as a table without its userdata.
+local function savedCopy(v, inside, file)
     local t = type(v)
+    if file and t == "number" then return SavedFile.number(v) end
+    if file and t == "table" and type(rawget(v, 0)) == "userdata" then return {} end
     if t == "string" or t == "number" or t == "boolean" then return v end
     if t ~= "table" then return nil end
     inside = inside or {}
@@ -386,7 +402,11 @@ local function savedCopy(v, inside)
     local out = {}
     for k, x in next, v do
         local kt = type(k)
-        if kt == "string" or kt == "number" or kt == "boolean" then out[k] = savedCopy(x, inside) end
+        if kt == "string" or kt == "number" or kt == "boolean" then
+            local key = k
+            if file and kt == "number" then key = SavedFile.number(k) end -- an infinite key cannot be saved
+            if key ~= nil then out[key] = savedCopy(x, inside, file) end
+        end
     end
     inside[v] = nil
     return out
@@ -538,6 +558,16 @@ local function traceGaps(st, trace, prefix, deps, foldPath, events)
     end
 end
 
+-- Whether the client's data has this global.
+local function clientName(surface, name)
+    if not surface then return true end
+    if surface.functions[name] or surface.namespaces[name] then return true end
+    for _, group in ipairs({ "values", "strings", "enums", "tables", "keyed", "frames", "fonts" }) do
+        if ((surface.game or {})[group] or {})[name] ~= nil then return true end
+    end
+    return false
+end
+
 -- Evidence stays local to one test. A present value on any load invalidates the entire claim.
 local function absenceTracker(rules, surface, toc, folder, H, level9)
     if not rules then return end
@@ -605,6 +635,7 @@ local function run(spec, opts)
         H.visualXML = hostLoadfile(root .. "/tests/fake_xml.lua")("visual")
     end
     local Lua51 = hostDofile(root .. "/tools/lua51_check.lua")
+    SavedFile = hostDofile(root .. "/tools/saved_file.lua")
     local tocPath = pathJoin(root, spec.toc)
     -- The TOC's interface: its first number, or the one ct test names for the client it runs (opts, never a plan's key).
     local function tocIface() return opts.interface or tocInterface(tocPath) end
@@ -767,6 +798,9 @@ local function run(spec, opts)
         if bad then charErr = "uncachedItems is a list of item ids" end
     end
     local function charKey(c) return c.name .. "-" .. c.realm end
+    local freshLogin = false -- this load is a login after ctx.quit or ctx.crash, not a reload
+    local committed -- the saved variables as the last save, or the start of the test, left them
+    local savedText = {} -- the text of the files a test began with, until the next save
     local curChar -- level 7: { name, realm } of the character logged in now
     local charStore -- level 7: the per-character saved variables of each character of the group, by Name-Realm
     local editLayouts
@@ -1011,7 +1045,8 @@ local function run(spec, opts)
             for _, n in ipairs(cur.stopNil()) do
                 if not (opts.checkThat and n == "CheckThat") then
                     -- A single unexplained read wins across reloads.
-                    nilSeen[n] = nilSeen[n] ~= false and cur.fresh[n] == true and cur.nilCounts[n] == 1
+                    local self = cur.made[n] == cur.nilCounts[n]
+                    nilSeen[n] = nilSeen[n] ~= false and (self or cur.fresh[n] == true and cur.nilCounts[n] == 1)
                 end
             end
             cur.stopNil = nil
@@ -1136,6 +1171,7 @@ local function run(spec, opts)
     end
     local function fire(...) return dispatch("simulator", ...) end
     local function login(reloading)
+        reloading = reloading and not freshLogin
         -- Measured in game on Era and Forever (docs/contracts.md): VARIABLES_LOADED comes after ADDON_LOADED and before PLAYER_LOGIN,
         -- and SPELLS_CHANGED after PLAYER_ENTERING_WORLD. Five UPDATE_BINDINGS fire as well; they are not played.
         local events = { { "ADDON_LOADED", name, hasBindings and true or false, n = 3 }, { "VARIABLES_LOADED" }, { "PLAYER_LOGIN" },
@@ -1205,7 +1241,7 @@ local function run(spec, opts)
         H.budgetFakeFree = l9 and true or false
         local st = H.stubClient({ taint = level >= 6, scriptBudget = strict and H.DEFAULT_BUDGET or nil, toc = level >= 2 and tocIface() or nil, allInsecure = level < 2, loggedIn = not lifecycle,
             clock = timed and { start = clockStart, sessionStart = sessionStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, level9 = l9, uiSource = uiSource, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil, loadOnDemand = l9 and lodLoad or nil,
-            addons = real and addonList() or nil, name = curChar and curChar.name, realm = curChar and curChar.realm, reloadingUI = reloading })
+            addons = real and addonList() or nil, name = curChar and curChar.name, realm = curChar and curChar.realm, reloadingUI = reloading and not freshLogin })
         interface = select(4, _G.GetBuildInfo())
         madeClients[#madeClients + 1] = st
         return st
@@ -1420,7 +1456,7 @@ local function run(spec, opts)
             if td:sub(1, #folder + 1) == folder .. "/" then skip[#skip + 1] = "/" .. td:sub(#folder + 2):lower() .. "/" end
         end
         H.addonRoots[(folder:gsub("^%./", ""))] = folder:match("[^/\\]+$") -- debugstack names the addon's files by its folder (#389)
-        cur.nilCounts, cur.fresh = {}, {}
+        cur.nilCounts, cur.fresh, cur.made = {}, {}, {}
         if absence then absence.sample() end
         cur.stopNil = H.recordNilReads({ sourcePrefix }, skip, cur.nilCounts)
         -- Calls that answered nothing (#372): the addon's libraries count too (a library's call fails the addon), test code does not.
@@ -1481,6 +1517,12 @@ local function run(spec, opts)
                 ok, err = runDeps()
                 if ok then ok, err = runChunks(chunks, name, ns, cur.st) end
             end
+            -- A library that looks for itself and then makes itself (LibStub). A name of the client stays a gap: the game would have answered.
+            if ok and l9 then
+                for n, count in pairs(cur.nilCounts) do
+                    if rawget(_G, n) ~= nil and not clientName(surface, n) then cur.made[n] = count end
+                end
+            end
             if ok and lifecycle then
                 if not meta.savedVariablesFirst then assign() end
                 -- Only own variables absent after assignment on the initial load qualify.
@@ -1490,6 +1532,7 @@ local function run(spec, opts)
                     end
                 end
                 ok, err = login(reloading)
+                if l9 then st.frames.tick9 = (st.frames.tick9 or 0) + 1 end -- the first frame in the world passes before a test acts
                 for n in pairs(cur.fresh) do
                     if not ok or cur.nilCounts[n] ~= 1 or rawget(_G, n) == nil then cur.fresh[n] = nil end
                 end
@@ -1567,6 +1610,8 @@ local function run(spec, opts)
             if opts.observer then opts.observer.check(label, cur.facts, openRun, opts.forceErrors) end
         end
     end
+    -- A picture shows each frame after its layout ran.
+    local function settle() if cur.st.frames.l9 then H.reportSizes(cur.st.frames) end end
     local function ctxFor(counts, mocks)
         local function differ(a, b, path, seen, label)
             if type(a) ~= type(b) or type(a) ~= "table" then
@@ -1591,6 +1636,39 @@ local function run(spec, opts)
             return nil
         end
         local ctx, leave
+        local function again(kind, how)
+            if not lent then error("ctx." .. kind .. " runs from the test or hook itself, not from a handler or timer it fires", 2) end
+            local character
+            if how ~= nil then -- level 7: { character = { name =, realm = } } logs in as that character (realm: the current one)
+                if type(how) ~= "table" then error("ctx." .. kind .. ": the option is a table, such as { character = { name = \"Alt\" } }", 2) end
+                if how.character ~= nil then
+                    if not real then error("ctx." .. kind .. " with a character needs offline level 7", 2) end
+                    local c = how.character
+                    if type(c) == "table" and c.realm == nil and curChar then c = { name = c.name, realm = curChar.realm } end
+                    local p = charProblem(c, "ctx." .. kind .. ": character")
+                    if p then error(p, 2) end
+                    character = { name = c.name, realm = c.realm }
+                end
+            end
+            if opts.observer and openRun then opts.observer.reload(cur.facts) end
+            local rok, rerr = asAddon(reloadNow, mocks, counts, character, kind)
+            if not rok then error(("the %s failed: "):format(kind == "reload" and kind or "login after the " .. kind) .. tostring(rerr), 2) end
+            ctx.ns = cur.ns
+            -- An open run sends start again when the addon registers in the new load.
+            if #(cur.runErrs or {}) > 0 then error("the addon's OnRun function raised at the reload: " .. table.concat(cur.runErrs, "; "), 2) end
+        end
+        -- The text of the last save, as the game writes it. A file's own text stays until the next save.
+        local function savedFileText(kind)
+            if not l9 then error("ctx.savedText needs offline level 9", 2) end
+            kind = kind or "account"
+            if kind ~= "account" and kind ~= "character" then error('ctx.savedText: the file is "account" or "character", got ' .. tostring(kind), 2) end
+            if savedText[kind] then return savedText[kind] end
+            local names = {}
+            for _, n in ipairs(meta.savedVariables) do if (perChar[n] == true) == (kind == "character") then names[#names + 1] = n end end
+            local vars = {}
+            for _, n in ipairs(names) do vars[n] = savedCopy(committed and committed[n], nil, true) end
+            return SavedFile.write(names, vars)
+        end
         ctx = {
             ns = cur.ns, client = surface and surface.client, level = level,
             fire = function(ev, ...)
@@ -1666,6 +1744,13 @@ local function run(spec, opts)
                 if not world and type(frame.IsMouseEnabled) == "function" and frame:IsMouseEnabled() == false then
                     error(("ctx.click: frame %s does not have mouse enabled"):format(tostring(rawget(frame, "name") or frame)), 2)
                 end
+                if st.level9 and not world and type(frame.GetRect) == "function" and not frame:GetRect() then
+                    local w = ("ctx.click: frame %s has no place on the screen (no SetPoint, or its anchors lead nowhere), so a player cannot click it"):format(
+                        (H.widgetName and H.widgetName(frame)) or rawget(frame, "name") or "without a name")
+                    local dup
+                    for _, old in ipairs(runWarnings) do dup = dup or old == w end
+                    if not dup then runWarnings[#runWarnings + 1] = w end
+                end
                 local btn = button or "LeftButton"
                 local function fireScript(ev, ...)
                     local sc = rawget(frame, "scripts")
@@ -1708,9 +1793,14 @@ local function run(spec, opts)
                 end
                 local regOk = not (H.state9 and H.state9._clickRegistered) or H.state9._clickRegistered(frame, btn)
                 if regOk then
-                    fireScript("PreClick", btn, false)
-                    fireScript("OnClick", btn, false)
-                    fireScript("PostClick", btn, false)
+                    if cur.st.level9 then H.toggleChecked(frame); H.setClicking(frame, true) end
+                    local ok, err = pcall(function()
+                        fireScript("PreClick", btn, false)
+                        fireScript("OnClick", btn, false)
+                        fireScript("PostClick", btn, false)
+                    end)
+                    if cur.st.level9 then H.setClicking(frame) end
+                    if not ok then error(err, 0) end
                     if rawget(frame, "protected") and type(frame.GetAttribute) == "function" then
                         local atype = frame:GetAttribute("type") or frame:GetAttribute("type1")
                         if atype == "macro" then
@@ -1801,15 +1891,25 @@ local function run(spec, opts)
                     end
                 end
                 -- Incremental UTF-8 character insertion: each character updates text, fires OnChar, then OnTextChanged(true).
+                -- Level 9: a numeric box takes digits only and SetMaxLetters stops further letters, so neither fires a script.
+                local typing = cur.st.level9 and H.state9 and H.state9.setTyping
+                local numeric = typing and type(editbox.IsNumeric) == "function" and editbox:IsNumeric()
+                local function read() return type(editbox.GetText) == "function" and editbox:GetText() or "" end
                 for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
-                    if type(editbox.Insert) == "function" then
-                        editbox:Insert(ch)
-                    elseif type(editbox.SetText) == "function" then
-                        local curText = type(editbox.GetText) == "function" and (editbox:GetText() or "") or ""
-                        editbox:SetText(curText .. ch)
+                    if not numeric or ch:match("^%d$") then
+                        local before = read()
+                        if typing then typing(editbox, true) end
+                        local ok, err = pcall(function()
+                            if type(editbox.Insert) == "function" then editbox:Insert(ch)
+                            elseif type(editbox.SetText) == "function" then editbox:SetText(before .. ch) end
+                        end)
+                        if typing then typing(editbox, false) end
+                        if not ok then error(err, 2) end
+                        if not typing or read() ~= before then
+                            fireEdit("OnChar", ch)
+                            fireEdit("OnTextChanged", true)
+                        end
                     end
-                    fireEdit("OnChar", ch)
-                    fireEdit("OnTextChanged", true)
                 end
                 if pressEnter then
                     fireEdit("OnEnterPressed")
@@ -1931,6 +2031,9 @@ local function run(spec, opts)
                 if type(frame.IsMouseWheelEnabled) == "function" and frame:IsMouseWheelEnabled() == false then
                     error(("ctx.scroll: frame %s does not have mouse wheel enabled"):format(tostring(rawget(frame, "name") or frame)), 2)
                 end
+                -- A player scrolls in a later frame than the code before it, so a new scroll child has its range by then.
+                local frames = cur.st.level9 and cur.st.frames
+                if frames then frames.tick9 = (frames.tick9 or 0) + 1 end
                 local sc = rawget(frame, "scripts")
                 local fn = type(sc) == "table" and sc.OnMouseWheel or (type(frame.GetScript) == "function" and frame:GetScript("OnMouseWheel"))
                 if type(fn) == "function" then
@@ -2262,27 +2365,16 @@ local function run(spec, opts)
                 if #cur.runErrs > errs then error("the addon's OnRun function raised " .. table.concat(cur.runErrs, "; ", errs + 1), 2) end
             end,
             -- The game's reload, as a reload step does it (hooks run at level 5 and up): ctx.ns then names the new load's namespace.
-            reload = function(how)
-                if not lent then error("ctx.reload runs from the test or hook itself, not from a handler or timer it fires", 2) end
-                local character
-                if how ~= nil then -- level 7: { character = { name =, realm = } } logs in as that character (realm: the current one)
-                    if type(how) ~= "table" then error("ctx.reload: the option is a table, such as { character = { name = \"Alt\" } }", 2) end
-                    if how.character ~= nil then
-                        if not real then error("ctx.reload with a character needs offline level 7", 2) end
-                        local c = how.character
-                        if type(c) == "table" and c.realm == nil and curChar then c = { name = c.name, realm = curChar.realm } end
-                        local p = charProblem(c, "ctx.reload: character")
-                        if p then error(p, 2) end
-                        character = { name = c.name, realm = c.realm }
-                    end
-                end
-                if opts.observer and openRun then opts.observer.reload(cur.facts) end
-                local rok, rerr = asAddon(reloadNow, mocks, counts, character)
-                if not rok then error("the reload failed: " .. tostring(rerr), 2) end
-                ctx.ns = cur.ns
-                -- An open run sends start again when the addon registers in the new load.
-                if #(cur.runErrs or {}) > 0 then error("the addon's OnRun function raised at the reload: " .. table.concat(cur.runErrs, "; "), 2) end
+            reload = function(how) return again("reload", how) end,
+            quit = function(how)
+                if not l9 then error("ctx.quit needs offline level 9", 2) end
+                return again("quit", how)
             end,
+            crash = function()
+                if not l9 then error("ctx.crash needs offline level 9", 2) end
+                return again("crash")
+            end,
+            savedText = savedFileText,
         }
         -- Switching hover targets fires OnLeave without a second input.
         leave = ctx.leave
@@ -2293,6 +2385,7 @@ local function run(spec, opts)
         if opts.visual then
             ctx.capture = function(label, bindings)
                 assert(type(label) == "string" and label ~= "", "ctx.capture needs a label")
+                settle()
                 return opts.visual.take(cur.st, "checkpoint", label, ctx, bindings)
             end
         end
@@ -2304,7 +2397,7 @@ local function run(spec, opts)
         local r = pack(cur.st.pathCall(pcall, hooks[name], ctxFor(counts, mocks), unpack(args, 1, #args)))
         if opts.visual then
             if r[1] then
-                local ok, err = pcall(opts.visual.finish)
+                local ok, err = pcall(function() settle(); return opts.visual.finish() end)
                 if not ok then r = pack(false, err) end
             end
             opts.visual.take(cur.st, r[1] and "end" or "failure")
@@ -2486,14 +2579,23 @@ local function run(spec, opts)
         end
         return true
     end
-    reloadNow = function(mocks, counts, character)
-        for _, ev in ipairs({ { "PLAYER_LEAVING_WORLD" }, { "ADDONS_UNLOADING", false }, { "PLAYER_LOGOUT" } }) do -- measured order
+    reloadNow = function(mocks, counts, character, how)
+        how = how or "reload"
+        freshLogin = how ~= "reload"
+        -- ADDONS_UNLOADING says whether the client closes (Blizzard's API documentation). A crash sends nothing.
+        for _, ev in ipairs(how == "crash" and {} or { { "PLAYER_LEAVING_WORLD" }, { "ADDONS_UNLOADING", how == "quit" }, { "PLAYER_LOGOUT" } }) do -- measured order
             local n, ferr = fire(unpack(ev, 1, #ev))
             if not n then return false, ("%s handler threw %s"):format(ev[1], ferr) end
         end
-        clockStart, sessionStart = cur.st.now, cur.st.sessionStart
+        clockStart, sessionStart = cur.st.now, not freshLogin and cur.st.sessionStart or nil
+        if how == "crash" then -- the files stay as the last save left them; the server keeps the character
+            local liveChar, itemGUIDs
+            if cur.st.character then liveChar, itemGUIDs = cur.st.character.forReload() end
+            return load(chunks, mocks, counts, committed, true, liveChar, itemGUIDs)
+        end
+        savedText = {}
         local saved = {}
-        for n in pairs(declared) do saved[n] = savedCopy(rawget(_G, n)) end
+        for n in pairs(declared) do saved[n] = savedCopy(rawget(_G, n), nil, l9) end
         -- A demand-loaded addon can stay closed for an entire session.
         for n, v in pairs(cur.deferred or {}) do saved[n] = v end
         if character then -- level 7: the per-character variables go to this character's store, the next character's come back
@@ -2509,6 +2611,7 @@ local function run(spec, opts)
         end
         local liveChar, itemGUIDs
         if not character and cur.st.character then liveChar, itemGUIDs = cur.st.character.forReload() end
+        committed = saved
         return load(chunks, mocks, counts, saved, true, liveChar, itemGUIDs)
     end
     if badLevel then
@@ -2583,6 +2686,17 @@ local function run(spec, opts)
         clockStart, sessionStart = nil, nil
         resetStateHistory()
         local sv = g.savedVariables or spec.savedVariables
+        freshLogin, savedText = false, {}
+        for _, kind in ipairs({ "account", "character" }) do -- ct test's savedVariablesFile
+            local from = spec.savedFiles and spec.savedFiles[kind]
+            if from then
+                sv, savedText[kind] = sv or {}, from.text
+                for n, v in pairs(from.vars) do
+                    if declared[n] and (kind == "character") == (perChar[n] == true) then sv[n] = v
+                    else runWarnings[#runWarnings + 1] = ("the %s saved variables file holds %s, which the TOC does not declare there, so it was left out"):format(kind, n) end
+                end
+            end
+        end
         if real then -- level 7: each group starts with the block's character and stores, and its uncached item ids
             local c = spec.character or {}
             curChar = { name = c.name or "Tester", realm = c.realm or "Realm" }
@@ -2598,12 +2712,14 @@ local function run(spec, opts)
             groupItems = {}
             for _, id in ipairs(type(spec.uncachedItems) == "table" and spec.uncachedItems or {}) do groupItems[id] = true end
         end
+        committed = sv
         local ok, err = false, loadErr
         if chunks then ok, err = load(chunks, mocks, counts, sv, false) end
         if not ok then
             add(0, "load", false, err)
             if not chunks then break end
         else
+            if opts.forkPoint then opts.forkPoint() end -- ct test: each test goes on from here in a copy of the process (tools/fork_tests.lua)
             local at = 0
             local sok, serr = xpcall(function()
             local steps = g.steps or {}

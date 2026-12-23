@@ -331,7 +331,7 @@ test("a verdict across a patch preserves both builds but ending a run never rewr
     local crossed = saved.steps.b.attempts[1]
     T.eq(crossed.build, "1.15")
     T.eq(crossed.finishedBuild, "1.16")
-    T.eq(crossed.formatRev, 9)
+    T.eq(crossed.formatRev, R.FORMAT_REV)
     T.eq(saved.steps.a.attempts[1].build, "1.16")
     T.eq(saved.steps.a.attempts[1].finishedBuild, nil)
 end)
@@ -1011,4 +1011,77 @@ test("background step arms at start, settles mid-run without moving current step
     T.eq(run.steps.b3.verdict, "pass", "uncontradicted run-scoped absence background step passes at run end")
 end)
 
+
+-- #1001: who opened and who finished each attempt.
+test("an attempt says which CheckThat opened it, and who finished it only when that differs", function()
+    H.stub(ns, "version", "1.5.0")
+    local run, ctx = mk()
+    R.Begin(run, ctx, "a"); local same = R.Verdict(run, ctx, "a", "skip")
+    T.eq(same.writerVersion, "1.5.0"); T.eq(same.finishedWriter, nil)
+    R.Begin(run, ctx, "b")
+    run = assert(ns.Json.Decode(assert(ns.Json.Encode(run)))) -- a reload between open and verdict
+    ns.version = "1.6.0"
+    local up = R.Verdict(run, ctx, "b", "skip")
+    T.eq(up.writerVersion, "1.5.0"); T.eq(up.finishedWriter, "1.6.0")
+    ns.version = "1.7.0"; R.Touch(run, 900) -- only a save
+    same = run.steps.a.attempts[1]
+    T.eq(run.writerVersion, "1.7.0"); T.eq(same.writerVersion, "1.5.0"); T.eq(same.finishedWriter, nil)
+    T.eq(up.finishedWriter, "1.6.0")
+    T.eq(R.Export(run).steps.b.attempts[1].finishedWriter, "1.6.0")
+end)
+test("an unknown version is never written as a version, and an old attempt gets no opening writer", function()
+    H.stub(ns, "version", "unknown")
+    local run, ctx = mk()
+    R.Begin(run, ctx, "a")
+    T.eq(run.steps.a.attempts[1].writerVersion, nil)
+    T.eq(R.Verdict(run, ctx, "a", "skip").finishedWriter, nil, "neither end is known")
+    R.Begin(run, ctx, "b"); ns.version = "1.6.0"
+    local a = R.Verdict(run, ctx, "b", "skip")
+    T.eq(a.writerVersion, nil); T.eq(a.finishedWriter, "1.6.0")
+    local again, ctx2 = mk()
+    R.Begin(again, ctx2, "a"); ns.version = ""
+    a = R.Verdict(again, ctx2, "a", "skip")
+    T.eq(a.writerVersion, "1.6.0"); T.eq(a.finishedWriter, "unknown")
+end)
+test("background, async and held attempts keep the version that opened them", function()
+    H.stub(ns, "version", "1.5.0")
+    local run, ctx, env = mkSteps({ walk("w"), asyncStep("v", "ready"), bgStep("bg", "hit") }, nil, { DB = { log = { "ready" } } })
+    R.JudgeAtStart(run, ctx)
+    T.eq(run.steps.v.attempts[1].writerVersion, "1.5.0"); T.eq(run.steps.v.attempts[1].finishedWriter, nil)
+    T.eq(run.steps.bg.attempts[1].writerVersion, "1.5.0")
+    R.Begin(run, ctx, "w")
+    T.eq(R.Verdict(run, ctx, "bg", "pass", nil, "auto", true), nil, "held: the line has not arrived")
+    ns.version = "1.6.0"
+    env.DB.log[2] = "hit"
+    R.SettleBackground(run, ctx)
+    T.eq(run.steps.bg.attempts[1].writerVersion, "1.5.0"); T.eq(run.steps.bg.attempts[1].finishedWriter, "1.6.0")
+end)
+
+-- #1002: the weaker of the error coverage at the opening and at the verdict.
+test("an attempt records error coverage only when either end was not confirmed", function()
+    local now = "confirmed"
+    H.stub(ns.Errors, "Coverage", function() return now end)
+    local run, ctx = mk()
+    local function play(open, done)
+        now = open; local r, c = mk(); R.Begin(r, c, "a")
+        now = done; return R.Verdict(r, c, "a", "skip")
+    end
+    for _, row in ipairs({ { "confirmed", "confirmed" }, { "unconfirmed", "confirmed", "unconfirmed" },
+        { "confirmed", "unconfirmed", "unconfirmed" }, { "blocked", "confirmed", "blocked" },
+        { "unconfirmed", "blocked", "blocked" }, { "confirmed", "blocked", "blocked" } }) do
+        local a = play(row[1], row[2])
+        T.eq(a.errorCoverage, row[3], row[1] .. " then " .. row[2]); T.eq(a.openCoverage, nil)
+    end
+    now = "confirmed"
+    R.Begin(run, ctx, "a"); run.steps.a.attempts[1].openCoverage = nil -- opened before formatRev 10
+    local newer = R.New(ctx)
+    R.Begin(newer, ctx, "a"); newer.steps.a.attempts[1].openCoverage = "a state of a later version"
+    T.eq(R.Verdict(newer, ctx, "a", "skip").errorCoverage, "unconfirmed")
+    T.eq(R.Verdict(run, ctx, "a", "skip").errorCoverage, "unconfirmed")
+    R.Begin(run, ctx, "b")
+    T.eq(run.steps.b.attempts[1].openCoverage, "confirmed")
+    T.eq(R.Export(run).steps.b.attempts[1].openCoverage, nil, "saved variables only")
+    R.End(run, 200)
+    T.eq(run.steps.b.attempts[1].openCoverage, nil)
+end)
 finish()

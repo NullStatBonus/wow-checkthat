@@ -1,0 +1,80 @@
+{
+  "format": 1,
+  "scenarios": [
+    {
+      "id": "kill-counter",
+      "addon": "fixtures/kill-counter/KillTally",
+      "prompt": "Write offline tests for the KillTally addon in the KillTally folder. Put them in KillTally/tests/. Cover what the player can see: the count, the reset command and the count after a reload. Do not change the addon.",
+      "faults": [
+        {
+          "id": "reset-keeps-total",
+          "file": "Core.lua",
+          "old": "if msg == \"reset\" then KillTallyDB.total = 0 end",
+          "new": "if msg == \"reset\" then end"
+        },
+        {
+          "id": "other-unit-counted",
+          "file": "Core.lua",
+          "old": "arg == \"player\" then",
+          "new": "arg then"
+        },
+        {
+          "id": "total-lost-on-load",
+          "file": "Core.lua",
+          "old": "KillTallyDB = KillTallyDB or { total = 0 }",
+          "new": "KillTallyDB = { total = 0 }"
+        }
+      ]
+    },
+    {
+      "id": "sound-option",
+      "addon": "fixtures/sound-option/ChimeBox",
+      "prompt": "Write offline tests for the ChimeBox addon in the ChimeBox folder. Put them in ChimeBox/tests/. Test the check box through a player click and check the ready check chime. Do not change the addon.",
+      "faults": [
+        {
+          "id": "click-ignored",
+          "file": "Core.lua",
+          "old": "ChimeBoxDB.sound = self:GetChecked() and true or false",
+          "new": "ChimeBoxDB.sound = true"
+        },
+        {
+          "id": "chime-ignores-option",
+          "file": "Core.lua",
+          "old": "event == \"READY_CHECK\" and ChimeBoxDB.sound then",
+          "new": "event == \"READY_CHECK\" then"
+        },
+        {
+          "id": "box-not-restored",
+          "file": "Core.lua",
+          "old": "box:SetChecked(ChimeBoxDB.sound)",
+          "new": "box:SetChecked(true)"
+        }
+      ]
+    },
+    {
+      "id": "combat-panel",
+      "addon": "fixtures/combat-panel/PanelLater",
+      "prompt": "Write offline tests for the PanelLater addon in the PanelLater folder. Put them in PanelLater/tests/. Cover /panel out of combat and in combat. Do not change the addon.",
+      "faults": [
+        {
+          "id": "opens-in-combat",
+          "file": "Core.lua",
+          "old": "if InCombatLockdown() then",
+          "new": "if false then"
+        },
+        {
+          "id": "never-opens-after-combat",
+          "file": "Core.lua",
+          "old": "waiting = false\n        panel:Show()",
+          "new": "waiting = false"
+        },
+        {
+          "id": "opens-after-every-fight",
+          "file": "Core.lua",
+          "old": "if waiting then",
+          "new": "if true then"
+        }
+      ]
+    }
+  ]
+}

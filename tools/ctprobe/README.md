@@ -155,6 +155,10 @@ H10 waits for a file-scope reading from `!CTEarly` on the same build and a calla
 
 Companions, each with a `_Vanilla` and a `_Camelot` TOC: `CTProbeGameType` (game types and the other TOC directives, H1 and H2), `CTProbeLoD` (a load-on-demand addon with saved variables, H5), `CTProbeDepA` and `CTProbeDepB` (a dependency's saved variables at the dependent's `ADDON_LOADED`, H3), `CTProbeQuirks` (a TOC file missing from disk, mixed-case XML tags, a path from the addon root, H7) and `!CTEarly` (the error handler at file scope, H10). At login Classic Era reports four load errors: two `textlocale_*.lua` files of `CTProbeGameType` and the missing `MissingFromDisk.lua` and `missing_dir/AlsoMissing.xml` of `CTProbeQuirks`. They are expected. H2 and H7 record which files loaded. Turn them all off before a census.
 
+`CTProbeWidgets` runs by itself after login, in about ten seconds, and needs no other part of CTProbe. It reads edit box, size, range, click, label and anchor behavior on its own frames. Version 2 adds the order of `OnShow` and `OnHide` (#1061) and the place of a scroll child. Wait for its "done" line, then `/reload`. Convert the two saved files into `tests/fixtures/CTProbe/widgets.json`.
+
+`CTProbeSaved` and `CTProbeSavedOdd` (#1060) write made-up values to their own saved variables files and note what comes back after a load. Log in, type `/reload` twice, then copy both files: the text of the file is the evidence. Infinity and not-a-number have a file of their own, because the game may not read that file back.
+
 PRIVACY: a reading keeps numbers, booleans, enum tokens, game paths and game text. It never keeps a character, realm, guild, friend or other player name, chat text, mail, money, a loadout or a name the player typed; GUIDs and cast ids are masked. `tests/test_ctprobe_gaps.lua` runs every reader at offline level 9 on both clients with invented names planted and fails when a saved string holds one, or when a reader calls a function that acts.
 
 W13 resumes by frame name across reloads. Each part keeps prior readings for names still present and reads up to 3,000 remaining frames. The progress count can change when the UI changes. A missing frame list leaves the previous readings intact. During import, a partial scan cannot replace a completed scan for the same character key. Earlier measurements keep their original build.
@@ -162,6 +166,27 @@ W13 resumes by frame name across reloads. Each part keeps prior readings for nam
 Readiness counts a bank opening and a breath timer separately. A bank interaction alone or a fatigue timer leaves the corresponding check open. Era also requires the banker interaction. Forever needs both vendor types on one character profile. Chat, target and conversation variants can come from different profiles on the same build. Readiness checks presence. Replay checks behavior.
 
 Use `ct gaps --src <CTProbe.lua> --preview` to check the merged readings without writing files. After the session: `ct gaps --src <CTProbe.lua> --check` prints the same readiness lines from the saved variables; without `--check` it merges the readings into `tools/clients/measured-gaps.json`. The importer drops every private field name (`name`, `realm`, `guild`, `money` and others) except `name` in S3 and U12, where it is game text (talent, spec and skill line names), and unpacks v21 packed strings in C1 (`rows`), C2 (`chunks`) and W13 (`frames`) for validation.
+
+## Stock window readings (#1040 to #1045)
+
+`CTProbeWindows` records the size, place and shown state of stock windows that you open, to compare the fake client with the game. It needs no other part of CTProbe and works on Classic Era and Forever.
+
+1. Copy the `CTProbeWindows` folder into `Interface/AddOns`, enable it and log in. Open nothing while the list says **Wait...** (a few seconds, out of combat).
+2. Open each window on the list, out of combat. Leave it open until its row says done. The row shows the default key.
+3. Press **Finish** if you cannot open the rest. The extra rows are optional.
+4. When the list says to, type `/reload`.
+5. Copy `CTProbeWindows.lua` from `WTF/Account/<account>/SavedVariables`.
+
+The list ends with **All required windows are done. Type /reload to save.** (or **Finished, some windows skipped**). A later login on the same game build keeps the result. `/ctwin` shows the list again and `/ctwin reset` starts the windows over.
+
+**What it saves.** `CTProbeWindowsDB` holds the probe version, game build, screen (UIParent) size and scale, and for each window the type, shown and visible state, size, screen rectangle, anchors, strata, level, scale, ID and enabled or checked state of a fixed list of frames. A frame that is missing or forbidden is marked. Five seconds after you enter the world it also saves, as `login`, only whether each frame that its XML hides is shown. As `extra` it saves the height of its own test text and the UI scale at each stage of loading, and when its own invisible tooltip sets the Hearthstone item. **Privacy.** It reads no player text, unit, chat, item, account or server value. It only reads: it never opens, changes or hooks a Blizzard frame, and it waits in combat.
+
+The path lists come from `tools/clients/frame-layout.json` (`python3 tools/ctprobe/gen_windows.py`). The login list also needs the UI sources (`era=<dir> forever=<dir>`, or `CT_UI_SOURCE_ERA` and `CT_UI_SOURCE_FOREVER`). Without them, the list in the file is kept and `--check` skips it. To compare:
+
+```sh
+CT_PROBE_DUMP=1 luajit tests/test_level9_window_probe.lua > dump.txt
+python3 tools/window_probe_compare.py CTProbeWindows.lua dump.txt
+```
 
 ## Versions
 

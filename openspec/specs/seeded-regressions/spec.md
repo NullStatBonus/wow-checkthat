@@ -219,3 +219,18 @@ The runner SHALL reject detection credit when the clean scenario or the matching
 #### Scenario: Current measurements only
 - **WHEN** the control and faulty copy use only current exact or derived measurements with complete counts and no redactions
 - **THEN** those measurements permit credit for the intended failure
+
+### Requirement: Reuse a passing toolkit self-test
+Plan checks and addon verification SHALL reuse a passing seeded report only for the same toolkit files, LuaJIT, platform, source selection and source pins. The `seeded` command SHALL always run fresh.
+
+#### Scenario: Unchanged toolkit
+- **WHEN** a second check runs with the same inputs
+- **THEN** it reuses the passing report and says so on standard error
+
+#### Scenario: Changed input
+- **WHEN** a toolkit file, LuaJIT or a source pin changes, or `CT_FRESH_CONTROLS=1` is set
+- **THEN** the controls run again
+
+#### Scenario: Unusable cache
+- **WHEN** an entry is unreadable, malformed, incomplete or failing, or the cache is not writable
+- **THEN** the controls run and the command result does not depend on the cache

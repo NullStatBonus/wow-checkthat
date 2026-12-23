@@ -8,6 +8,8 @@ for _, entry in ipairs(W.BOTH) do
             for _, kind in ipairs({ "Frame", "Button" }) do
                 local host = CreateFrame(kind, nil, UIParent)
                 host:SetSize(110, 22)
+                host:SetPoint("CENTER")
+                host:GetSize() -- the first layout
                 local child = CreateFrame("Button", nil, host)
                 child:SetSize(110, 22)
                 local seen = {}
@@ -22,12 +24,14 @@ for _, entry in ipairs(W.BOTH) do
                     seen[#seen + 1] = { "hook", w, h }
                 end)
                 host:SetWidth(72)
+                T.same(seen, {}) -- the script waits for the layout, which a read starts (measured by CTProbeWidgets)
+                host:GetSize()
                 T.same({ child:GetSize() }, { 72, 22 })
-                host:SetHeight(30)
+                host:SetHeight(30); host:GetSize()
                 T.same({ child:GetSize() }, { 72, 30 })
-                host:SetSize(55, 18)
+                host:SetSize(55, 18); host:GetSize()
                 T.same({ child:GetSize() }, { 55, 18 })
-                host:SetWidth(55); host:SetHeight(18); host:SetSize(55, 18)
+                host:SetWidth(55); host:SetHeight(18); host:SetSize(55, 18); host:GetSize()
                 T.same(seen, {
                     { "script", 72, 22 }, { "hook", 72, 22 },
                     { "script", 72, 30 }, { "hook", 72, 30 },
@@ -62,7 +66,9 @@ for _, entry in ipairs(W.BOTH) do
         }
         local host = CreateFrame("Frame", nil, UIParent, "ResizeDerived")
         T.same(seen, {})
-        host:SetWidth(70)
+        host:SetWidth(70); host:GetSize()
+        T.same(seen, {}) -- no anchor, so no layout
+        host:SetPoint("CENTER"); host:GetSize()
         T.same(seen, { { true, 70, 30 } })
     end)
 
@@ -73,7 +79,7 @@ for _, entry in ipairs(W.BOTH) do
         local st = H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true,
             uiSource = H.uiSourceDir(client) })
         local host = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
-        host:SetSize(40, 20)
+        host:SetSize(40, 20); host:SetPoint("CENTER"); host:GetSize()
         local seen = {}
         host:SetScript("OnSizeChanged", function(self, w, h)
             seen[#seen + 1] = { "script", w, h }
@@ -81,18 +87,19 @@ for _, entry in ipairs(W.BOTH) do
         end)
         host:HookScript("OnSizeChanged", function(_, w, h) seen[#seen + 1] = { "hook", w, h } end)
         host:SetWidth(0.001)
+        T.same({ host:GetSize() }, { 0.001, 20 }) -- the size before its script changed it
         T.same({ host:GetSize() }, { 0, 20 })
-        T.same(seen, { { "script", 0.001, 20 }, { "script", 0, 20 }, { "hook", 0, 20 }, { "hook", 0.001, 20 } })
+        T.same(seen, { { "script", 0.001, 20 }, { "hook", 0.001, 20 }, { "script", 0, 20 }, { "hook", 0, 20 } })
         st.setCombat(true)
         T.raises(function() host:SetSize(0.001, 21) end, "protected frame")
         T.same({ host:GetSize() }, { 0, 20 })
         T.eq(#seen, 4)
         st.setCombat(false)
-        host:SetHeight(21)
+        host:SetHeight(21); host:GetSize()
         T.same(seen[5], { "script", 0, 21 })
         T.same(seen[6], { "hook", 0, 21 })
         host:SetScript("OnSizeChanged", function() error("resize callback error") end)
-        T.raises(function() host:SetWidth(1) end, "resize callback error")
+        T.raises(function() host:SetWidth(1); host:GetSize() end, "resize callback error")
     end)
 
     test(client .. " intrinsic scroll size changes preserve callback and script order", function()

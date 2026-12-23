@@ -14,11 +14,11 @@ To find the current contract, start at [agent-integration.md](https://raw.github
 
 ```ct-integration
 doc: 11
-checkthat: 1.7.4
+checkthat: 1.8.0
 api: 5
 plan_revision: 6
 offline_level: 9
-ctx_api: 9
+ctx_api: 10
 ```
 
 | Key | Meaning | Where the addon meets it |
@@ -30,7 +30,7 @@ ctx_api: 9
 | `offline_level` | Newest `offline.level` of a plan's offline block. | `offline:` blocks. |
 | `ctx_api` | `ct.API` in `ct test` files: the `ctx` hook API. | `ct test` files. |
 
-CheckThat 1.7.4 labels the active profile in the settings header. The integration rules, bridge, plan and offline APIs stay the same. Existing projects keep their contract stamps. For an in-game handoff, describe the [three category controls](features.md#categories-and-the-tracker) by action. Save or cancel an open note before changing steps or runs, importing, reloading or recording a verdict with a slash command.
+CheckThat 1.8.0 records which version wrote each result and whether it could see Lua errors. The integration rules, bridge, plan and offline APIs stay the same. Existing projects keep their contract stamps. For an in-game handoff, describe the [three category controls](features.md#categories-and-the-tracker) by action. Save or cancel an open note before changing steps or runs, importing, reloading or recording a verdict with a slash command.
 
 ### Which CheckThat each feature needs
 
@@ -53,12 +53,13 @@ A tester's CheckThat must be at least this version for a plan to import, and the
 | ctx 7 (`ct.test` options `delayedServer` and `scenario`, `ctx.settle()`, `ct test --confidence-min`, `guessedKeys` reporting) | 1.4.0 (toolkit) |
 | ctx 8 (explicit spellcast results in `ctx.character`, `ctx.namedTextColors` and Forever `ctx.itemTextColors`) | 1.5.0 (toolkit) |
 | plan major 2, revision 6 (rendered requirements) and ctx 9 (optional checkpoint bindings) | 1.6.0 |
+| ctx 10 (`savedVariablesFile`, `ctx.quit`, `ctx.crash`, `ctx.savedText`) | the toolkit after 1.7.4 |
 
 ## Procedure
 
 Do these steps in order. Stop and ask the author where a step says so.
 
-0. **Check the tools.** Run `ct doctor --tools`. Its first line names the toolkit, such as `tools: CheckThat 1.7.4`. If that version is older than `checkthat:` above, stop and ask the author to update to the matching toolkit ([setup.md](setup.md)). Do not apply a row the installed tools reject. Never run plain `ct doctor`: it reads the author's game folders and prints account and character names.
+0. **Check the tools.** Run `ct doctor --tools`. Its first line names the toolkit, such as `tools: CheckThat 1.8.0`. If that version is older than `checkthat:` above, stop and ask the author to update to the matching toolkit ([setup.md](setup.md)). Do not apply a row the installed tools reject. Never run plain `ct doctor`: it reads the author's game folders and prints account and character names.
 1. **Read the stamp.** Look in the addon repository's `AGENTS.md` (or `CLAUDE.md` when there is no `AGENTS.md`) for the line `CheckThat integration: doc <n>, api <n>, plan <n>, offline <n>, ctx <n>`. No stamp means every number is 0. The stamp records the contract the integration was last checked against, not the level each offline block declares. `ct validate` and `ct doctor --tools` also read the stamp (`AGENTS.md`, then `CLAUDE.md`) from the current folder and its parents up to the one with `.git`, or from the current folder alone outside a repository, and warn when a number is below the toolkit's. They never fail on it.
 2. **Inventory the addon.** Find the TOC files, the debug log (its saved variable, path, format `strings` or `entries`, buffer cap, and whether it is per character), every existing `CheckThat` reference and integration file, the slash commands (`SLASH_<NAME><n>` globals), `plans/` and each plan's hooks file (`plans/<name>.hooks.lua`), every folder that holds `ct test` files (files that name `ct.test`), any other test harness, `Makefile` targets that run `ct`, CI files, and `.gitignore`. **Ask the author** before you add a slash command, a saved variable, a setting or a debug log the addon does not have, and before a change that raises a plan's `needs` (see the table above).
 3. **Apply each upgrade** in [Upgrades](#upgrades) whose number is above the stamp, oldest first.
@@ -386,6 +387,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | plan 5 | Use 1-item `Do`/`Expect` checklists, `background: true` steps, `suite`, `snapshot` assertions, and the read-only `frame-rect`, `frame-overlap`, `frame-alpha`, `frame-strata`, `frame-texture`, `frame-enabled`, `cvar-value`, `tooltip-line`, and `is-secure` probes. |
 | plan 6 | Choose `ct: 2` for portable visual requirements. Declare rendered checks or an exclusion per card. Keep `ct: 1` for older readers. |
 | offline 1-9 | Declare the current level on new offline blocks. Raise existing blocks and run them: fix the block or fix real addon defects; if neither applies, keep the old level and report it. For level 8, place TOC `## Dependencies` and `## OptionalDeps` addons beside the addon folder under `--addons` (missing required dependencies fail the load), drop mocks replaced by level 8 defaults, and keep `{ level = 7 }` on any `ct test` that requires level 7 answers. For level 9, documented unmodeled functions return typed defaults (`0`, `false`, `""`, or `nil`) and appear as `(typed default)` in the answered-nothing list; mock or record any call a test relies on. |
+| ctx 10 | `ct.test` option `savedVariablesFile`, with `ctx.quit()`, `ctx.crash()` and `ctx.savedText()`. Add a test that opens a file from an older version when your addon upgrades its saved variables. |
 | ctx 9 | Use `ctx.capture(label)` to label a visual step or `ctx.capture(cardId, bindings)` to verify its targets. Guard the call with `if ctx.capture then` because ordinary runs and older toolkits omit this helper. Visual checks remain optional. |
 | ctx 8 | Check level 9 provider installation with `ctx.uiSourceInstalled(name)`. Inspect `ctx.namedTextColors(fontString)[name]` for named RGB triples on either client. On Forever, inspect `ctx.itemTextColors(fontString)[quality]` before and after a color refresh for the RGB triple of a named item quality tag. After setting a non-channel cast in `casting`, use `ctx.character({ castResult = { unit = "player", outcome = "succeeded" } })`. See [spellcast outcomes](addon-tests.md#spellcast-outcomes). |
 | ctx 7 | `ct.test` options `delayedServer = true` (with `ctx.settle()`) and `scenario = "id"`, plus `ct test --confidence-min` gating and `guessedKeys` reporting. Nothing to change unless opting into async server simulation or scenario tracking. |

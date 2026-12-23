@@ -1,5 +1,7 @@
 """Tests for tools/corpus_scan.py and tools/coverage.py (#395, #394)."""
+import contextlib
 import csv
+import io
 import json
 import os
 import subprocess
@@ -2648,6 +2650,94 @@ class SeededTest(unittest.TestCase):
                      [dict(bad, detail="top offset: expected -12, got 0")]):
             self.assertNotEqual(cs.verdict("verified", rows, "layout", diagnostic), "detected")
         self.assertEqual(cs.verdict("verified", [dict(bad, ok=True)], "layout", diagnostic), "survived")
+
+
+class SeedCacheTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        for top in ("tools", "tests", "CheckThat"):
+            os.makedirs(os.path.join(self.root, top))
+        self.write("tools/a.py", "a")
+        self.luajit = self.write("luajit", "bin")
+        self.cache = os.path.join(self.root, "cache")
+        client = dict(complete=True)
+        self.report = dict(ok=True, clients={c: dict(client) for c in cs.CLIENTS})
+        self.run_seeds = mock.Mock(side_effect=lambda *a, **k: json.loads(json.dumps(self.report)))
+        self.version = b"LuaJIT 2.1"
+        for patch in (mock.patch.object(cs, "ROOT", self.root), mock.patch.object(cs, "seeded_report", self.run_seeds),
+                      mock.patch.object(cs, "complete_seeds", lambda stats: stats.get("complete") is True),
+                      mock.patch.object(cs.shutil, "which", lambda name: self.luajit),
+                      mock.patch.object(cs.subprocess, "check_output", lambda *a, **k: self.version),
+                      mock.patch.dict(os.environ, XDG_CACHE_HOME=self.cache, CT_FRESH_CONTROLS="")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def write(self, rel, text):
+        path = os.path.join(self.root, rel)
+        with open(path, "w") as f:
+            f.write(text)
+        return path
+
+    def runs(self, **kwargs):
+        before, err = self.run_seeds.call_count, io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(cs.cached_seeded_report(1, **kwargs), self.report)
+        ran = self.run_seeds.call_count - before
+        self.assertEqual("reused a passing" in err.getvalue(), not ran)
+        return ran
+
+    def entries(self):
+        folder = os.path.join(self.cache, "checkthat", "seeded")
+        return [os.path.join(folder, n) for n in os.listdir(folder)] if os.path.isdir(folder) else []
+
+    def test_reuses_until_an_input_changes(self):
+        self.assertEqual((self.runs(), self.runs()), (1, 0))
+        if os.name != "nt":  # Windows has no such mode
+            self.assertEqual(os.stat(self.entries()[0]).st_mode & 0o777, 0o600)
+        self.write("tools/a.py", "b")
+        self.assertEqual((self.runs(), self.runs()), (1, 0))
+        self.write("tests/new.lua", "")
+        self.assertEqual(self.runs(), 1)
+        for pin in ("one", "two"):
+            kwargs = dict(sources=("era",), pins=dict(era=pin))
+            self.assertEqual((self.runs(**kwargs), self.runs(**kwargs)), (1, 0))
+        self.version = b"LuaJIT 2.2"
+        self.assertEqual(self.runs(), 1)
+        self.write("luajit", "other binary")
+        self.assertEqual(self.runs(), 1)
+        self.assertEqual(len(self.entries()), cs.SEED_CACHE_KEEP)
+
+    def test_never_stores_a_failing_or_incomplete_result(self):
+        self.report["ok"] = False
+        self.assertEqual((self.runs(), self.runs()), (1, 1))
+        self.report["ok"] = True
+        self.report["clients"]["forever"]["complete"] = False
+        self.assertEqual((self.runs(), self.runs()), (1, 1))
+        self.assertEqual(self.entries(), [])
+
+    def test_ignores_a_corrupt_or_failing_entry(self):
+        self.runs()
+        for text in ("{", "[]", '{"ok": true}', json.dumps(dict(self.report, ok=False))):
+            with open(self.entries()[0], "w") as f:
+                f.write(text)
+            self.assertEqual((self.runs(), self.runs()), (1, 0), text)
+
+    def test_does_not_store_when_the_toolkit_changes_during_the_run(self):
+        def change(*args, **kwargs):
+            self.write("tools/a.py", "changed")
+            return self.report
+        self.run_seeds.side_effect = change
+        self.runs()
+        self.assertEqual(self.entries(), [])
+
+    def test_fresh_controls_and_unwritable_cache(self):
+        self.runs()
+        with mock.patch.dict(os.environ, CT_FRESH_CONTROLS="1"):
+            self.assertEqual(self.runs(), 1)
+        with mock.patch.dict(os.environ, XDG_CACHE_HOME=self.luajit):
+            self.assertEqual((self.runs(), self.runs()), (1, 1))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,7 @@
+## Interface: 11509
+## Title: CTProbeWidgets
+## Notes: Companion of CTProbe (gap W23): edit box, size, range, click, anchor, show order and scroll behavior on its own hidden-away frames. Runs by itself after login. Development probe, not shipped.
+## SavedVariables: CTProbeWidgetsDB
+
+CTProbeWidgets.xml
+CTProbeWidgets.lua

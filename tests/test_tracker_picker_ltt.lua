@@ -147,6 +147,7 @@ for _, client in ipairs({ "era", "forever" }) do
         for _, c in ipairs(run.categories) do c.title = string.rep("Long category title ", 6) end
         ns.Tracker.Refresh()
         T.eq(CheckThatCategories:GetHeight(), 500, "the entire tracker has a fixed upper limit")
+        scroll:UpdateScrollChildRect() -- as the next frame does
         T.ok(scroll:GetVerticalScrollRange() > 0)
         scroll:GetScript("OnMouseWheel")(scroll, -1)
         T.ok(scroll:GetVerticalScroll() > 0)
@@ -214,6 +215,7 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(ns.App.db.ui.cleared.KeepThat.c1, true)
         H.stub(UIParent, "GetHeight", function() return 300 end)
         ns.Picker.Refresh()
+        picker.scroll.frame:UpdateScrollChildRect() -- as the next frame does
         T.ok(picker.scroll.frame:GetVerticalScrollRange() > 0)
         T.ok(not picker.rows[2].check.control:GetChecked())
         st.setCombat(true)

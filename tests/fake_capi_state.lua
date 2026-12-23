@@ -6734,7 +6734,8 @@ return function(env)
             api("AreAllCollectionTypeFiltersChecked", function()
                 -- Forever 71427 reports default filters and an unchecked collection group together.
                 local f = filters()
-                if st.surface and (st.surface.build == "1.60.1.71427" or st.surface.build == "1.60.1.71542")
+                if st.surface and (st.surface.build == "1.60.1.71427" or st.surface.build == "1.60.1.71542"
+                        or st.surface.build == "1.60.1.71619")
                         and f.collected == nil and f.uncollected == nil then return false end
                 return both()
             end)
@@ -7898,7 +7899,8 @@ return function(env)
         def("C_PaperDollInfo.CanAutoEquipCursorItem", function()
             -- CharacterModelFrame checks CursorHasItem separately. An idle true never supplies a drop target.
             local build = st.surface and st.surface.build
-            if not C().cursor and (build == "1.15.9.71313" or build == "1.60.1.71427" or build == "1.60.1.71542") then return true end
+            if not C().cursor and (build == "1.15.9.71313" or build == "1.60.1.71427" or build == "1.60.1.71542"
+                    or build == "1.60.1.71619") then return true end
             return cursorTarget() ~= nil
         end)
         local function drop(dst)

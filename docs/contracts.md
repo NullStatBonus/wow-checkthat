@@ -81,7 +81,7 @@ A test mock takes precedence. Without one, check the fixture, stock provider and
 
 ### Guarded global reads
 
-The [expected absence fixture](addon-tests.md#test-an-expected-absence) compares the selected build with the bundled client inventories. A client symbol must be absent here and known on another supported client. Forever builds 1.60.1.71427 and 1.60.1.71542 also support the historical `ContainerFrame_UpdateItems` probe. Neither pinned source tree defines that global. The [bag adapter contract](https://github.com/NullStatBonus/wow-keepthat/blob/70c29ea/docs/contracts.md#L44) records the missing update functions and the frame fallback. Recheck the exception on a build change.
+The [expected absence fixture](addon-tests.md#test-an-expected-absence) compares the selected build with the bundled client inventories. A client symbol must be absent here and known on another supported client. Forever builds 1.60.1.71427, 1.60.1.71542 and 1.60.1.71619 also support the historical `ContainerFrame_UpdateItems` probe. Neither pinned source tree defines that global. The [bag adapter contract](https://github.com/NullStatBonus/wow-keepthat/blob/70c29ea/docs/contracts.md#L44) records the missing update functions and the frame fallback. Recheck the exception on a build change.
 
 For optional providers the global must match a missing direct `OptionalDeps` entry on the active TOC. Two reviewed exports use different names. [EllesmereUIBags exports EUI_Bags](https://github.com/NullStatBonus/wow-keepthat/blob/70c29ea/docs/contracts.md#L200) and [DFLProfessionJournal exports DFLProfessionJournalNS](https://github.com/NullStatBonus/wow-keepthat/blob/70c29ea/docs/contracts.md#L94). This checks a standalone configuration. Test each installed integration separately.
 
@@ -377,7 +377,7 @@ Forever 71346 `Blizzard_FrameXML/Bindings_Camelot.xml` calls `C_Debug.ToggleWind
 
 ### Secure hook permissions
 
-The pinned FrameScriptDocumentation and RestrictedActionsDocumentation explicitly set `SecureHooksAllowed=false` for 22 censused functions on Era 71313 and 23 on Forever 71346, 71427 and 71542. These include the global `Mixin` and the namespace member `C_RestrictedActions.CheckAllowProtectedFunctions`. The harness rejects a hook on the original client slot before replacing it. The error text is local. The pins do not establish dynamic `setsecurehookforbidden` behavior or reveal the client's error text. Regenerating Forever signatures from 71346 preserved all 71309 return, argument and array entries. Regeneration from 71427 changed only the build attribution.
+The pinned FrameScriptDocumentation and RestrictedActionsDocumentation explicitly set `SecureHooksAllowed=false` for 22 censused functions on Era 71313 and 23 on Forever 71346, 71427, 71542 and 71619. These include the global `Mixin` and the namespace member `C_RestrictedActions.CheckAllowProtectedFunctions`. The harness rejects a hook on the original client slot before replacing it. The error text is local. The pins do not establish dynamic `setsecurehookforbidden` behavior or reveal the client's error text. Regenerating Forever signatures from 71346 preserved all 71309 return, argument and array entries. Regeneration from 71427 changed only the build attribution.
 
 ### Legacy critter summon
 
@@ -387,7 +387,7 @@ Forever 71346 lists `SummonRandomCritter`. Era 71313 omits it. The [historical A
 
 ### Player presentation and diagnostic records
 
-CheckThat 1.7.4 embeds [LibThatThat 1.0.17](https://github.com/NullStatBonus/wow-libthatthat/commit/793d01fd8cdda5ee18992f908873db8327a7e2f1), LibStub minor **17**. The pin is `793d01fd8cdda5ee18992f908873db8327a7e2f1`. The 382,215-byte runtime has SHA-256 `d51258ac28d82bf483713559b97efcb6ad5fbc38b5d70f5e6507382c282797e5`. Check the packaged bytes against `Libs/LibThatThat-1.0/Versions.lua`. About and `/ct log` report the bundled and active versions separately. LibStub keeps the first copy at an equal minor. An older private minor 17 keeps its smaller paste box. A player can still select, paste and import a plan.
+CheckThat 1.8.0 embeds [LibThatThat 1.0.17](https://github.com/NullStatBonus/wow-libthatthat/commit/793d01fd8cdda5ee18992f908873db8327a7e2f1), LibStub minor **17**. The pin is `793d01fd8cdda5ee18992f908873db8327a7e2f1`. The 382,215-byte runtime has SHA-256 `d51258ac28d82bf483713559b97efcb6ad5fbc38b5d70f5e6507382c282797e5`. Check the packaged bytes against `Libs/LibThatThat-1.0/Versions.lua`. About and `/ct log` report the bundled and active versions separately. LibStub keeps the first copy at an equal minor. An older private minor 17 keeps its smaller paste box. A player can still select, paste and import a plan.
 
 | Entry point | Shared presentation | CheckThat or game responsibility |
 | --- | --- | --- |
@@ -578,6 +578,12 @@ What `tests/harness.lua`, `tests/fake_typed.lua`, `tests/fake_defaults.lua`, `te
 The clean 1.60.1.71542 census (interface 16001) listed 47,653 globals. The global function list, namespaces, widget methods, templates, enums and event signatures match 71427. The census adds `actionbook-encount-state` and omits six transient quest cache CVars. Differences in named frames and table contents can depend on the character and open windows. The [matching UI source](https://github.com/Gethe/wow-ui-source/tree/d3c9f5a2632e742b0314bd01ac547abf30d4b8f5) changes language controls and a subscription override. Regeneration gave the same inherited methods. The loaded `Mainline/ContainerFrame.lua` still creates `BackpackTokenFrame` under `UIParent` on line 2456. This supports the expected parent on 71542. The previous W13 observation remains a 71427 reading.
 
 Item, trait, console and query replays keep the original measurement build. The offline pilot can run on 71542 with the 71427 archives only when it consumes no measured calls and reports the build mismatch. Archived data earns no current measurement credit. Idle cursor, collection filter and console behavior on 71542 use the 71427 model pending new observations.
+
+### Forever build 71619
+
+| Comparison | Result |
+| --- | --- |
+| 1.60.1.71619 against 71542 (UI source diff and in-game census of 2026-12-22 with only CheckThat loaded) | The [UI source](https://github.com/Gethe/wow-ui-source/tree/2b3f09328bec9bc7ccc08aa3a15090d0307d86ac) differs in `version.txt` and one settings file, `Blizzard_SettingsDefinitions_Shared/Network.lua`, which adds a TCP checkbox behind the `AllowTCPSelection` build option. XML, templates and generated API docs are identical. The census adds the CVar `userTCPSelection` and the strings `PREFER_TCP` and `OPTION_TOOLTIP_PREFER_TCP`, with no removal or change. Other differences were character or session state and the slice does not adopt them. Older readings keep their build. |
 
 ### Era panel calibration
 

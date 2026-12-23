@@ -1,0 +1,5 @@
+## Interface: 16001
+## Title: KillTally
+## Version: 1.0.0
+## SavedVariables: KillTallyDB
+Core.lua

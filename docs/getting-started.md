@@ -18,7 +18,7 @@ Install the CheckThat tools, Python, and LuaJIT by following [Set up the tools](
 ct doctor --tools
 ```
 
-Check the toolkit version on the first line. This guide uses the 1.6.0 examples. You should see `PyYAML and jsonschema found` and a path for `luajit`, with exit code `0`.
+Check the toolkit version on the first line. This guide needs 1.6.0 or newer. You should see `PyYAML and jsonschema found` and a path for `luajit`, with exit code `0`.
 
 Next, copy `examples/HelloCT` from your CheckThat toolkit (inside `ct-test-plan/ct/examples/HelloCT`, `skills/plan/ct/examples/HelloCT`, or a git checkout) into a clean working folder.
 
@@ -50,6 +50,18 @@ ct test HelloCT --require-scenarios HelloCT/tests/scenarios.json
 ```
 
 Look for `Scenarios: 4 of 4 verified`. The first test sends two bag events. If the second check disappears, the required scenario fails even if the callback finishes. [See how to catch a broken counter](verification.md#break-the-counter-in-a-copy).
+
+## Use your own addon
+
+Run `ct init MyAddon` if your addon has no tests. It writes `tests/test_smoke.lua` and runs it. It never overwrites a file.
+
+When you have a plan, run one command before you give it to a player:
+
+```sh
+ct check MyAddon MyAddon/plans/myaddon.yaml
+```
+
+It runs the handoff steps in order and stops at the first failure. It prints one line for each step and tells you the next command. It writes the `.ct` file and the reports to `build/`. The plan needs a `.review.json` file beside it. [See how to check a plan](verification.md#check-a-plan-before-handoff). A version 2 plan also needs `--visual`.
 
 ## 2. Validate the plan and run its offline checks
 

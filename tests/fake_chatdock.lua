@@ -331,3 +331,8 @@ bind({
         else s:SetHorizontalScroll(math.max(0,s:GetHorizontalScroll()+distance*math.min(1,elapsed*10))) end
     end,
 })
+-- Both clients dock the first two windows at login (FloatingChatFrame.lua: FCFDock_SetPrimary, FCF_DockFrame(ChatFrame2, 2)).
+if not GENERAL_CHAT_DOCK.DOCKED_CHAT_FRAMES then
+    GENERAL_CHAT_DOCK.DOCKED_CHAT_FRAMES={ChatFrame1,ChatFrame2}
+    GENERAL_CHAT_DOCK.primary=ChatFrame1
+end

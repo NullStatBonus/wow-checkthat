@@ -15,7 +15,7 @@ class ArchivedPilot(unittest.TestCase):
     def setUp(self):
         self.plan = ct.merge_sections(ct.load_yaml(Path(ct.ROOT) / "examples/RowCheck/plans/row.yaml"))
         self.builds = {"era": dict.fromkeys(("census", "values", "gaps"), "1.15.9.71313"),
-                       "forever": dict(census="1.60.1.71542", values="1.60.1.71427", gaps="1.60.1.71427")}
+                       "forever": dict(census="1.60.1.71619", values="1.60.1.71427", gaps="1.60.1.71427")}
         self.inventory = {"era": dict(apis=1, allCurrent=1, someCurrent=0, noneCurrent=0,
                                       templates=2, current=2, stale=0, unknown=0, invalid=0),
                           "forever": dict(apis=1, allCurrent=0, someCurrent=0, noneCurrent=1,

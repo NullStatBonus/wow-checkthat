@@ -857,6 +857,11 @@ do
         frame.Background = rawget(frame,"Background") or g[name.."Background"]
         frame.buttonFrame = rawget(frame,"buttonFrame") or g[name.."ButtonFrame"]
         frame.ScrollBar = rawget(frame,"ScrollBar") or g[name.."ScrollBar"]
+        frame.ResizeButton = rawget(frame,"ResizeButton") or g[name.."ResizeButton"]
+        -- MinimalScrollBar (FloatingChatFrame.xml). The census frame has no track or thumb, so no button holds it.
+        if not era and frame.ScrollBar and not frame.ScrollBar.IsThumbMouseDown then
+            frame.ScrollBar.IsThumbMouseDown = function() return false end
+        end
     end
     local function docked()
         if general.DOCKED_CHAT_FRAMES then return general.DOCKED_CHAT_FRAMES end
@@ -1049,7 +1054,7 @@ do
         local focused = not era and old and old.HasGamepadFocus and old:HasGamepadFocus() == true
         dock.isDirty,dock.selected = true,frame
         dock.overflowButton.list:Hide()
-        if dock == general and not dock.DOCKED_CHAT_FRAMES then
+        if dock == general then
             -- The harness stores dock membership in the character's saved slots.
             for _,name in ipairs(g.CHAT_FRAMES) do
                 local f = g[name]

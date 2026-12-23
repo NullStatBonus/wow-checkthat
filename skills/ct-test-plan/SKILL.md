@@ -10,6 +10,7 @@ Turn a scope of work into a clear, validated CheckThat plan. Inspect the reposit
 ## Mode router
 
 Decide which mode applies before reading extra files:
+- **Offline unit tests only** (the author wants `ct test` files, not an in-game plan): use the `ct-write-tests` skill (`write-tests` in the plugin).
 - **New or updated plan:** follow sections 0 → 1 → 2 → 3 → 4 → 5 → Finish. Read `schema-cheatsheet.md` and `example.yaml` beside this file.
 - **Revise after a run** (the author already ran a plan and has collected evidence): run section 0, then follow `revise.md` beside this file.
 - **On-demand guides** (read only when needed):

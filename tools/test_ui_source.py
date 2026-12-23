@@ -115,7 +115,7 @@ class UISourceTest(unittest.TestCase):
         era = {"C_Debug.ToggleDebugCharInfo", "C_Debug.ToggleWindDebugMenu", "Kiosk.ShutdownSession"}
         for client, build, required, excluded in (
                 ("era", "1.15.9.71313", "GetBattlegroundPoints", era),
-                ("forever", "1.60.1.71542", "PLAYERBANKBAGSLOTS_CHANGED", era - {"C_Debug.ToggleWindDebugMenu"})):
+                ("forever", "1.60.1.71619", "PLAYERBANKBAGSLOTS_CHANGED", era - {"C_Debug.ToggleWindDebugMenu"})):
             reads = {"C_Debug.DashboardIsEnabled"}
             if client == "forever":
                 reads.update({"Kiosk.ShouldDeleteAllCharacters", "GetBattlegroundPoints"})

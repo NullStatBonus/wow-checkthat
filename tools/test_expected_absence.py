@@ -60,6 +60,17 @@ end)
         self.assertEqual(corpus_scan.verdict("verified", got["results"], "bags",
                                            "uses stock: expected stock, got broken"), "detected")
 
+    def test_an_embedded_library_that_makes_itself_is_explained(self):
+        for lines, level in (("OwnLib = OwnLib or {}", "HIGH"),
+                             ("local _ = OwnLib", "PARTIAL"),
+                             ("local _ = OwnLib; function ns.later() OwnLib = {} end", "PARTIAL")):
+            with self.subTest(lines=lines):
+                self.core.write_text("local _, ns = ...; ns.mode = 'stock'; " + lines + "\n")
+                conf = ct.confidence_report(ct.addon_tests(str(self.folder), client="era"))["era"]
+                self.assertEqual(conf["nilReads"], ["OwnLib"])
+                self.assertEqual(conf["level"], level, conf)
+                self.assertEqual(conf["freshSavedReads"], ["OwnLib"] if level == "HIGH" else [])
+
     def test_unknown_present_installed_and_unobserved_probes_stay_conditional(self):
         for name, setup in (("OptionalBagz", "local _ = OptionalBagz"),
                             ("CreateFrame", "local _ = CreateFrame"),

@@ -240,6 +240,19 @@
      "type": "string",
      "description": "Since formatRev 9. The build when the verdict was recorded, if it differs from the opening build."
     },
+    "writerVersion": {
+     "type": "string",
+     "description": "Since formatRev 10. The CheckThat version when the attempt opened. Absent when unknown."
+    },
+    "finishedWriter": {
+     "type": "string",
+     "description": "Since formatRev 10. The CheckThat version when the verdict was recorded, only when it differs from writerVersion or that is absent. unknown when writerVersion is known and this one is not."
+    },
+    "errorCoverage": {
+     "type": "string",
+     "description": "Since formatRev 10. The weaker of the Lua error coverage at the opening and at the verdict, when it was not confirmed. An open list: a reader accepts a value it does not know.",
+     "examples": ["unconfirmed", "blocked"]
+    },
     "formatRev": {
      "type": "integer",
      "minimum": 1,

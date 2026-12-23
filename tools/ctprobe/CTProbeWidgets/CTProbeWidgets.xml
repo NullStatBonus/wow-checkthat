@@ -1,0 +1,9 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+	<Frame name="CTProbeWidgetsBuildTemplate" virtual="true">
+		<Scripts>
+			<OnLoad>CTProbeWidgetsBuild(self, "load")</OnLoad>
+			<OnShow>CTProbeWidgetsBuild(self, "show")</OnShow>
+			<OnHide>CTProbeWidgetsBuild(self, "hide")</OnHide>
+		</Scripts>
+	</Frame>
+</Ui>

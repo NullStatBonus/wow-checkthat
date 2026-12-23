@@ -1835,7 +1835,22 @@ return function(env)
         local font = _G.CreateFont(name)
         local first = members[1]
         if type(font) == "table" and type(first) == "table" and font.SetFont then font:SetFont(first.file, first.height or 12, first.flags or "") end
-        if type(font) == "table" then font.members = members end
+        if type(font) ~= "table" then return font end
+        font.members = members
+        -- Font:GetFontObjectForAlphabet(alphabet): the member's own font object, or the family for an alphabet it does not list.
+        local byAlphabet = {}
+        function font:GetFontObjectForAlphabet(alphabet)
+            if byAlphabet[alphabet] then return byAlphabet[alphabet] end
+            for _, m in ipairs(members) do
+                if m.alphabet == alphabet then
+                    local member = _G.CreateFont(name .. "_" .. alphabet)
+                    member:SetFont(m.file, m.height or 12, m.flags or "")
+                    byAlphabet[alphabet] = member
+                    return member
+                end
+            end
+            return self
+        end
         return font
     end)
     -- wiki: API C_ChallengeMode.GetDungeonScoreRarityColor(score) and GetSpecificDungeonOverallScoreRarityColor(score): the color of the highest rarity step at or

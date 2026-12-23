@@ -15,6 +15,13 @@ local blindReported = false
 local win = { sec = nil, n = 0, said = false }
 local serial = 0 -- numbers the lines of this session
 local inside = false -- an error handler chained over ours calls ours again: record once
+-- The message of /ct checkerrors. It is not an error: it is never recorded and no check can see it.
+local MARK = "CheckThat error check marker "
+local probing, received, probes = nil, false, 0
+
+function Errors.IsProbe(msg)
+    return not ns.Adapter.IsSecret(msg) and type(msg) == "string" and msg:find(MARK, 1, true) ~= nil
+end
 
 -- store is the saved array of lines. clk() gives whole seconds. open() says whether a run is open.
 -- env gives read access to other addons' saved globals (Adapter.Env()).
@@ -67,6 +74,10 @@ end
 
 -- Returns true when the error was recorded. Never raises. tag overrides the addon read from the message.
 function Errors.Record(msg, stack, tag)
+    if Errors.IsProbe(msg) then
+        if probing and msg:find(probing, 1, true) then received = true end
+        return false
+    end
     if not list or not isOpen() then return false end
     local sec = clock() or 0
     if win.sec ~= sec then win = { sec = sec, n = 0, said = false } end
@@ -180,6 +191,35 @@ end
 
 -- True while a run is open and nothing records errors: the card says so.
 function Errors.Blind() return list ~= nil and isOpen() and not Errors.Covered() end
+
+-- "confirmed": our handler sits in the slot, BugGrabber's list is readable, or the client's error frame has passed us a
+-- message from the current handler. "unconfirmed": we watch that frame and nothing has arrived yet. "blocked": nothing records.
+function Errors.Coverage()
+    if ns.Adapter.ErrorHookState() == "current" then
+        if ns.Adapter.ErrorUnconfirmed() then return counters() and "confirmed" or "unconfirmed" end
+        return "confirmed"
+    end
+    return counters() and "confirmed" or "blocked"
+end
+
+-- The player's /ct checkerrors: sends one marker through the current handler. Returns nil when the client has no handler,
+-- else whether CheckThat received the marker and the coverage after it. The marker is never recorded.
+function Errors.Probe()
+    Errors.Hook()
+    probes = probes + 1
+    probing, received = ("%s%d.%d."):format(MARK, clock() or 0, probes), false
+    local sent = ns.Adapter.RaiseTestError(probing)
+    local seen = counters() -- BugGrabber keeps it in its list and calls nothing of ours
+    for msg in pairs(seen or {}) do
+        if msg:find(probing, 1, true) then received = true end
+    end
+    local got, coverage = received, Errors.Coverage()
+    probing = nil
+    if not isOpen() then ns.Adapter.ReleaseErrors() end -- outside a run nothing stays hooked
+    if not sent then return nil end
+    note(("error check: %s, coverage %s"):format(got and "received" or "not received", coverage))
+    return got, coverage
+end
 
 -- Another addon took the handler slot after us: set ours again, at most once a second. Called from the card's refresh
 -- and before a result is judged. The debug log says so for the first few times only, so two addons that keep

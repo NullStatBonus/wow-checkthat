@@ -605,3 +605,12 @@ function B:ApplyStyleAndAnchoring(o)
     point(self.ImportantCastIndicator,"BOTTOMRIGHT",self,"BOTTOMRIGHT",small and 20 or 25,-3)
 end
 install("NamePlateCastingBarMixin",B,force)
+-- The spell bar's icon is left of the bar (measured by CTProbeWidgets on both clients). The census frame lacks the anchor.
+function st.setupSpellBar(bar)
+    if rawget(bar,"Icon") and not bar.Icon:IsObjectType("Texture") then rawset(bar,"Icon",bar:CreateTexture()) end
+    local icon=bar.Icon
+    if icon and icon.GetNumPoints and icon:GetNumPoints()==0 then icon:SetPoint("RIGHT",bar,"LEFT",era and -3.5 or -2,era and 1 or -5) end
+end
+for _,name in ipairs({"TargetFrameSpellBar","FocusFrameSpellBar"}) do
+    if rawget(g,name) then st.setupSpellBar(g[name]) end
+end

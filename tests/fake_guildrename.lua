@@ -60,13 +60,7 @@ function st.setupGuildRenameFrame(f)
     MoneyFrame_OnLoad(flow.CostFrame)
     flow:SetScript("OnShow",flow.OnShow)
     flow:OnLoad()
-    -- Programmatic changes, including a reserved name, also start a delayed check.
-    local setText=flow.NameBox.SetText
-    flow.NameBox.SetText=function(box,text)
-        local old=box:GetText()
-        setText(box,text)
-        if box:GetText()~=old then box:GetScript("OnTextChanged")(box,false) end
-    end
+    st.textNow(flow.NameBox)
     tip(f.ContextButton,GuildRenameContextButtonMixin)
     tip(f.GuildIcon,GuildIconDisplayMixin)
     tip(f.MoneyFrame,SimpleTooltipRegionMixin)

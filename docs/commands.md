@@ -41,6 +41,7 @@ Save or cancel an open note before changing steps or runs, importing, reloading 
 | --- | --- |
 | `/ct debug on`, `/ct debug off` | Record or stop the debug log. |
 | `/ct log`, `/ct log clear` | Open the read-only debug report for copying. Clear the debug log after confirmation. Runs and evidence stay in place. |
+| `/ct checkerrors` | Send one test error through the current error handler and say whether CheckThat received it. The game may show the test error. It is not recorded. |
 
 See [Reporting a problem](faq.md#reporting-a-problem) for step-by-step bug-report instructions.
 

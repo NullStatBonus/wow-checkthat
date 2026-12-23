@@ -134,6 +134,17 @@ ROOT = Path(ct.ROOT)
 HELLO = ROOT / "examples/HelloCT"
 
 
+class Summary(unittest.TestCase):
+    def test_causes_come_before_a_count_of_the_cards_they_failed(self):
+        follow = ["era a: flow must pass and predict this card", "era b: flow must pass and predict this card"]
+        cause = "era b: browser fail: Displayed text is clipped"
+        lines = list(pc.summary(dict(ready=False, plans=[], problems=follow + [cause])))
+        self.assertEqual(lines[1], cause)
+        self.assertTrue(lines[2].startswith("2 card checks did not pass because of this."))
+        self.assertEqual(len(lines), 3)
+        self.assertEqual(list(pc.summary(dict(ready=False, plans=[], problems=follow)))[1:], follow)
+
+
 class Evidence(unittest.TestCase):
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_mapped_diagnostic_preserves_import_without_player_credit(self):
@@ -147,10 +158,13 @@ class Evidence(unittest.TestCase):
             card["assertions"][0]["diagnostic"] = True
             card["expect"] = "Confirm the bag count on screen. Press Pass."
             plan.write_text(pc.yaml.safe_dump(source, sort_keys=False))
-            with patch.object(pc.corpus_scan, "seeded_report", return_value=dict(ok=True, clients=seeds)):
-                status = ct.main(args)
+            with patch.object(pc.corpus_scan, "cached_seeded_report", return_value=dict(ok=True, clients=seeds)):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    status = ct.main(args)
             data = json.loads(report.read_text())
             self.assertEqual(status, 0, data["problems"])
+            self.assertTrue(err.getvalue().rstrip().endswith("PLAN CHECK PASSED. 2 cards still need a live run."), err.getvalue())
             item = data["plans"][0]
             self.assertEqual(Path(item["artifact"]).read_text().strip(), ct.encode(ct.merge_sections(source)))
             for client in ct.CLIENT_ALIAS:
@@ -179,7 +193,10 @@ class Evidence(unittest.TestCase):
     def test_handoff_rejects_assumed_fact_after_successful_replay(self):
         with self.handoff() as (plan, report, args):
             plan.write_text(plan.read_text().replace("value: 1\n", "value: 2\n"))
-            self.assertNotEqual(ct.main(args), 0)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertNotEqual(ct.main(args), 0)
+            self.assertIn("PLAN CHECK FAILED: ", err.getvalue())
             data = json.loads(report.read_text())
             self.assertFalse(data["ready"])
             self.assertTrue(data["plans"][0]["flow"], data["problems"])

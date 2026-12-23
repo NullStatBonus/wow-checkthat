@@ -67,7 +67,7 @@ function Slash.Run(args, deps)
     local cmd, rest = (args or ""):match("^%s*(%S*)%s*(.-)%s*$")
     cmd = cmd:lower()
     local App = ns.App
-    local noArgs = { import = true, export = true, macro = true, reload = true, fact = true, version = true, undo = true, back = true, next = true, ["end"] = true, categories = true, census = true }
+    local noArgs = { import = true, export = true, macro = true, reload = true, fact = true, version = true, undo = true, back = true, next = true, ["end"] = true, categories = true, census = true, checkerrors = true }
     if noArgs[cmd] and rest ~= "" then return { L["Usage: /ct %s takes no arguments."]:format(cmd) } end
     if needsClosedNote[cmd] and ns.Card and ns.Card.NoteOpen and ns.Card.NoteOpen() then
         return { L["Save or cancel the note first."] }
@@ -94,7 +94,7 @@ function Slash.Run(args, deps)
         if topic == "appearance" then return {
             L["Keys: card.scale (50-200), card.background-opacity (0-100), card.text-opacity (0-100), card.locked (on or off), card.sound (on or off)."],
             L["Example: /ct set card.text-opacity 80. Open /ct settings appearance for the same options."] }
-        elseif topic == "diagnostics" then return { L["Diagnostics: /ct debug on, /ct debug off, /ct log, /ct log clear (confirmation required), /ct fact (report a test fact during a run), /ct census (record the names available in this game session), /ct sound <name> (play one result sound)."] }
+        elseif topic == "diagnostics" then return { L["Diagnostics: /ct debug on, /ct debug off, /ct log, /ct log clear (confirmation required), /ct fact (report a test fact during a run), /ct census (record the names available in this game session), /ct checkerrors (send a test error to see whether CheckThat receives Lua errors), /ct sound <name> (play one result sound)."] }
         elseif topic == "runs" then return {
             L["Runs: /ct import, /ct start <addon>, /ct end, /ct pass, /ct partial [note], /ct fail [note], /ct skip, /ct undo, /ct back, /ct next, /ct export, /ct macro, /ct macrorun <step id>, /ct reload. Categories: /ct categories, /ct tracker, /ct run <category or step id>, /ct rerun <category>, /ct rerun failed (retries the failed and unverified steps of all categories)."],
             L["Use /ct focus with the command from your verification report to run selected categories."] }
@@ -220,6 +220,14 @@ function Slash.Run(args, deps)
         if ok then return { L["Reported the test fact."] } end
         if why == "no run is open" then return { L["No run is open, so the test fact was not recorded."] } end
         return { L["The test fact was not recorded."] }
+    elseif cmd == "checkerrors" then
+        local got, coverage = ns.Errors.Probe()
+        if got == nil then return { L["This client has no error handler, so no test error was raised."] } end
+        local line
+        if not got then line = L["CheckThat did not receive the test error. Do not rely on error checks now."]
+        elseif coverage == "confirmed" then line = L["CheckThat received the test error. It can see Lua errors."]
+        else line = L["CheckThat received the test error, but another addon changed the error handler. Reload before you use error checks."] end
+        return { line, L["The game may show the test error."] }
     elseif cmd == "selftest" then
         local what = rest:lower()
         if what == "facts" then

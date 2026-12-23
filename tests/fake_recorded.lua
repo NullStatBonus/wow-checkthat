@@ -77,7 +77,7 @@ local function frizWidth(st, self, font, size, text)
     -- Era 71313 ships the same font file. Its two panel widths support this
     -- estimate within three pixels. Exact recordings still take precedence.
     local build = st.surface and st.surface.build
-    if not sample or (build ~= "1.60.1.71542" and build ~= "1.15.9.71313")
+    if not sample or (build ~= "1.60.1.71542" and build ~= "1.60.1.71619" and build ~= "1.15.9.71313")
         or font ~= "Fonts\\FRIZQT__.TTF" or text:find("[^ -z]") then return end
     local screen = st.character and st.character.state().screen
     if not (screen and screen.height) then return end

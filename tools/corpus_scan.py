@@ -11,6 +11,7 @@ holds only game-defined names (matched against the client census slices) and cou
 """
 import argparse
 import concurrent.futures
+import hashlib
 import json
 import os
 import re
@@ -844,6 +845,88 @@ def row_controls(required, clean, jobs, sources=(), *, folder=None):
                 results[client][name] = status
     return results
 
+
+SEED_CACHE_FORMAT = 1
+SEED_CACHE_KEEP = 5
+
+def seed_cache_key(sources, pins):
+    """Everything a seeded run depends on: the interpreter, the source selection and the toolkit's own bytes."""
+    luajit = os.path.realpath(shutil.which("luajit"))
+    stat = os.stat(luajit)
+    head = [SEED_CACHE_FORMAT, luajit, stat.st_size, stat.st_mtime_ns,
+            subprocess.check_output([luajit, "-v"], stderr=subprocess.STDOUT).decode(errors="replace"), sys.platform,
+            sorted(sources), pins, sorted((k, v) for k, v in os.environ.items() if k.startswith("LUA_") or k == "CT_CALIBRATION_LOG")]
+    digest = hashlib.sha256(json.dumps(head, sort_keys=True, default=repr).encode())
+
+    def fail(error):
+        raise error
+    for top in ("tools", "tests", "CheckThat"):
+        for folder, dirs, files in os.walk(os.path.join(ROOT, top), onerror=fail):
+            dirs[:] = sorted(d for d in dirs if d not in ("__pycache__", ".git"))
+            for name in sorted(files):
+                if name.endswith(".pyc") or name in (".DS_Store", ".git"):
+                    continue
+                path = os.path.join(folder, name)
+                with open(path, "rb") as f:
+                    data = f.read()
+                digest.update(("%s\0%d\0" % (os.path.relpath(path, ROOT).replace(os.sep, "/"), len(data))).encode())
+                digest.update(data)
+    return digest.hexdigest()
+
+def passing_seeds(report):
+    try:
+        return report["ok"] is True and all(complete_seeds(report["clients"][c]) for c in CLIENTS)
+    except (AttributeError, KeyError, TypeError):
+        return False
+
+def store_seeds(path, report):
+    temp = None
+    try:
+        text = json.dumps(report)
+        if json.loads(text) != report:
+            return
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", dir=path.parent, suffix=".tmp", delete=False) as temp:  # mode 0600
+            temp.write(text)
+        os.replace(temp.name, path)
+        for old in sorted(path.parent.glob("*.json"), key=lambda p: p.stat().st_mtime_ns)[:-SEED_CACHE_KEEP]:
+            old.unlink(missing_ok=True)
+    except (OSError, TypeError, ValueError):
+        # A cache that cannot be written never fails the command.
+        if temp is not None:
+            Path(temp.name).unlink(missing_ok=True)
+
+def cached_seeded_report(jobs, sources=(), pins=None):
+    """seeded_report, reusing a passing result for this exact toolkit, interpreter and source pins."""
+    def key():
+        # Only the pins identify which UI source commit a run read.
+        if sources and not pins:
+            return None
+        try:
+            return seed_cache_key(sources, pins)
+        except (OSError, TypeError, ValueError, subprocess.SubprocessError):
+            return None
+
+    before = key()
+    if before is None:
+        return seeded_report(jobs, sources=sources)
+    try:
+        path = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "checkthat/seeded" / (before + ".json")
+    except RuntimeError:  # no home directory
+        return seeded_report(jobs, sources=sources)
+    if os.environ.get("CT_FRESH_CONTROLS") != "1":
+        try:
+            report = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError):
+            report = None
+        if passing_seeds(report):
+            print("controls: reused a passing toolkit self-test for this exact toolkit (CT_FRESH_CONTROLS=1 reruns it)",
+                  file=sys.stderr)
+            return report
+    report = seeded_report(jobs, sources=sources)
+    if passing_seeds(report) and key() == before:
+        store_seeds(path, report)
+    return report
 
 def seeded_report(jobs, sources=(), local=()):
     """Run both clients. Opt in to configured UI source by client name."""
