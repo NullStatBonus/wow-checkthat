@@ -2618,7 +2618,7 @@ def absence_rules(required):
                                   ("functions", "namespaces", "tables", "frames", "values", "strings", "fields", "keyed")))
     # Reviewed provider exports and legacy probe, documented in docs/contracts.md (#1020).
     aliases = {"EUI_Bags": "EllesmereUIBags", "DFLProfessionJournalNS": "DFLProfessionJournal"}
-    legacy = {("forever", build, "ContainerFrame_UpdateItems") for build in ("1.60.1.71427", "1.60.1.71542")}
+    legacy = {("forever", build, "ContainerFrame_UpdateItems") for build in ("1.60.1.71427", "1.60.1.71542", "1.60.1.71619")}
     def rule(cl, name, label):
         row = dict(check=label, build=builds[cl], client=cl)
         if name in names[cl]:
@@ -4693,6 +4693,7 @@ FOREVER_REFRESH_BUILDS = {
     "1.60.1.71346": ("1.60.1.71309",),
     "1.60.1.71427": ("1.60.1.71309", "1.60.1.71346"),
     "1.60.1.71542": ("1.60.1.71309", "1.60.1.71346", "1.60.1.71427"),
+    "1.60.1.71619": ("1.60.1.71309", "1.60.1.71346", "1.60.1.71427", "1.60.1.71542"),
 }
 
 

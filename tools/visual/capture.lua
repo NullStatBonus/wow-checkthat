@@ -141,10 +141,11 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
                         end
                     end
                 end
-                -- Inferred from the two 71542 panel images. When both skins
+                -- Inferred from the two 71542 panel images (71619 has the same XML). When both skins
                 -- are visible, the gold ends cover the dark ones. The center
                 -- strips retain XML order. Never change the real draw layer.
-                if backgrounds == 6 and frames.surface.build == "1.60.1.71542" then
+                if backgrounds == 6 and (frames.surface.build == "1.60.1.71542"
+                        or frames.surface.build == "1.60.1.71619") then
                     tabFront[rawget(tab,"LeftActive")] = true
                     tabFront[rawget(tab,"RightActive")] = true
                 end

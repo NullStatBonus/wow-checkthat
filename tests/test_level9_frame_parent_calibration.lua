@@ -9,8 +9,9 @@ local function representativeParents(recorded, client, build)
         and events and events.root == true, "no comparable W13 action bar parents")
     if client == "forever" then
         local token = recorded.BackpackTokenFrame
-        -- 71542 still creates the tracker on UIParent in ContainerFrame.lua.
-        local expected = (build == "1.60.1.71427" or build == "1.60.1.71542") and "UIParent" or "ContainerFrame1"
+        -- 71542 and 71619 still create the tracker on UIParent in ContainerFrame.lua.
+        local expected = (build == "1.60.1.71427" or build == "1.60.1.71542"
+            or build == "1.60.1.71619") and "UIParent" or "ContainerFrame1"
         T.ok(token and token.parent == expected, "no comparable W13 backpack token parent")
     end
 end

@@ -6076,7 +6076,7 @@ local function recordedGaps(jns, client, build, fixture)
     end
     if capture and capture.build == build then return capture end
     -- Historical static round trips only. A candidate or explicit snapshot must match the client.
-    if fixture == "1.60.1.71309" and not strict and client == "forever" and build == "1.60.1.71542"
+    if fixture == "1.60.1.71309" and not strict and client == "forever" and (build == "1.60.1.71542" or build == "1.60.1.71619")
             and capture and capture.build == "1.60.1.71427" then return capture end
 end
 function H.harvestData(client, dirs, build)

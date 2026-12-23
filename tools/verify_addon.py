@@ -11,9 +11,9 @@ import corpus_scan
 import ct
 
 REPORT_FORMAT = 18
-# Reviewed 71542 census refresh retained the exact 71427 GameRule enum and fixtures.
+# Reviewed 71542 and 71619 census refreshes retained the exact 71427 GameRule enum and fixtures.
 # Only offline model-only pilot verification can accept this provenance.
-ARCHIVED_PILOT_BUILDS = {"forever": dict(census="1.60.1.71542", values="1.60.1.71427", gaps="1.60.1.71427")}
+ARCHIVED_PILOT_BUILDS = {"forever": dict(census="1.60.1.71619", values="1.60.1.71427", gaps="1.60.1.71427")}
 
 
 def writer_version(value):
@@ -755,7 +755,8 @@ def gap_build(bundle, client, rules=None, functions=None, *, diagnose=False, iss
                 expected = {"ActionButton1": "MainActionBarButtonContainer1", "ActionBarActionEventsFrame": None}
                 if client == "forever":
                     source = capture.get("sourceBuild", build)
-                    expected["BackpackTokenFrame"] = "UIParent" if source in ("1.60.1.71427", "1.60.1.71542") else "ContainerFrame1"
+                    expected["BackpackTokenFrame"] = "UIParent" if source in (
+                        "1.60.1.71427", "1.60.1.71542", "1.60.1.71619") else "ContainerFrame1"
                 for key, parent in expected.items():
                     frame = frames.get(key)
                     if (not frame or frame.get("parent") != parent
