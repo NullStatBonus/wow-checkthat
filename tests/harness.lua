@@ -2516,6 +2516,7 @@ function H.level7(st, opts)
                 cfi.AcquireFontString = cf.AcquireFontString
                 cfi.MarkDisplayDirty = cf.MarkDisplayDirty
                 if type(cfi.SetID) == "function" then cfi:SetID(i) end
+                cfi.shown = false -- measured hidden after login, unless the player opened that chat window (#1040)
                 rawset(_G, cname, cfi)
             end
             local ename = cname .. "EditBox"
@@ -4653,7 +4654,10 @@ function H.applyGameData(st, game, generic)
                     if type(parent) == "table" then ws(fr).parent = parent end
                 end
                 local layout9 = st.frames.layout9 and st.frames.layout9[k]
-                if layout9 then H.applyLayout9(fr, layout9, frames) end
+                if layout9 then
+                    if layout9.h then fr.shown = false end -- measured hidden after login (#1040); no event, as at creation
+                    H.applyLayout9(fr, layout9, frames)
+                end
                 rawset(t, k, fr)
                 if st.setupTimeControls and (k:match("^TimeManager") or k:match("^Stopwatch")) then st.setupTimeControls(k) end
                 if k=="PetStableFrame" and st.setupStableModel then st.setupStableModel(fr) end
