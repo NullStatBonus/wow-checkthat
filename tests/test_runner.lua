@@ -40,6 +40,34 @@ test("run.lua with several files prints one ok line for each file and counts the
     T.ok(out:find(files .. " test file(s), 0 failed", 1, true), out)
 end)
 
+test("two files of the same name keep their own output when they run at the same time", function()
+    local dir = io.popen("mktemp -d"):read("*l")
+    T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)
+    for name, other in pairs({ a = "b", b = "a" }) do
+        os.execute("mkdir '" .. dir .. "/" .. name .. "'")
+        local f = assert(io.open(dir .. "/" .. name .. "/test_same.lua", "w"))
+        -- Each file ends only after both have written their output.
+        f:write(([[
+print("output of %s")
+print("summary of %s")
+io.stdout:flush()
+io.open("%s/%s.started", "w"):close()
+for _ = 1, 200 do
+    local f = io.open("%s/%s.started")
+    if f then f:close(); break end
+    os.execute("sleep 0.05")
+end
+os.exit(%d)
+]]):format(name, name, dir, name, dir, other, name == "b" and 1 or 0))
+        f:close()
+    end
+    local out, code = run("-j 2", "CT_SLOTS=off CT_TEST_DIR='" .. dir .. "/*' ")
+    T.eq(code, 1, out)
+    T.ok(out:find("ok    " .. dir .. "/a/test_same.lua summary of a", 1, true), out)
+    T.ok(out:find("FAIL  " .. dir .. "/b/test_same.lua\n      output of b\n      summary of b", 1, true), out)
+    T.ok(out:find("2 test file(s), 1 failed", 1, true), out)
+end)
+
 test("CI partitions include each file once across different worker counts and reject empty jobs", function()
     local dir = io.popen("mktemp -d"):read("*l")
     T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)
