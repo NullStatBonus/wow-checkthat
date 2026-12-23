@@ -114,7 +114,19 @@ for _, file in ipairs(whole) do
     end
 end
 local function pathOf(entry) return (entry:gsub("@%d+/%d+$", "")) end
-local function outOf(entry) return pathOf(entry):match("[^/]+$") .. (entry:match("@%d+/%d+$") or ""):gsub("/", "-") end
+-- The output file of an entry, one for each path: two folders can hold a file of the same name. The job script makes the same name.
+local function outOf(entry) return (entry:gsub("[%%/]", { ["%"] = "%%", ["/"] = "%s" })) .. ".out" end
+-- The name to print: the file name, or the whole path when another file of this run has the same name.
+local sameName = {}
+for _, path in ipairs(whole) do
+    local base = path:match("[^/]+$")
+    sameName[base] = (sameName[base] or 0) + 1
+end
+local function nameOf(entry)
+    local path = pathOf(entry)
+    local base = path:match("[^/]+$")
+    return (sameName[base] > 1 and path or base) .. (entry:match("@%d+/%d+$") or ""):gsub("/", "-")
+end
 local function distinct(list)
     local seen, n = {}, 0
     for _, entry in ipairs(list) do
@@ -175,7 +187,7 @@ unset CT_CALIBRATION_DIR
 case "$f" in
     *_calibration.lua) if [ "$3" = true ]; then export CT_CALIBRATION_DIR="$2"; fi ;;
 esac
-out="$2/$(basename "$f")${CT_TEST_PART:+@$(echo "$CT_TEST_PART" | tr / -)}.out"
+out="$2/$(printf '%s\n' "$entry" | sed 's/%/%%/g; s|/|%s|g').out"
 if [ "$CT_UI_SOURCE_ALLOW_TESTS" != 1 ]; then
     unset CT_UI_SOURCE_ERA CT_UI_SOURCE_FOREVER
 fi
@@ -221,8 +233,8 @@ for line in p:lines() do
     elseif file then
         reported[file] = true
         code = tonumber(code)
-        local name = outOf(file)
-        local f = io.open(tmp .. "/" .. name .. ".out", "rb")
+        local name = nameOf(file)
+        local f = io.open(tmp .. "/" .. outOf(file), "rb")
         local out = f and f:read("*a") or ""
         if f then f:close() end
         out = out:gsub("%s+$", "")
@@ -243,7 +255,7 @@ os.execute("rm -rf " .. shq(tmp))
 
 -- A file that never reported (its job was killed, or xargs stopped before it) did not pass.
 local missing = {}
-for _, file in ipairs(files) do if not reported[file] then missing[#missing + 1] = outOf(file) end end
+for _, file in ipairs(files) do if not reported[file] then missing[#missing + 1] = nameOf(file) end end
 if #missing > 0 then
     print(("FAIL  %d test file(s) never reported a result: %s"):format(#missing, table.concat(missing, ", ")))
     for _, name in ipairs(missing) do failed[#failed + 1] = name end
