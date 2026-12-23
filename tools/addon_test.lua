@@ -153,6 +153,7 @@ if factory then
     chunk = factory(function(fn, field, kind)
         local receiver = fn
         if kind == "method" then fn = receiver[field] end
+        if fn == nil and kind == "method" then error(("attempt to call method '%s' (a nil value)"):format(tostring(field)), 2) end
         if callbacks.observe then fn = callbacks.observe(fn, field, kind) end
         if kind == "method" then return function(...) return fn(receiver, ...) end end
         return fn

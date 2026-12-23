@@ -282,7 +282,7 @@ local function charError(spec, text)
 end
 local function withState(level, fn, toc, spec, uiSource)
     local st
-    local r = spec == nil and not uiSource and forked(level, fn, toc or ERA, true) or Runner.run(spec and (function() local s = { toc = toc or ERA, level = level, steps = { { hook = "t" } } }; for k, v in pairs(spec) do s[k] = v end; return s end)()
+    local r = spec == nil and uiSource == nil and forked(level, fn, toc or ERA, true) or Runner.run(spec and (function() local s = { toc = toc or ERA, level = level, steps = { { hook = "t" } } }; for k, v in pairs(spec) do s[k] = v end; return s end)()
         or { toc = toc or ERA, level = level, steps = { { hook = "t" } } }, { uiSource = uiSource, loaded = function(_, s) st = s end, hooks = { t = function(ctx) return fn(ctx, st) end } })
     local s = r.steps[#r.steps]
     T.ok(s and s.ok, tostring(s and s.detail))

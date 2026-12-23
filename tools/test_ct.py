@@ -1106,6 +1106,36 @@ class AddonTests(unittest.TestCase):
         return code, buf.getvalue(), err.getvalue()
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_a_missing_method_is_named_at_the_line_of_the_test(self):
+        folder = self.folder({"tests/test_missing.lua": """local ct = ...
+ct.test("missing", function(ctx)
+    local f = CreateFrame("Frame", nil, UIParent)
+    f:NoSuchMethod()
+end)
+"""}, bare=True)
+        code, out, _ = self.run_test(folder)
+        self.assertEqual(code, 1)
+        self.assertIn("test_missing.lua:4: attempt to call method 'NoSuchMethod' (a nil value)", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_a_player_scrolls_in_a_later_frame_than_the_code_before(self):
+        folder = self.folder({"tests/test_scroll.lua": """local ct = ...
+ct.test("scroll", function(ctx)
+    local s, c = CreateFrame("ScrollFrame", nil, UIParent), CreateFrame("Frame", nil, UIParent)
+    s:SetSize(100, 50); s:SetPoint("CENTER"); c:SetSize(100, 200)
+    s:EnableMouseWheel(true)
+    local range
+    s:SetScript("OnMouseWheel", function(self) range = self:GetVerticalScrollRange() end)
+    s:SetScrollChild(c)
+    ctx.eq(s:GetVerticalScrollRange(), 0)
+    ctx.scroll(s, -1)
+    ctx.eq(range, 150)
+end)
+"""}, bare=True)
+        code, out, _ = self.run_test(folder)
+        self.assertEqual(code, 0, out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_gap_trace_observes_callers_without_altering_confidence(self):
         folder = self.folder({
             "TestedAddon_Vanilla.toc": "## Interface: 11509\n## Dependencies: Helper\nCore.lua\nUI.xml\n",

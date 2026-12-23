@@ -534,6 +534,7 @@ At level 9, widgets also follow the client on these points:
 - `Button:Click()` does nothing on a disabled button, or inside its own click.
 - `Slider` and `StatusBar` keep the value between the minimum and the maximum.
 - `EditBox:SetText` and `Insert` run `OnTextChanged(self, false)` in the next frame, if the box is visible. Call `ctx.advance(0.1)` before you check the result. `SetMaxLetters` cuts the text. A numeric box takes typed digits only.
+- `ScrollFrame:GetVerticalScrollRange()` is 0 until the frame after `SetScrollChild`. Call `ctx.advance(0.1)` before you check it. `ctx.scroll` acts in a later frame, as a player does.
 - `SetPoint` raises for an unknown point, an anchor to itself and an anchor cycle. `CreateFrame` raises for an unknown frame type.
 - `StartMoving` raises until `SetMovable(true)`.
 

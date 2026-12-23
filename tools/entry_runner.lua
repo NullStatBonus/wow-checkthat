@@ -1991,6 +1991,9 @@ local function run(spec, opts)
                 if type(frame.IsMouseWheelEnabled) == "function" and frame:IsMouseWheelEnabled() == false then
                     error(("ctx.scroll: frame %s does not have mouse wheel enabled"):format(tostring(rawget(frame, "name") or frame)), 2)
                 end
+                -- A player scrolls in a later frame than the code before it, so a new scroll child has its range by then.
+                local frames = cur.st.level9 and cur.st.frames
+                if frames then frames.tick9 = (frames.tick9 or 0) + 1 end
                 local sc = rawget(frame, "scripts")
                 local fn = type(sc) == "table" and sc.OnMouseWheel or (type(frame.GetScript) == "function" and frame:GetScript("OnMouseWheel"))
                 if type(fn) == "function" then
