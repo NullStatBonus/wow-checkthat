@@ -124,7 +124,7 @@ for _, client in ipairs(W.BOTH) do
             if build ~= st.surface.build then
                 T.eq(client[1], "forever")
                 T.eq(build, "1.60.1.71427")
-                T.eq(st.surface.build, "1.60.1.71542")
+                T.eq(st.surface.build, "1.60.1.71619")
                 T.eq(W.J(GetInventoryItemLink("player")), "nil")
                 T.eq(W.J(GetInventoryItemLink("target")), "nil")
                 T.eq(W.J(GetInventoryItemID("target")), "nil")
@@ -164,7 +164,7 @@ for _, client in ipairs(W.BOTH) do
             if build ~= st.surface.build then
                 T.eq(client[1], "forever")
                 T.eq(build, "1.60.1.71427")
-                T.eq(st.surface.build, "1.60.1.71542")
+                T.eq(st.surface.build, "1.60.1.71619")
                 T.eq(C_Texture.GetAtlasInfo("player").width, 16)
                 T.eq(C_Texture.GetAtlasInfo("player", 1).width, 16)
                 T.eq(calls, 0)

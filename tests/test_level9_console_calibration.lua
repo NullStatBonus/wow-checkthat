@@ -13,11 +13,15 @@ local function byName(rows)
     return out
 end
 
--- Replay the older console inventory without the added 71542 command.
+-- Replay the older console inventory without the command 71542 added.
 local function consoleProfile(st, build)
-    if st.surface.build == "1.60.1.71542" and build ~= st.surface.build then
+    if (st.surface.build == "1.60.1.71542" or st.surface.build == "1.60.1.71619") and build ~= st.surface.build then
         T.eq(st.surface.cvars["actionbook-encount-state"], "")
         H.stub(st.surface.cvars, "actionbook-encount-state", nil)
+    end
+    if st.surface.build == "1.60.1.71619" and build ~= st.surface.build then
+        T.eq(st.surface.cvars.userTCPSelection, "0")
+        H.stub(st.surface.cvars, "userTCPSelection", nil)
     end
 end
 

@@ -167,6 +167,27 @@ Readiness counts a bank opening and a breath timer separately. A bank interactio
 
 Use `ct gaps --src <CTProbe.lua> --preview` to check the merged readings without writing files. After the session: `ct gaps --src <CTProbe.lua> --check` prints the same readiness lines from the saved variables; without `--check` it merges the readings into `tools/clients/measured-gaps.json`. The importer drops every private field name (`name`, `realm`, `guild`, `money` and others) except `name` in S3 and U12, where it is game text (talent, spec and skill line names), and unpacks v21 packed strings in C1 (`rows`), C2 (`chunks`) and W13 (`frames`) for validation.
 
+## Stock window readings (#1040 to #1045)
+
+`CTProbeWindows` records the size, place and shown state of stock windows that you open, to compare the fake client with the game. It needs no other part of CTProbe and works on Classic Era and Forever.
+
+1. Copy the `CTProbeWindows` folder into `Interface/AddOns`, enable it and log in. Open nothing while the list says **Wait...** (a few seconds, out of combat).
+2. Open each window on the list, out of combat. Leave it open until its row says done. The row shows the default key.
+3. Press **Finish** if you cannot open the rest. The extra rows are optional.
+4. When the list says to, type `/reload`.
+5. Copy `CTProbeWindows.lua` from `WTF/Account/<account>/SavedVariables`.
+
+The list ends with **All required windows are done. Type /reload to save.** (or **Finished, some windows skipped**). A later login on the same game build keeps the result. `/ctwin` shows the list again and `/ctwin reset` starts the windows over.
+
+**What it saves.** `CTProbeWindowsDB` holds the probe version, game build, screen (UIParent) size and scale, and for each window the type, shown and visible state, size, screen rectangle, anchors, strata, level, scale, ID and enabled or checked state of a fixed list of frames. A frame that is missing or forbidden is marked. Five seconds after you enter the world it also saves, as `login`, only whether each frame that its XML hides is shown. As `extra` it saves the height of its own test text and the UI scale at each stage of loading, and when its own invisible tooltip sets the Hearthstone item. **Privacy.** It reads no player text, unit, chat, item, account or server value. It only reads: it never opens, changes or hooks a Blizzard frame, and it waits in combat.
+
+The path lists come from `tools/clients/frame-layout.json` (`python3 tools/ctprobe/gen_windows.py`). The login list also needs the UI sources (`era=<dir> forever=<dir>`, or `CT_UI_SOURCE_ERA` and `CT_UI_SOURCE_FOREVER`). Without them, the list in the file is kept and `--check` skips it. To compare:
+
+```sh
+CT_PROBE_DUMP=1 luajit tests/test_level9_window_probe.lua > dump.txt
+python3 tools/window_probe_compare.py CTProbeWindows.lua dump.txt
+```
+
 ## Versions
 
 - **v2:** measured the combat state driver, anchoring protected frames, and taint from a replaced global (#98).

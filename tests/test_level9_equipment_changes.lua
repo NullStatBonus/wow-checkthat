@@ -107,7 +107,7 @@ test("Forever invalid inventory slot names return no values for all captured rea
                     current = current + 1
                 else
                     T.eq(row.build, "1.60.1.71427")
-                    T.eq(st.surface.build, "1.60.1.71542")
+                    T.eq(st.surface.build, "1.60.1.71619")
                     archived = archived + 1
                 end
                 local args = {}

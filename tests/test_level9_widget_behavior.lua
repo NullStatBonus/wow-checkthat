@@ -31,6 +31,16 @@ both("Click flips a CheckButton before its scripts and does nothing while disabl
     T.eq(count, 3) -- an error in a handler does not leave the button stuck
 end)
 
+both("stock windows are closed after login and open with ShowUIPanel", function(ctx)
+    for _, name in ipairs({ "MailFrame", "MerchantFrame", "TradeFrame", "TaxiFrame", "ItemTextFrame", "DressUpFrame", "HelpFrame", "ColorPickerFrame", "StackSplitFrame", "FriendsFrame" }) do
+        T.eq(_G[name]:IsShown(), false, name)
+    end
+    T.eq(PlayerFrame:IsShown(), true)
+    T.eq(MainMenuBar == nil or MainMenuBar:IsShown(), true)
+    ShowUIPanel(DressUpFrame)
+    T.eq(DressUpFrame:IsShown(), true)
+end)
+
 both("a Slider and a StatusBar keep the value inside their range", function()
     for _, kind in ipairs({ "Slider", "StatusBar" }) do
         local bar, seen = CreateFrame(kind, nil, UIParent), {}

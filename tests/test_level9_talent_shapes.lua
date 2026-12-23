@@ -41,7 +41,7 @@ test("Forever archived Rogue details stay absent at the active pin", function()
     local build = H.measuredValues("forever")["C_SpecializationInfo.GetSpecializationInfo"]["1"].build
     W.final(function(ctx, st)
         T.eq(build, "1.60.1.71427")
-        T.eq(st.surface.build, "1.60.1.71542")
+        T.eq(st.surface.build, "1.60.1.71619")
         ctx.character({ player = { class = "ROGUE" } })
         local spec = C_SpecializationInfo.GetSpecializationInfo
         T.eq(W.J(spec(1)), "0|nil|nil|nil|nil|nil|0|nil|0|true")

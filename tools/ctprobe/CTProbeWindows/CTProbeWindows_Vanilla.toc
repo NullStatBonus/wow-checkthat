@@ -1,0 +1,9 @@
+## Interface: 11509
+## Title: CTProbeWindows
+## Notes: Companion of CTProbe: reads the size and place of stock windows that you open (issues 1040 to 1045). Passive. Development probe, not shipped.
+## SavedVariables: CTProbeWindowsDB
+
+Windows_Vanilla.lua
+Reader.lua
+Checklist.lua
+Extra.lua

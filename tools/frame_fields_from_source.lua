@@ -11,9 +11,11 @@
 -- tools/clients/measured-gaps.json). `--parents` rebuilds only that key of the existing file, with no source checkout.
 --   luajit tools/frame_fields_from_source.lua era=<checkout> forever=<checkout> [-o tools/clients/frame-fields.json]
 --   luajit tools/frame_fields_from_source.lua --parents
+-- `--hidden era=<checkout> forever=<checkout>` prints "client name" for each census frame whose XML, templates included, has
+-- hidden="true", and writes nothing.
 -- `--layout era=<checkout> forever=<checkout>` writes tools/clients/frame-layout.json instead: the <Size> and <Anchors> of the same frames and
 -- their parentKey children, { "format": 1, "clients": { client: { FrameName: { "z": [w, h], "a": [ [point, relative, relative point, x, y] ] (default values at the end are left out),
--- "all": setAllPoints, "c": { parentKey = node } } } } }. "relative" is a name ("$parent..." too), "=path" for a relativeKey, or "" for the parent.
+-- "all": setAllPoints, "h": true for a frame that its XML hides and that is a registered panel or was hidden after login in game, "c": { parentKey = node } } } } }. "relative" is a name ("$parent..." too), "=path" for a relativeKey, or "" for the parent.
 local here = arg[0]:match("^(.*)/tools/[^/]*$") or "."
 local jns = {}
 assert(loadfile(here .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
@@ -22,7 +24,7 @@ local X = dofile(here .. "/tests/fake_xml.lua")
 local CTORS = { CreateFramePoolCollection = true, CreateFramePool = true, CreateTexturePool = true, CreateFontStringPool = true,
     CreateObjectPool = true, CreateDataProvider = true, CreateFromMixins = "{}", CreateSecureFramePoolCollection = "CreateFramePoolCollection" }
 local MAXDEPTH = 5
-local layoutOnly = false
+local layoutOnly, hiddenOnly = false, false
 
 local function readAll(path)
     local f = io.open(path, "r"); if not f then return nil end
@@ -79,7 +81,9 @@ local function read(checkout, client)
     -- cata and mists), so the later expansions' folders are not Era's frames (RaidInfoIDLabel is a FontString there, a Frame in Wrath)
     local skip = client == "era" and { "/Mainline/", "/Camelot/", "/Wrath/", "/Cata/", "/Mists/", "/TBC/" } or { "/Classic/", "/Vanilla/" }
     local p = assert(io.popen("find '" .. checkout:gsub("'", "'\\''") .. "/Interface/AddOns' -name '*.xml' -o -name '*.lua' | sort"))
-    local xml, bodies, parents = {}, {}, {}
+    local xml, bodies, parents, panels = {}, {}, {}, {}
+    -- measured: these frames stay hidden after login; another frame that its XML hides was shown by Blizzard's Lua (CTProbeWindows)
+    for _, name in ipairs(jns.Json.Decode(assert(readAll(here .. "/tests/fixtures/CTProbe/login-frames.json"))).clients[client].hidden) do panels[name] = true end
     for path in p:lines() do
         local ok = true
         for _, s in ipairs(skip) do if path:find(s, 1, true) then ok = false end end
@@ -90,7 +94,13 @@ local function read(checkout, client)
                 for tag in text:gmatch('<([%w_]+)[^>]-intrinsic="true"') do X.WIDGETS[tag] = true end
                 for name in text:gmatch('<[%w_]+[^>]-name="([%w_]+)"[^>]-intrinsic="true"') do X.WIDGETS[name] = true end
                 xml[#xml + 1] = text
-            else scanLua(text, bodies, parents) end
+            else
+                scanLua(text, bodies, parents)
+                -- a window that the player opens starts closed; another hidden frame can be shown by Blizzard's Lua at login
+                for name in text:gmatch('UIPanelWindows%["([%w_]+)"%]%s*=') do panels[name] = true end
+                for name in text:gmatch("RegisterUIPanel%(([%w_]+)") do panels[name] = true end
+                for name in (text:match("\nUISpecialFrames%s*=%s*(%b{})") or ""):gmatch('"([%w_]+)"') do panels[name] = true end
+            end
         end
     end
     p:close()
@@ -157,6 +167,7 @@ local function read(checkout, client)
         end
         if d.size then into.z = { d.size[1], d.size[2] } end
         if d.setAllPoints ~= nil then into.all = d.setAllPoints or nil end
+        if d.hiddenSet then into.h = d.hidden or nil end
         for _, a in ipairs(d.anchors or {}) do
             if a.point then
                 local rel, relPoint = a.relativeKey and "=" .. a.relativeKey or a.relativeTo or "", a.relativePoint or a.point
@@ -174,6 +185,7 @@ local function read(checkout, client)
     local function layoutNode(defs, acc, depth, node)
         local n = {}
         for _, d in ipairs(defs) do layoutOf(d, n, 0) end
+        if depth > 0 or not panels[defs[1].name] then n.h = nil end
         if n.edited then n.a, n.all, n.edited = nil, nil, nil end -- Edit Mode places this frame, not its XML
         if depth < MAXDEPTH then
             for k, l in pairs(acc.kids) do
@@ -205,6 +217,18 @@ local function read(checkout, client)
     end
     local census = jns.Json.Decode(readAll(here .. "/tools/clients/" .. client .. ".json") or "{}")
     local out = {}
+    if hiddenOnly then -- every census frame that its XML hides, panel or not (tools/ctprobe/gen_windows.py)
+        for name in pairs(census.frames or {}) do
+            local d = named[name] or nestedDefs[name]
+            if d and d.type ~= "Texture" and d.type ~= "FontString" then
+                local n = {}
+                layoutOf(d, n, 0)
+                if n.h then out[#out + 1] = name end
+            end
+        end
+        table.sort(out)
+        return out
+    end
     for name in pairs(census.frames or {}) do
         local d = named[name]
         if d then
@@ -316,6 +340,8 @@ local i = 1
 while arg[i] do
     if arg[i] == "-o" then path = arg[i + 1]; i = i + 2
     elseif arg[i] == "--parents" then parentsOnly = true; i = i + 1
+    elseif arg[i] == "--hidden" then -- prints "client name" for each hidden census frame; writes no file
+        hiddenOnly, layoutOnly, allowDirty = true, true, true; i = i + 1
     elseif arg[i] == "--layout" then layoutOnly = true; path = here .. "/tools/clients/frame-layout.json"; i = i + 1
     elseif arg[i] == "--audit" then doAudit = true; i = i + 1
     elseif arg[i] == "--allow-dirty" then allowDirty = true; i = i + 1
@@ -326,11 +352,15 @@ while arg[i] do
             error(("refusing to regenerate from dirty checkout %s (pass --allow-dirty to override)"):format(dir))
         end
         out.clients[client] = read(dir, client)
+        if hiddenOnly then
+            for _, name in ipairs(out.clients[client]) do print(client .. " " .. name) end
+        end
         local sha = gitHead(dir)
         if sha then out.commits[client] = sha end
         i = i + 1
     end
 end
+if hiddenOnly then os.exit(0) end
 if doAudit then auditFile(path) end
 if next(out.commits) == nil then out.commits = nil end
 if parentsOnly then -- keep the source-derived nodes, rebuild only the measured parents
