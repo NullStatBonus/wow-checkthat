@@ -711,6 +711,22 @@ for _, toc in ipairs({ERA, FOREVER}) do
             return J(initial, raised, lowered, again, higher, a:IsMouseMotionFocus())
         end, toc), "returned [true|true|true|true|true|true]")
     end)
+    test("mouse focus: " .. toc .. " a frame away from the cursor does not measure the other frames", function()
+        T.eq(ok(9, function(ctx)
+            local frames = {}
+            for i = 1, 50 do
+                frames[i] = CreateFrame("Button", nil, UIParent)
+                frames[i]:SetSize(10, 10)
+                frames[i]:SetPoint("TOPLEFT", UIParent, "TOPLEFT", (i - 1) * 12, 0)
+            end
+            ctx.moveCursor(frames[1])
+            local work = package.loaded["checkthat.testWork"]
+            local before = work.rectsComputed
+            local away = frames[50]:IsMouseMotionFocus()
+            local few = work.rectsComputed - before < 10
+            return J(away, few, frames[1]:IsMouseMotionFocus())
+        end, toc, {}), "returned [false|true|true]")
+    end)
     test("stacking inventory: " .. toc .. " branches follow their parent and preserve sibling order", function()
         T.eq(ok(9, function(ctx)
             local function child(parent)
