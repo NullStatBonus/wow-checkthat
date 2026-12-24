@@ -5544,8 +5544,11 @@ for _, client in ipairs({ "era", "forever" }) do
             qs[1]={id=71,title="Solo"}
             qs[2]={id=75,title="Group",pushable=true}
             local err
+            -- Stock Lua can play a sound while it loads (MailFrame's OnLoad clicks a radio button): look at the new one only.
+            for handle in pairs(st.activeSounds) do st.activeSounds[handle]=nil end
             QuestMapQuestOptions_ShareQuest(75)
-            T.eq(st.activeSounds[1] and st.activeSounds[1].kit,SOUNDKIT.IG_QUEST_LOG_OPEN)
+            local _,sound=next(st.activeSounds)
+            T.eq(sound and sound.kit,SOUNDKIT.IG_QUEST_LOG_OPEN)
             T.eq(qs.pushedID,nil)
             profile.group={}
             QuestMapQuestOptions_ShareQuest(71)
@@ -8860,6 +8863,7 @@ for _, client in ipairs({ "era", "forever" }) do
                 T.eq(parent.BottomCloseButton:IsShown(),false)
                 T.eq(f.Description:GetWidth(),300)
                 info.shouldShowQuest=false
+                info.rightFeatureDescSubText=nil
                 f:Setup(info)
                 T.eq(f.StartQuestButton:IsShown(),false)
                 info.shouldShowQuest=true
@@ -8868,8 +8872,12 @@ for _, client in ipairs({ "era", "forever" }) do
                 T.eq(f.questID,43)
                 T.eq(f.StartQuestButton:IsShown(),false)
                 T.eq(parent.BottomCloseButton:IsShown(),true)
-                T.eq(f.Description:GetText(),"Details")
                 T.eq(f.Description:GetWidth(),228)
+                -- With a sub text the stock code anchors Title and Description to each other, and SetPoint refuses the cycle
+                -- (the client's answer for this path is not measured).
+                info.rightFeatureDescSubText="Details"
+                T.raises(function() f:Setup(info) end,"client callback failed")
+                T.eq(f.Description:GetText(),"Details")
             end)
             test("display source: framerate updates at quarter second intervals",function()
                 local from=alertClient()
@@ -9335,6 +9343,23 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(fade[ChatFrame4Background],.75)
         T.eq(fade[f.ScrollBar],.6)
     end)
+    if client=="forever" then
+        test("chat usage: forever chat tabs own their flash animation before the first alert",function()
+            floatingClient()
+            local temporary=FCF_OpenTemporaryWindow("WHISPER","Friend")
+            local regions={ChatFrame1Tab.glow,ChatFrame4Tab.glow,GENERAL_CHAT_DOCK.overflowButton:GetHighlightTexture(),
+                _G[temporary:GetName().."Tab"].glow}
+            for i,glow in ipairs(regions) do
+                T.ok(glow.FlashAnim,"region "..i.." has FlashAnim")
+                -- FloatingChatFrame.lua calls these with the animation from the region.
+                ChatFrameUtil.StartSyncedFlash(glow,glow.FlashAnim)
+                T.eq(glow.FlashAnim:IsPlaying(),true)
+                T.eq(glow.FlashAnim:GetDuration(),2)
+                ChatFrameUtil.StopFlash(glow,glow.FlashAnim,false)
+                T.eq(glow.FlashAnim:IsPlaying(),false)
+            end
+        end)
+    end
     test("chat usage: "..client.." offscreen alerts lock overflow and clearing stops flashing",function()
         floatingClient()
         local frame,tab,dock=ChatFrame4,ChatFrame4Tab,GENERAL_CHAT_DOCK
@@ -9481,6 +9506,7 @@ for _, client in ipairs({ "era", "forever" }) do
     end)
     test("floating chat: " .. client .. " restores undocked windows and respects edit mode lock", function()
         local from, provider = floatingClient()
+        T.eq(ChatFrame1.isDocked, 1) -- docked at login, so restoring it does not dock and lock it again
         SetChatWindowShown(4, true)
         SetChatWindowName(4, "Custom")
         SetChatWindowLocked(4, true)

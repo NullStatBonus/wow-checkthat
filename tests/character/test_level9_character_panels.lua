@@ -1102,6 +1102,7 @@ for _,client in ipairs({ERA,FOREVER}) do
         T.eq(ok(9,function()
             local fac,anims=GlowEmitterFactory,GlowEmitterMixin.Anims
             local a,b=CreateFrame("Frame"),CreateFrame("Frame")
+            collectgarbage() -- the pool must hold its own private half
             fac:Show(a,anims.GreenGlow,0,0,54,32)
             local f=fac:GetExisting(a)
             fac:Show(a,anims.FadeAnim)
@@ -1531,7 +1532,11 @@ test("reward row gaps: follower swaps title, troop, item and normal level",funct
 end)
 
 test("reward row gaps: recruit months, claim color, item and dressup reset",function()
-    T.eq(ok(9,function()
+    T.finally(H.snapshot())
+    local source, env = H.uiSourceDir("forever"), nil
+    H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,gameData=true,level8=true,level9=true,
+        uiSource=source,inspectUISource=source and function(_,scope) env=scope end})
+    T.eq((function()
         local row=CreateFrame("Frame",nil,UIParent,"RecruitAFriendRewardTemplate")
         local b=row.Button
         local d={monthsRequired=2,monthCost=4,iconID=12,itemID=118,mountInfo={mountID=24},claimed=false}
@@ -1541,6 +1546,8 @@ test("reward row gaps: recruit months, claim color, item and dressup reset",func
         local mount
         H.stub(_G,"IsModifiedClick",function(key) return key=="DRESSUP" end)
         H.stub(_G,"DressUpMount",function(id) mount=id end)
+        -- The stock click handler reads the UI source scope, which has its own DressUpMount.
+        if env then H.stub(env,"DressUpMount",_G.DressUpMount) end
         b:OnClick()
         b:OnEnter()
         local tip=GameTooltip:GetOwner()==b and type(b.UpdateTooltip)=="function"
@@ -1549,7 +1556,7 @@ test("reward row gaps: recruit months, claim color, item and dressup reset",func
         row:Setup(d,false,false)
         return J(locked,mount,tip,b.UpdateTooltip==nil,b.IconOverlay:IsShown(),b.CheckMark:IsShown(),b.dressupReward,b.item,
             row.Months.Text:GetText()==RAF_REPEATABLE_MONTHS:format(4),b.tooltipRightAligned)
-    end,FOREVER),"returned [true|true|true|118|true|220|24|true|true|false|true|false|nil|true|false]")
+    end)(),"true|true|true|118|true|220|24|true|true|false|true|false|nil|true|false")
 end)
 
 test("reward row gaps: recruit fanfare waits for flash and completes",function()
@@ -3377,6 +3384,8 @@ for _,client in ipairs({"era","forever"}) do
     guildTest("reward provider skips unresolved entries and row reuse clears requirements",function()
         local rewards=CommunitiesFrame.GuildBenefitsFrame.Rewards
         rewards:OnShow()
+        -- The client lays a shown panel out before the list arrives. Without this the first OnSizeChanged runs inside the list update.
+        rewards.ScrollBox:GetHeight()
         T.eq(rewards:IsEventRegistered("GUILD_REWARDS_LIST_UPDATE"),true)
         rewards:OnEvent("GUILD_REWARDS_LIST")
         local data=rewards.ScrollBox:GetDataProvider()

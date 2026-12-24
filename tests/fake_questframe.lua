@@ -126,8 +126,8 @@ function api.QuestFrame_OnLoad(f)
     else QuestFrame_RegisterForTransitions(f) end
 end
 local panels = {QuestFrameGreetingPanel,QuestFrameDetailPanel,QuestFrameProgressPanel,QuestFrameRewardPanel}
--- The census retains the constructor but omits the Mainline OnLoad arguments.
-if not era and st.installedFrom.QuestFrameGreetingPanel_OnShow == "fake_blizzard.lua" then
+-- The census retains the constructor but omits the Mainline OnLoad arguments, whichever OnShow is installed.
+if not era then
     QuestFrameGreetingPanel.titleButtonPool = CreateFramePool("BUTTON", QuestFrameGreetingPanel, "QuestTitleButtonTemplate")
 end
 local function hidePanels()
@@ -143,7 +143,22 @@ if not era then
         function QuestFrame:SetTitle(text) self.TitleContainer.TitleText:SetText(text) end
     end
 end
+-- Mainline's quest scroll frames inherit ScrollFrameTemplate. With Blizzard's scroll bar source, the census bar was never
+-- set up, so run the template's OnLoad to make the real one. Wait for the first panel: the bar's buttons are not ready during setup.
+local function prepareScrollBars()
+    if era or st.installedFrom["ScrollBarMixin.Update"]~="blizzard-ui" or st.installedFrom.ScrollFrame_OnLoad~="blizzard-ui" then return end
+    for _,name in ipairs({"QuestRewardScrollFrame","QuestProgressScrollFrame","QuestDetailScrollFrame","QuestGreetingScrollFrame"}) do
+        local frame=_G[name]
+        local bar=frame and frame.ScrollBar
+        if bar and not bar.thumbAnchor then
+            bar:Hide()
+            frame.ScrollBar=nil
+            ScrollFrame_OnLoad(frame)
+        end
+    end
+end
 local function present(panel)
+    prepareScrollBars()
     hidePanels()
     panel:Show()
     if panel==QuestFrameGreetingPanel and not panel:GetScript("OnShow") then QuestFrameGreetingPanel_OnShow(panel) end

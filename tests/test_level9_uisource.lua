@@ -696,6 +696,16 @@ Panel.xml
     T.same(U.index(dir.."/Interface/AddOns","era",true).files,{})
 end)
 
+test("bootstrap scope: a TOC whose name differs in case from its folder is found",function()
+    local U=dofile("tests/fake_uisource.lua")
+    local path="Interface/AddOns/Blizzard_BarbershopUI/"
+    local dir=W.tmpTree({
+        [path.."Blizzard_BarberShopUI.toc"]="## LoadOnDemand: 1\nStartup.lua [Bootstrap]\n",
+        [path.."Startup.lua"]="function BarberShopFrame_LoadUI() end",
+    })
+    T.same(U.index(dir.."/Interface/AddOns","forever",true).files,{"Blizzard_BarbershopUI/Startup.lua"})
+end)
+
 test("bootstrap scope: Forever inspect, barber, click binding and choice guards",function()
     local source=H.uiSourceDir("forever")
     if not source then return end
@@ -6117,8 +6127,8 @@ end
 test("raid notices: late source supplies helpers before fallback models", function()
     local dir = W.tmpTree({
         ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "",
-        ["Interface/AddOns/Blizzard_AddonList/Blizzard_AddOnList.toc"] = "Notices.lua\n",
-        ["Interface/AddOns/Blizzard_AddonList/Notices.lua"] = [[
+        ["Interface/AddOns/Blizzard_AddOnList/Blizzard_AddOnList.toc"] = "Notices.lua\n",
+        ["Interface/AddOns/Blizzard_AddOnList/Notices.lua"] = [[
 function RaidNotice_AddMessage(frame, text) frame.delivered = text end
         ]],
     })
@@ -6518,8 +6528,8 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(rows[1].defaulted, true)
         local dir = W.tmpTree({
             ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "",
-            ["Interface/AddOns/Blizzard_AddonList/Blizzard_AddOnList.toc"] = "Hooks.lua\n",
-            ["Interface/AddOns/Blizzard_AddonList/Hooks.lua"] = [[
+            ["Interface/AddOns/Blizzard_AddOnList/Blizzard_AddOnList.toc"] = "Hooks.lua\n",
+            ["Interface/AddOns/Blizzard_AddOnList/Hooks.lua"] = [[
 function SetItemRef(link) return link end
 function RegisterUnitWatch() error("overwrote the existing model") end
             ]],
@@ -6532,8 +6542,8 @@ function RegisterUnitWatch() error("overwrote the existing model") end
     test("social source: " .. client .. " addon list filename and failed extensions", function()
         local dir = W.tmpTree({
             ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "",
-            ["Interface/AddOns/Blizzard_AddonList/Blizzard_AddOnList.toc"] = "AddonList.lua\n",
-            ["Interface/AddOns/Blizzard_AddonList/AddonList.lua"] = [[
+            ["Interface/AddOns/Blizzard_AddOnList/Blizzard_AddOnList.toc"] = "AddonList.lua\n",
+            ["Interface/AddOns/Blizzard_AddOnList/AddonList.lua"] = [[
 function AddonList_IsAddOnLoadOnDemand(index) return index == 3 end
 function AddonList_Update() error("overwrote the existing model") end
             ]],
@@ -10667,7 +10677,8 @@ for _, client in ipairs({"era", "forever"}) do
     test("empty stock table methods: " .. client .. " preserves the remaining reviewed callbacks", function()
         local source = H.uiSourceDir(client)
         if not source then return end
-        local st = uisClient(client, source, nil, nil, client == "forever")
+        local st = uisClient(client, source)
+        if client == "forever" then st.loadPlayerChoiceUI() end -- the choice mixins stay private until their addon loads
         local hooks = {
             ClubFinderApplicantListMixin = "OnHide",
             SettingsColorSwatchControlMixin = "SetButtonState",
@@ -15567,7 +15578,9 @@ end)
 for _,client in ipairs({"era","forever"}) do
     local label="community list gaps: "..client.." "
     local function club(id)
-        return {clubId=id,name="Club "..id,clubType=Enum.ClubType.Character,description="",avatarId=1,joinTime=id}
+        -- The stock panel reads the player's own member row of the selected club without a nil check.
+        return {clubId=id,name="Club "..id,clubType=Enum.ClubType.Character,description="",avatarId=1,joinTime=id,
+            members={{memberId=1,isSelf=true,name="Player",role=Enum.ClubRoleIdentifier.Member,presence=1}}}
     end
     local function setup()
         local st=trackingClient(client)

@@ -31,7 +31,14 @@ local ITEM_CLASS = { [0] = "Consumable", [1] = "Container", [2] = "Weapon", [3] 
 
 -- Item subclass names, enUS, for the classes addons search by (wiki: ItemType; Armor and Weapon). Era and Forever name weapon
 -- subclass 20 "Fishing Pole" and 11 and 12 the exotics (the names Syndicator compares with on those clients).
+-- Container, recipe and quiver names (wiki: ItemType): Forever's auction house builds its categories from them.
 local ITEM_SUBCLASS = {
+    [1] = { [0] = "Bag", [1] = "Soul Bag", [2] = "Herb Bag", [3] = "Enchanting Bag", [4] = "Engineering Bag", [5] = "Gem Bag",
+        [6] = "Mining Bag", [7] = "Leatherworking Bag", [8] = "Inscription Bag", [9] = "Tackle Box", [10] = "Cooking Bag",
+        [11] = "Reagent Bag" },
+    [9] = { [0] = "Book", [1] = "Leatherworking", [2] = "Tailoring", [3] = "Engineering", [4] = "Blacksmithing", [5] = "Cooking",
+        [6] = "Alchemy", [7] = "First Aid", [8] = "Enchanting", [9] = "Fishing", [10] = "Jewelcrafting", [11] = "Inscription" },
+    [11] = { [2] = "Quiver", [3] = "Ammo Pouch" },
     [2] = { [0] = "One-Handed Axes", [1] = "Two-Handed Axes", [2] = "Bows", [3] = "Guns", [4] = "One-Handed Maces", [5] = "Two-Handed Maces",
         [6] = "Polearms", [7] = "One-Handed Swords", [8] = "Two-Handed Swords", [10] = "Staves", [13] = "Fist Weapons", [14] = "Miscellaneous",
         [11] = "One-Handed Exotics", [12] = "Two-Handed Exotics", [15] = "Daggers", [16] = "Thrown", [18] = "Crossbows", [19] = "Wands",
@@ -462,8 +469,8 @@ return function(env)
     end
 
     -- Sound plays and gives a handle (wiki: API PlaySound: willPlay, soundHandle).
-    local handle = 0
-    local function play() handle = handle + 1; return true, handle end
+    st.soundHandle = 0
+    local function play() st.soundHandle = st.soundHandle + 1; return true, st.soundHandle end
     d.PlaySound = play
     d.PlaySoundFile = play
     d.PlayMusic = function() return true end

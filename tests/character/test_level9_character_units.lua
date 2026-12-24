@@ -1991,20 +1991,26 @@ end)
 for _, client in ipairs({ "era", "forever" }) do
     local function menuClient(strict)
         T.finally(H.snapshot())
+        local source, env = H.uiSourceDir(client), nil
         local st = H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
-            level8 = true, level9 = true, uiSource = H.uiSourceDir(client) })
+            level8 = true, level9 = true, uiSource = source, inspectUISource = source and function(_, scope) env = scope end })
         if strict then st.onUIFailure = function(path) error("client callback failed: "..path) end end
-        return st
+        -- Stock handlers call their delegates from the UI source scope, which can hold its own.
+        local function delegate(name, value)
+            H.stub(_G, name, value)
+            if env then H.stub(env, name, value) end
+        end
+        return st, delegate
     end
     if client == "forever" then
         test("game event start: one-shot callbacks preserve payloads and registration order", function()
-            menuClient(true)
+            local _, delegate = menuClient(true)
             local trace = {}
             local function mark(...) trace[#trace+1] = J(...) end
             local frame = { UnregisterEvent = function(_, event) mark("off", event) end }
-            H.stub(_G, "BehavioralMessagingTray_OnNotification", mark)
-            H.stub(_G, "ArcheologyDigsiteProgressBar_OnSurveyCast", mark)
-            H.stub(_G, "ChallengeModeCompleteBanner_OnChallengeModeCompleted", mark)
+            delegate("BehavioralMessagingTray_OnNotification", mark)
+            delegate("ArcheologyDigsiteProgressBar_OnSurveyCast", mark)
+            delegate("ChallengeModeCompleteBanner_OnChallengeModeCompleted", mark)
             GameEvent.HandleBehavioralNotification(frame, "BEHAVIORAL_NOTIFICATION", 1, nil, 2)
             GameEvent.HandleArchaeologySurveyCast(frame, "ARCHAEOLOGY_SURVEY_CAST", 3)
             GameEvent.HandleChallengeModeCompleted(frame, "CHALLENGE_MODE_COMPLETED", 4)
@@ -2115,14 +2121,16 @@ for _, client in ipairs({ "era", "forever" }) do
         end)
 
         test("game events: variables and login load dependencies in order", function()
-            menuClient(true)
+            local _, delegate = menuClient(true)
             local trace, cvars = {}, {timeMgrAlarmEnabled="1", showBattlefieldMinimap="0", lastTalkedToGM="X"}
             for k, v in pairs(cvars) do SetCVar(k, v) end
             H.stub(C_ChatInfo, "AreOutgoingAddonChatMessagesRestricted", function() return false end)
             H.stub(_G, "LoadAddOnWithErrorHandling", function(addon) trace[#trace+1] = addon end)
             for _, name in ipairs({"LocalizeFrames", "BattlefieldMap_LoadUI", "CooldownBroadcaster_LoadUI",
                 "RestoreGMChatFrameSession", "CheckActiveStoreForFree", "CombatLog_LoadUI"}) do
-                H.stub(_G, name, function(arg) trace[#trace+1] = name..(arg or "") end)
+                local function record(arg) trace[#trace+1] = name..(arg or "") end
+                -- In source mode the stock restore runs, and the addon it loads is recorded.
+                if name == "RestoreGMChatFrameSession" then H.stub(_G, name, record) else delegate(name, record) end
             end
             H.stub(EventUtil, "TriggerOnVariablesLoaded", function() trace[#trace+1] = "ready" end)
             GameEvent.HandleVariablesLoaded(nil, "VARIABLES_LOADED")
@@ -3350,6 +3358,7 @@ for _, client in ipairs({ "era", "forever" }) do
     test("combat log util gaps: "..client.." quick frame binds the combat tab and follows visibility",function()
         menuClient(true)
         local bar=CombatLogQuickButtonFrame_Custom
+        T.eq(GENERAL_CHAT_DOCK.overflowButton.width,16) -- the XML OnLoad stores it; the stock tab sizing reads it
         ChatFrame2:Hide()
         Blizzard_CombatLog_QuickButtonFrame_OnLoad(bar)
         T.eq(bar:GetParent(),ChatFrame2Tab)
@@ -5308,6 +5317,8 @@ test("encounter state: modified map and follower status track the active instanc
 end)
 
 test("panel edges: open transitions leave background datasets quiet", function()
+    -- With the UI source an open auction state loads the stock auction house, which needs the recorded item class names.
+    withRealData()
     for _, client in ipairs({ ERA, FOREVER }) do
         T.eq(ok(9, function(ctx)
             local got = watch("TRADE_SKILL_SHOW", "TRAINER_SHOW", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED")
@@ -5327,7 +5338,7 @@ test("panel edges: open transitions leave background datasets quiet", function()
                 assert(#craft == 1)
             end
             return table.concat(got, ",")
-        end, client), "returned [TRADE_SKILL_SHOW,TRAINER_SHOW,AUCTION_HOUSE_SHOW,AUCTION_HOUSE_CLOSED]")
+        end, client, {}), "returned [TRADE_SKILL_SHOW,TRAINER_SHOW,AUCTION_HOUSE_SHOW,AUCTION_HOUSE_CLOSED]") -- {}: a client built now
     end
 end)
 

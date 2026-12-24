@@ -53,6 +53,9 @@ test("Forever auction query stages distinguish rejection, failure and published 
             keys[#keys+1] = key and key.itemID or "browse"
             if key then key.itemID = 0 end
         end)
+        ctx.state({ auctions = { open = true } })
+        ctx.advance(1) -- Blizzard's auction frame sends its own queries when the house opens.
+        for _, list in ipairs({ seen, keys }) do for i = #list, 1, -1 do list[i] = nil end end
         ctx.state({ auctions = { open = true, dropNextQuery = true, failNextBrowse = true,
             rows = { { itemID = 2589, auctionID = 1, minBid = 20 } } } })
         a.SendBrowseQuery({})

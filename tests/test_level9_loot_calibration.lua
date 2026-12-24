@@ -99,6 +99,7 @@ for _, client in ipairs(W.BOTH) do
             T.same(chosen, {})
             ctx.character({ equipment = gear, merchant = vendor })
             ctx.character({ equipment = { [2] = { id = 100, durability = 1, maxDurability = 3 } } })
+            chosen = {} -- Blizzard's merchant frame reads the quote too when the equipment changes.
             T.eq(GetRepairAllCost(), 20)
             T.same(chosen, { "GetRepairAllCost" })
         end, toc)

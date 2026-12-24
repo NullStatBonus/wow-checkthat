@@ -284,7 +284,9 @@ T.eq(ok(8, f, TOC), "returned [0,0,0,0, 0, 0, 0, 0, 0]")
 end)
 
 test("fix/final-regress: a frame anchored twice to a chain of frames finds its rectangle at once (Spoken fade strips)", function()
+local loaded = package.loaded -- the addon under test does not see package
 local function f()
+local before = loaded["checkthat.testWork"].rectsComputed -- counted in the hook: building the client computes its own frames
 local top = CreateFrame("Frame", nil, UIParent)
 top:SetSize(100, 10); top:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
 local prev = top
@@ -295,15 +297,16 @@ s:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, 0)
 s:SetPoint("TOPRIGHT", prev, "BOTTOMRIGHT", 0, 0)
 prev = s
 end
-return prev:GetLeft(), prev:GetRight()
+local left, right = prev:GetLeft(), prev:GetRight()
+return left, right, loaded["checkthat.testWork"].rectsComputed - before
 end
 -- The work is counted in rectangles computed (tests/fake_widgetstate.lua), not in seconds, so the result does not depend on the machine: one for each frame
 -- of the chain (23 of them), where reading every path took 2^22 steps.
-local before = package.loaded["checkthat.testWork"].rectsComputed
 local got = ok(9, f, nil, {}) -- its own client in this process, so the counter is ours
-local computed = package.loaded["checkthat.testWork"].rectsComputed - before
+local computed = tonumber(got:match("^returned %[0, 100, (%d+)%]$"))
+T.ok(computed, got)
 T.ok(computed < 100, "two anchors to the same frame are read once, not once for each path (22 levels): " .. computed .. " rectangles computed")
-T.eq(got, "returned [0, 100]")
+T.ok(computed >= 22, "the hook computed the chain: " .. computed)
 end)
 
 test("fix/final-regress: the fake client's own calls do not use the script budget when it is level 9", function()
