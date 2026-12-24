@@ -153,6 +153,21 @@ print("1 passed")
     end
 end)
 
+test("run.lua fails a file over the time limit by name, and only when a limit is set", function()
+    local dir = io.popen("mktemp -d"):read("*l")
+    T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)
+    for name, body in pairs({ ["test_quick.lua"] = 'print("1 passed")', ["test_slow.lua"] = 'os.execute("sleep 3") print("1 passed")' }) do
+        local f = assert(io.open(dir .. "/" .. name, "w")); f:write(body, "\n"); f:close()
+    end
+    local out, code = run("-j 2", "CT_TEST_DIR='" .. dir .. "' CT_TIME_LIMIT=1 ")
+    T.eq(code, 1, out)
+    T.ok(out:find("FAIL  test_slow%.lua\n%s+FAIL  took %d+ seconds, more than the limit of 1"), out)
+    T.ok(out:find("ok    test_quick", 1, true) and out:find("slowest:\n%s+%d+ s  test_slow%.lua"), out)
+    out, code = run("-j 2", "CT_TEST_DIR='" .. dir .. "' ")
+    T.eq(code, 0, out)
+    T.ok(not out:find("slowest", 1, true), out)
+end)
+
 test("run.lua falls back to getconf when nproc and sysctl are unavailable", function()
     local dir = io.popen("mktemp -d"):read("*l")
     T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)

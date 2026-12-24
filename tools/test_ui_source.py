@@ -1,5 +1,8 @@
 import csv
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -376,6 +379,45 @@ class UISourceTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, message):
                     ui.checkout(Path(folder), "pin", "build")
             self.assertFalse(any(call.args[1] == "fetch" for call in git.call_args_list))
+
+    @unittest.skipUnless(os.name == "posix", "make")
+    def test_required_source_run_fails_without_the_sources(self):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("CT_UI_SOURCE_")}
+        def make(*args):
+            return subprocess.run(["make", "test-uisource", "CT_BUILT=1", "PY=" + sys.executable, *args],
+                                  cwd=ui.ROOT, env=env, capture_output=True, text=True)
+        optional, required = make(), make("REQUIRED=1")
+        self.assertEqual(optional.returncode, 0, optional.stderr)
+        self.assertIn("skip:", optional.stdout)
+        self.assertNotEqual(required.returncode, 0)
+        self.assertRegex(required.stderr, "(?m)^ERROR: CT_UI_SOURCE_ERA: expected an existing pinned UI source checkout")
+        self.assertNotIn("skip:", required.stdout)
+
+    def test_a_slow_event_step_fails_by_name(self):
+        slow = subprocess.TimeoutExpired("luajit", 5)
+        with mock.patch.dict(os.environ, CT_TIME_LIMIT="5"), \
+                mock.patch.object(ui.cov.subprocess, "run", side_effect=slow) as run:
+            with self.assertRaisesRegex(ValueError, "^tools/coverage_events.lua 16001 took more than the limit of 5 seconds"):
+                ui.cov.event_rows({"interface": 16001})
+        self.assertEqual(run.call_args.kwargs["timeout"], 5)
+
+    def test_scheduled_run_requires_sources_keeps_them_private_and_reports_every_job(self):
+        import yaml
+        text = (ui.ROOT / ".github/workflows/ui-source.yml").read_text(encoding="utf-8")
+        flow = yaml.safe_load(text)
+        jobs = flow["jobs"]
+        self.assertIn("schedule", flow.get("on", flow.get(True)))
+        for step in (s for job in jobs.values() for s in job["steps"]):  # Blizzard's code never leaves the job
+            self.assertNotRegex(step.get("uses", ""), "cache|upload")
+        shards = jobs["tests"]["strategy"]["matrix"]["shard"]
+        self.assertEqual(shards, [f"{i + 1}/{len(shards)}" for i in range(len(shards))])
+        self.assertIn("make test-uisource REQUIRED=1 SHARD=${{ matrix.shard }}", [s.get("run") for s in jobs["tests"]["steps"]])
+        self.assertIn("make ui-source", [s.get("run") for s in jobs["inventory"]["steps"]])
+        report = jobs["report"]
+        self.assertEqual(report["steps"][-1]["env"]["REPORT_JOBS"].split(), ["tests", "inventory"])
+        self.assertCountEqual(report["needs"], ["changed", "tests", "inventory"])
+        self.assertIn("github.event_name == 'schedule'", report["if"])
+        self.assertEqual([n for n, job in jobs.items() if "write" in job.get("permissions", {}).values()], ["report"])
 
     def test_empty_source_cannot_pass_as_real_coverage(self):
         with self.assertRaisesRegex(ValueError, "Blizzard"):

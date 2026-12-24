@@ -127,6 +127,16 @@ if [ "$file" = "$EMPTY" ]; then touch "build/$file.json"; else echo ok > "build/
             self.assertEqual(code, 0, out)
             self.assertIn("Ran %d tests" % count, out)
 
+    def test_a_good_name_does_not_hide_a_broken_or_unknown_one(self):
+        files = {"test_one.py": PASSING, "test_two.py": BROKEN_IMPORT}
+        self.assertEqual(run_in(files, "test_one")[0], 0)
+        code, out = run_in(files, "test_one", "test_two.D")
+        self.assertEqual(code, 1, out)
+        self.assertIn("no_such_module_xyz", out)
+        code, out = run_in(files, "test_one", "test_three")
+        self.assertEqual(code, 1, out)
+        self.assertIn("no tests match test_three", out)
+
     def test_a_failing_test_makes_the_run_fail_and_its_output_is_printed(self):
         code, out = run_in({"test_one.py": PASSING, "test_two.py": FAILING})
         self.assertEqual(code, 1, out)

@@ -343,11 +343,16 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--prepare", choices=PINS, help="prepare one pinned client and check level 9 providers")
     parser.add_argument("--helper", action="append", default=[], help="show a census name with --prepare (repeatable)")
+    modes.add_argument("--verify", action="store_true", help="check that both configured checkouts match their pins, and stop")
     modes.add_argument("--base", type=Path, help="trusted pre-change checkout with matching censuses")
     modes.add_argument("--toolkit", metavar="ZIP", help="also verify the packaged toolkit against the same pinned checkouts")
     args = parser.parse_args()
     if args.helper and not args.prepare:
         parser.error("--helper needs --prepare")
+    if args.verify:
+        for client, pin in verified_pins().items():
+            print(f"{client}: verified {pin}")
+        return 0
     base = args.base
     build = ROOT / "build"
     if args.prepare:
@@ -448,4 +453,4 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
-        raise SystemExit(str(error))
+        raise SystemExit(f"ERROR: {error}")  # tools/main_report.py finds this line in the job log

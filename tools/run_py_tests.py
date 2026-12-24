@@ -192,18 +192,21 @@ def main():
     found, broken = discover()
     if a.ids:
         # a class id runs the class; a test id runs that test (its class runs alone for it)
-        picked = {}
+        picked, missing = {}, []
+        # a module that did not load has the id unittest.loader._FailedTest.<module>
+        broken = [b for b in broken if any((t + ".").startswith(b[0].split("_FailedTest.")[-1] + ".") for t in a.ids)]
         for tid in a.ids:
             hit = {c: [t for t in ts if t == tid or t.startswith(tid + ".")] for c, ts in found.items()}
             for c, ts in hit.items():
                 if ts:
                     picked.setdefault(c, []).extend(ts)
-        if not picked:
+            if not any(hit.values()):
+                missing.append(tid)
+        if missing:  # one good name must not hide a name that ran nothing
             for tid, err in broken:
                 print("%s failed to load:\n%s" % (tid, err))
-            print("no tests match", " ".join(a.ids)); return 1
+            print("no tests match", " ".join(missing)); return 1
         found = picked
-        broken = [b for b in broken if any(b[0] == t or b[0].startswith(t + ".") for t in a.ids)]
     def cold(unit):
         return COLD_SECONDS.get(unit, len(found[unit]))
 
