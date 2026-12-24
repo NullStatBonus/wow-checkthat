@@ -1241,8 +1241,9 @@ return function(env)
         local function pet(r) if r then return r.creatureID, r.displayID end end
         local function info(r)
             if not r then return end
-            return r.name, r.texture, r.count or 1, r.qualityID, r.usable, r.level, r.levelType,
-                r.minBid, r.minIncrement, r.buyoutPrice, r.bidAmount, r.highBidder, r.bidderFullName,
+            -- A listing always has these numbers in the game. Quality 1 and zero money are inferred for an unstaged row.
+            return r.name, r.texture, r.count or 1, r.qualityID or 1, r.usable, r.level, r.levelType,
+                r.minBid or 0, r.minIncrement or 0, r.buyoutPrice or 0, r.bidAmount or 0, r.highBidder, r.bidderFullName,
                 r.owner, r.ownerFullName, r.saleStatus, r.itemID, r.hasAllInfo
         end
         local requestKinds = { "owner", "bidder" }
@@ -1349,7 +1350,8 @@ return function(env)
             local function request(kind, page)
                 local a = S.auctions
                 a.requests = a.requests or {}
-                if not a.requests[kind] then a.requests[kind] = pageOf(kind, a[kind] or {}, page) end
+                -- Still one update per advance; the last call's page and sort answer it (inferred).
+                a.requests[kind] = pageOf(kind, a[kind] or {}, page)
             end
             def("GetOwnerAuctionItems", function(page) request("owner", page) end)
             def("GetBidderAuctionItems", function(page) request("bidder", page) end)
@@ -1426,7 +1428,7 @@ return function(env)
                 return #items, kind == "list" and S.auctions.total or total or #items
             end)
             def("GetAuctionItemInfo", function(kind, i) return info(row(kind, i)) end)
-            def("GetAuctionItemTimeLeft", function(kind, i) local r = row(kind, i); return r and r.timeLeft end)
+            def("GetAuctionItemTimeLeft", function(kind, i) local r = row(kind, i); return r and (r.timeLeft or 4) end) -- inferred: longest band
             def("GetAuctionItemBattlePetInfo", function(kind, i) return pet(row(kind, i)) end)
             def("GetAuctionItemLink", function(kind, i) local r = row(kind, i); return r and r.link end)
             -- Classic bid and buyout dialogs pass the visible row and copper.
@@ -1486,13 +1488,16 @@ return function(env)
             end)
             def("GetAuctionSellItemInfo", function()
                 local r = S.auctions.sell
-                if r then
-                    if r.guid then
-                        return r.name, r.texture, r.count, r.qualityID, r.usable, r.price, r.pricePerUnit,
-                            r.stackCount, r.totalCount, r.itemID, r.guid
-                    end
-                    return r.name, r.texture, r.count, r.qualityID, r.usable, r.price, r.pricePerUnit, r.stackCount, r.totalCount, r.itemID
+                -- An empty slot still answers with zero counts and prices; Blizzard's sell button compares them.
+                if not r then return nil, nil, 0, nil, nil, 0, 0, 0, 0 end
+                -- The game always returns vendor prices for a sale item; an item without one is worth zero (inferred).
+                local unit = r.pricePerUnit or r.sellPrice or 0
+                local price = r.price or unit * (r.count or 1)
+                if r.guid then
+                    return r.name, r.texture, r.count, r.qualityID, r.usable, price, unit,
+                        r.stackCount, r.totalCount, r.itemID, r.guid
                 end
+                return r.name, r.texture, r.count, r.qualityID, r.usable, price, unit, r.stackCount, r.totalCount, r.itemID
             end)
             local function sellSource(sell)
                 local from = sell and sell.from

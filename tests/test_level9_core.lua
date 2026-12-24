@@ -5,6 +5,33 @@ local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, W.FAKE_MEASURED, W.withRealData, W.FX, W.ERA, W.FOREVER, W.at, W.ok
 local both = W.both
 
+test("level 9: a scroll box full update does not report its own size to its script", function()
+    ok(9, function()
+        local box = CreateFrame("Frame", nil, UIParent, "WowScrollBoxList")
+        box:SetPoint("CENTER")
+        box:SetSize(100, 100)
+        local view = CreateScrollBoxListLinearView()
+        view:SetElementExtent(10)
+        view:SetElementInitializer("Button", function() end)
+        ScrollUtil.InitScrollBoxListWithScrollBar(box, CreateFrame("EventFrame", nil, UIParent, "MinimalScrollBar"), view)
+        box:SetDataProvider(CreateDataProvider({ 1, 2 }))
+        box:GetHeight()
+        local reports = 0
+        box:SetScript("OnSizeChanged", function() reports = reports + 1 end)
+        box:SetHeight(200)
+        box:FullUpdate(true)
+        T.eq(reports, 0)
+    end, FOREVER)
+end)
+
+test("level 9: the item classes of the auction categories have subclass names", function()
+    ok(9, function()
+        T.eq((C_Item.GetItemSubClassInfo(1, 0)), "Bag")
+        T.eq((C_Item.GetItemSubClassInfo(9, 0)), "Book")
+        T.eq((C_Item.GetItemSubClassInfo(11, 3)), "Ammo Pouch")
+    end, FOREVER)
+end)
+
 test("Era auction deposits use the sale item and the requested stack count", function()
     ok(9, function(ctx)
         T.eq(GetAuctionDeposit(0, 0, 0), 0)
@@ -31,11 +58,12 @@ test("Era auction sell slot uses the cursor and updates the deposit", function()
         C_Container.PickupContainerItem(0, 1)
         ClickAuctionSellItemButton(nil, "LeftButton")
         T.eq(CursorHasItem(), false)
-        T.same({ GetAuctionSellItemInfo() }, { "Cloth", 44, 5, 2, [8] = 5, [9] = 5, [10] = 81 })
+        T.same({ GetAuctionSellItemInfo() }, { "Cloth", 44, 5, 2, [6] = 0, [7] = 0, [8] = 5, [9] = 5, [10] = 81 })
         T.eq(CalculateAuctionDeposit(2), 20)
         ClickAuctionSellItemButton(nil, "LeftButton")
         T.eq(CursorHasItem(), true)
         T.eq(GetAuctionSellItemInfo(), nil)
+        T.eq(select(3, GetAuctionSellItemInfo()), 0)
         ClearCursor()
         C_Container.PickupContainerItem(0, 2)
         ClickAuctionSellItemButton(nil, "LeftButton")
@@ -50,10 +78,14 @@ test("Era auction bid attempts resolve the displayed row without spending money"
         ctx.state({ auctions = { open = true, rows = {
             { name = "Ore", itemID = 1 }, { name = "Cloth", itemID = 2, buyoutPrice = 55 },
         }, bidder = { { name = "Silk", itemID = 3, bidAmount = 11 } } } })
+        ctx.advance(0) -- Blizzard's auction frame asks for the bidder list when the house opens.
         local events = W.watch("AUCTION_BIDDER_LIST_UPDATE", "PLAYER_MONEY", "AUCTION_ITEM_LIST_UPDATE")
         QueryAuctionItems("Cloth")
         PlaceAuctionBid("list", 1, 55)
         T.eq(ctx.state().auctions.bidRequest, nil)
+        -- An unstaged row still has the numbers the stock list reads.
+        T.same({ GetAuctionItemInfo("bidder", 1) }, { "Silk", [3] = 1, [4] = 1, [8] = 0, [9] = 0, [10] = 0, [11] = 11, [17] = 3 })
+        T.eq(GetAuctionItemTimeLeft("bidder", 1), 4)
         ctx.advance(0)
         SetSelectedAuctionItem("list", 1)
         T.eq(select("#", PlaceAuctionBid("list", GetSelectedAuctionItem("list"), 55)), 0)
@@ -164,6 +196,7 @@ test("Era auction cancellation uses the visible owner row and closes once", func
             { name = "Sold", saleStatus = 1 }, { name = "Cloth", bidAmount = 100, bidderFullName = "Bidder" },
         } } })
         local events = W.watch("AUCTION_OWNED_LIST_UPDATE", "AUCTION_HOUSE_CLOSED", "PLAYER_MONEY", "AUCTION_ITEM_LIST_UPDATE")
+        GetOwnerAuctionItems() -- A later request in the same frame brings its own sort.
         SortAuctionSetSort("owner", "name", false)
         GetOwnerAuctionItems()
         ctx.advance(0)

@@ -3752,6 +3752,8 @@ end
         end
     end
     if opts.level9 then H.settleSizes(st.frames) end
+    -- A stock OnLoad can click a control, which plays its sound. That short sound has ended before any addon code runs.
+    if st.activeSounds then st.activeSounds, st.soundHandle = {}, 0 end
     return st
 end
 

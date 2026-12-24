@@ -21,6 +21,8 @@ W.both("an open trainer reports newly loaded service names after installing the 
     trainer(true, "First", "Second")
     trainer(false, "First", "Second", "Third")
     frame:UnregisterAllEvents()
+    -- Blizzard's trainer panel sets its filters as it opens, before the watcher hears TRAINER_SHOW.
+    while got[1] == "TRAINER_UPDATE" do table.remove(got, 1) end
     return W.J(table.concat(got, ","), notified)
 end, "returned [TRAINER_SHOW,TRAINER_SERVICE_INFO_NAME_UPDATE,TRAINER_CLOSED|0|First|Second]")
 

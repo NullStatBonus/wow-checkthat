@@ -62,6 +62,7 @@ test-full:
 	@command -v conftest >/dev/null
 	@$(MAKE) verify
 	@$(MAKE) integration
+	@CT_UI_SOURCE_ERA=$(CURDIR)/build/wus-classic_era CT_UI_SOURCE_FOREVER=$(CURDIR)/build/wus-forever $(MAKE) test-uisource CT_BUILT=1
 	@$(MAKE) mutation-check
 
 PLANS := dontdothat selftest checkthat-0.8 checkthat-0.16 checkthat-0.17 checkthat-0.20 checkthat-0.20.1 checkthat-0.21 checkthat-1.1 checkthat-1.1-probes-captures checkthat-0.16-picker checkthat-picker-fixture checkthat-openrun.owner checkthat-openrun.viewer sounds collect-session collect-fresh collect-checks collect-retry collect-v20 collect-v21 ctprobe-forever
@@ -95,7 +96,7 @@ test-lua: $(if $(CT_BUILT),,build)
 ui-source:
 	@$(PY) tools/ui_source.py $(if $(BASE),--base "$(BASE)")
 
-# #417: run the level 9 tests with CT_UI_SOURCE_ERA / CT_UI_SOURCE_FOREVER configured.
+# #417: run the level 9 tests with CT_UI_SOURCE_ERA / CT_UI_SOURCE_FOREVER configured. test-full runs it on the pinned sources (#1072).
 test-uisource: $(if $(CT_BUILT),,build)
 	@if [ -z "$$CT_UI_SOURCE_ERA" ] && [ -z "$$CT_UI_SOURCE_FOREVER" ]; then \
 	  echo "skip: set CT_UI_SOURCE_ERA and/or CT_UI_SOURCE_FOREVER to run test-uisource"; \

@@ -76,9 +76,14 @@ if factory and st.installedFrom["GlowEmitterFactory.Init"]=="fake_glowemitter.lu
     factory:Init("Frame","GlowEmitterTemplate")
     if old then
         local pool=factory.pool
-        local proxy={}
-        ProxyUtil.SetPrivateReference(proxy,pool)
-        install(pool,"GlowEmitterFactory.pool.private","private",proxy.private,old)
+        -- A pool from the UI source is itself a proxy: its own private closure is all that keeps the pool behind it alive.
+        local private=rawget(pool,"private")
+        if not private then
+            local proxy={}
+            ProxyUtil.SetPrivateReference(proxy,pool)
+            private=proxy.private
+        end
+        install(pool,"GlowEmitterFactory.pool.private","private",private,old)
         install(pool,"GlowEmitterFactory.pool.GetTemplate","GetTemplate",pool.GetTemplate,old)
     end
 end

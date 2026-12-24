@@ -25,6 +25,8 @@ for _, toc in ipairs({ W.ERA, W.FOREVER }) do
             CloseTrainer()
             OpenTrainer()
             frame:UnregisterAllEvents()
+            -- Blizzard's trainer panel sets its filters as it opens, before the watcher hears TRAINER_SHOW.
+            while events[1] == "TRAINER_UPDATE" do table.remove(events, 1) end
             return W.J(closed, n, seen, category, table.concat(events, ","), GetNumTrainerServices(), chosen, missing)
         end, toc), "returned [true|0|0|true|Fire|available|TRAINER_SHOW,TRAINER_CLOSED|0|2|3]")
     end)

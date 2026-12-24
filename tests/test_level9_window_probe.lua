@@ -90,6 +90,15 @@ local function title()
     end
 end
 
+local getinfo = debug.getinfo -- the addon under test does not see debug
+-- Stock UI code reaches the same stand-ins (GameTooltip's OnHide hides its shopping tooltips), so only the probe's calls count.
+local function fromProbe()
+    local level = 3 -- past fromProbe and the stand-in's method
+    local info = getinfo(level, "S")
+    while info and info.what == "C" do level = level + 1; info = getinfo(level, "S") end -- the probe calls through pcall
+    return info ~= nil and info.source:find("CTProbeWindows", 1, true) ~= nil
+end
+
 -- A stand-in for a Blizzard frame that records each method the probe calls on it or on anything below it.
 local function spy(real, record)
     local made = {}
@@ -99,13 +108,13 @@ local function spy(real, record)
             __index = function(_, key)
                 local value = object[key]
                 if type(value) == "function" then
-                    return function(_, ...) record(key) return value(object, ...) end
+                    return function(_, ...) if fromProbe() then record(key) end return value(object, ...) end
                 elseif type(value) == "table" then
                     return wrap(value)
                 end
                 return value
             end,
-            __newindex = function(_, key) record("write " .. tostring(key)) end,
+            __newindex = function(_, key) if fromProbe() then record("write " .. tostring(key)) end end,
         })
         made[object] = proxy
         return proxy

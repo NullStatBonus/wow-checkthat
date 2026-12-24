@@ -799,6 +799,9 @@ do
         general.overflowButton.list = g.CreateFrame("Frame",nil,general.overflowButton)
         general.overflowButton.list:Hide()
     end
+    -- FloatingChatFrame.xml: the overflow button is 16 by 16 and its OnLoad stores the width, which the stock tab sizing reads.
+    -- Read no size here: that would lay the dock out during setup.
+    general.overflowButton.width = general.overflowButton.width or 16
     -- Deprecated_ChatFrame.lua aliases this getter directly to the edit box mixin.
     bind("ChatEdit_GetChannelTarget",accessors.GetChannelTarget,true)
     bind("FCF_GetButtonSide",function(frame) return frame.buttonSide end,true)
@@ -903,15 +906,34 @@ do
         g.UIFrameFadeRemoveFrame(t)
         t:SetAlpha(frame.hasBeenFaded and over or normal)
     end)
+    -- Mainline/FloatingChatFrame.xml: each tab glow, minimized glow and the overflow highlight has this group from the start.
+    -- Blizzard's own alert code reads it without a check.
+    function st.chatFlashAnim(glow)
+        local anim = rawget(glow,"FlashAnim")
+        if era or anim then return anim end
+        anim = glow:CreateAnimationGroup()
+        glow.FlashAnim,anim.syncKey = anim,"ChatAlertFlash"
+        anim:SetLooping("REPEAT")
+        for order=1,2 do
+            local fade = anim:CreateAnimation("Alpha")
+            fade:SetOrder(order)
+            fade:SetDuration(1)
+            fade:SetFromAlpha(order-1)
+            fade:SetToAlpha(2-order)
+        end
+        function anim:PlaySynced(...)
+            local sync = g.SyncedAnimGroupMixin
+            if sync then return sync.PlaySynced(self,...) end
+            self:Play()
+        end
+        return anim
+    end
     local function flash(glow,on,show)
         if era then
             if on then g.UIFrameFlash(glow,1,1,-1,show,0,0,"chat")
             else g.UIFrameFlashStop(glow); if show then glow:Show() end end
         else
-            -- The XML highlight can lack its animation group in a census frame.
-            local anim = glow.FlashAnim or glow:CreateAnimationGroup()
-            glow.FlashAnim = anim
-            if type(anim.PlaySynced) ~= "function" then anim.PlaySynced = anim.Play end
+            local anim = st.chatFlashAnim(glow)
             if on then g.ChatFrameUtil.StartSyncedFlash(glow,anim)
             else g.ChatFrameUtil.StopFlash(glow,anim,show) end
         end
@@ -948,6 +970,13 @@ do
     end
     bind("FCF_StartAlertFlash",function(frame) setAlert(frame,true) end)
     bind("FCF_StopAlertFlash",function(frame) setAlert(frame,false) end)
+    if not era then
+        for i=1,10 do
+            local t = g["ChatFrame"..i.."Tab"]
+            if t and t.glow then st.chatFlashAnim(t.glow) end
+        end
+        st.chatFlashAnim(general.overflowButton:GetHighlightTexture())
+    end
     bind("FCF_FadeInScrollbar",function(frame)
         local bar,button = frame.ScrollBar,frame.ScrollToBottomButton
         if bar and bar:IsShown() then

@@ -10111,12 +10111,17 @@ return function(env)
             if immediate then update(self) else self:SetScript("OnUpdate", update) end
         end
         function SL:FullUpdateInternal()
+            -- As ScrollBoxBaseMixin:FullUpdateInternal: measuring here reports the size, and the handler must not
+            -- update a view whose extents are not calculated yet.
+            local resized = self:GetScript("OnSizeChanged")
+            self:SetScript("OnSizeChanged", nil)
             local offset = self:GetDerivedScrollOffset()
             self:ReinitializeFrames()
             local range = self:GetDerivedScrollRange()
             self:SetScrollPercentage(range > 0 and offset/range or 0)
             self:SetPanExtentPercentage(self:CalculatePanExtentPercentage())
             self:TriggerEvent("OnLayout")
+            self:SetScript("OnSizeChanged", resized)
         end
         function SL:GetDataProvider() return provider(self) end
         function SL:HasDataProvider() return provider(self) ~= nil end

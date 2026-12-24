@@ -397,7 +397,10 @@ test("review-core: a run starts after a fake client removed dofile and loadfile,
     T.eq(rawget(_G, "dofile"), nil, "the setup removed dofile")
     local before = { io = rawget(_G, "io"), os = rawget(_G, "os"), require = rawget(_G, "require"),
         EventUtil = EventUtil, dofile = rawget(_G, "dofile"), loadfile = rawget(_G, "loadfile") }
-    local _, s = at(9, function() return type(io), type(dofile) end)
+    -- uiSource = false: the unrestored Forever client leaves its own providers in _G, which Era's stock XML would call.
+    local r = Runner.run({ toc = ERA, level = 9, steps = { { hook = "t" } } },
+        { uiSource = false, hooks = { t = function() return type(io), type(dofile) end } })
+    local s = r.steps[#r.steps]
     T.eq(s.detail, "returned [table, nil]") -- a hook is test code: it has the host's io; the client has no dofile
     local success = pcall(Runner.run, {level=9}, {root="tests/fixtures/nonexistent-runner-root"})
     T.eq(success, false)

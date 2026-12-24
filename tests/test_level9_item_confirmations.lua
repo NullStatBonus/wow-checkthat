@@ -19,6 +19,8 @@ W.both("merchant trade timer waits for the matching cursor sale", function(ctx)
     ClearCursor()
     SellCursorItem()
     assert(GetMoney() == 15 and bag.GetContainerItemID(0, 1) == 101)
+    -- Blizzard's popup closes on the frame after the cursor empties. Shown again before that, it cancels and clears the cursor.
+    ctx.advance(0.1)
     got = nil
     bag.PickupContainerItem(0, 1)
     SellCursorItem()

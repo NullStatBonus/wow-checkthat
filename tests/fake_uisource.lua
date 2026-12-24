@@ -24,6 +24,7 @@ M.here = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "tests"
 -- a real OnLoad fails where a stub did not. Measured: installing them failed 8 of 101 re-test addon loads. They wait for the XML of the source.
 M.EXCLUDE = { "Blizzard_StaticPopup/" }
 function M.excluded(id) for _, p in ipairs(M.EXCLUDE) do if id:find(p, 1, true) then return true end end return false end
+local debug = debug -- the client hides it once addon code runs, and an addon that loads on demand still needs it here
 local ioerr, dbgtb = io.stderr, debug.traceback
 local inert = setmetatable({}, { __index = function(t, k) if type(k) ~= "number" then return t end end, __call = function(t) return t end, __newindex = function() end,
     -- What a stub that answers nothing would give where a value is used: no text, zero, false.
@@ -204,7 +205,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_MawBuffs", "Blizzard_TieredEntranceTraits", "Blizzard_ArchaeologyUI",
     "Blizzard_TradeSkillUI", "Blizzard_PVPMatch", "Blizzard_PlayerChoice", "Blizzard_ActionBarController",
     "Blizzard_SettingsDefinitions_Frame", "Blizzard_CombatAudioAlerts", "Blizzard_Deprecated_ArenaUI", "Blizzard_GarrisonBase",
-    "Blizzard_Settings_Shared", "Blizzard_CooldownViewer", "Blizzard_AddonList", "Blizzard_AddOnPerformance", "Blizzard_SocialToast", "Blizzard_BNet", "Blizzard_Channels",
+    "Blizzard_Settings_Shared", "Blizzard_CooldownViewer", "Blizzard_AddOnList", "Blizzard_AddOnPerformance", "Blizzard_SocialToast", "Blizzard_BNet", "Blizzard_Channels",
     "Blizzard_GuildControlUI", "Blizzard_GuildRename", "Blizzard_Communities", "Blizzard_AddFriend", "Blizzard_SocialUIShared", "Blizzard_FriendsFrame",
     "Blizzard_QuickJoin", "Blizzard_RecentAllies", "Blizzard_RecruitAFriend", "Blizzard_SocialUI",
     "Blizzard_RaidFrame", "Blizzard_CompactRaidFrames", "Blizzard_TimeManager",
@@ -268,7 +269,9 @@ local bootstrap = {
 for _, name in ipairs(bootstrap) do M.LATE_SET[name] = "bootstrap" end
 M.LATE_SET.Blizzard_StatusTrayManager = true
 function M.readToc(folder, addon, client, late)
-    local base = folder .. "/" .. addon .. "/" .. (addon == "Blizzard_AddonList" and "Blizzard_AddOnList" or addon)
+    -- A TOC name whose case differs from its folder's. The game ignores case; a Linux file system does not.
+    local name = addon == "Blizzard_BarbershopUI" and "Blizzard_BarberShopUI" or addon
+    local base = folder .. "/" .. addon .. "/" .. name
     if not late then return readFile(base .. ".toc") end
     local plain = readFile(base .. ".toc")
     if plain then return M.LATE_SET[addon] and plain or nil end
@@ -1161,6 +1164,9 @@ function M.sandbox(index, st, late, registrants)
         __newindex = function(t, k, v)
             if loading then
                 if journal then journal[#journal + 1] = k end
+                -- The game makes each named color once (Color.lua): a file that captures one holds the object addon code reads.
+                local own = type(v) == "table" and type(k) == "string" and k:find("_COLOR$") and rawget(_G, k)
+                if type(own) == "table" and own.r == v.r and own.g == v.g and own.b == v.b and own.a == v.a then v = own end
                 rawset(t, k, v)
             else
                 rawset(_G, k, v) -- runtime writes to a name the sandbox does not hold go to the fake client
@@ -2076,6 +2082,14 @@ function M.load(st, folder, client, env, late)
         rawset(E,"GetKeysArray",nil)
         rawset(E,"GetValuesArray",nil)
     end
+    -- The game has one global for these entry points, so stock event handlers must see a later hook or replacement.
+    if late then
+        for _, name in ipairs({ "ShowPerksProgramFrame", "ShowRuneforgeFrame", "ShowPendingPlayerChoiceResponseUI",
+            "CheckActiveStoreForFree", "IsBoostTutorialScenario", "BoostTutorial_LoadUI", "ShowProfessionEquipmentHelpTip",
+            "WarfrontsPartyPoseFrame_TryShow", "WowSurveyStatusFrame_OnSurveyDelivered", "WeeklyRewards_ShowUI" }) do
+            if rawget(_G, name) then rawset(E, name, nil) end
+        end
+    end
     -- ItemUtil must see addon hooks and the active item-context predicates.
     if st.level9 and _G.ItemButtonUtil then rawset(E,"ItemButtonUtil",nil) end
     -- Late cooldown items share settings and alert hooks with the addon.
@@ -2285,6 +2299,7 @@ function M.load(st, folder, client, env, late)
                     for method, fn in pairs(value) do
                         if type(fn) == "function" and not isStub[fn] and fn ~= inertCall then
                             installedPath(name .. "." .. method)
+                            markReviewedHook(name .. "." .. method, method, fn) -- inherited no-op callbacks count too
                         end
                     end
                 end
