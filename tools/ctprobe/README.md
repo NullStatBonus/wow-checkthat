@@ -85,6 +85,12 @@ Both clients watch countdown cancellation, soft interaction changes, channel and
 
 The related count tracks activity in the same window. Era counts money, quest watch, PvP kill and rank changes. Forever counts bank tab changes. A related event alone cannot confirm a legacy callback. Compare the saved window with `python3 tools/coverage.py --client era --event-session /path/to/CTProbe.lua` or use `--client forever`. The [maintainer guide](../../docs/maintaining.md) explains the results.
 
+## One recording session (#1086)
+
+`!CTProbeSession` runs by itself and shows its next step on the screen: fight one easy monster, `/reload`, log out. It saves the order of events and timers with a time and a frame, edit box text by frame, repeated sounds, font shadow values, execution warnings and two texts anchored to each other. It takes one screenshot of a covered screen. `CTProbeSessionLoD` loads on demand. `CTProbeFileA`, `CTProbeFileB` and `CTProbeFileC` read the [prepared damaged files](damaged/README.md).
+
+Install all five with CheckThat and no other addon. The results are in `CTProbeSessionDB.loads[build]`. Names of other addons, characters and items are not saved. `tools/test_ctprobe_session.py` plays the session in the fake client.
+
 ## Measure the fake client's guesses (#298, #286)
 
 One session per client, Era and Forever. Install `CTProbe` and `!CTEarly` (both folders), with CheckThat and no other addon.

@@ -1,0 +1,6 @@
+## Interface: 11509
+## Title: CTProbeFileA
+## Notes: Companion of CTProbeSession (#1060): a file cut off in the middle, with a good .bak. Development probe, not shipped.
+## SavedVariables: CTProbeFileAValue, CTProbeFileALate
+
+CTProbeFileA.lua

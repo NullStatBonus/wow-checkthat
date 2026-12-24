@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: CTProbeSessionLoD
+## Notes: Load-on-demand companion of CTProbeSession (#1086). Development probe, not shipped.
+## LoadOnDemand: 1
+
+CTProbeSessionLoD.lua

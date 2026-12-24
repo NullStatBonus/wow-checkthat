@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: CTProbeFileC
+## Notes: Companion of CTProbeSession (#1060): no file, only a good .bak. Development probe, not shipped.
+## SavedVariables: CTProbeFileCValue, CTProbeFileCLate
+
+CTProbeFileC.lua
