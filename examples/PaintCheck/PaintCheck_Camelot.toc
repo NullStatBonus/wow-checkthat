@@ -1,0 +1,4 @@
+## Interface: 16001
+## Title: PaintCheck
+## Version: 0.1.0
+Core.lua
