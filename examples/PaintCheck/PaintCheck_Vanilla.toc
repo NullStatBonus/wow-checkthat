@@ -1,0 +1,4 @@
+## Interface: 11509
+## Title: PaintCheck
+## Version: 0.1.0
+Core.lua

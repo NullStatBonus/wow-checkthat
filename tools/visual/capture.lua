@@ -83,6 +83,58 @@ local function intersect(clip, r)
                 math.max(0,math.min(clip[2]+clip[4],r[2]+r[4])-y)}
 end
 
+-- The colors a gradient gives: { direction, first, last }, from left to right or from bottom to top. base: the solid color under it.
+local function gradientOf(f, s, base)
+    local call = (rawget(f,"calls") or {}).SetGradient
+    if not call or call == s.gradientReplaced then return end
+    local out = {call[1] == "VERTICAL" and "VERTICAL" or "HORIZONTAL"}
+    for i = 2, 3 do
+        local color, channels = call[i], {}
+        if type(color) ~= "table" then return end
+        for n, key in ipairs({"r","g","b","a"}) do
+            local value = rawget(color,key)
+            if value == nil and key == "a" then value = 1 end
+            if type(value) ~= "number" then return end
+            channels[n] = value * (base and base[n] or 1)
+        end
+        out[i] = channels
+    end
+    return out
+end
+
+-- The shadow of a text in scene units: { right, down, r, g, b, a }, false for none, nil when the game font's own shadow is not known.
+local function shadowOf(s, font, named, z, kind)
+    -- Classic Era never draws the shadow of a text that has only SetFont and no font object, although its getters answer (measured, gap W7).
+    if not named and kind ~= "EditBox" and M.frames.surface.client == "era" then return false end
+    local function numbers(value) return value and type(value[1]) == "number" and value or nil end
+    local offset, color = numbers(s.ShadowOffset), numbers(s.ShadowColor)
+    local made = type(font) == "table" and rawget(font,"shadowOffset") and font
+    local stock = made and rawget(made,"stockShadow")
+    if made and stock == nil then stock = (M.frames.fonts or {})[rawget(made,"fontName") or ""] ~= nil end
+    if not offset then
+        if made and not stock then offset, color = made.shadowOffset, color or made.shadowColor
+        elseif not (made or named) then return false
+        elseif not color then return
+        else offset = {1,-1} end
+    end
+    color = color or {0,0,0,1}
+    local x, y, alpha = offset[1], offset[2] or 0, color[4] or 1
+    if x == 0 and y == 0 or alpha == 0 then return false end
+    return {x*z, -y*z, color[1], color[2] or 0, color[3] or 0, alpha}
+end
+
+-- Whether an addon's edit box has no input box art: no template, or none of its templates is a stock input box.
+local function plainBox(names, depth)
+    if type(names) ~= "string" then return true end
+    for name in names:gmatch("[^,%s]+") do
+        local def = M.frames.addonTemplates and M.frames.addonTemplates[name]
+        if def then
+            if (depth or 0) < 20 and not plainBox(def.inherits, (depth or 0) + 1) then return false end
+        elseif name:find("Input") or name:find("SearchBox") then return false end
+    end
+    return true
+end
+
 local function snapshot(W, rect, scale, level, strata, size, mouse)
     local frames = M.frames
     local memo, ids, nodes, byId, targets, eligible = {}, {}, {}, {}, {}, {}
@@ -201,6 +253,7 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
                     n.wheel = s.mouseWheelEnabled
                     n.enabled = slot(s,"Enabled",true)
                     n.keyboard = s.keyboardEnabled or kind=="EditBox"
+                    if kind=="EditBox" and not harness.blizzardFrames[f] and plainBox(rawget(f,"template")) then n.plain=true end
                     if w.checked ~= nil then n.checked=w.checked end
                 end
                 if r then
@@ -213,6 +266,8 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
                 if kind=="Texture" or kind=="MaskTexture" or kind=="Line" then
                     local c = s["ColorTexture!"] or (rawget(f,"calls") or {}).SetColorTexture
                     if c then n.color={c[1],c[2],c[3],c[4] or 1} end
+                    n.gradient=gradientOf(f,s,c and n.color)
+                    if n.gradient and not c then n.color=nil end -- the gradient replaced the vertex color
                     if type(w.texture)=="string" or type(w.texture)=="number" then n.texture=w.texture end
                     n.atlas=recorded.atlas or s.atlas
                     if part and part.layer == "BACKGROUND" then n.panelSlice=true end
@@ -291,6 +346,11 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
                         end
                     end
                     font=font or (frames.fonts or {})[rawget(f,"template")]
+                    local from=label and label.s9 or s
+                    if obj==from.initialFont then obj=nil end
+                    local named=obj or template or label and rawget(w.buttonLabel,"template")
+                    if type(named)=="string" then named=rawget(_G,named) or named end
+                    n.shadow=shadowOf(from,named,named,scale(f),kind)
                     n.wrap=recorded.wordWrap
                     if kind=="EditBox" then n.wrap=slot(s,"MultiLine",false) end
                     if n.wrap==nil then n.wrap=slot(s,"WordWrap",kind=="FontString" and slot(s,"MaxLines")~=1) end

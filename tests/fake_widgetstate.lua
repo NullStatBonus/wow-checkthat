@@ -469,6 +469,8 @@ X.CanWordWrap = wraps
 -- W23: SetAlpha changes vertex alpha and FontString text reads back the vertex channels.
 function X.SetVertexColor(self, ...)
     record(self, "SetVertexColor", ...)
+    -- One color for all four corners replaces an earlier gradient (inferred, gap W23). The renderer reads this.
+    slots(self).gradientReplaced = rawget(self, "calls").SetGradient
     ctx.setColor(self, true, ...)
 end
 function X.GetVertexColor(self) return ctx.getColor(self, true) end

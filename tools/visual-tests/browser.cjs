@@ -329,6 +329,54 @@ async function editorCheck(browser) {
   } finally {await page.close()}
 }
 
+// Gradients, edit boxes without a template and text shadows, read from the painted pixels.
+async function paintCheck(browser) {
+  const blank=await browser.newPage(), page=await browser.newPage()
+  try {
+    // White on the left half, transparent on the right half.
+    const image=await blank.evaluate(()=>{
+      const c=document.createElement('canvas');c.width=c.height=8
+      const g=c.getContext('2d');g.fillStyle='white';g.fillRect(0,0,4,8)
+      return c.toDataURL()
+    })
+    const box=(id,y,rest)=>({id,kind:'Texture',x:20,y,w:80,h:20,level:1,...rest})
+    const colors=['VERTICAL',[0,0,1,1],[1,0,0,1]]
+    const nodes=[
+      box(1,10,{color:[1,1,1,1],gradient:colors}),
+      box(2,40,{texture:'White',asset:'white',gradient:colors}),
+      box(3,70,{texture:'White',asset:'white',uv:[0,.5,1,0],gradient:colors}),
+      box(4,100,{color:[1,1,1,1],gradient:['HORIZONTAL',[1,1,1,0],[1,1,1,1]]}),
+      {id:5,kind:'EditBox',plain:true,text:'a',x:120,y:10,w:80,h:20,level:1},
+      {id:6,kind:'EditBox',text:'b',x:120,y:40,w:80,h:20,level:1},
+      {...text,id:7,y:70,shadow:[2,3,1,0,0,.5]}, {...text,id:8,y:100,shadow:false}, {...text,id:9,y:130}
+    ]
+    await page.setContent(htmlFor({...data,assets:{white:image},runs:[{...run,scenes:[{...scene,nodes}]}]}))
+    await page.evaluate(()=>{document.body.classList.add('comparing');document.querySelector('#scene').style.background='black'})
+    const shot='data:image/png;base64,'+(await page.locator('#scene').screenshot()).toString('base64')
+    const pixels=await blank.evaluate(async([url,points])=>{
+      const img=new Image();img.src=url;await img.decode()
+      const c=document.createElement('canvas');c.width=img.width;c.height=img.height
+      const g=c.getContext('2d');g.drawImage(img,0,0)
+      return points.map(([x,y])=>[...g.getImageData(x,y,1,1).data].slice(0,3))
+    },[shot,[[40,11],[40,28],[40,41],[40,58],[80,50],[40,71],[80,88],[22,110],[97,110],[190,20]]])
+    const near=(i,want)=>assert(pixels[i].every((v,n)=>Math.abs(v-want[n])<=25),'pixel '+i+': '+pixels[i]+', expected '+want)
+    near(0,[255,0,0]); near(1,[0,0,255]) // the second color is at the top
+    near(2,[255,0,0]); near(3,[0,0,255]) // the same on an image
+    near(4,[0,0,0]) // nothing where the image is transparent
+    near(5,[255,0,0]); near(6,[0,0,255]) // a flipped image keeps the direction
+    near(7,[0,0,0]); near(8,[255,255,255])
+    near(9,[0,0,0]) // no box behind an edit box without a template
+    const styles=await page.locator('#scene .node').evaluateAll(els=>Object.fromEntries(els.map(el=>
+      [el.dataset.id,[el.classList.contains('field'),getComputedStyle(el).textShadow]])))
+    assert.equal(styles[5][0],false)
+    assert.equal(styles[6][0],true)
+    assert.match(styles[7][1],/rgba\(255, 0, 0, 0\.5\) 2px 3px 0px/)
+    assert.equal(styles[8][1],'none')
+    assert.match(styles[9][1],/1px 1px 1px/) // a recording without the key keeps the usual shadow
+  } finally {await blank.close();await page.close()}
+  console.log('gradients, plain edit boxes and text shadows passed')
+}
+
 async function main() {
   const browser=await chromium.launch()
   try {
@@ -343,6 +391,8 @@ async function main() {
     }
     await editorCheck(browser)
     if (process.argv.includes('--editor-only')) return
+    await paintCheck(browser)
+    if (process.argv.includes('--paint-only')) return
     const page=await browser.newPage()
     const errors=[]
     page.on('pageerror',e=>errors.push(e.message))
