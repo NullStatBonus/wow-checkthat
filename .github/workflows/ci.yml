@@ -1,6 +1,6 @@
 name: CI
 
-# Tests and checks on every push to main and on every pull request.
+# Checks on every pull request. A push to main also runs the full suite, and tools/main_report.py reports a failure as an issue.
 on:
   push:
     branches: [main]
@@ -23,8 +23,10 @@ jobs:
       - name: Require selected checks
         run: |
           test "${{ needs.checks.result }}" = success
-          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
+          if [ "${{ github.event_name }}" != pull_request ]; then
             test "${{ needs.suites.result }}" = success
+          fi
+          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
             test "${{ needs.pinned-ui.result }}" = success
             test "${{ needs.plan-handoff.result }}" = success
           fi
@@ -42,8 +44,9 @@ jobs:
     uses: ./.github/workflows/python-tools.yml
 
   suites:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -66,6 +69,24 @@ jobs:
         run: sh .github/install-conftest.sh
       - name: Tests
         run: make ci-${{ matrix.suite }} SHARD=${{ matrix.shard }}
+
+  # A newer merge cancels this run and reports for both.
+  report:
+    if: ${{ !cancelled() && github.event_name == 'push' }}
+    needs: [suites, checks]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Report a red or green main
+        run: python3 tools/main_report.py
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   checks:
     runs-on: ubuntu-latest
