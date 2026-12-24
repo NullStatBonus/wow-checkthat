@@ -64,9 +64,13 @@ class VisualPlanSchema(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "revision"):
             ct.decode(ct.encode(wire))
 
-    def test_v1_bytes_unchanged(self):
-        self.assertEqual(ct.encode(ct.merge_sections(good())),
+    def test_v1_plan_and_checksum_unchanged(self):
+        stored = (
             "!CT1!3b32d16a!lZE9TwMxDIb/ysnztRWMt4GQGBgYYCsd3JzbRs0lh+ODVtX9d+y0lCJ1gCXy5+vHzgGwbVOEBp6I+tcNCtTgBJqbGrY+tproA0YNhrTO0BygpeWwNmOVuNPyBrKwj5qsYR3SEoOGHtXpUTZqah+MYw0dOk6qMD+AN9lOS4R2JjDbSlVkqxTf4owpJGxhXNTA9D54po6ilOFsz6mLi2wmJz7FC2EDyUL9MYQlbW2ndbRhYJoUHDhhFRwVw5yJf+RcioLeHNjB+R62kE5IAztS93gPg3XBHznnaqqUdxNiBM3Qric7KpB2Fkic3sB5vdLCVphJhl7TD6mSjc9Tu5GXYHPu1P4g9qu9Veun7InhF/JirK/s22Ec9E/OxxZb9H+ot39BrZ4/4yXv/TXehd3pu+IFLj3l+gI=")
+        # zlib-ng packs the same plan into other bytes, so compare what they unpack to (#1101).
+        current = ct.encode(ct.merge_sections(good()))
+        self.assertEqual(current.split("!")[:3], stored.split("!")[:3])
+        self.assertEqual(ct.decode(current), ct.decode(stored))
 
     def test_roundtrip_and_digest(self):
         plan = visual_plan()

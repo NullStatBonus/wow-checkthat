@@ -357,7 +357,8 @@ class BuiltIn(unittest.TestCase):
         lua = Path(ROOT, "CheckThat", "Model", "BuiltIn.lua").read_text(encoding="utf-8")
         shipped = re.search(r'selftest = "([^"]*)"', lua)
         self.assertIsNotNone(shipped, "CheckThat/Model/BuiltIn.lua holds no selftest string")
-        self.assertTrue(shipped.group(1) == Path(out).read_text(encoding="utf-8").strip(),
+        # Compare the plan, not the packed text: zlib-ng packs the same plan into other bytes (#1101).
+        self.assertTrue(ct.decode(shipped.group(1)) == ct.decode(Path(out).read_text(encoding="utf-8")),
                         "CheckThat/Model/BuiltIn.lua differs from plans/selftest.yaml: run make builtin")
 
 
