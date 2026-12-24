@@ -7391,7 +7391,7 @@ return function(env)
     function Font:GetTextColor() return unpack(self.textColor, 1, 4) end
     function Font:SetShadowColor(r, g, b, a) self.shadowColor = { r, g, b, a or 1 } end
     function Font:GetShadowColor() return unpack(self.shadowColor, 1, 4) end
-    function Font:SetShadowOffset(x, y) self.shadowOffset = { x, y } end
+    function Font:SetShadowOffset(x, y) self.shadowOffset, self.stockShadow = { x, y }, false end
     function Font:GetShadowOffset() return self.shadowOffset[1], self.shadowOffset[2] end
     function Font:SetJustifyH(v) self.justifyH = v end
     function Font:GetJustifyH() return self.justifyH end
@@ -7417,6 +7417,10 @@ return function(env)
         end
         take("GetTextColor", "SetTextColor"); take("GetShadowColor", "SetShadowColor"); take("GetShadowOffset", "SetShadowOffset")
         take("GetJustifyH", "SetJustifyH"); take("GetJustifyV", "SetJustifyV"); take("GetSpacing", "SetSpacing")
+        -- No recording holds the shadow of a game font, so a copy of one has an unknown shadow too (gap W7). The renderer reads this.
+        local fonts = env.st and env.st.frames and env.st.frames.fonts
+        self.stockShadow = rawget(other, "stockShadow")
+        if self.stockShadow == nil then self.stockShadow = getmetatable(other) ~= Font or fonts and fonts[other.fontName or ""] ~= nil end
     end
     function Font:SetAlpha(a) self.alpha = tonumber(a) or 1 end
     function Font:GetAlpha() return self.alpha or 1 end
