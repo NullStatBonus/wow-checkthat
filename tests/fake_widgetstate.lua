@@ -781,7 +781,11 @@ function X.IsMouseOver(self, top, bottom, left, right)
     if not r then return false end
     return x >= r.l - (left or 0) and x <= r.l + r.w + (right or 0) and y >= r.b - (bottom or 0) and y <= r.b + r.h + (top or 0)
 end
-function X.IsMouseMotionFocus(self) return M.mouseFoci()[1] == self end
+-- Test this frame first: Blizzard's micro buttons ask on every update, and the full search tests every frame in the client.
+function X.IsMouseMotionFocus(self)
+    local x, y = cursorXY()
+    return M.framesAt({ self }, x, y)[1] == self and M.mouseFoci()[1] == self
+end
 -- ctx.moveCursor(frame): the frame's center; (nil, x, y): a point in UI units; (): back to rest.
 function M.moveCursor(frame, x, y)
     local s = screen()
