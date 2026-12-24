@@ -33,7 +33,7 @@ class FakeGitHub:
 
 GREEN = [("suites (lua, 1/3)", "success"), ("checks", "success"), ("test", None), ("report", None)]
 RED = [("suites (lua, 1/3)", "failure"), ("checks", "success"), ("test", None), ("report", None)]
-OPEN = {"number": 9, "title": main_report.TITLE}
+OPEN = {"number": 9, "title": "The full suite fails on main"}
 
 
 class MainReport(unittest.TestCase):
@@ -77,6 +77,17 @@ class MainReport(unittest.TestCase):
         hub = FakeGitHub(GREEN)
         main_report.main(ENV, hub)
         self.assertEqual(hub.writes, [])
+
+    def test_another_workflow_keeps_its_own_issue(self):
+        env = dict(ENV, REPORT_WHAT="The daily run", REPORT_JOBS="tests inventory")
+        hub = FakeGitHub([("tests (1/4)", "success"), ("inventory", "failure")], [OPEN], STAMP + "FAIL: events took more")
+        main_report.main(env, hub)
+        ((args, body),) = hub.writes
+        self.assertIn("The daily run fails on main", args)
+        self.assertIn("The daily run failed on", body)
+        self.assertIn("FAIL: events took more", body)
+        with self.assertRaises(SystemExit):
+            main_report.main(env, FakeGitHub([("inventory", "success")]))
 
     def test_a_job_that_did_not_finish_is_not_green(self):
         for state in ("cancelled", "timed_out", "skipped", None):

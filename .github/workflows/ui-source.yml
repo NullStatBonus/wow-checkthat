@@ -1,0 +1,97 @@
+name: Tests with Blizzard UI code
+
+# The level 9 tests and the source checks with Blizzard's own UI code loaded (#1083), each day that main has changed since the last
+# clean run. Each job downloads the pinned sources. Never cache or upload them: they are Blizzard's code.
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ui-source-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CT_TIME_LIMIT: 300 # seconds for one test file. The slowest took 141 on 2026-12-24.
+
+jobs:
+  changed:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.last.outputs.run }}
+    steps:
+      - name: Compare with the last clean scheduled run
+        id: last
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ui-source.yml/runs?event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$last" = "$GITHUB_SHA" ]; then run=false; else run=true; fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  tests:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/4', '2/4', '3/4', '4/4']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install LuaJIT and Python
+        run: sudo apt-get update && sudo apt-get install -y luajit python3 python3-venv
+      - name: Python tools
+        run: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+      - name: Pinned Blizzard UI sources
+        run: |
+          set -o pipefail
+          for client in era forever; do .venv/bin/python tools/ui_source.py --prepare "$client" | tee "build-$client.log"; done
+          grep -h '^CT_UI_SOURCE_' build-era.log build-forever.log >> "$GITHUB_ENV"
+      - name: Tests
+        run: make test-uisource REQUIRED=1 SHARD=${{ matrix.shard }}
+
+  inventory:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CT_TIME_LIMIT: 90 # seconds for the event step of one client. A slow mouse check once took it to 277 (#1097).
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install LuaJIT and Python
+        run: sudo apt-get update && sudo apt-get install -y luajit python3 python3-venv
+      - name: Python tools
+        run: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+      - name: Source checks
+        run: make ui-source
+
+  report:
+    if: ${{ !cancelled() && github.event_name == 'schedule' && needs.changed.outputs.run != 'false' }}
+    needs: [changed, tests, inventory]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Report a red or green main
+        run: python3 tools/main_report.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT_WHAT: The test run with Blizzard's UI code
+          REPORT_JOBS: tests inventory

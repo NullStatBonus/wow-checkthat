@@ -3,6 +3,7 @@
 -- process so tests cannot leak state into each other. Files run in parallel (-j N workers; default: the number of
 -- cores, at most 8, or CT_JOBS); -j 1 runs them one at a time. Each file's output prints as one block when the file
 -- ends. Prints failures in full, a summary, and exits non-zero if anything failed.
+-- CT_TIME_LIMIT=N also fails a file (or a part of a very large one) that takes more than N seconds, and lists the slowest ones.
 local args = {}
 io.stdout:setvbuf("line") -- Show completed files immediately in CI, even when redirected.
 local addonOnly = false
@@ -201,12 +202,14 @@ if [ -n "${CT_CALIBRATION_DIR:-}" ]; then
     set -- -e 'package.loaded["checkthat.splitCalibration"] = os.getenv("CT_CALIBRATION_DIR")' "$@"
 fi
 if [ -n "${CT_RUN_TESTNAME+x}" ]; then set -- "$@" "$f" "$CT_RUN_TESTNAME"; else set -- "$@" "$f"; fi
+start=$(date +%s)
 if [ "$slots" = true ]; then
     python3 tools/slots.py exec "$out" luajit "$@" # waits for a test slot, then becomes luajit
 else
     luajit "$@" >"$out" 2>&1
 fi
-echo "$entry $?"
+code=$?
+echo "$entry $code $(($(date +%s) - start))"
 ]])
 sf:close()
 local list = assert(io.open(tmp .. "/files.txt", "w"))
@@ -223,10 +226,12 @@ env = env .. (testName and ("CT_RUN_TESTNAME=" .. shq(testName) .. " ") or "unse
 -- (125 and up) when a job is killed by a signal, and io.popen's close does not give the code in LuaJIT.
 local p = io.popen(env .. "xargs -P " .. jobs .. " -I{} sh " .. shq(script) .. " {} " .. shq(tmp) .. " " .. tostring(prepare) .. " " .. tostring(surfaces) .. " " .. tostring(slots) .. " < " .. shq(tmp .. "/files.txt") .. "; echo \"xargs-exit $?\"")
 
+local limit = jobCount(os.getenv("CT_TIME_LIMIT"))
+local times = {}
 local failed, skipped, ran = {}, 0, 0
 local reported, xargsExit = {}, nil
 for line in p:lines() do
-    local file, code = line:match("^(%S+) (%d+)$")
+    local file, code, seconds = line:match("^(%S+) (%d+) (%d+)$")
     local x = line:match("^xargs%-exit (%d+)$")
     if x then
         xargsExit = tonumber(x)
@@ -238,6 +243,10 @@ for line in p:lines() do
         local out = f and f:read("*a") or ""
         if f then f:close() end
         out = out:gsub("%s+$", "")
+        times[#times + 1] = { name = name, seconds = tonumber(seconds) }
+        if code == 0 and limit and tonumber(seconds) > limit then
+            code, out = 1, ("FAIL  took %s seconds, more than the limit of %d"):format(seconds, limit)
+        end
         if testName and code == NO_MATCH then
             skipped = skipped + 1
         elseif code == 0 then
@@ -252,6 +261,12 @@ for line in p:lines() do
 end
 p:close()
 os.execute("rm -rf " .. shq(tmp))
+
+if limit then
+    table.sort(times, function(a, b) return a.seconds > b.seconds end)
+    print("\nslowest:")
+    for i = 1, math.min(10, #times) do print(("%5d s  %s"):format(times[i].seconds, times[i].name)) end
+end
 
 -- A file that never reported (its job was killed, or xargs stopped before it) did not pass.
 local missing = {}
