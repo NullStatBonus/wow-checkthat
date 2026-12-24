@@ -120,7 +120,7 @@ Maintainers with a local `wow-addon-ux` checkout can consult **CheckThat, Settin
 ## Testing by development stage
 
 - **During development, run FOCUSED tests only.** Use `make test-fast FOCUS=...` or the smallest relevant test command. Exercise affected player flows on both simulated clients. Do not run exhaustive suites on intermediate edits, saves, pushes or playtest installs.
-- `make ci` reproduces the routine automated checks. GitHub runs these on PRs and main. Keep manual full runs for independent reproduction.
+- `make ci` reproduces the routine automated checks. GitHub runs these on PRs and main. After each merge, GitHub also runs the full suite on `main` and opens an issue when it fails. Fix that issue before you merge more work.
 - **Run the full suite once per piece of work.** Run `make test` when the code is complete and name the commit in the PR. Fix a failure and rerun only the tests that failed.
 - **Do not repeat the full suite** after a merge from the base branch, a conflict fix, a review fix or a docs edit. Run focused tests for the files that changed. Repeat it only when the owner asks.
 - Before merge, require the green GitHub `test` check, the owner's approval and any required owner playtest. Do not run `make verify-release` for a merge.

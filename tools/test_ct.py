@@ -8036,8 +8036,13 @@ class ReleaseWorkflow(unittest.TestCase):
         self.assertIn("make ci-${{ matrix.suite }} SHARD=${{ matrix.shard }}",
                       [step.get("run") for step in jobs["suites"]["steps"]])
         self.assertNotIn("mutate", jobs)
-        for job in ("suites", "pinned-ui", "plan-handoff"):
+        for job in ("pinned-ui", "plan-handoff"):
             self.assertEqual(jobs[job]["if"], "github.event_name == 'workflow_dispatch'")
+        self.assertEqual(jobs["suites"]["if"], "github.event_name != 'pull_request'")
+        report = jobs["report"]  # #1082: only a finished push to main may write an issue
+        self.assertEqual(report["if"], "${{ !cancelled() && github.event_name == 'push' }}")
+        self.assertCountEqual(report["needs"], ["suites", "checks"])
+        self.assertEqual([name for name, job in jobs.items() if "write" in job.get("permissions", {}).values()], ["report"])
         self.assertNotIn("if", jobs["checks"])
         gate = jobs["test"]
         self.assertEqual(gate["if"], "always()")
@@ -8085,7 +8090,8 @@ class ReleaseWorkflow(unittest.TestCase):
             for name in jobs["test"]["needs"]:
                 if name == "windows":
                     continue
-                enabled = name == "checks" or event == ("pull_request" if name == "gates" else "workflow_dispatch")
+                enabled = (name == "checks" or name == "suites" and event == "push"
+                           or event == ("pull_request" if name == "gates" else "workflow_dispatch"))
                 result = "failure" if name == failed else "success" if enabled else "skipped"
                 script = script.replace("${{ needs." + name + ".result }}", result)
             return script
@@ -8094,6 +8100,7 @@ class ReleaseWorkflow(unittest.TestCase):
             with self.subTest(failed=failed):
                 self.assertNotEqual(subprocess.run(["bash", "-ec", selected("workflow_dispatch", failed)],
                                                    capture_output=True).returncode, 0)
+        self.assertNotEqual(subprocess.run(["bash", "-ec", selected("push", "suites")], capture_output=True).returncode, 0)
         for event, scope, state, ok in [
             ("pull_request", "true", "success", True), ("pull_request", "false", "skipped", True),
             ("pull_request", "", "skipped", False), ("pull_request", "true", "skipped", False),
