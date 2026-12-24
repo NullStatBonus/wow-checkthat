@@ -204,11 +204,13 @@ fi
 if [ -n "${CT_RUN_TESTNAME+x}" ]; then set -- "$@" "$f" "$CT_RUN_TESTNAME"; else set -- "$@" "$f"; fi
 start=$(date +%s)
 if [ "$slots" = true ]; then
-    python3 tools/slots.py exec "$out" luajit "$@" # waits for a test slot, then becomes luajit
+    # waits for a test slot, notes the time, then becomes luajit: a wait on a busy computer is no slow test
+    CT_START=$out.start python3 tools/slots.py exec "$out" sh -c 'date +%s > "$CT_START"; exec luajit "$@"' sh "$@"
 else
     luajit "$@" >"$out" 2>&1
 fi
 code=$?
+if [ -s "$out.start" ]; then start=$(cat "$out.start"); fi
 echo "$entry $code $(($(date +%s) - start))"
 ]])
 sf:close()

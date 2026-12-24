@@ -1407,7 +1407,7 @@ end)
                 self.assertEqual(code, 0, err + out)
                 self.assertEqual(list(pins.call_args.args[0]), ["era"])
                 data = json.loads(out)
-                self.assertEqual(data["format"], 8)
+                self.assertEqual(data["format"], 11)
                 self.assertEqual(data["confidence"]["era"]["uiSourcePin"], "a" * 40)
                 self.assertGreater(data["confidence"]["era"]["uiSourceProviders"], 0)
                 code, out, err = self.run_test(*args, "--format", "junit")
@@ -1446,7 +1446,7 @@ end)
                     data = json.loads(out)
                     self.assertEqual(rc, 1, err)
                     self.assertEqual(data["failed"], 0)
-                    self.assertEqual(data["format"], 6)
+                    self.assertEqual(data["format"], 11)
                     self.assertEqual(data["confidence"]["era"]["level"], "PARTIAL")
                     self.assertEqual(data["confidence"]["era"]["uiSourceProviders"], 0)
                     self.assertGreater(data["confidence"]["forever"]["uiSourceProviders"], 0)
@@ -1562,6 +1562,56 @@ end)
                     runner.assert_not_called()
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_confidence_by_type_of_claim(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.build()
+    ns.frame = CreateFrame("Frame", nil, UIParent)
+    ns.frame:SetSize(120, 40); ns.frame:SetPoint("CENTER")
+    ns.text = ns.frame:CreateFontString()
+    ns.text:SetFont("Fonts\\\\FRIZQT__.TTF", 12, "")
+    ns.text:SetShadowColor(0, 0, 0, 1); ns.text:SetShadowOffset(1, -1)
+    ns.cached = ns.frame.GetWidth
+    ns.width = function() return ns.frame:GetWidth() end
+    ns.wide = ns.frame:GetWidth() > 100 and ns.text:GetShadowColor() == 0
+end
+""",
+            "tests/test_type.lua": """
+local ct = ...
+ct.test("logic", function(ctx) ctx.ns.build(); ctx.eq(ctx.ns.wide, true) end)
+ct.test("layout", function(ctx) ctx.ns.build(); ctx.eq(ctx.ns.frame:GetWidth(), 120) end)
+ct.test("drawing", function(ctx) ctx.ns.build(); ctx.eq(select(4, ctx.ns.text:GetShadowColor()), 1) end)
+ct.test("events", function(ctx) ctx.advance(1) end)
+ct.test("server", {mocks={GetMoney={returns={5}}}}, function(ctx) ctx.ns.build(); ctx.ns.money = GetMoney() end)
+ct.test("state", function(ctx) ctx.state({warMode=true}) end)
+ct.test("pointer", function(ctx) ctx.ns.build(); ctx.moveCursor(ctx.ns.frame) end)
+ct.test("addon helper", function(ctx) ctx.ns.build(); ctx.eq(ctx.ns.width(), 120) end)
+ct.test("same method", function(ctx) ctx.ns.build(); ctx.ok(ctx.ns.frame.GetWidth == ctx.ns.cached) end)
+ct.test("read state", function(ctx) ctx.ok(ctx.state()) end) -- ctx.fire( in a comment
+"""}, bare=True)
+        def types(name):
+            code, out, err = self.run_test(folder, "--confidence", "--format", "json", "--name", name)
+            report = json.loads(out)
+            self.assertEqual((code, report["failed"], report["format"]), (0, 0, 11), out + err)
+            for client in ("era", "forever"):
+                row = report["confidence"][client]
+                self.assertEqual((row["level"], row["types"].pop("logic")), ("HIGH", "HIGH"), out)
+                yield {k: v for k, v in row["types"].items() if v != "NOT_CHECKED"}
+        # The addon reads its own size and shadow in every test. Only the test's own reads count.
+        for name, want in {"logic": {}, "layout": {"layout": "HIGH"}, "drawing": {"drawing": "PARTIAL"}, "events": {"events": "PARTIAL"},
+                           "server": {}, "state": {"server": "PARTIAL"}, "pointer": {"layout": "HIGH"},
+                           "addon helper": {}, "same method": {}, "read state": {}}.items():
+            with self.subTest(name):
+                self.assertEqual(list(types(name)), [want, want])
+        # Every test together: the tests with equal options run in forked processes.
+        report = json.loads(self.run_test(folder, "--confidence", "--format", "json")[1])
+        self.assertEqual({c: r["types"] for c, r in report["confidence"].items()}, dict.fromkeys(("era", "forever"), {
+            "logic": "HIGH", "layout": "HIGH", "drawing": "PARTIAL", "events": "PARTIAL", "server": "PARTIAL"}))
+        text = self.run_test(folder, "--confidence", "--name", "logic")[1]
+        self.assertIn("      logic and saved data:    HIGH\n", text)
+        self.assertIn("      drawing:                 not checked (look in the browser preview, then in the game)\n", text)
+
     def test_mock_hits_and_misses_in_confidence(self):
         folder = self.folder({
             "Core.lua": """
@@ -1592,7 +1642,7 @@ end)
         self.assertEqual(report["failed"], 0, out)
         self.assertEqual(report["strictFailures"], [])
         self.assertEqual(code, 1, err)
-        self.assertEqual(report["format"], 5)
+        self.assertEqual(report["format"], 11)
         self.assertNotIn("private-unit", out)
         era, forever = (report["confidence"][cl] for cl in ("era", "forever"))
         self.assertEqual(era["level"], "PARTIAL")
@@ -2365,7 +2415,7 @@ end)
         report = json.loads(out)
         self.assertEqual(report["failed"], 0, out)
         self.assertEqual(report["strictFailures"], [])
-        self.assertEqual(report["format"], 4)
+        self.assertEqual(report["format"], 11)
         for client in ct.CLIENT_ALIAS:
             confidence = report["confidence"][client]
             self.assertEqual(confidence["level"], "PARTIAL")
@@ -2945,7 +2995,7 @@ end)
         code, out, err = self.run_test(folder, "--format", "json", "--require-current-measurements")
         self.assertEqual(code, 1, err)
         report = json.loads(out)
-        self.assertEqual(report["format"], 7)
+        self.assertEqual(report["format"], 11)
         self.assertEqual(report["measuredCalls"], got["measuredCalls"])
         self.assertEqual(report["failed"], 0)
         self.assertEqual(len(report["gateFailures"]), 2)
@@ -3077,7 +3127,7 @@ ct.test("fresh", function() end)
                                        "--format", "json")
         self.assertEqual(code, 1, err)
         report = json.loads(out)
-        self.assertEqual(report["format"], 7)
+        self.assertEqual(report["format"], 11)
         self.assertEqual(len(report["scenarios"]), 2 * len(cases))
         for row in report["scenarios"]:
             self.assertEqual(row["status"], "failed", row)
@@ -3259,7 +3309,7 @@ end)
         code, out, err = self.run_test(*args, "json")
         self.assertEqual(code, 0, err + out)
         report = json.loads(out)
-        self.assertEqual(report["format"], 9)
+        self.assertEqual(report["format"], 11)
         for cl in ct.CLIENT_ALIAS:
             rows = {r["scenario"]: r for r in report["scenarios"] if r["client"] == cl}
             self.assertTrue(all(r["status"] == "verified" for r in rows.values()))
@@ -3402,7 +3452,7 @@ end)
         code, out, err = run(order)
         self.assertEqual(code, 0, err + out)
         report = json.loads(out)
-        self.assertEqual(report["format"], 3)
+        self.assertEqual(report["format"], 11)
         self.assertEqual(report["scenarios"][0]["matchedEvents"], order)
         self.assertNotIn("matchedEvents", report["scenarios"][1])
         code, out, err = run([event(regen)] * 2)

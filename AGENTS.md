@@ -29,7 +29,7 @@ Maintainers with a local `wow-addon-ux` checkout can consult **CheckThat, Settin
 ## Testing
 
 - For UI changes, check the affected flow on Classic Era and WoW Forever with CheckThat `--confidence`.
-- Skip browser testing for a flow when its offline checks pass with HIGH confidence on both clients. For lower or missing confidence, inspect the gap and use a focused browser check only where it can add evidence. Keep live-only checks for playtesting. This does not replace owner approval of a new visual design.
+- Read the level of each type of claim under **What this result covers**. Skip the browser check only when the change cannot affect layout or drawing, or when the score for that type is HIGH on both clients. For a lower level or `not checked`, inspect the gap and use a focused browser check only where it can add evidence. Keep live-only checks for playtesting. This does not replace owner approval of a new visual design.
 
 - Fill real gaps only. Before adding a level 9 model, run `make ui-source`, check the matching source inventory and CTProbe evidence, and reuse existing providers. Fix loader, XML wiring or engine dependencies where needed. Do not port working Blizzard Lua or add behavior to intentional empty hooks. Before committing new models run `make ui-source BASE=<trusted pre-change tree>` and resolve overlaps (see docs/maintaining.md).
 - Cover each new behavior with a focused test. Confirm it fails for the intended reason before the fix and passes after it. If the code already exists, temporarily break the behavior to confirm the test catches it.

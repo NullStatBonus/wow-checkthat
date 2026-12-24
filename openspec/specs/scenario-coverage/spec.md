@@ -79,6 +79,17 @@ The level 9 confidence report SHALL identify tracked fixed fallback calls from a
 - **WHEN** a test reads an assumed value directly and the addon does not
 - **THEN** the test call does not lower addon confidence
 
+### Requirement: Report confidence by type of claim
+The confidence report SHALL give each client a level for logic, layout, drawing, event order and server answers. A type that no test touched SHALL say `NOT_CHECKED`. Drawing, event order and server answers SHALL NOT exceed PARTIAL, and no type SHALL exceed the overall level. The overall level and the `--confidence-min` gate SHALL NOT depend on the types. Finding the types SHALL NOT change the addon under test.
+
+#### Scenario: A shadow the game does not draw
+- **WHEN** an addon sets a text shadow and its test checks only the logic
+- **THEN** logic is HIGH and drawing is `NOT_CHECKED`
+
+#### Scenario: The addon reads its own frame
+- **WHEN** addon code reads a size or color and the test code does not
+- **THEN** layout and drawing stay `NOT_CHECKED`
+
 ### Requirement: Attribute mock answers to addon calls
 Confidence SHALL report per-client counts of matched and unmatched addon mock calls by API under `mockAnswers`, without argument or result values. Unmatched calls SHALL prevent HIGH confidence in tests and verified offline blocks without changing mock behavior or strict stub rules.
 

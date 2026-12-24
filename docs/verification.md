@@ -59,7 +59,7 @@ Look for **4 of 4 verified**. The same two scenarios must pass on Classic Era an
 
 To adapt this pattern, add a stable `scenario` ID to a test, name the checks that prove the outcome and list them for each supported client. Start with one critical path. See [test options and reports](addon-tests.md#run-ct-test).
 
-**Read confidence separately.** `HIGH` means the runner found no listed simulation problem. Even an empty callback can earn it. A required scenario checks what ran. A deliberate defect tests whether the assertion can catch the wrong outcome.
+**Read confidence separately.** `HIGH` means the runner found no listed simulation problem. Even an empty callback can earn it. The lines under **What this result covers** say which [types of claim](coverage.md#what-each-kind-of-test-can-prove) the tests touched. A required scenario checks what ran. A deliberate defect tests whether the assertion can catch the wrong outcome.
 
 ## Break the counter in a copy
 

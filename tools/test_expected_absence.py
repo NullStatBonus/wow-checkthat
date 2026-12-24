@@ -155,7 +155,7 @@ f:SetScript("OnEvent", function() ns.called=true end)
                 "--format", "json", "--confidence", "--out", str(dest)]
         self.assertEqual(ct.main(args), 0, dest.read_text())
         report = json.loads(dest.read_text())
-        self.assertEqual(report["format"], 10)
+        self.assertEqual(report["format"], 11)
         self.assertEqual(report["scenarios"][0]["matchedEvents"], ["BAG_UPDATE"])
         self.assertEqual(report["confidence"]["era"]["expectedAbsent"], ["OptionalBags"])
         self.assertEqual(report["nilReads"]["era"]["names"], ["OptionalBags"])

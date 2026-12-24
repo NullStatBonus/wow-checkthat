@@ -57,7 +57,7 @@ Break the behavior in a scratch copy of the addon and run the tests on the copy.
 
 - the behaviors covered, and the ones not covered and why;
 - the command you ran and its result for each client;
-- the confidence level and the assumptions it names;
+- the confidence level, the assumptions it names, and every type of claim that is not HIGH or says `not checked`;
 - the breakage you used to prove each test;
 - what still needs the game.
 
