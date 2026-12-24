@@ -2790,7 +2790,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         providers = {}
         skipped_scenarios, filtered_scenarios = set(), set()
         names_by_client, iface_by_client, seen_handled, guessed_by_client = {}, {}, {}, {}
-        chosen = collections.defaultdict(set)
+        chosen, touched = collections.defaultdict(set), {cl: set() for cl in tocs}
         unexplained = collections.defaultdict(set)
         expected, unresolved = collections.defaultdict(set), collections.defaultdict(set)
         measured = {cl: {} for cl in tocs}
@@ -2832,6 +2832,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 results.append(row)
             if res.get("chosenDefaults"):
                 chosen[cl].update(res["chosenDefaults"])
+            touched[cl].update(res.get("touched") or ())
             if res.get("guessedKeys"):
                 guessed_by_client.setdefault(cl, set()).update(res["guessedKeys"])
             skipped_scenarios.update((cl, sid) for sid in res.get("skippedScenarios") or [])
@@ -2875,7 +2876,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
     explain_missing_libraries(folder, results)
     return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "skippedScenarios": skipped_scenarios, "filteredScenarios": filtered_scenarios, "clients": clients,
             **({"gapTrace": traces} if gap_trace is not None else {}),
-            "measuredCalls": measured, "mockAnswers": mocks,
+            "measuredCalls": measured, "mockAnswers": mocks, "touched": {cl: sorted(v) for cl, v in touched.items()},
             "freshSavedReads": {cl: sorted(names - unexplained[cl] - expected[cl]) for cl, names in names_by_client.items()},
             "expectedAbsent": {cl: sorted(group - unexplained[cl]) for cl, group in expected.items() if group},
             "unverifiedAbsences": {cl: sorted(group) for cl, group in unresolved.items() if group},
@@ -2980,6 +2981,21 @@ def restriction_warnings(*groups):
         yield "setsecurehookforbidden is unsupported. Only documented static hook bans are enforced. No dynamic ban is applied."
 
 
+# Each type of claim: its label, and the best level that an offline test can give it (docs/coverage.md, #1084).
+CLAIM_TYPES = {
+    "logic": ("logic and saved data", "HIGH"),
+    "layout": ("layout and click areas", "HIGH"),
+    "drawing": ("drawing", "PARTIAL"),
+    "events": ("event order and timing", "PARTIAL"),
+    "server": ("server answers", "PARTIAL"),
+}
+
+def claim_levels(level, touched, mocks):
+    """The level of each type of claim. A type that no test touched is NOT_CHECKED."""
+    seen = {"logic", *touched, *(["server"] if mocks else [])}
+    return {kind: min(level, best, key=CONFIDENCE_RANK.get) if kind in seen and level != "UNTESTED" else "NOT_CHECKED"
+            for kind, (_, best) in CLAIM_TYPES.items()}
+
 def confidence_report(got, *, defaults_only=None):
     """Summarize behavioral confidence per client: UNTESTED (0 tests), LOW (failures/errors), PARTIAL (stubs/defaults/nil reads/guessed keys), or HIGH."""
     out = {}
@@ -3020,6 +3036,7 @@ def confidence_report(got, *, defaults_only=None):
             level = "HIGH"
         out[cl] = {
             "level": level, "passed": passed, "failed": failed,
+            **({"types": claim_levels(level, got["touched"].get(cl, ()), mocks)} if "touched" in got else {}),
             "scenarios": scenarios, "interactions": interactions,
             "unmodeledStubs": stubs, "typedDefaults": defaults,
             **({"expectedAbsent": absent} if absent else {}),
@@ -3040,6 +3057,11 @@ def confidence_text(conf):
         chosen_txt = ", %d chosen defaults" % len(c["chosenDefaults"]) if c.get("chosenDefaults") else ""
         lines.append("  %s: %s (%d passed, %d failed%s, %d interactions, %d unmodeled stubs, %d typed defaults%s, %d guessed keys, %d nil reads, %d handled errors)" % (
             cl, c["level"], c["passed"], c["failed"], sc_txt, c.get("interactions", 0), len(c["unmodeledStubs"]), len(c["typedDefaults"]), chosen_txt, len(c.get("guessedKeys") or []), len(c["nilReads"]), c["handledErrors"]))
+        if c.get("types"):
+            lines.append("    What this result covers:")
+            for kind, level in c["types"].items():
+                hint = " (look in the browser preview, then in the game)" if kind == "drawing" else ""
+                lines.append("      %-24s %s%s" % (CLAIM_TYPES[kind][0] + ":", level.lower().replace("_", " ") if level == "NOT_CHECKED" else level, hint))
         if "uiSourcePin" in c:
             lines.append("    Blizzard UI commit: " + c["uiSourcePin"])
         if "uiSourceProviders" in c:
@@ -7869,6 +7891,8 @@ def main(argv=None):
                     payload["format"] = 9
                 if any(row.get("expectedAbsent") or row.get("fidelity", {}).get("unverifiedAbsences") for row in got["results"]):
                     payload["format"] = 10
+                if conf:
+                    payload["format"] = 11
                 if gates:
                     payload.update(ok=False, gateFailures=gates)
                 out_text = json.dumps(payload, indent=1, sort_keys=True) + "\n"

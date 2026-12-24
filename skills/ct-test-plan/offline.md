@@ -70,7 +70,7 @@ Run `ct check-plan ADDON PLAN [PLAN ...] --out build/review.json`. Include `--ui
 
 ## Optional verification and player handoff
 
-For declared per-client coverage, run `ct test ADDON --require-scenarios FILE`. Add `--confidence` to inspect grades and their evidence, or `--confidence-min HIGH` if the project requires that threshold. See `$CT/docs/support-rubric.md` for what inferred answers and injected events can establish.
+For declared per-client coverage, run `ct test ADDON --require-scenarios FILE`. Add `--confidence` to inspect grades and their evidence, or `--confidence-min HIGH` if the project requires that threshold. Read the level of each type of claim. When a change affects a type that is not HIGH or says `not checked`, give it a check: layout and drawing in the browser preview and then in the game, event order and server answers in the game. Never skip a visual check because the overall level is HIGH. See `$CT/docs/support-rubric.md` for what inferred answers and injected events can establish.
 
 With tests under `ADDON/tests/`, run `ct verify-addon ADDON PLAN --expect-version VERSION --offline-only --faults FILE` to check that named assertions detect author-selected mutations. Supply `--faults` when the author has declared a fault file.
 

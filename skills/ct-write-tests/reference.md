@@ -182,6 +182,8 @@ Do not edit the real addon to do this.
 - `HIGH`: no listed simulation problem. An empty test also gets this. It does not prove your behavior ran.
 - `PARTIAL` or `LOW`: read the named items under the line (`unmodeled stubs`, `typed defaults`, `guessed keys`, `nil reads`). Give the data with `ctx.character`, `ctx.state` or `ctx.mock`, or say that the result rests on an assumption.
 
+**What this result covers** gives a level for each type of claim: logic, layout, drawing, event order and server answers. `not checked` means that no test touched that type. An overall HIGH says nothing about it. Drawing, event order and server answers never reach HIGH offline. See `docs/coverage.md`.
+
 Exit code 0 means pass, 1 means a test failed or a file did not load, 2 means the run could not start.
 
 To require that named checks ran, add `tests/scenarios.json` and use `--require-scenarios` (see `docs/addon-tests.md`).

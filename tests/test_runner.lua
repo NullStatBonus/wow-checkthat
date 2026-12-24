@@ -168,6 +168,17 @@ test("run.lua fails a file over the time limit by name, and only when a limit is
     T.ok(not out:find("slowest", 1, true), out)
 end)
 
+test("a wait for a test slot does not count as test time", function()
+    local dir = io.popen("mktemp -d"):read("*l")
+    T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)
+    for _, name in ipairs({ "test_a.lua", "test_b.lua" }) do
+        local f = assert(io.open(dir .. "/" .. name, "w")); f:write('os.execute("sleep 2") print("1 passed")\n'); f:close()
+    end
+    -- One slot: the second file waits 2 seconds, then runs for 2.
+    local out, code = run("-j 2", "CI= CT_SLOTS=1 CT_TEST_DIR='" .. dir .. "' CT_TIME_LIMIT=3 ")
+    T.eq(code, 0, out)
+end)
+
 test("run.lua falls back to getconf when nproc and sysctl are unavailable", function()
     local dir = io.popen("mktemp -d"):read("*l")
     T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)

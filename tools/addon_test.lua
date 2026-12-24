@@ -117,7 +117,7 @@ function ct.test(name, options, fn)
     tests[#tests + 1] = { name = name, options = options or {}, fn = fn, savedFiles = files }
 end
 
-local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, handledErrors = {}, guessedKeys = {}, chosenDefaults = {}, mockAnswers = {}, warnings = {}, skippedScenarios = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
+local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, handledErrors = {}, guessedKeys = {}, chosenDefaults = {}, mockAnswers = {}, touched = {}, warnings = {}, skippedScenarios = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
 if job.checkScenarios or job.trackMeasurements then out.measuredCalls = {} end
 local trace
 if job.gapTrace then
@@ -224,6 +224,45 @@ local function groupSize(index)
     local key, n = groupKey(tests[index].options), 0
     for j = index, #tests do if selected(tests[j]) and groupKey(tests[j].options) == key then n = n + 1 end end
     return n
+end
+-- The types of claim a test's source touches (#1084). Read from the text: a wrapper on a widget method would change the addon under test.
+local CLAIMS = {}
+local function claims(kind, prefix, names) for n in names:gmatch("%S+") do CLAIMS[#CLAIMS + 1] = { kind, prefix .. n .. "%s*%(" } end end
+claims("layout", ":%s*", [[GetWidth GetHeight GetSize GetLeft GetRight GetTop GetBottom GetCenter GetRect GetScaledRect GetBoundsRect
+    GetPoint GetPointByName GetStringWidth GetStringHeight GetUnboundedStringWidth GetWrappedWidth GetHitRectInsets IsMouseOver]])
+claims("layout", "ctx%.", "moveCursor")
+claims("drawing", ":%s*", [[GetTextColor GetShadowColor GetShadowOffset GetFont GetFontObject GetTexture GetAtlas GetTexCoord GetVertexColor
+    GetBlendMode GetDrawLayer GetAlpha GetEffectiveAlpha GetBackdrop GetBackdropColor GetBackdropBorderColor GetStatusBarColor
+    GetStatusBarTexture IsDesaturated]])
+claims("events", "ctx%.", "fire advance settle combat")
+claims("server", "ctx%.", "settle")
+CLAIMS[#CLAIMS + 1] = { "server", "ctx%.state%s*%(%s*[^%s%)]" } -- ctx.state() only reads
+local sources = {}
+local function sourceLines(path)
+    if not sources[path] then
+        local lines, f = {}, io.open(path, "r")
+        if f then for line in f:lines() do lines[#lines + 1] = (line:gsub("%-%-.*", "")) end; f:close() end
+        sources[path] = lines
+    end
+    return sources[path]
+end
+local function touch(text)
+    for _, c in ipairs(CLAIMS) do if text:find(c[2]) then out.touched[c[1]] = true end end
+end
+local sharedRead
+local function touchTest(t)
+    local info = debug.getinfo(t.fn, "S")
+    touch(table.concat(sourceLines(info.source:sub(2)), "\n", info.linedefined, math.min(info.lastlinedefined, #sourceLines(info.source:sub(2)))))
+    if sharedRead then return end
+    sharedRead = true
+    -- The rest of the test file holds the helpers. A test that did not run stays out.
+    local inTest, rest = {}, {}
+    for _, other in ipairs(tests) do
+        local o = debug.getinfo(other.fn, "S")
+        if o.source:sub(2) == job.file then for n = o.linedefined, o.lastlinedefined do inTest[n] = true end end
+    end
+    for n, line in ipairs(sourceLines(job.file)) do if not inTest[n] then rest[#rest + 1] = line end end
+    touch(table.concat(rest, "\n"))
 end
 local function addCounts(into, from)
     for key, value in pairs(from) do
@@ -381,6 +420,7 @@ for index, t in ipairs(tests) do
             end
         end
         if not res.ok then failed = true end
+        touchTest(t)
         out.tests[#out.tests + 1] = res
         -- A finished client is garbage. Collected here, the heap stays near one client however many tests the file holds.
         if collectgarbage("count") > HEAP_KB then collectgarbage("collect") end
