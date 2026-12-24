@@ -1612,6 +1612,7 @@ ct.test("read state", function(ctx) ctx.ok(ctx.state()) end) -- ctx.fire( in a c
         self.assertIn("      logic and saved data:    HIGH\n", text)
         self.assertIn("      drawing:                 not checked (look in the browser preview, then in the game)\n", text)
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_mock_hits_and_misses_in_confidence(self):
         folder = self.folder({
             "Core.lua": """
