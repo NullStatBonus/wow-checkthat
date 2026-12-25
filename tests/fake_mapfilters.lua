@@ -244,11 +244,8 @@ function button:SetupMenu()
                 self:RefreshFilterCounter()
             end,entry)
             if entry:GetTooltipText() then
-                -- Menu descriptions in the harness bind row scripts through initializers.
-                box:AddInitializer(function(row)
-                    row:SetScript("OnEnter",function() tooltip(row,entry) end)
-                    row:SetScript("OnLeave",function() GameTooltip:Hide() end)
-                end)
+                box:SetOnEnter(function(row) tooltip(row,entry) end)
+                box:SetOnLeave(function() GameTooltip:Hide() end)
             end
             return box
         end
