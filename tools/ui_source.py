@@ -377,10 +377,10 @@ def prepare(client, build, helpers):
         for other in downloads(client):
             if other != own:
                 print(f"{client}: {other} is another version. You can delete it when no other CheckThat uses it", file=sys.stderr)
-    if not shutil.which("luajit"):
-        raise ValueError("LuaJIT is not installed, and the check of Blizzard's UI code needs it")
     try:
         rows = cov.probe(client, sorted(cov.inventory_names(surface)), env=dict(os.environ, **{key: str(path)}))
+    except FileNotFoundError as exc:
+        raise ValueError(f"LuaJIT is not installed, and the check of Blizzard's UI code needs it. The code is in {path}") from exc
     except subprocess.CalledProcessError as exc:
         raise ValueError(f"{client}: LuaJIT could not check the code in {path}. Its error is above") from exc
     print(require_source(client, rows))

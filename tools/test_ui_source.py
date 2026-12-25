@@ -708,6 +708,9 @@ class UISourceTest(unittest.TestCase):
                 probe.side_effect = subprocess.CalledProcessError(1, "luajit")
                 with self.assertRaisesRegex(ValueError, "LuaJIT could not check the code"):
                     ui.prepare(client, Path(tmp), [])
+                probe.side_effect = FileNotFoundError("luajit")
+                with self.assertRaisesRegex(ValueError, "LuaJIT is not installed"):
+                    ui.prepare(client, Path(tmp), [])
                 checkout.reset_mock()
                 probe.side_effect = None
                 probe.return_value = {("api", "GetTime"): ("modeled", "clock")}
