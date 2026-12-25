@@ -6998,6 +6998,7 @@ function H.snapshot()
         for k, v in next, c do rawset(t, k, v) end
     end
     local born, frozenAt = wSerial, freezeSerial
+    local errorState = H.errorState -- it holds the whole client that reads it (#1154)
     -- keepWidgets: the globals go back but the widget states stay (the runner's reload: a frame the test file holds across
     -- ctx.reload keeps answering what it was set to, as it did before the states were dropped). Without it, the widget states
     -- made since the snapshot belong to the fake client it removes: they are dropped, so that client can be collected.
@@ -7008,6 +7009,7 @@ function H.snapshot()
                 frozenPlain[t] = nil
             end
         end
+        H.errorState = errorState
         put(_G, g)
         setmetatable(_G, gmt)
         for t, c in pairs(libs) do put(t, c) end
