@@ -957,7 +957,13 @@ def run_button_warnings(plan):
     for sec in expand_cases(plan)["sections"]:
         for st in sec["steps"]:
             act = st.get("action") or {}
-            text = "\n".join(act.get("commands") or []) or (macros.get(act.get("macro"), "") if act.get("kind") == "secure-macro" else act.get("text") or "" if act.get("kind") == "copy-slash" else "")
+            kind = act.get("kind")  # the same order as App.MacroText
+            if kind == "secure-macro":
+                text = macros.get(act.get("macro"), "")
+            elif kind == "copy-slash":
+                text = act.get("text") or ""
+            else:
+                text = "" if kind == "reload" else "\n".join(act.get("commands") or [])
             said = act.get("text") if isinstance(act.get("text"), str) else "\n".join(act.get("text") or [])
             if "copy only" in (st.get("notes") or "").lower() or "no run button" in said.lower():
                 continue

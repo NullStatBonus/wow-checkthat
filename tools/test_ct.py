@@ -7577,6 +7577,12 @@ class RunButtonWarning(unittest.TestCase):
         self.assertIn("5 command lines", self.manual("/ct version\n/ct version", *["/ct version"] * 3)[0])
         self.assertIn("5 command lines", self.why({"kind": "secure-macro", "macro": "m"})[0])
 
+    def test_the_kind_of_the_action_decides_what_the_button_runs(self):
+        extra = ["/ct version"] * 5
+        self.assertEqual(self.why({"kind": "copy-slash", "text": "/reload", "commands": extra}), [])
+        self.assertEqual(self.why({"kind": "reload", "commands": extra}), [])
+        self.assertIn("5 command lines", self.why({"kind": "secure-macro", "macro": "m", "commands": ["/ct version"]})[0])
+
     def test_the_joined_length_counts_the_line_breaks(self):
         self.assertEqual(self.manual("/ct " + "a" * 123, "/ct " + "b" * 123), [])
         self.assertIn("256 characters", self.manual("/ct " + "a" * 123, "/ct " + "b" * 124)[0])
