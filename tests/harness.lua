@@ -880,15 +880,22 @@ local REAL = {
     GetParent = function(self) return W[self] and W[self].parent end,
     SetParent = function(self, p)
         if type(p) == "string" then p = rawget(_G, p) end
-        local fr = rawget(self, "_frames8")
-        local seen = fr and fr.l9 and REGION_KINDS[tostring(rawget(self, "kind")):lower()] == nil and ws(self).parent ~= p
+        local fr, from = rawget(self, "_frames8"), ws(self).parent
+        local seen = fr and fr.l9 and REGION_KINDS[tostring(rawget(self, "kind")):lower()] == nil and from ~= p
         local before = seen and H.visible(self)
         if seen then -- the last child of its new parent (measured by the order of OnHide, gap W23)
             fr.moved = (fr.moved or 0) + 1
             ws(self).childOrder = #fr + fr.moved * 1e-6
         end
         ws(self).parent = p
-        if fr then rawset(fr, "childIndex", nil) end
+        local ix = fr and rawget(fr, "childIndex")
+        if ix and seen and ix.at[self] ~= nil then -- move the one frame: with a whole login screen, a new index for each move takes minutes
+            local old, new = ix.kids[ix.at[self]], p ~= nil and (ix.kids[p] or {}) or nil
+            for i, child in ipairs(old or {}) do if child == self then table.remove(old, i) break end end
+            if new then new[#new + 1] = self; ix.kids[p] = new end
+            ix.moved = ix.moved or {}; ix.moved[self] = ws(self).childOrder
+            ix.at[self] = p or false
+        elseif ix and not seen and from ~= p then rawset(fr, "childIndex", nil) end
         if seen and before ~= H.visible(self) then H.notifyVisibility(fr, self, not before) end
     end,
     -- level 7: attribute names are case-insensitive and SetAttribute runs OnAttributeChanged (setAttr, above)
@@ -1591,12 +1598,13 @@ function H.noteGuess(frames, self, k)
     return label
 end
 -- The frames of a parent come from an index built once and grown with the frame list (a walk over a large tree scanned the whole list
--- for every frame); SetParent drops it.
+-- for every frame); SetParent moves a frame in it, or drops it for a region.
 local function indexedChildren(frames, self, regions, shownOnly)
     local ix = rawget(frames, "childIndex")
-    if not ix then ix = { n = 0, kids = {} }; rawset(frames, "childIndex", ix) end
+    if not ix then ix = { n = 0, kids = {}, at = {} }; rawset(frames, "childIndex", ix) end -- at: the parent each frame is listed under
     for i = ix.n + 1, #frames do
         local w = W[frames[i]]
+        ix.at[frames[i]] = w and w.parent or false
         if w and w.parent ~= nil then
             local l = ix.kids[w.parent]
             if not l then l = {}; ix.kids[w.parent] = l end
@@ -2228,6 +2236,7 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
     local f = { shown = true, scripts = {}, hooks = {}, attrs = {}, drivers = {}, events = {}, template = template, name = name, kind = kind }
     if frames.l9 then ws(f).widgetName, ws(f).census = name or false, census or nil end
     if parent then ws(f).parent = parent end
+    for method, fn in pairs(frames.kindMethods and frames.kindMethods[kind] or {}) do f[method] = fn end -- tests/fake_stock.lua
     if initial then
         f.shown = not initial.hidden
         ws(f).id = initial.id
@@ -3366,6 +3375,11 @@ local function installPathCall(st)
 end
 
 -- A stub game client: enough API for the real Ace libraries and the addon files to load and run.
+local function uiSourceModule()
+    local M = assert(loadfile(here .. "/fake_uisource.lua"))()
+    M.here, M.loadfile = here, loadfile
+    return M
+end
 function H.stubClient(opts)
     opts = opts or {}
     local st = { frames = {}, said = {}, combat = false, macros = {} }
@@ -3382,6 +3396,7 @@ function H.stubClient(opts)
     st.frames.real = opts.widgets and true or false -- offline level 7: widget getters answer with the right types
     st.level8 = opts.level8 and true or false -- offline level 8: typed widget methods, one metatable per widget type (#367)
     st.frames.l8 = st.level8 and st.frames.real
+    st.level10 = opts.level10 and true or false
     st.level9 = st.level8 and opts.level9 and true or false -- offline level 9 (#385-#393): needs level 8
     st.frames.l9 = st.level9 and st.frames.l8
     st.errorSite = function(e) return H.errorSite(e, st) end
@@ -3809,6 +3824,7 @@ end
                 H.xmlWidget(def, frame)
             end
         end
+        if st.level10 and st.uiSource and st.uiSource.folder then assert(loadfile(here .. "/fake_stock.lua"))()(st, H, opts.uiSource, assert(loadfile(here .. "/fake_xml.lua")), hostIo.open, uiSourceModule()) end
         if st.gameData and st.installPopupCallbacks then st.installPopupCallbacks() end
         st.frames.fonts = surface.fonts -- the measured font of each named font object (#369)
         st.frames.fontShadows = H.fontShadows
@@ -5742,6 +5758,7 @@ function H.makeAnimGroup(frames, parent)
 end
 local function xmlMake(frames, template, name, kind, parent)
     if frames.l9 and kind == "AnimationGroup" then return H.makeAnimGroup(frames, parent) end
+    local outer = frames.building -- an intrinsic type (ItemButton) makes its own children here, and the frame around them is still being built
     frames.building = true
     local f
     local create = rawget(_G, "CreateFrame")
@@ -5750,7 +5767,7 @@ local function xmlMake(frames, template, name, kind, parent)
         f = ok and made or nil
     end
     f = f or stubFrame(frames, template, name, kind, parent)
-    frames.building = false
+    frames.building = outer or false
     return f
 end
 -- Level 9 (#405): the attributes a virtual template sets on its root (parentKey, parentArray, hidden, setAllPoints) reach each
@@ -5881,7 +5898,7 @@ function H.xmlChild(frames, parent, c, onLoads)
                 end)
             end
         end
-        if frames.setupUnitPingIcon and c.parentKey == "pingIconFrame" and c.inherits == "UnitPingIconFrameTemplate" then frames.setupUnitPingIcon(child) end
+        if frames.setupUnitPingIcon and c.inherits == "UnitPingIconFrameTemplate" then frames.setupUnitPingIcon(child) end
     else
         if c.hidden then child.shown = false end
         if c.parentKey then rawset(parent, c.parentKey, child) end
@@ -5897,7 +5914,8 @@ function H.xmlChild(frames, parent, c, onLoads)
 end
 -- An addon's XML widget at load time (#374): a virtual one becomes a template; any other is made now, with its parent, its
 -- templates and its inline definition, and its OnLoad runs. A Font element makes a font object (CreateFont, #371).
-function H.xmlWidget(def, existing)
+-- onError(message, addon, place), when given, hears an error of an OnLoad, and the others still run, as in the game. Without it the first stops the call.
+function H.xmlWidget(def, existing, onError)
     local frames = H.activeFrames
     if not frames then return end
     -- Level 9 (#390): a virtual Font is a named font object too (Blizzard_Fonts_Shared FontStyles.xml: <Font name="..." virtual="true">
@@ -5930,7 +5948,7 @@ function H.xmlWidget(def, existing)
         H.applyRoot(frames, f, nil, own, def.inherits)
         if parent then H.applyRoot(frames, f, parent, { parentKey = def.parentKey, parentArray = def.parentArray }, def.inherits) end
     elseif def.hidden then f.shown = false end
-    runOnLoads(onLoads, function(err) error(err, 0) end, frames.l9 and frames.templates8 and true or false) -- an addon's own OnLoad error is the addon's: it fails the load
+    runOnLoads(onLoads, onError or function(err) error(err, 0) end, frames.l9 and frames.templates8 and true or false, onError and frames.errorSite) -- an addon's own OnLoad error is the addon's: it fails the load
     return f
 end
 -- Compiles the inline handler bodies of an addon's XML definition (and its children) as the game does: function(<handler's

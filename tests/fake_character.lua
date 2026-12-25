@@ -1446,6 +1446,11 @@ return function(env)
         return a, b, enabled
     end
     d.GetInventorySlotInfo = function(name)
+        local slot = st.level10 and type(name) == "string" and name:upper() or ""
+        local bag = slot == "REAGENTBAG0SLOT" and client == "forever" and 4 or tonumber(slot:match("^BAG([0-3])SLOT$"))
+        if bag then -- the slots of the bag bar (their ids are chosen: C_Container.ContainerIDToInventoryID gives the same)
+            return _G.C_Container.ContainerIDToInventoryID(bag + 1), "Interface\\PaperDoll\\UI-PaperDoll-Slot-Bag", false
+        end
         local id = SLOT_NAMES[type(name) == "string" and name:upper() or ""]
         -- Forever 71427 accepts string and numeric names even when no slot matches.
         if not id and client == "forever" and (type(name) == "string" or type(name) == "number") then return end
@@ -1581,7 +1586,7 @@ return function(env)
         return (it.classID or class) == 2 and (it.subClassID or sub) == 19
     end
     d["C_PaperDollInfo.GetInventorySlotInfo"] = function(name)
-        if SLOT_NAMES[name:upper()] then return d.GetInventorySlotInfo(name) end
+        if type(name) == "string" then return d.GetInventorySlotInfo(name) end
     end
     d.IsInventoryItemProfessionBag = function(unit, slot)
         local bag = unit == "player" and slot > 19 and S.bags[slot - 19]
@@ -4791,7 +4796,7 @@ return function(env)
         local f = rawget(_G, "GetCVar")
         if type(f) ~= "function" then return nil end
         local ok, v = pcall(f, name)
-        if ok then return v end
+        return ok and v or nil
     end
     local function physical()
         local s = S.screen or {}
@@ -9884,9 +9889,14 @@ return function(env)
             end
         end
         -- QuestMapFrame refreshes the map icons after changing the POI map.
+        local refreshingPOIs = false
         d.QuestPOIUpdateIcons = function()
             if _G.ClearCachedQuestsForPlayer then _G.ClearCachedQuestsForPlayer() end
+            -- Blizzard's quest map asks for a refresh from this event. When the game fires it again is unmeasured: chosen, not inside itself.
+            if refreshingPOIs then return end
+            refreshingPOIs = true
             fire("QUEST_POI_UPDATE")
+            refreshingPOIs = false
         end
         if client == "forever" then
             -- QuestItemUseDocumentation. A range entry also marks a compatible item.

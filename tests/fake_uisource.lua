@@ -1000,7 +1000,7 @@ function M.sandbox(index, st, late, registrants)
         if loading and late and type(k) == "string" and (chatOptions[k] or k == "SlashCmdList" or k == "Settings" or k == "GameEvent" or k == "UnitFrameUtil"
             or k == "ColorblindOverrides" or k == "SocialOverrides"
             or k:match("^UnitPopup") or k:match("^MapCanvas") or k:match("ObjectiveTracker.*Mixin$")
-            or k:match("DataProviderMixin$")) then return nil end
+            or k:match("DataProviderMixin$") and not (st.level10 and k == "IconDataProviderMixin")) then return nil end
         return _G[k]
     end
     local proxy = setmetatable({}, { __index = function(_, k) local v = rawget(E, k); if v == nil then v = fallback(k) end return v end,
@@ -1045,7 +1045,9 @@ function M.sandbox(index, st, late, registrants)
     end })
     local enumIds, enumView = 0, nil
     local function enumOf(real)
-        return setmetatable({}, { __index = function(t, k)
+        local own = {}
+        if st.level10 then for k, x in pairs(real or {}) do own[k] = x end end -- a file can walk the members
+        return setmetatable(own, { __index = function(t, k)
             local x = real and real[k]
             if x == nil then enumIds = enumIds + 1; x = enumIds; rawset(t, k, x) end
             return x
@@ -1153,7 +1155,7 @@ function M.sandbox(index, st, late, registrants)
                         end
                         local real = type(v) == "table" and v[name] or nil
                         local m = enumViews[name]
-                        if not m then m = real and type(real) == "table" and setmetatable({}, { __index = function(_, x) local y = real[x]; if y == nil then enumIds = enumIds + 1; y = enumIds end return y end }) or enumOf(real); enumViews[name] = m end
+                        if not m then m = real and type(real) == "table" and not st.level10 and setmetatable({}, { __index = function(_, x) local y = real[x]; if y == nil then enumIds = enumIds + 1; y = enumIds end return y end }) or enumOf(real); enumViews[name] = m end
                         return m
                     end })
                     return enumView
@@ -1682,7 +1684,7 @@ function M.load(st, folder, client, env, late)
                 -- Error text and call arguments can contain private UI data: report only the place.
                 local where = at
                 at = nil
-                if st.onUIFailure then st.onUIFailure(path, where) end
+                if st.onUIFailure then st.onUIFailure(path, where, (...)) end -- the text is for our own tests, never for a report
             end
             local function locate(err)
                 if st.errorSite then addon, at = st.errorSite(err) end
@@ -1690,7 +1692,7 @@ function M.load(st, folder, client, env, late)
             end
             if trace then
                 local function traceback(err)
-                    ioerr:write("TRACE ", path, "\n", dbgtb("", 2), "\n")
+                    ioerr:write("TRACE ", path, os.getenv("UIS_TRACE") == "2" and " :: " .. tostring(err) or "", "\n", dbgtb("", 2), "\n")
                     return locate(err)
                 end
                 value = function(...) return pass(xpcall(inner, traceback, ...)) end
@@ -2332,7 +2334,7 @@ function M.load(st, folder, client, env, late)
             end
         end
         if st.installStartupWindowEvents then st.installStartupWindowEvents() end
-        st.uiSource.late = { files = #index.files, loaded = report.loaded, skipped = report.skipped, installed = installed }
+        st.uiSource.late = { env = E, files = #index.files, loaded = report.loaded, skipped = report.skipped, installed = installed }
         return installed
     end
     st.uiSource = { env = E, folder = folder, client = client, files = #index.files, loaded = report.loaded, skipped = report.skipped, installed = installed }

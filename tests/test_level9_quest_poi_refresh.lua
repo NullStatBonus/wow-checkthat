@@ -24,4 +24,23 @@ test("Era quest POI refresh exposes the selected map's live pins", function()
     end, W.ERA)
 end)
 
+test("a quest POI refresh inside its own event does not start another one", function()
+    for _, client in ipairs({ W.ERA, W.FOREVER }) do
+        W.ok(9, function()
+            local count = 0
+            local frame = CreateFrame("Frame")
+            frame:RegisterEvent("QUEST_POI_UPDATE")
+            frame:SetScript("OnEvent", function()
+                count = count + 1
+                if count < 5 then QuestPOIUpdateIcons() end
+            end)
+            QuestPOIUpdateIcons()
+            T.eq(count, 1)
+            count = 0
+            QuestPOIUpdateIcons()
+            T.eq(count, 1, "a later refresh still fires")
+        end, client)
+    end
+end)
+
 finish()

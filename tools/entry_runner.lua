@@ -1245,7 +1245,7 @@ local function run(spec, opts)
     local function client(reloading)
         H.budgetFakeFree = l9 and true or false
         local st = H.stubClient({ taint = level >= 6, scriptBudget = strict and H.DEFAULT_BUDGET or nil, toc = level >= 2 and tocIface() or nil, allInsecure = level < 2, loggedIn = not lifecycle,
-            clock = timed and { start = clockStart, sessionStart = sessionStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, level9 = l9, uiSource = uiSource, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil, loadOnDemand = l9 and lodLoad or nil,
+            clock = timed and { start = clockStart, sessionStart = sessionStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, level9 = l9, level10 = level >= 10, uiSource = uiSource, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil, loadOnDemand = l9 and lodLoad or nil,
             addons = real and addonList() or nil, name = curChar and curChar.name, realm = curChar and curChar.realm, reloadingUI = reloading and not freshLogin })
         interface = select(4, _G.GetBuildInfo())
         madeClients[#madeClients + 1] = st
@@ -2535,7 +2535,7 @@ local function run(spec, opts)
         end
         -- The host's globals are visible only while prepare reads the folder. Addon code that calls this keeps the values it gave the
         -- hidden names (ffi, say): they go back after the host's come off. A hook (lent) already has the host's values.
-        local hid = not lent
+        local hid = not lent and cur.unhide ~= nil -- while the client is made, nothing is hidden yet
         local mine
         if hid then
             mine = {}
