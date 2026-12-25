@@ -44,6 +44,14 @@ local function points(f)
     end
     return table.concat(out, "; ")
 end
+-- Whether a call raises. On Era the client's guard hides an error inside Blizzard's code, and `hidden` holds it.
+local hidden
+local function raises(fn, ...)
+    local ok = pcall(fn, ...)
+    local bad = not ok or hidden ~= nil
+    hidden = nil
+    return bad
+end
 -- Calls to a method while fn runs: each argument list, without self.
 local function calls(object, method, fn)
     local old, own, seen = object[method], rawget(object, method), {}
@@ -393,15 +401,17 @@ C.GetCreatureDifficultyColor = difficulty(function(l) return GetCreatureDifficul
 C.GetRelativeDifficultyColor = difficulty(function(l) return GetRelativeDifficultyColor(30, l) end)
 C.GetDifficultyColor = function()
     local out = {}
-    for _, name in ipairs({ "Trivial", "Standard", "Difficult", "VeryDifficult", "Impossible" }) do
-        local c, font = GetDifficultyColor(Enum.RelativeContentDifficulty[name])
-        out[#out + 1] = J(name, c and c.r, c and c.g, c and c.b, type(font))
+    for _, name in ipairs({ "Trivial", "Easy", "Fair", "Difficult", "Impossible" }) do
+        local c, font = GetDifficultyColor(assert(Enum.RelativeContentDifficulty[name], name))
+        out[#out + 1] = J(name, c and c.r, c and c.g, c and c.b, font and font.r, font and font.g, font and font.b)
     end
     return table.concat(out, "; ")
 end
 C.GetValueOrCallFunction = function()
-    local t = { v = 5, f = function(...) return J("called", ...) end }
-    return J(GetValueOrCallFunction(t, "v"), GetValueOrCallFunction(t, "f", 7), GetValueOrCallFunction(t, "none"))
+    local called = 0
+    local t = { v = 5, f = function(...) called = called + 1; return J("called", ...) end }
+    local function read(...) return select("#", ...) .. ": " .. J(...) end
+    return J(read(GetValueOrCallFunction(t, "v")), read(GetValueOrCallFunction(t, "f", 7)), called, read(GetValueOrCallFunction(t, "none")), read(GetValueOrCallFunction(nil, "v")))
 end
 C.IsSecureCmd = function() return J(try(IsSecureCmd, "/cast"), try(IsSecureCmd, "/say"), try(IsSecureCmd, "/levelgap")) end
 C.GetMoneyString = function() return J(GetMoneyString(0), GetMoneyString(12345678), GetMoneyString(12345678, true), GetMoneyString(10000)) end
@@ -469,7 +479,8 @@ C.SelectGossipOption = function(ctx)
 end
 C.SetClampedTextureRotation = function()
     local t, out = F():CreateTexture(), {}
-    for _, d in ipairs({ 0, 90, 180, 270 }) do SetClampedTextureRotation(t, d); out[#out + 1] = J(t.rotationDegrees, t:GetTexCoord()) end
+    t:SetSize(32, 16)
+    for _, d in ipairs({ 0, 90, 180, 270, 0 }) do SetClampedTextureRotation(t, d); out[#out + 1] = J(t.rotationDegrees, J(t:GetSize()), t:GetTexCoord()) end
     return J(table.concat(out, "; "), try(SetClampedTextureRotation, t, 45))
 end
 C.SetItemRef = function(ctx)
@@ -655,7 +666,8 @@ C["FrameUtil.RegisterFrameForEvents"] = function(ctx)
 end
 C.GetBindingName = function()
     BINDING_NAME_LEVELGAP = "Level gap"
-    return J(GetBindingName("LEVELGAP"), GetBindingName("LEVELGAPNONE"), GetBindingName("JUMP"), GetBindingName(""))
+    local function read(...) return select("#", ...) .. ": " .. J(...) end
+    return J(read(GetBindingName("LEVELGAP")), read(GetBindingName("LEVELGAPNONE")), read(GetBindingName("JUMP")), read(GetBindingName("")))
 end
 C.GetQuestIDFromLogIndex = function(ctx)
     ctx.character({ quests = { { id = 501, title = "One", level = 10 }, { id = 502, title = "Two", level = 12 } } })
@@ -738,10 +750,9 @@ C.MoneyFrame_SetMaxDisplayWidth = function()
 end
 C["NineSliceUtil.ApplyLayoutByName"] = function()
     local out = {}
-    -- Blizzard's code raises for an unknown layout. On Era the client's guard hides that error, so only Forever tries it.
-    for _, name in ipairs({ "TooltipDefaultLayout", "Dialog", client == "forever" and "LevelGapNone" or nil }) do
+    for _, name in ipairs({ "TooltipDefaultLayout", "Dialog", "LevelGapNone" }) do
         local f = F()
-        local ok = pcall(NineSliceUtil.ApplyLayoutByName, f, name)
+        local ok = not raises(NineSliceUtil.ApplyLayoutByName, f, name)
         local corner, center = f.TopLeftCorner, f.Center
         out[#out + 1] = J(name, ok, corner and J(corner:GetAtlas(), corner:GetTexture(), anchors(corner)), center ~= nil, f.TopEdge and f.TopEdge:GetDrawLayer())
     end
@@ -1212,12 +1223,11 @@ C["UnitFrameUtil.UpdateArenaOpponentSpecDisplay"] = function()
 end
 C.UnitFrame_OnEnter = function()
     local f = F("Button"); f.unit = "player"
-    local seen = {}
     local t = GameTooltip
     UnitFrame_OnEnter(f)
     local lines = {}
     for i = 1, t:NumLines() do lines[i] = _G["GameTooltipTextLeft" .. i]:GetText() end
-    local a = J(t:IsShown(), t:GetOwner() == f or t:GetOwner() == UIParent, table.concat(lines, ","), type(f.UpdateTooltip))
+    local a = J(t:IsShown(), t:GetOwner() == f and "button" or t:GetOwner() == UIParent and "UIParent" or "other", t:GetAnchorType(), points(t), table.concat(lines, ","), type(f.UpdateTooltip))
     f.unit, f.UpdateTooltip = "none", print
     UnitFrame_OnEnter(f)
     return J(a, type(f.UpdateTooltip))
@@ -1248,7 +1258,7 @@ end
 local Fork = dofile("tools/fork_tests.lua")
 assert(Fork.available, "tools/level_gaps.lua needs fork (macOS or Linux)")
 local file = os.tmpname()
-local planted = os.getenv("CT_LEVEL_GAPS_PLANT") -- tools/test_level_gaps.py plants a difference in this scenario
+local planted = os.getenv("CT_LEVEL_GAPS_PLANT") -- tools/test_level_gaps.py makes this function answer wrongly
 local names = {}
 for name in pairs(C) do names[#names + 1] = name end
 table.sort(names)
@@ -1263,16 +1273,17 @@ local client_state
 local function run(name, ctx, empty)
     return Fork.call(function()
         -- Blizzard's code runs behind a guard that turns an error into no result. Such a reading proves nothing.
-        local failed, before = nil, client_state.onUIFailure
-        client_state.onUIFailure = function(path, ...) failed = failed or path; if before then return before(path, ...) end end
+        local before = client_state.onUIFailure
+        hidden = nil
+        client_state.onUIFailure = function(path, ...) hidden = hidden or path; if before then return before(path, ...) end end
         local owner, key = target(name)
         local window = name:sub(1, 7) == "window "
         if not window and (type(owner) ~= "table" or owner[key] == nil) then return { "absent", "" } end
-        if empty then owner[key] = function() end end
+        if empty then owner[key] = function() end elseif planted == name then owner[key] = function() return "planted" end end
         local ok, value = pcall(C[name], ctx)
-        if ok and failed and not empty then ok, value = false, "Blizzard's code raised an error in " .. failed end
+        if ok and hidden and not empty then ok, value = false, "Blizzard's code raised an error in " .. hidden end
         value = tostring(value):gsub("[\t\r\n]", " ")
-        return { ok and "ok" or "error", planted == name and value .. " planted" or value }
+        return { ok and "ok" or "error", value }
     end, file)
 end
 
@@ -1284,7 +1295,8 @@ local result = Runner.run({ toc = assert(TOC[client], "era or forever"), level =
             local r = run(name, ctx) or { "error", "the copy did not answer" }
             if r[1] == "ok" and name:sub(1, 7) ~= "window " then
                 local other = run(name, ctx, true)
-                if other and other[1] == "ok" and other[2] == r[2] then r[1] = "weak" end
+                if not other then r = { "error", "the copy with the empty function did not answer" }
+                elseif other[1] == "ok" and other[2] == r[2] then r[1] = "weak" end
             end
             readings[name] = r
         end

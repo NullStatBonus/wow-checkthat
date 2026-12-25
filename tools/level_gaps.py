@@ -35,7 +35,7 @@ DIFFERENCES = {
     "CreateUnsecuredObjectPool": NO_CHECK,
     "CreateUnsecuredRegionPoolInstance": NO_CHECK,
     "FindInTableIf": "With no match it returns no value. The game returns nil.",
-    "GetBindingName": "It returns nil for every binding.",
+    "GetBindingName": "It returns no value. The game returns the display name, or the binding itself when it has none.",
     "NineSliceUtil.ApplyLayoutByName": "An unknown layout name makes empty pieces. The game's code makes none and raises an error.",
     "ScrollFrame_OnLoad": "The new scroll bar has no anchor points. It stays shown when there is nothing to scroll, and it reports nothing to scroll for a long child.",
     "ScrollUtil.AddAcquiredFrameCallback": "After a change of the data, the callback runs again for every row. On Forever, `iterateExisting` also does not call back for the rows that exist.",
@@ -43,15 +43,16 @@ DIFFERENCES = {
     "ScrollingEdit_OnUpdate": "The scroll frame jumps to the cursor in one `SetVerticalScroll` call. The game moves there in steps of half a page.",
     "TaxiNodeOnButtonEnter": "The flight cost line draws the coins with `|T` texture markup. The game uses `|A` atlas markup.",
     "GameTooltip_SetDefaultAnchor": "The tooltip gets no anchor point.",
-    "GetDifficultyColor": "It returns nothing for trivial, difficult and impossible content.",
-    "GetValueOrCallFunction": "It always returns nothing.",
+    "GetDifficultyColor": "It returns no colors for any difficulty.",
+    "GetValueOrCallFunction": "It returns nil and never calls the function.",
     "IsSecureCmd": "It returns nothing, also for a secure command such as `/cast`.",
     "RaidWarningUtil.AddMessage": "`RaidWarningFrame:AddMessage` gets 3 values. The game passes 4, and the last one can be nil.",
     "ScrollUtil.AddManagedScrollBarVisibilityBehavior": "The scroll bar never hides, and the list keeps its old anchors.",
     "ScrollUtil.InitScrollBoxListWithScrollBar": "The scroll bar does not follow the list, and it reports nothing to scroll.",
     "RaidNotice_AddMessage": "On Forever, `RaidWarningFrame:AddMessage` gets 3 values. The game passes 4, and the last one can be nil.",
     "SecondsToTime": "The text holds the finished word, such as `1 Sec`. The game returns `1 |4Sec:Sec;` and picks the word when it draws the text.",
-    "SetClampedTextureRotation": "The texture keeps its coordinates at every angle.",
+    "SetClampedTextureRotation": "The texture keeps its coordinates and size at every angle. The game also swaps width and height at 90 and 270 degrees.",
+    "UnitFrame_OnEnter": "The unit tooltip gets no anchor point.",
     "window GameMenuFrame": "The menu opens 1 pixel high, and its buttons have no place on the screen.",
     "window SettingsPanel": "Closing the settings does not open the game menu.",
 }
@@ -89,10 +90,11 @@ def differences(client, copies, others, before, after):
     more names with a scenario. Raise when a reading is missing, failed, proves nothing or came from the wrong provider."""
     changed, bad = {}, []
     for name in sorted(set(copies) | set(others)):
-        pair = []
+        pair, weak = [], False
         for label, run, blizzard in (("without", before, False), ("with", after, True)):
             state, provider, value = run.get(name, ("missing", "-", "no scenario in tools/level_gaps.lua"))
             pair.append(value)
+            weak = weak or state == "weak"
             # A copy that does nothing is weak without the code. With the code, a weak scenario proves nothing.
             if state not in (("ok",) if blizzard else ("ok", "weak")):
                 bad.append(f"{name} {label} Blizzard's code: {state}: {value}")
@@ -100,6 +102,8 @@ def differences(client, copies, others, before, after):
                 bad.append(f"{name} {label} Blizzard's code: answered by {provider}")
         if pair[0] != pair[1]:
             changed[name] = hashlib.sha256("\0".join(pair).encode()).hexdigest()[:8]
+        elif weak:
+            bad.append(f"{name}: the same reading both ways, but an empty function gives it too")
     if bad:
         raise ValueError(f"{client}: {len(bad)} bad readings\n  " + "\n  ".join(bad))
     return changed

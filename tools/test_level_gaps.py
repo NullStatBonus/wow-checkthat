@@ -47,6 +47,7 @@ class LevelGaps(unittest.TestCase):
                 ({"A": ("error", OURS[1], "boom")}, {"A": THEIRS}, "error: boom"),
                 ({"A": ("absent", "-", "")}, {"A": THEIRS}, "absent"),
                 ({"A": OURS}, {"A": ("weak", gaps.SOURCE, "1")}, "A with Blizzard's code: weak"),
+                ({"A": ("weak", OURS[1], "1")}, {"A": THEIRS}, "an empty function gives it too"),
                 ({"A": ("ok", "-", "1")}, {"A": THEIRS}, "answered by -"),
                 ({"A": OURS}, {"A": OURS}, "answered by fake_blizzard.lua"),
                 ({"A": THEIRS}, {"A": THEIRS}, "answered by blizzard-ui")):
@@ -78,6 +79,10 @@ class LevelGaps(unittest.TestCase):
         planted = gaps.readings("era", "", env={"CT_LEVEL_GAPS_PLANT": "Wrap"})
         self.assertEqual({r[0] for r in plain.values()} - {"ok", "weak", "absent"}, set(), plain)
         self.assertEqual([name for name in plain if plain[name] != planted[name]], ["Wrap"])
+        self.assertEqual((plain["Wrap"][0], planted["Wrap"][0]), ("ok", "ok"))
+        stock = {"Wrap": ("ok", gaps.SOURCE, plain["Wrap"][2])}
+        self.assertEqual(gaps.differences("era", ("Wrap",), (), plain, stock), {})
+        self.assertEqual(list(gaps.differences("era", ("Wrap",), (), planted, stock)), ["Wrap"])
         self.assertLessEqual(set(gaps.DIFFERENCES), set(plain))
 
 
