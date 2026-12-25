@@ -1780,7 +1780,7 @@ return function(env)
         end
         -- Measured on both clients (#882, #1086) with the checkbox kit: a second call up to 0.05 s after the first returns nothing, on
         -- any channel. After 0.2 s it plays again. The limit between the two and other kits are not measured (gap C8).
-        local checkboxAt
+        st.checkboxAt = nil
         d.PlaySound = function(id, channel, unique, callback, priority, volume)
             if type(id) == "string" and not tonumber(id) then
                 error("bad argument #1 to '?' (outside of expected range -2147483648 to 2147483647 - Usage: local success, soundHandle = C_Sound.PlaySound(params))", 2)
@@ -1789,12 +1789,12 @@ return function(env)
             if not id or id <= 0 or id > 9999999 then return end
             if id == 856 and unique == nil and callback == nil and priority == nil and volume == nil then
                 local now = _G.GetTime()
-                local waited = checkboxAt and now - checkboxAt
+                local waited = st.checkboxAt and now - st.checkboxAt
                 if waited and waited >= 0 and waited < 0.2 - 1e-6 then
                     if waited <= 0.05 + 1e-6 then return end
                     if st.onChosen then st.onChosen("PlaySound") end
                 end
-                checkboxAt = now
+                st.checkboxAt = now
             end
             return startSound(id, unique, volume, callback)
         end
