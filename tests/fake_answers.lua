@@ -49,14 +49,6 @@ return function(st, client)
         UnitDefense = { 0, 0, n = 2, client = "era" },
     }
     local function pack(...) return { n = select("#", ...), ... } end
-    -- An error names the addon's line, not this file.
-    local function call(before, ...)
-        local got = pack(pcall(before, ...))
-        if got[1] then return pack(unpack(got, 2, got.n)) end
-        local text, own = tostring(got[2]):gsub("^[^:]*fake_answers%.lua:%d+: ", "")
-        if own > 0 then error(text, 3) end
-        error(got[2], 0)
-    end
     -- A typed default is no answer of a model: empty text, 0, false or an empty table there means nothing too.
     local function answered(got, typed)
         for i = 1, got.n do
@@ -75,18 +67,31 @@ return function(st, client)
         st.answerRules[path] = true
         return before, holder, name or path, default
     end
-    -- An exact stored reading keeps its answer, also when it is nothing.
-    local function install(path, before, holder, name, rule)
+    -- make(before) builds the rule. The model runs once for each call, because it also reports what it answered.
+    -- An exact stored reading keeps its answer, also when it is nothing. An error names the addon's line, not this file.
+    local function install(path, before, holder, name, make)
+        local hit, exact
+        local rule = make(function(...)
+            local got = pack(before(...))
+            if hit then exact = got end
+            return unpack(got, 1, got.n)
+        end)
         holder[name] = function(...)
-            local outer, exact = st.onMeasured, false
+            local outer = st.onMeasured
+            hit, exact = false, nil
             st.onMeasured = function(read, match, ...)
-                if read == path and match == "exact" then exact = true end
+                if read == path and match == "exact" then hit = true end
                 if outer then return outer(read, match, ...) end
             end
-            local got = pack(pcall(before, ...))
+            local got = pack(pcall(rule, ...))
             st.onMeasured = outer
-            if exact and got[1] then return unpack(got, 2, got.n) end
-            return rule(...)
+            if not got[1] then
+                local text, own = tostring(got[2]):gsub("^[^:]*fake_answers%.lua:%d+: ", "")
+                if own > 0 then error(text, 2) end
+                error(got[2], 0)
+            end
+            if exact then return unpack(exact, 1, exact.n) end
+            return unpack(got, 2, got.n)
         end
     end
     local function wrap(path, rule)
@@ -94,17 +99,17 @@ return function(st, client)
         local before, holder, name, default = find(path)
         if not before then return end
         local typed = default or rule and rule.idle or not rule and IDLE[path]
-        install(path, before, holder, name, function(...)
-            local got = call(before, ...)
+        install(path, before, holder, name, function(model) return function(...)
+            local got = pack(model(...))
             if answered(got, typed) then return unpack(got, 1, got.n) end
             local count = select("#", ...)
             if not rule or count == 0 and not rule.bare or count < (rule.need or 0) or rule.slot and not (type((...)) == "number" and type((select(2, ...))) == "number") then return end
             return unpack(rule, 1, rule.n)
-        end)
+        end end)
     end
     local function replace(path, make)
         local before, holder, name = find(path)
-        if before then install(path, before, holder, name, make(before)) end
+        if before then install(path, before, holder, name, make) end
     end
     for path in (client == "era" and NONE:gsub("era:", "") or NONE:gsub("era:.*", "")):gmatch("%S+") do wrap(path) end
     for _, path in ipairs(SPELL_TEXT) do
@@ -135,7 +140,7 @@ return function(st, client)
     end
     local function withoutSlot(before)
         return function(unit, ...)
-            local got = call(before, unit, ...)
+            local got = pack(before(unit, ...))
             if select("#", ...) == 0 and got[1] == nil then return end
             return unpack(got, 1, got.n)
         end
@@ -151,7 +156,8 @@ return function(st, client)
         wrap("C_SpellBook.GetSpellBookItemType")
         replace("GetInventoryItemID", function(before)
             return function(unit, ...)
-                if select("#", ...) > 0 or unit ~= "player" and unit ~= "target" then return before(unit, ...) end
+                local got = pack(before(unit, ...))
+                if select("#", ...) > 0 or unit ~= "player" and unit ~= "target" then return unpack(got, 1, got.n) end
                 if unit == "player" then return 0 end
             end
         end)
@@ -172,7 +178,9 @@ return function(st, client)
         replace("GetClassInfo", function(before) return function(id, ...) return before(id == 0 and 1 or id, ...) end end)
     end
     -- Rage counts in tenths. Only the types 0, 1 and 2 are measured; the others answer 1 here.
-    replace("UnitPowerDisplayMod", function() return function(power) return power == 1 and 10 or 1 end end)
+    replace("UnitPowerDisplayMod", function(before)
+        return function(power, ...) before(power, ...); return power == 1 and 10 or 1 end
+    end)
     if client == "era" then -- one nil for every unit except the player
         replace("UnitHasRelicSlot", function(before)
             return function(unit, ...) if unit == "player" then return before(unit, ...) end; return nil end

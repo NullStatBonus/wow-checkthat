@@ -1940,6 +1940,7 @@ return function(env)
         if st.rejectedActionSlot(slot) then return end
         local info = call("C_ActionBar.GetActionLossOfControlCooldown", slot)
         if type(info) == "table" then return newDuration(info.startTime, info.duration) end
+        if not call("C_ActionBar.HasAction", slot) then return nil end -- an empty slot answers 0 and 0, but no span
         local start, duration = call("GetActionLossOfControlCooldown", slot)
         if type(start) == "number" then return newDuration(start, duration) end
         return nil
