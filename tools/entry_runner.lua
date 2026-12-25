@@ -1703,19 +1703,28 @@ local function run(spec, opts)
                 if not real then return cur.st.setCombat(on) end
                 if on == cur.st.combat then return end
                 local n, ferr
+                -- Level 9: PLAYER_IN_COMBAT_CHANGED comes after PLAYER_REGEN_DISABLED and before the lock, and before PLAYER_REGEN_ENABLED
+                -- (measured, #1086, both clients).
+                local changed, cerr = true, nil
+                local function inCombatChanged()
+                    if not l9 or cur.st.character.state().player.combat then return end
+                    -- Blizzard's own frames read UnitAffectingCombat("player") in this event to show themselves, so it is already true.
+                    cur.st.enteringCombat = on
+                    changed, cerr = asAddon(fire, "PLAYER_IN_COMBAT_CHANGED", on)
+                    cur.st.enteringCombat = nil
+                end
                 if on then
                     n, ferr = asAddon(fire, "PLAYER_REGEN_DISABLED")
+                    inCombatChanged()
                     cur.st.setCombat(true)
                 else
                     cur.st.setCombat(false)
+                    inCombatChanged()
                     n, ferr = asAddon(fire, "PLAYER_REGEN_ENABLED")
                 end
                 asAddon(cur.st.resolveDrivers)
                 if not n then error(("%s handler threw %s"):format(on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED", tostring(ferr)), 2) end
-                if l9 and not cur.st.character.state().player.combat then
-                    n, ferr = asAddon(fire, "PLAYER_IN_COMBAT_CHANGED", on)
-                    if not n then error("PLAYER_IN_COMBAT_CHANGED handler threw " .. tostring(ferr), 2) end
-                end
+                if not changed then error("PLAYER_IN_COMBAT_CHANGED handler threw " .. tostring(cerr), 2) end
             end,
             -- Level 9: moveCursor(frame) puts the cursor at the frame's center with the frame as mouse focus; moveCursor(nil, x, y) puts
             -- it at a point with none; moveCursor() puts it back at the screen's center.
@@ -2691,6 +2700,9 @@ local function run(spec, opts)
             local from = spec.savedFiles and spec.savedFiles[kind]
             if from then
                 sv, savedText[kind] = sv or {}, from.text
+                if from.damaged then
+                    runWarnings[#runWarnings + 1] = ("the %s saved variables file is damaged (%s). The game loads nothing from it, so the addon starts without saved data"):format(kind, from.damaged)
+                end
                 for n, v in pairs(from.vars) do
                     if declared[n] and (kind == "character") == (perChar[n] == true) then sv[n] = v
                     else runWarnings[#runWarnings + 1] = ("the %s saved variables file holds %s, which the TOC does not declare there, so it was left out"):format(kind, n) end

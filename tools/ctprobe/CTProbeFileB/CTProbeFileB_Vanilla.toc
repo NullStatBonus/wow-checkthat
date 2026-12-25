@@ -1,0 +1,6 @@
+## Interface: 11509
+## Title: CTProbeFileB
+## Notes: Companion of CTProbeSession (#1060): a file that raises an error halfway. Development probe, not shipped.
+## SavedVariables: CTProbeFileBValue, CTProbeFileBLate
+
+CTProbeFileB.lua

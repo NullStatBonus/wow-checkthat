@@ -1,0 +1,51 @@
+ct: 1
+kind: plan
+addon: "!CTProbeSession"
+title: "Record event order and timing"
+purpose: feature
+preamble: "Run this plan once on Classic Era and once on WoW Forever. Turn on CheckThat, !CTProbeSession, CTProbeSessionLoD, CTProbeFileA, CTProbeFileB and CTProbeFileC, and no other addon. Leave the game sound on. Stand near an easy monster, out of combat. An error about CTProbeFileA or CTProbeFileB at login is expected: close it. Total time: about 3 minutes."
+handoff: "Log out to the character screen and close the game, so it saves the readings."
+requirements:
+  loaded:
+    text: "!CTProbeSession is loaded"
+    probe: addon-loaded
+    name: "!CTProbeSession"
+sections:
+- id: session
+  title: "Record one session"
+  requires: [loaded]
+  steps:
+  - id: s.tests
+    title: "Let the addon read (about 40 seconds)"
+    action:
+      kind: manual
+      text: "Wait. Do not type or fight. You hear a few clicks, and the screen turns gray for about 3 seconds."
+    expect: "The card moves on by itself."
+    verify: [assertions]
+    auto: true
+    timeout: 180
+    assertions:
+    - { kind: state, probe: global-value, name: CTProbeSessionDB, path: status.tests, op: eq, value: true, label: "The idle readings are done" }
+  - id: s.combat
+    title: "Fight one easy monster"
+    action:
+      kind: manual
+      text: "Fight one easy monster until combat ends."
+    expect: "The card moves on by itself about a second after combat ends."
+    verify: [assertions]
+    auto: true
+    timeout: 300
+    assertions:
+    - { kind: state, probe: global-value, name: CTProbeSessionDB, path: status.combat, op: eq, value: true, label: "The fight is recorded" }
+  - id: s.reload
+    title: "Reload the game"
+    action:
+      kind: reload
+      text: "Press Run to reload the game."
+    expect: "After the reload the card moves on by itself."
+    verify: [assertions]
+    auto: true
+    reload: after_action
+    timeout: 120
+    assertions:
+    - { kind: state, probe: global-value, name: CTProbeSessionDB, path: status.reload, op: eq, value: true, label: "The reload is recorded" }

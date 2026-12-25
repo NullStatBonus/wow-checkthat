@@ -42,8 +42,10 @@ local function readSaved(name, path)
     local text = h:read("*a")
     h:close()
     local vars, bad = SavedFile.read(text)
-    if not vars then error(("ct.test %q: savedVariablesFile %s, %s. What the game does with a damaged file is not measured."):format(name, path, bad), 3) end
-    savedFiles[path] = { vars = vars, text = text }
+    -- A file that is not valid Lua loads nothing, also when a good .bak copy is there (measured, #1086, both clients). The text is only
+    -- compiled as source, never run. A file that compiles holds something the game never writes, such as code: that is refused.
+    if not vars and loadstring(text, "=saved", "t") then error(("ct.test %q: savedVariablesFile %s, %s. The game never writes such a file."):format(name, path, bad), 3) end
+    savedFiles[path] = { vars = vars or {}, text = text, damaged = not vars and (path .. ", " .. bad) or nil }
     return savedFiles[path]
 end
 -- The test file's `...`: fields are only added, never removed or changed in meaning.

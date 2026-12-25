@@ -1,0 +1,6 @@
+## Interface: 11509
+## Title: !CTProbeSession
+## Notes: One recording session (#1086). Runs by itself and shows its own steps. Development probe, not shipped.
+## SavedVariables: CTProbeSessionDB
+
+!CTProbeSession.lua
