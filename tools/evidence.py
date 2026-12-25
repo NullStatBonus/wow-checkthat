@@ -93,8 +93,9 @@ def widget_readings(client, gaps):
 
 
 def readings(client):
-    """What the game answered: {name: {build: {source: whether a reading holds more than an empty answer}}}. Only layouts that name the call
-    count. A probe entry that shows that a name exists, or that an event registered, is not an answer."""
+    """What the game answered: {name: {build: {source: whether a reading holds more than an empty answer}}}. Only layouts that name the
+    call count, so a reading in another layout is missing here until #1132 compares it. A probe entry that shows that a name exists, or that an
+    event registered, is not an answer."""
     out = {}
 
     def add(name, build, source, full):

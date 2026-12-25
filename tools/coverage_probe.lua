@@ -324,7 +324,7 @@ if vmdef then -- one fixed name for each function and table, whatever order Lua 
     end
 end
 
--- Name each call of the code that does not go to a fixed name: unknown(name).
+-- Name each call of the code that does not reach a function under a fixed name: unknown(name). known: the values of the locals it holds.
 local function calls(code, known, unknown)
     local function op(ins) return (vmdef.bcnames:sub(ins % 256 * 6 + 1, ins % 256 * 6 + 6):gsub("%s", "")) end
     local function field(ins, shift, size) return math.floor(ins / 2 ^ shift) % 2 ^ size end
@@ -336,29 +336,43 @@ local function calls(code, known, unknown)
             if op(ins):find("^CALL") and field(ins, 8, 8) <= slot then return "CALL" end
         end
     end
+    -- What a slot holds: the instruction that wrote it, its value (for TGETS the slot of the object), its name and its place.
+    local function read(pc, slot)
+        local kind, ins, at = writer(pc, slot)
+        if kind == "GGET" then
+            local name = jitutil.funck(code, -field(ins, 16, 16) - 1)
+            return kind, rawget(_G, name), name, at
+        elseif kind == "UGET" then
+            local name = jitutil.funcuvname(code, field(ins, 16, 16))
+            return kind, known[name], name, at
+        elseif kind == "TGETS" then return kind, field(ins, 24, 8), jitutil.funck(code, -field(ins, 16, 8) - 1), at end
+        return kind
+    end
     for pc = 1, jitutil.funcinfo(code).bytecodes - 1 do
         local ins = jitutil.funcbc(code, pc) % 2 ^ 32
         if op(ins):find("^CALL") then
-            local kind, from_, at = writer(pc, field(ins, 8, 8))
+            local kind, value, name, at = read(pc, field(ins, 8, 8))
             if kind == "TGETS" then
-                local key = jitutil.funck(code, -field(from_, 16, 8) - 1)
-                local owner = writer(at, field(from_, 24, 8))
-                if owner ~= "GGET" and owner ~= "UGET" and not widgetMethods[key] and not string[key] then unknown(key) end
-            elseif kind == "UGET" then
-                local name = jitutil.funcuvname(code, field(from_, 16, 16))
-                if not known[name] then unknown(name) end
-            elseif kind ~= "GGET" and kind ~= "FNEW" then unknown("call") end
+                local owner, object, where = read(at, value)
+                local fixed = owner == "GGET" or owner == "UGET"
+                local ok, fn = pcall(function() return object[name] end)
+                if fixed and not (ok and type(fn) == "function") then unknown(where .. "." .. name)
+                elseif not fixed and not widgetMethods[name] and not string[name] then unknown(name) end
+            elseif kind == "GGET" or kind == "UGET" then
+                if type(value) ~= "function" then unknown(name) end
+            elseif kind ~= "FNEW" then unknown("call") end
         end
     end
 end
 
 local function below(path)
-    local seen, found, strings, tables, held, queue = {}, {}, {}, {}, {}, { unwrap(lookup(path)) }
+    local seen, found, ours, strings, tables, held, queue = {}, {}, {}, {}, {}, {}, { unwrap(lookup(path)) }
+    -- A shared function has many names. Keep the first in sorted order that this code can reach.
     local function visit(fn, name)
         fn = unwrap(fn)
         local owner = origin(fn)
         if owner == "blizzard" then queue[#queue + 1] = fn
-        elseif owner == "ours" then found[functionNames[fn] or name] = true end
+        elseif owner == "ours" then ours[fn] = ours[fn] or {}; if name then ours[fn][name] = true end end
     end
     local function unknown(name) found["?" .. name] = true end
     local function read(code, known)
@@ -377,7 +391,8 @@ local function below(path)
                 local known = {}
                 for i = 1, jitutil.funcinfo(fn).upvalues do
                     local name, value = upvalue(fn, i)
-                    if type(value) == "function" then known[name] = true; visit(value, "?" .. name)
+                    known[name] = value
+                    if type(value) == "function" then visit(value)
                     elseif type(value) == "table" then if tableNames[value] then tables[tableNames[value]] = value else held[value] = true end end
                 end
                 read(fn, known)
@@ -404,6 +419,7 @@ local function below(path)
         end
         for i = #queue, 1, -1 do if seen[queue[i]] then table.remove(queue, i) end end
     end
+    for fn, names in pairs(ours) do found[sorted(names)[1] or functionNames[fn] or "?local"] = true end
     return table.concat(sorted(found), " ")
 end
 

@@ -135,7 +135,7 @@ class Evidence(unittest.TestCase):
                                   ("events", "ACTIVE_TALENT_GROUP_CHANGED", "talents"), ("events", "CHAT_MSG_RAID", "chat"),
                                   ("api", "GetInventoryItemTexture", "character"), ("api", "GetTotemInfo", "spells"), ("api", "GetCursorPosition", "input"),
                                   ("events", "MAP_EXPLORATION_UPDATED", "map"), ("events", "UNIT_SPELLCAST_CHANNEL_START", "spells"),
-                                  ("events", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "map"), ("events", "GUILDBANKFRAME_CLOSED", "guild"),
+                                  ("events", "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "gossip"), ("events", "GUILDBANKFRAME_CLOSED", "guild"),
                                   ("cApi", "C_UnitAuras.GetAuraDataByAuraInstanceID", "auras"), ("api", "GameTooltip_SetTitle", "probe"), ("api", "UnitHealth", "combat"),
                                   ("frames", "ColorPickerFrame", "windows"), ("api", "CreateFrame", "probe")):
             self.assertEqual(evidence.situation(rules, kind, name), place, name)
@@ -156,12 +156,13 @@ class Evidence(unittest.TestCase):
     @unittest.skipUnless(shutil.which("luajit") and os.environ.get("CT_UI_SOURCE_ERA"), "needs luajit and Blizzard's UI source")
     def test_live_walk_names_what_blizzards_code_rests_on(self):
         names = [("api", name) for name in ("ToggleAllBags", "CompactUnitFrame_SetUnit", "GetValueOrCallFunction", "UIFrameFadeIn", "floor",
-                                            "UnitHealth", "tCompare")] + [("tableMethods", "AuraUtil.FindAura")]
+                                            "UnitHealth", "tCompare", "CommunitiesGuildFinderFrameFindAGuildButton_OnClick")] + [("tableMethods", "AuraUtil.FindAura")]
         got = evidence.answers("era", names)
         self.assertEqual(got["tableMethods", "AuraUtil.FindAura"], ("blizzard", ["?call", "C_UnitAuras.GetAuraDataByIndex"]))
         self.assertIn("C_Container.GetContainerItemInfo", got["api", "ToggleAllBags"][1])
         self.assertEqual(got["api", "GetValueOrCallFunction"], ("blizzard", ["?call"]), "a call through an argument blocks the credit")
         self.assertIn("tDeleteItem", got["api", "UIFrameFadeIn"][1], "our function that Blizzard's code holds as a local")
+        self.assertIn("?ToggleGuildFinder", got["api", "CommunitiesGuildFinderFrameFindAGuildButton_OnClick"][1], "the client lacks this function")
         self.assertEqual([got["api", n] for n in ("floor", "UnitHealth", "tCompare")], [("lua", []), ("ours", []), ("blizzard", [])])
         self.assertEqual(evidence.answers("era", names), got, "a second process gives the same answer")
 

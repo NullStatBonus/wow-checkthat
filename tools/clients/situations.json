@@ -79,7 +79,7 @@
   ],
   [
    "gossip",
-   "Gossip|GOSSIP|ItemText(?!ure)|ITEM_TEXT|HEARTHSTONE"
+   "Gossip|GOSSIP|ItemText(?!ure)|ITEM_TEXT|HEARTHSTONE|Interaction|INTERACTION"
   ],
   [
    "taxi",
@@ -155,7 +155,7 @@
   ],
   [
    "map",
-   "Map|MAP|ZONE|Zone|SubZone|Minimap|MINIMAP|Resting|RESTING|Indoors|Outdoors|NEW_WMO|AreaPoi|POI|Vignette|Swimming|Falling|IsMoving|MOVING|GetUnitSpeed|PlayerFacing|Weather|TRACKING|Tracking|UI_WIDGET|UIWidget|CONTROL_GAINED|CONTROL_LOST|FARSIGHT|PLAYER_FLAGS|GameTime|Interaction|INTERACTION|LANDMARK|IsFlying|PlayerMoving|RestState|BindLocation"
+   "Map|MAP|ZONE|Zone|SubZone|Minimap|MINIMAP|Resting|RESTING|Indoors|Outdoors|NEW_WMO|AreaPoi|POI|Vignette|Swimming|Falling|IsMoving|MOVING|GetUnitSpeed|PlayerFacing|Weather|TRACKING|Tracking|UI_WIDGET|UIWidget|CONTROL_GAINED|CONTROL_LOST|FARSIGHT|PLAYER_FLAGS|GameTime|LANDMARK|IsFlying|PlayerMoving|RestState|BindLocation"
   ],
   [
    "sound",
