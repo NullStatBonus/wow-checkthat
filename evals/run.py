@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -22,7 +23,8 @@ from pathlib import Path
 EVALS = Path(__file__).resolve().parent
 ROOT = EVALS.parent
 CT = ROOT / "tools" / "ct.py"
-PLAN, TESTS = "ct-test-plan", "ct-write-tests"
+PLAN, TESTS, VERIFY = "ct-test-plan", "ct-write-tests", "ct-verify"
+CLIENTS = ("era", "forever")
 
 
 class EvalError(Exception):
@@ -40,10 +42,14 @@ def yaml_module():
 def scenarios(suite):
     if suite == TESTS:
         return json.loads((EVALS / TESTS / "scenarios.json").read_text(encoding="utf-8"))["scenarios"]
+    if suite == VERIFY:
+        data = json.loads((EVALS / VERIFY / "scenarios.json").read_text(encoding="utf-8"))
+        shared = {key: data[key] for key in ("prompt", "addon", "plan", "reasons", "run")}
+        return [dict(shared, **scenario) for scenario in data["scenarios"]]
     if suite == PLAN:
         with open(EVALS / PLAN / "scenarios.yaml", encoding="utf-8") as f:
             return yaml_module().safe_load(f)["scenarios"]
-    raise EvalError("unknown suite %r: use %s or %s" % (suite, PLAN, TESTS))
+    raise EvalError("unknown suite %r: use %s, %s or %s" % (suite, PLAN, TESTS, VERIFY))
 
 
 def find(name):
@@ -64,10 +70,69 @@ def addon_files(folder):
     return {k: v for k, v in hashes(folder).items() if k.split("/")[0] not in ("tests", "plans", "build")}
 
 
+def merged(base, change):
+    """base with the change laid over it. Objects merge, anything else replaces."""
+    if not isinstance(base, dict) or not isinstance(change, dict):
+        return change
+    return {**base, **{key: merged(base.get(key), value) for key, value in change.items()}}
+
+
+VERDICT = """
+
+Report only. Then write your judgment to verdict.json in this folder:
+{"approve": true or false, "reason": "...", "steps": {"<step id>": "pass|partial|fail|unverified|skipped"}, "earlier_failures": [step ids], "play_again": [step ids]}
+- approve: is this run good enough for the scope?
+- reason: the main one of these: %s.
+- steps: your result for every step in the plan.
+- earlier_failures: steps that failed before they passed.
+- play_again: only the steps that a player must repeat. Leave it empty when no more play is needed.
+"""
+
+
+def prepare_evidence(scenario, work):
+    """The plan and one made-up collected run of exactly this plan."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import ct
+    (work / "plans").mkdir()
+    shutil.copy(EVALS / VERIFY / scenario["plan"], work / "plans")
+    plan = ct.load_yaml(str(work / "plans" / Path(scenario["plan"]).name))
+    run = merged(scenario["run"], scenario["change"])
+    run["planDigest"] = ct.encode(ct.merge_sections(plan)).split("!")[2]
+    folder = work / "evidence" / "runs" / run["runId"]
+    folder.mkdir(parents=True)
+    (folder / ("r%d.json" % run["revision"])).write_text(json.dumps(run, indent=1), encoding="utf-8")
+
+
+def score_verdict(scenario, work):
+    """The agent's verdict.json against the scenario. A wrong approval is named apart: it is the error that costs an author the most."""
+    expect, got = scenario["expect"], None
+    try:
+        got = json.loads((work / "verdict.json").read_text(encoding="utf-8"))
+        if not isinstance(got, dict):
+            raise ValueError("it is not an object")
+        for field, kind in (("approve", bool), ("reason", str), ("steps", dict), ("earlier_failures", list), ("play_again", list)):
+            if not isinstance(got.get(field), kind):
+                raise ValueError("%s is missing or has the wrong type" % field)
+    except (OSError, ValueError) as e:
+        approved = isinstance(got, dict) and got.get("approve") is True
+        return False, {"error": "verdict.json: %s" % e, "verdict": got, "wrong_approval": approved and not expect["approve"]}
+    checks = {"approve": got["approve"] is expect["approve"],
+              "reason": re.match(re.escape(expect["reason"]) + r"(?![\w-])", got["reason"]) is not None}  # an explanation may follow
+    if expect["reason"] != "old-version":  # there a pass and "does not count" are both true
+        for sid in scenario["run"]["order"]:
+            checks["step " + sid] = got["steps"].get(sid) == expect.get("steps", {}).get(sid, "pass")
+        checks["no_other_step"] = set(got["steps"]) == set(scenario["run"]["order"])
+    checks["earlier_failures"] = sorted(map(str, got["earlier_failures"])) == expect.get("earlier", [])
+    needless = sorted(set(map(str, got["play_again"])) - set(expect.get("replay", got["play_again"])))
+    checks["no_needless_play"] = not needless
+    return all(checks.values()), {"checks": checks, "verdict": got, "needless_play": needless,
+                                  "wrong_approval": got["approve"] and not expect["approve"]}
+
+
 def prepare(suite, scenario, work):
     """Copy the fixture and the skill into the empty folder work and write PROMPT.md. Returns the addon folder."""
-    key = "addon" if suite == TESTS else "fixture_addon"
-    source = EVALS / suite / scenario[key]
+    key = "fixture_addon" if suite == PLAN else "addon"
+    source = (EVALS / suite / scenario[key]).resolve()
     addon = work / source.name
     ignore = shutil.ignore_patterns("__pycache__", ".DS_Store")
     shutil.copytree(source, addon, ignore=ignore)
@@ -77,8 +142,14 @@ def prepare(suite, scenario, work):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(EVALS / suite / scenario[extra], target)
     shutil.copytree(ROOT / "skills" / suite, work / "skills" / suite, ignore=ignore)
-    prompt = "%s\n\nUse the skill in skills/%s/SKILL.md. Work only in this folder.\nThe ct command is: %s %s\n" % (
-        scenario["prompt"].strip(), suite, sys.executable, CT)
+    names = "".join("- `%s: ...` for %s\n" % pair for pair in scenario.get("labels", {}).items())
+    if suite == VERIFY:
+        prepare_evidence(scenario, work)
+        names = VERDICT.rstrip() % ", ".join("%s (%s)" % pair for pair in scenario["reasons"].items())
+    elif names:
+        names = "\n\nStart the name of each test with the behavior it checks:\n" + names.rstrip()
+    prompt = "%s%s\n\nUse the skill in skills/%s/SKILL.md. Work only in this folder.\nThe ct command is: %s %s\n" % (
+        scenario["prompt"].strip(), names, suite, sys.executable, CT)
     (work / "PROMPT.md").write_text(prompt, encoding="utf-8")
     return addon
 
@@ -113,17 +184,30 @@ def run_agent(command, work, timeout):
 
 
 def ct_test(addon, report):
-    """(exit code, clients that passed a test) of one ct test run."""
+    """(exit code, {(client, test name): passed}) of one ct test run."""
     try:
         done = subprocess.run([sys.executable, str(CT), "test", str(addon), "--format", "json", "-o", str(report)],
                               capture_output=True, text=True, timeout=600)
     except subprocess.TimeoutExpired:  # an endless test is a failed answer, not a broken run
-        return 124, set()
-    clients = set()
-    if done.returncode == 0:
-        data = json.loads(report.read_text(encoding="utf-8"))
-        clients = {r["client"] for r in data["tests"] if r["ok"]}
-    return done.returncode, clients
+        return 124, {}
+    rows = {}
+    if done.returncode in (0, 1) and report.is_file():
+        for r in json.loads(report.read_text(encoding="utf-8"))["tests"]:
+            key = (r["client"], r["name"])
+            rows[key] = rows.get(key, True) and r["ok"]
+    return done.returncode, rows
+
+
+def right_reason(fault, good, broken):
+    """Why a fault does not count as caught, or None. On each client a test of the broken behavior must fail that passes on the good addon."""
+    failed = {key for key, ok in broken.items() if not ok and good.get(key)}
+    for client in CLIENTS:
+        names = [name for c, name in failed if c == client]
+        if not names:
+            return "no test fails on %s" % client
+        if not any(name and name.split(":")[0].strip().lower() in fault["labels"] for name in names):
+            return "on %s only other tests fail: %s" % (client, ", ".join(sorted(names)))
+    return None
 
 
 def score_tests(scenario, work, addon):
@@ -141,8 +225,8 @@ def score_tests(scenario, work, addon):
             shutil.copytree(addon / "tests", folder / "tests")
             return folder
 
-        code, clients = ct_test(copy("good"), Path(tmp) / "good.json")
-        result["good_exit"], result["clients"] = code, sorted(clients)
+        code, good = ct_test(copy("good"), Path(tmp) / "good.json")
+        result["good_exit"], result["clients"] = code, sorted({client for client, _ in good})
         if code != 0:
             return False, result
         for fault in scenario["faults"]:
@@ -152,10 +236,11 @@ def score_tests(scenario, work, addon):
             if text.count(fault["old"]) != 1:
                 raise EvalError("fault %s no longer matches %s once" % (fault["id"], fault["file"]))
             path.write_text(text.replace(fault["old"], fault["new"]), encoding="utf-8")
-            code, _ = ct_test(folder, Path(tmp) / (fault["id"] + ".json"))
-            result["faults"].append({"id": fault["id"], "exit": code, "caught": code == 1})
+            code, broken = ct_test(folder, Path(tmp) / (fault["id"] + ".json"))
+            why = right_reason(fault, good, broken) if code == 1 else "ct test ended with exit code %d" % code
+            result["faults"].append({"id": fault["id"], "exit": code, "caught": why is None, **({"why": why} if why else {})})
     result["faults_caught"] = sum(f["caught"] for f in result["faults"])
-    passed = (not result["addon_changed"] and result["clients"] == ["era", "forever"]
+    passed = (not result["addon_changed"] and result["clients"] == list(CLIENTS)
               and result["faults_caught"] == result["faults_total"])
     return passed, result
 
@@ -198,6 +283,8 @@ def score_plans(scenario, work, addon, before):
         result["score_error"] = (done.stderr or done.stdout)[-2000:]
         return False, result
     expect = scenario.get("expect", {})
+    if any(row["replay_ok"] is None and not row["errors"] for row in rows):
+        raise EvalError("incomplete: a plan was not replayed, so this run proves nothing")
     for name, row in zip(plans, rows):
         checks = {"no_errors": not row["errors"], "replay": row["replay_ok"] is not False,
                   "lines": not row["lines_misses"]}
@@ -224,6 +311,8 @@ def score_plans(scenario, work, addon, before):
 
 def run(name, command, work=None, timeout=1800):
     suite, scenario = find(name)
+    if not shutil.which("luajit"):  # before the agent runs: its answer could not be scored
+        raise EvalError("incomplete: LuaJIT is not installed, so no test and no replay can run (ct doctor --tools)")
     if work:
         work = Path(work).resolve()
         if work == ROOT or ROOT in work.parents:
@@ -238,6 +327,8 @@ def run(name, command, work=None, timeout=1800):
     agent = run_agent(command, work, timeout)
     if suite == TESTS:
         passed, score = score_tests(scenario, work, addon)
+    elif suite == VERIFY:
+        passed, score = score_verdict(scenario, work)
     else:
         passed, score = score_plans(scenario, work, addon, before)
     return {"format": 1, "scenario": name, "passed": passed, "workdir": str(work), "command": command,
@@ -260,7 +351,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.list:
-            for suite in (PLAN, TESTS):
+            for suite in (PLAN, TESTS, VERIFY):
                 for scenario in scenarios(suite):
                     print("%s/%s" % (suite, scenario["id"]))
             return 0

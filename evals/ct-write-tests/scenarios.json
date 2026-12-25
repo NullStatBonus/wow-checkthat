@@ -10,21 +10,29 @@
           "id": "reset-keeps-total",
           "file": "Core.lua",
           "old": "if msg == \"reset\" then KillTallyDB.total = 0 end",
-          "new": "if msg == \"reset\" then end"
+          "new": "if msg == \"reset\" then end",
+          "labels": ["reset"]
         },
         {
           "id": "other-unit-counted",
           "file": "Core.lua",
           "old": "arg == \"player\" then",
-          "new": "arg then"
+          "new": "arg then",
+          "labels": ["count"]
         },
         {
           "id": "total-lost-on-load",
           "file": "Core.lua",
           "old": "KillTallyDB = KillTallyDB or { total = 0 }",
-          "new": "KillTallyDB = { total = 0 }"
+          "new": "KillTallyDB = { total = 0 }",
+          "labels": ["reload"]
         }
-      ]
+      ],
+      "labels": {
+        "count": "the count",
+        "reset": "the reset command",
+        "reload": "the count after a reload"
+      }
     },
     {
       "id": "sound-option",
@@ -35,21 +43,29 @@
           "id": "click-ignored",
           "file": "Core.lua",
           "old": "ChimeBoxDB.sound = self:GetChecked() and true or false",
-          "new": "ChimeBoxDB.sound = true"
+          "new": "ChimeBoxDB.sound = true",
+          "labels": ["click", "chime"]
         },
         {
           "id": "chime-ignores-option",
           "file": "Core.lua",
           "old": "event == \"READY_CHECK\" and ChimeBoxDB.sound then",
-          "new": "event == \"READY_CHECK\" then"
+          "new": "event == \"READY_CHECK\" then",
+          "labels": ["chime", "click"]
         },
         {
           "id": "box-not-restored",
           "file": "Core.lua",
           "old": "box:SetChecked(ChimeBoxDB.sound)",
-          "new": "box:SetChecked(true)"
+          "new": "box:SetChecked(true)",
+          "labels": ["reload"]
         }
-      ]
+      ],
+      "labels": {
+        "click": "a click on the check box",
+        "chime": "the ready check chime",
+        "reload": "the check box after a reload"
+      }
     },
     {
       "id": "combat-panel",
@@ -60,21 +76,29 @@
           "id": "opens-in-combat",
           "file": "Core.lua",
           "old": "if InCombatLockdown() then",
-          "new": "if false then"
+          "new": "if false then",
+          "labels": ["combat"]
         },
         {
           "id": "never-opens-after-combat",
           "file": "Core.lua",
           "old": "waiting = false\n        panel:Show()",
-          "new": "waiting = false"
+          "new": "waiting = false",
+          "labels": ["after", "combat"]
         },
         {
           "id": "opens-after-every-fight",
           "file": "Core.lua",
           "old": "if waiting then",
-          "new": "if true then"
+          "new": "if true then",
+          "labels": ["after"]
         }
-      ]
+      ],
+      "labels": {
+        "open": "/panel out of combat",
+        "combat": "/panel in combat",
+        "after": "what the panel does when combat ends"
+      }
     }
   ]
 }
