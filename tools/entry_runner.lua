@@ -2956,6 +2956,14 @@ local function run(spec, opts)
     end
     return { ok = ok, level = level, uiSourceProviders = providers, interface = interface, build = surface and surface.build or nil,
         absenceEvidence = absence and absence.finish(opts.checks, not ok and failedCheck and failedCheck.label, nilSeen),
+        needsLevel10 = (function()
+            local names, seen = {}, {}
+            for _, c in ipairs(madeClients) do
+                for name in pairs(c.needsLevel10 or {}) do if not seen[name] then seen[name] = true; names[#names + 1] = name end end
+            end
+            table.sort(names)
+            return names[1] and names or nil
+        end)(),
         nilReads = nilReads, freshSavedReads = fresh, emptyCalls = emptyCalls, handledErrors = handledErrors, guessedKeys = guessedKeys, interactions = totalInteractions, warnings = (function()
             local all = {}
             for _, w in ipairs(warnings or {}) do all[#all + 1] = w end

@@ -234,7 +234,7 @@ local seen, failed, empty, warned, seenHandled, seenGuessed = {}, false, {}, {},
 local expected = {}
 local Fork = dofile(here .. "/tools/fork_tests.lua")
 local CARRIED = { "ok", "level", "steps", "interface", "build", "uiSourceProviders", "nilReads", "freshSavedReads", "absenceEvidence", "emptyCalls",
-    "handledErrors", "guessedKeys", "interactions", "warnings" }
+    "handledErrors", "guessedKeys", "interactions", "warnings", "needsLevel10" }
 local shared, carries, roots = {}, false, {}
 for i, t in ipairs(tests) do roots[2 * i - 1], roots[2 * i] = t.fn, t.options end
 for _, value in ipairs(made) do roots[#roots + 1] = value end
@@ -430,6 +430,7 @@ for index, t in ipairs(tests) do
                 end
             end
             for _, gk in ipairs(r.guessedKeys or {}) do seenGuessed[gk] = true end
+            for _, name in ipairs(r.needsLevel10 or {}) do out.needsLevel10 = out.needsLevel10 or {}; out.needsLevel10[name] = true end
             res.interactions = r.interactions or 0
             for _, w in ipairs(r.warnings or {}) do if not warned[w] then warned[w] = true; out.warnings[#out.warnings + 1] = w end end
             res.ok = r.ok

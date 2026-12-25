@@ -44,7 +44,7 @@ offline:
   - { mockCalls: { api: C_Item.GetItemInfo, count: 1 } }
 ```
 
-Declare `level: 10` on new offline blocks. Level 10 is level 9 with Blizzard's own UI code on every load. [Set the code up once](#run-blizzards-own-ui-lua-optional) with `ct setup --ui-source`. When the code is missing, changed or for another client, the run stops and shows that command. It never uses the packaged copies in its place. Declare `level: 9` to run without the code.
+Declare `level: 10` on new offline blocks. Level 10 is level 9 with Blizzard's own UI code on every load. [Set the code up once](#run-blizzards-own-ui-lua-optional) with `ct setup --ui-source`. When the code is missing, changed or for another client, the run stops and shows that command. It never uses the packaged copies in its place. Declare `level: 9` to run without the code. When your addon then uses a function or window that is proven to act differently, the report lists it under `not checked: needs level 10`, with the difference. The results and the confidence level do not change. [What level 9 cannot test](level-9-gaps.md) has the full list.
 
 At `level: 9`, an offline block can use everything level 8 gives (below), and:
 

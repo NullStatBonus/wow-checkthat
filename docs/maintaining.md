@@ -232,7 +232,7 @@ The same check rebuilds the [window inventory](stock-windows.html) in memory and
 
 After an intentional change, export both verified source paths from `build/ui-source.env` or prepare each pin with `tools/ui_source.py --prepare` and export its printed variable. From the checkout run `.venv/bin/python tools/window_report.py --write`, inspect the changed rows in `docs/stock-windows.html`, then rerun `make ui-source`. Edit `tools/window_report.html` for page changes. The browser workflow also checks filtering, keyboard use and offline export.
 
-`make ui-source` also runs `tools/level_gaps.py`. It runs one scenario from `tools/level_gaps.lua` for each copied function that 2 or more addon families use, with and without Blizzard's code, and compares the result with [What level 9 cannot test](level-9-gaps.md). Each scenario runs in its own copy of the client, then again with the function emptied out. It fails when a scenario is missing, raises (also inside Blizzard's code), comes from the wrong provider or reads the same with the empty function. A new difference needs a sentence in `DIFFERENCES`, and a changed reading changes a mark at the end of the table. After you check the change, run `.venv/bin/python tools/level_gaps.py --write` with both source paths exported.
+`make ui-source` also runs `tools/level_gaps.py`. It runs one scenario from `tools/level_gaps.lua` for each copied function that 2 or more addon families use, with and without Blizzard's code, and compares the result with [What level 9 cannot test](level-9-gaps.md). Each scenario runs in its own copy of the client, then again with the function emptied out. It fails when a scenario is missing, raises (also inside Blizzard's code), comes from the wrong provider or reads the same with the empty function. It also writes the differences to `tools/clients/level10-needs.json`, which the level 9 reports read (`tests/fake_level10.lua`). A new difference needs a sentence in `DIFFERENCES`, and a changed reading changes a mark at the end of the table. After you check the change, run `.venv/bin/python tools/level_gaps.py --write` with both source paths exported.
 
 #### The evidence list
 
@@ -263,7 +263,7 @@ A new build takes the credit away until the game is read again. To see what one 
 
 `tests/test_level9_golden.lua` compares level 9 with `tests/fixtures/Level9Golden/`, on both clients: names, globals, table fields, widget methods, events, CVars, templates and the answers of the gap scenarios. It cannot see new behavior of a function without a scenario. `make test` checks the lists without Blizzard's code and `make test-uisource` the lists with it. A change for a higher level must not change them. After an intended level 9 change, such as a new measurement, write both lists again with the two commands at the top of that test and check the difference before you commit.
 
-Repository tests that name no level run at level 9: `tools/run_py_tests.py` sets `CT_TEST_LEVEL=9`. A test of level 10 names it and needs Blizzard's code, so it runs only when the code is present.
+Repository tests that name no level run at level 9: `tools/run_py_tests.py` sets `CT_TEST_LEVEL=9`. A test of level 10 goes in a `tests/test_level10_*.lua` file and needs Blizzard's code. `make test-uisource` plays it on each client whose code is configured, and the daily run needs both. In `make test` it checks only that level 10 stops without the code.
 
 To reproduce the pinned UI job in CI, run these commands from the repository root.
 

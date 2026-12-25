@@ -111,7 +111,7 @@ test-uisource: $(if $(CT_BUILT),,build)
 	@if [ -z "$$CT_UI_SOURCE_ERA" ] && [ -z "$$CT_UI_SOURCE_FOREVER" ]; then \
 	  echo "skip: set CT_UI_SOURCE_ERA and/or CT_UI_SOURCE_FOREVER to run test-uisource"; \
 	else \
-	  CT_UI_SOURCE_ALLOW_TESTS=1 luajit tests/run.lua $(if $(SHARD),--shard $(SHARD)) test_level9 $(if $(JOBS),-j $(JOBS)); \
+	  CT_UI_SOURCE_ALLOW_TESTS=1 luajit tests/run.lua $(if $(SHARD),--shard $(SHARD)) test_level $(if $(JOBS),-j $(JOBS)); \
 	fi
 
 # On demand, never part of make test: change CheckThat/ one small way at a time and list the changes the tests miss.
