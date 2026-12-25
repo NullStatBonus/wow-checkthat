@@ -6631,8 +6631,8 @@ assert(select("#", ChannelRosterButtonMixin:GetMemberID()) == 0)
             end } })
         T.ok(r.ok, tostring(r.steps[#r.steps].detail))
         T.same(r.emptyCalls, {
-            { name = "AddonList_IsAddOnLoadOnDemand", count = 2, uiSourceError = true },
-            { name = "ChannelRosterButtonMixin.GetMemberID", count = 2, uiSourceError = true },
+            { name = "AddonList_IsAddOnLoadOnDemand", count = 2, uiSourceError = true, at = "Interface/AddOns/Blizzard_Channels/Panel.lua:6" },
+            { name = "ChannelRosterButtonMixin.GetMemberID", count = 2, uiSourceError = true, at = "Interface/AddOns/Blizzard_Channels/Panel.lua:2" },
         })
     end)
 end

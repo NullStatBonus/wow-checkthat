@@ -977,6 +977,14 @@ class EmptyCalls(unittest.TestCase):
             self.assertIn("UI source", ct.confidence_text(confidence))
             self.assertIn("UI source", ct.strict_test_failures(got, [])[0])
 
+    def test_a_ui_failure_names_its_place_and_files_that_did_not_load_are_listed(self):
+        failed = {"name": "GetExample", "count": 1, "uiSourceError": True, "at": "Interface/AddOns/Blizzard_A/B.lua:2"}
+        calls = ct.merge_empty_calls([{"name": "GetExample", "count": 1}], [failed])
+        self.assertEqual(calls[0]["at"], failed["at"])
+        self.assertIn("at Interface/AddOns/Blizzard_A/B.lua:2", ct.empty_call_report(calls))
+        got = {"clients": ["era"], "results": [{"client": "era", "ok": True}], "uiSourceNotLoaded": {"era": ["Blizzard_A/C.lua"]}}
+        self.assertIn("did not load: Blizzard_A/C.lua", ct.confidence_text(ct.confidence_report(got)))
+
     def test_call_text_writes_lua_literals_or_marks_unknown_arguments(self):
         self.assertEqual(ct.call_text({"name": "GetCVar", "args": ["minimapZoom"]}), 'GetCVar("minimapZoom")')
         self.assertEqual(ct.call_text({"name": "C_Map.GetMapInfo", "args": [1415, True, 2.5]}), "C_Map.GetMapInfo(1415, true, 2.5)")
@@ -1474,7 +1482,8 @@ end)
         data = json.loads(out)
         self.assertNotIn("private argument", out)
         for cl in ("era", "forever"):
-            self.assertEqual(data["emptyCalls"][cl], [dict(name="AddonList_IsAddOnLoadOnDemand", count=2, uiSourceError=True)])
+            self.assertEqual(data["emptyCalls"][cl], [dict(name="AddonList_IsAddOnLoadOnDemand", count=2, uiSourceError=True,
+                                                              at="Interface/AddOns/Blizzard_Channels/Panel.lua:1")])
             self.assertEqual(data["confidence"][cl]["uiSourceErrors"], ["AddonList_IsAddOnLoadOnDemand"])
             self.assertEqual(data["confidence"][cl]["unmodeledStubs"], [])
 

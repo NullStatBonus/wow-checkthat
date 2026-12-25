@@ -222,6 +222,39 @@ local function gamePath(src)
     local rest = path:match("[/\\]AddOns[/\\](.*)$")
     return rest and ("Interface/AddOns/" .. rest) or path
 end
+-- Where the error e started, for an xpcall message handler (#1154): true when the addon or the test raised it, then its place in the
+-- game's path form. The frame that e's own position names is the origin, as error(text, 2) blames the caller; without one, the innermost
+-- Lua frame is. A rethrown error keeps its origin (st.addonError).
+function H.errorSite(e, st)
+    if st.addonError ~= nil and rawequal(e, st.addonError) then return true, st.addonErrorAt end
+    local origin
+    for level = 3, 60 do
+        local i = debug.getinfo(level, "Sl")
+        if not i then break end
+        if i.what ~= "C" then
+            origin = origin or i
+            if type(e) ~= "string" then break end
+            local at = i.short_src .. ":" .. tostring(i.currentline) .. ":"
+            if e:sub(1, #at) == at then origin = i; break end
+        end
+    end
+    if not origin then return false, "?" end
+    local src, addon = origin.source, false
+    if st.testPrefix and src:sub(1, #st.testPrefix) == st.testPrefix then addon = true end
+    for root in pairs(H.addonRoots) do
+        if src:sub(1, #root + 2) == "@" .. root .. "/" or src:sub(1, #root + 4) == "@./" .. root .. "/" then addon = true end
+    end
+    local path = gamePath(src)
+    if path:find("^[/\\]") or path:find("^%a:[/\\]") then path = path:match("[^/\\]*$") end
+    local place = ("%s:%d"):format(path, origin.currentline)
+    if addon then st.addonError, st.addonErrorAt = e, place end
+    return addon, place
+end
+-- For a call whose error goes to the error handler after the stack is gone: notes the origin and passes the error on.
+function H.noteError(e)
+    if H.errorState then H.errorSite(e, H.errorState) end
+    return e
+end
 function H.debugstack(start, count1, count2)
     start, count1, count2 = tonumber(start) or 1, tonumber(count1) or 12, tonumber(count2) or 10
     local lines, level = {}, 1 + math.max(start, 1)
@@ -490,7 +523,7 @@ local TOOLTIP = {
 local function tooltipCallbacks(tip)
     -- A throwing script, hook or post call goes to the error handler and does not stop the tooltip call or the others.
     local function run(fn, ...)
-        local ok, result = pcall(fn, ...)
+        local ok, result = xpcall(fn, H.noteError, ...)
         if ok then return result end
         local handler = type(_G.geterrorhandler) == "function" and _G.geterrorhandler()
         if type(handler) == "function" then pcall(handler, result) end
@@ -2301,7 +2334,7 @@ function H.taint(st)
             local prevExec = st.taintedExec
             st.taintedExec = true
             -- A hook that throws does not change what the original returned: the error goes to the error handler.
-            local ok, err = pcall(fn, ...)
+            local ok, err = xpcall(fn, H.noteError, ...)
             st.taintedExec = prevExec
             if not ok then
                 st.hookErrors = st.hookErrors or {}
@@ -3310,6 +3343,9 @@ function H.stubClient(opts)
     st.frames.l8 = st.level8 and st.frames.real
     st.level9 = st.level8 and opts.level9 and true or false -- offline level 9 (#385-#393): needs level 8
     st.frames.l9 = st.level9 and st.frames.l8
+    st.errorSite = function(e) return H.errorSite(e, st) end
+    H.errorState = st
+    if st.frames.l8 then st.frames.errorSite = st.errorSite end
     st.frames.widgetName = H.widgetName
     if st.frames.l9 then
         -- Level 9 (#408): the secure handler functions and the handlers SecureHandler*Template frames have (tests/fake_secure.lua).
@@ -3546,7 +3582,7 @@ function H.stubClient(opts)
             end
         end
         local stack = table.concat(frames, " <- ")
-        if #st.handled < 50 then st.handled[#st.handled + 1] = { message = msg, stack = stack } end
+        if #st.handled < 50 then st.handled[#st.handled + 1] = { message = msg, stack = stack, addon = H.errorSite(e, st) } end
         if st.notifyLuaError and not st.notifying then
             st.notifying = true
             pcall(st.notifyLuaError,msg,stack)
@@ -3622,7 +3658,7 @@ end
         local handled, err = st.pathCall(pcall, handler, (...))
         if not handled then error(err, 0) end
     end
-    local function secureRun(fn, ...) return secureDone(st.pathCall(pcall, fn, ...)) end
+    local function secureRun(fn, ...) return secureDone(st.pathCall(xpcall, fn, H.noteError, ...)) end
     st.secureRun = secureRun
     _G.securecall = function(f, ...)
         if type(f) == "string" then f = rawget(_G, f) end
@@ -4031,7 +4067,7 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
     local stockPrefix = st.uiSource and st.uiSource.folder and "@" .. st.uiSource.folder .. "/"
     st.onEmpty = function(name, ...) return hear(name, false, ...) end
     local uiFailure = {}
-    st.onUIFailure = function(name) return hear(name, uiFailure) end
+    st.onUIFailure = function(name, at) return hear(name, uiFailure, at) end
     st.onDefault = function(name, ...) return hear(name, true, ...) end
     if mocks then st.onMock = function(name, result) return hear(name, "mock", result) end end
     if chosen then
@@ -4041,7 +4077,7 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
     st.peekEmptyCalls = function()
         local out = {}
         for _, e in pairs(seen) do
-            out[#out + 1] = { name = e.name, count = e.count, defaulted = e.defaulted, uiSourceError = e.uiSourceError }
+            out[#out + 1] = { name = e.name, count = e.count, defaulted = e.defaulted, uiSourceError = e.uiSourceError, at = e.at }
         end
         return out
     end
@@ -4231,7 +4267,7 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
             if defaulted then e.defaulted = true end
             seen[name] = e
         end
-        if defaulted == uiFailure then e.uiSourceError, e.defaulted, e.args = true, nil, nil end
+        if defaulted == uiFailure then e.uiSourceError, e.defaulted, e.args, e.at = true, nil, nil, e.at or (...) end
         e.count = e.count + 1
     end
     if measured then st.onMeasured = hear end
@@ -5224,7 +5260,7 @@ end
 -- onLoads: { order = {frames}, fn = {[frame] = handler} }: one OnLoad per frame; a later definition (the frame's own after its
 -- template's) replaces it unless it says inherit="prepend" or "append" (wiki: XML Scripts, inherit).
 local function newOnLoads() return { order = {}, fn = {} } end
-local function runOnLoads(onLoads, onError, childrenFirst)
+local function runOnLoads(onLoads, onError, childrenFirst, site)
     local order = onLoads.order
     if childrenFirst and #order > 1 then
         -- Level 9 (#157): the game fires a child's OnLoad before its parent's (the XML is built bottom up), so a parent's OnLoad finds its
@@ -5246,8 +5282,12 @@ local function runOnLoads(onLoads, onError, childrenFirst)
         table.sort(order, function(a, b) if depth[a] ~= depth[b] then return depth[a] > depth[b] end return idx[a] < idx[b] end)
     end
     for _, fr in ipairs(order) do
-        local ok, err = pcall(onLoads.fn[fr], fr)
-        if not ok then onError(err) end
+        local addon, at
+        local ok, err = xpcall(onLoads.fn[fr], function(e)
+            if site then addon, at = site(e) end
+            return e
+        end, fr)
+        if not ok then onError(err, addon, at) end
     end
 end
 function H.xmlSize(f, def)
@@ -5434,7 +5474,14 @@ function H.applyTemplates(frames, f, templates, onLoads)
     end
     for name in tostring(templates or ""):gmatch("[^,%s]+") do applyName(name, 0) end
     if top then
-        runOnLoads(onLoads, function(err) frames.templateErrors = frames.templateErrors or {}; table.insert(frames.templateErrors, tostring(err)) end, frames.l9 and frames.templates8 and true or false)
+        runOnLoads(onLoads, function(err, addon, at)
+            frames.templateErrors = frames.templateErrors or {}
+            table.insert(frames.templateErrors, tostring(err))
+            if at then
+                frames.onLoadErrors = frames.onLoadErrors or {}
+                table.insert(frames.onLoadErrors, { message = tostring(err), stack = at, addon = addon })
+            end
+        end, frames.l9 and frames.templates8 and true or false, frames.errorSite)
     end
 end
 -- Makes a frame for a template child or an XML widget. A frame goes through the client's CreateFrame, so the runner's event
@@ -5485,7 +5532,7 @@ function H.makeAnimGroup(frames, parent)
     local function fire(name, ...)
         local fn = rawget(g, "scripts") and g.scripts[name]
         if type(fn) == "function" then
-            local ok, err = pcall(fn, g, ...)
+            local ok, err = xpcall(fn, H.noteError, g, ...)
             if not ok then local h = rawget(_G, "geterrorhandler"); if type(h) == "function" then h()(err) end end
         end
     end

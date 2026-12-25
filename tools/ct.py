@@ -2553,6 +2553,8 @@ def merge_empty_calls(old, new):
             by[e["name"]] = dict(e)
         if e.get("uiSourceError"):
             by[e["name"]]["uiSourceError"] = True
+            if e.get("at"):
+                by[e["name"]].setdefault("at", e["at"])
     for row in by.values():
         if row.get("uiSourceError"):
             row.pop("args", None)
@@ -2588,7 +2590,8 @@ def empty_call_report(calls):
         return ""
     failed = [e for e in calls if e.get("uiSourceError")]
     calls = [e for e in calls if not e.get("uiSourceError")]
-    lines = ["UI source failed for %s (%dx). Check the local UI files and fixture state." % (e["name"], e["count"])
+    lines = ["UI source failed for %s (%dx)%s. Check the local UI files and fixture state."
+             % (e["name"], e["count"], " at " + e["at"] if e.get("at") else "")
              for e in failed]
     if calls:
         lines.append("answered nothing: %d game function(s) the fake client has no answer for. Mock them, or record them in game (ct recordings --suggest):" % len(calls))
@@ -2894,7 +2897,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 if fail_fast and (res.get("error") or any(not t.get("ok") for t in res.get("tests") or [])):
                     break
 
-        providers, without_code = {}, set()
+        providers, without_code, not_loaded = {}, set(), {}
         skipped_scenarios, filtered_scenarios = set(), set()
         names_by_client, iface_by_client, seen_handled, guessed_by_client = {}, {}, {}, {}
         chosen, touched = collections.defaultdict(set), {cl: set() for cl in tocs}
@@ -2958,6 +2961,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             empty[cl] = merge_empty_calls(empty.get(cl, []), as_list(res.get("emptyCalls")))
             if res.get("withoutUiSource"):
                 without_code.add(cl)
+            not_loaded.setdefault(cl, set()).update(as_list(res.get("uiSourceNotLoaded")))
             if "uiSourceProviders" in res:
                 count = res["uiSourceProviders"]
                 providers[cl] = min(providers.get(cl, count), count)
@@ -2993,7 +2997,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             "freshSavedReads": {cl: sorted(names - unexplained[cl] - expected[cl]) for cl, names in names_by_client.items()},
             "expectedAbsent": {cl: sorted(group - unexplained[cl]) for cl, group in expected.items() if group},
             "unverifiedAbsences": {cl: sorted(group) for cl, group in unresolved.items() if group},
-            "emptyCalls": empty, "warnings": warned, "uiSourceProviders": providers, "withoutUiSource": sorted(without_code & providers.keys()), "uiSourcePins": pins, "builds": builds, "handledErrors": handled, "sharedLevel": shared,
+            "emptyCalls": empty, "warnings": warned, "uiSourceProviders": providers, "withoutUiSource": sorted(without_code & providers.keys()), "uiSourceNotLoaded": {cl: sorted(v) for cl, v in not_loaded.items() if v}, "uiSourcePins": pins, "builds": builds, "handledErrors": handled, "sharedLevel": shared,
             "chosenDefaults": {cl: sorted(v) for cl, v in chosen.items()},
             "guessedKeys": {cl: sorted(v) for cl, v in guessed_by_client.items()}}
     if KEPT is not None and not name:
@@ -3161,6 +3165,7 @@ def confidence_report(got, *, defaults_only=None):
             **({"withoutUiSource": True} if cl in got.get("withoutUiSource", ()) else {}),
             **({"uiSourcePin": got["uiSourcePins"][cl]} if cl in got.get("uiSourcePins", {}) else {}),
             **({"uiSourceErrors": ui_errors} if ui_errors else {}),
+            **({"uiSourceNotLoaded": got["uiSourceNotLoaded"][cl]} if (got.get("uiSourceNotLoaded") or {}).get(cl) else {}),
             **({"mockAnswers": mocks} if mocks else {}),
             **({"chosenDefaults": chosen} if chosen else {}),
             "guessedKeys": guessed, "nilReads": nils, "freshSavedReads": fresh, "handledErrors": len(errs),
@@ -3186,6 +3191,8 @@ def confidence_text(conf):
                          + (" (some tests ran at level 9 without Blizzard's code)" if c.get("withoutUiSource") else ""))
         if c.get("uiSourceErrors"):
             lines.append("    UI source failures: " + ", ".join(c["uiSourceErrors"]))
+        if c.get("uiSourceNotLoaded"):
+            lines.append("    Blizzard UI files that did not load: " + ", ".join(c["uiSourceNotLoaded"]))
         if c["unmodeledStubs"]:
             lines.append("    unmodeled stubs: " + ", ".join(c["unmodeledStubs"][:12]) + (" ..." if len(c["unmodeledStubs"]) > 12 else ""))
         if c["typedDefaults"]:
