@@ -3708,6 +3708,15 @@ end)
             got, out, err = self.run_test(d, "--client", "era", "--confidence")
             self.assertEqual(got, 0, out + err)
             self.assertIn("ok    era      tests/test_ten.lua  ten", out)
+            self.assertIn("Blizzard UI commit: ", out)
+            self.assertNotIn("without Blizzard's code", out)  # the variable gives it to the level 9 test too
+            with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA="", CT_UI_CACHE=os.path.dirname(code)):
+                import ui_source
+                os.rename(code, ui_source.cached("era"))
+                got, out, err = self.run_test(d, "--client", "era", "--confidence")
+                os.rename(ui_source.cached("era"), code)
+            self.assertEqual(got, 0, out + err)
+            self.assertIn("some tests ran at level 9 without Blizzard's code", out)
             with open(os.path.join(code, "Interface", "AddOns", "Blizzard_SharedXMLBase", "Helpers.lua"), "a") as f:
                 f.write("-- changed\n")
             got, out, err = self.run_test(d, "--client", "era")
@@ -3726,6 +3735,38 @@ end)
             got, out, _ = self.run_test(d, "--client", "era", "--name", "ten")
             self.assertEqual(got, 1, out)
             self.assertIn("loaded none of Blizzard's own UI code", out)
+            self.assertIn("ct setup --ui-source era", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_level_10_counts_only_the_code_that_was_checked(self):
+        with self.blizzard_code() as code:
+            helper = os.path.join(code, "Interface", "AddOns", "Blizzard_SharedXMLBase", "Helpers.lua")
+            d = self.folder({"tests/test_change.lua": 'local ct = ...\nct.test("change", function(ctx)\n    local f = assert(ct.open(%s, "ab")); f:write("-- changed\\n"); f:close(); ctx.reload()\nend)\n' % json.dumps(helper),
+                             "tests/test_nine.lua": 'local ct = ...\nct.test("nine", { level = 9 }, function() end)\n'}, bare=True)
+            path = os.path.join(d, "tests", "test_change.lua")
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text.replace("local ct = ...", "local ct, open = ..., io.open").replace("ct.open", "open"))
+            got, out, err = self.run_test(d, "--client", "era")
+            self.assertEqual(got, 2, out)
+            self.assertIn("changed during the run", err)
+            got, out, err = self.run_test(d, "--client", "era", "--name", "nine")
+            self.assertEqual(got, 0, out + err)
+            with open(path, "w", encoding="utf-8") as f:   # a test cannot raise the level of a later one after the check
+                f.write('local ct = ...\nlocal later = { level = 9 }\nct.test("first", { level = 9 }, function() later.level = 10 end)\n'
+                        'ct.test("later", later, function(ctx) ctx.eq(ctx.level, 9, "level") end)\n')
+            got, out, err = self.run_test(d, "--client", "era")
+            self.assertEqual(got, 0, out + err)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_a_restart_that_fails_never_reuses_the_first_answer(self):
+        d = self.folder({"tests/test_retry.lua": 'local ct = ...\nlocal f = io.open("seen"); if f then os.exit(1) end\n'
+                         'f = io.open("seen", "w"); f:write("1"); f:close()\nct.test("ten", { level = 10 }, function() end)\n'}, bare=True)
+        with self.blizzard_code(), unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL="9"):
+            got, out, _ = self.run_test(d, "--client", "era")
+        self.assertEqual(got, 1, out)
+        self.assertIn("the runner wrote no result", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_named_level_10_test_starts_again_when_the_shared_level_is_older(self):
@@ -4699,10 +4740,25 @@ class OfflineBlock(unittest.TestCase):
         self.assertNotIn("matches multiple builds", out.stderr)
         self.assertEqual(self.run_cli(both, "--build", "9.9").returncode, 2)
 
-    def test_schema_accepts_levels_1_to_9_only(self):
-        for lv, ok in ((1, True), (2, True), (3, True), (4, True), (5, True), (6, True), (7, True), (8, True), (9, True), (10, False), (0, False), ("2", False)):
+    def test_schema_accepts_levels_1_to_10_only(self):
+        for lv, ok in ((1, True), (2, True), (3, True), (4, True), (5, True), (6, True), (7, True), (8, True), (9, True), (10, True), (11, False), (0, False), ("2", False)):
             p = self.plan(lambda o: o.__setitem__("level", lv))
             self.assertEqual(not ct.validate(p), ok, lv)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_a_level_10_block_needs_blizzard_s_code(self):
+        p = self.plan(lambda o: o.__setitem__("level", 10))
+        info = {}
+        with AddonTests.blizzard_code(self):
+            items = ct.offline_plan(p, os.path.join(ROOT, "tests", "fixtures"), None, info)
+            self.assertNotIn("offline.0", [i["step"] for i in items if i["result"] == "fail"])
+            self.assertGreater(info["uiSourceProviders"], 0)
+            self.assertEqual(len(info["uiSourcePin"]), 40)
+            with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA=""), self.assertRaisesRegex(ValueError, "ct setup --ui-source"):
+                ct.offline_plan(p, os.path.join(ROOT, "tests", "fixtures"))
+            p["offline"]["tocs"] = {"forever": p["offline"]["toc"]}   # an Era TOC under the wrong client
+            with self.assertRaisesRegex(ValueError, "has no interface for forever"):
+                ct.offline_plan(p, os.path.join(ROOT, "tests", "fixtures"), client="forever")
 
     def test_the_level_7_keys_need_level_7_and_their_shape(self):
         def block(level, **keys):

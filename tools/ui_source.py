@@ -37,7 +37,7 @@ def git(path, *args, local=False):
 
 def cached(client):
     """The download of one pinned client, outside every install. A new pin gets its own folder."""
-    return Path(os.environ.get("CT_UI_CACHE") or os.path.join(slots.cache(), "ui")).resolve() / f"{client}-{PINS[client][1][:12]}"
+    return Path(os.path.realpath(os.environ.get("CT_UI_CACHE") or os.path.join(slots.cache(), "ui"))) / f"{client}-{PINS[client][1][:12]}"
 
 
 def downloads(client):
@@ -140,7 +140,7 @@ def verified_pins(clients=None):
         key = "CT_UI_SOURCE_" + client.upper()
         source = os.environ.get(key)
         if not source or not (Path(source) / ".git").exists():
-            raise ValueError(f"{key}: expected an existing pinned UI source checkout")
+            raise ValueError(f"{key}: expected an existing pinned UI source checkout. Run ct setup --ui-source {client} and set the variable it prints")
         version = json.loads((ROOT / "tools/clients" / f"{client}.json").read_text())["build"]
         try:
             verify_checkout(Path(source), pin, version)
@@ -169,8 +169,18 @@ def ready(clients):
                     problems.append(str(exc) if isinstance(exc, ValueError) else f"{path}: could not verify the checkout")
         raise ValueError(f"offline level 10 runs Blizzard's own UI code, and the code for {client} is not set up"
                          + (" (" + "; ".join(problems) + ")" if problems else "")
-                         + f". Run once: ct setup --ui-source {client}. To test without the code, use level 9 (level = 9 in a test, or CT_TEST_LEVEL=9)")
+                         + f". Run once: ct setup --ui-source {client}. To run without the code, name level 9 (level = 9 in a test, level: 9 in a plan's offline block)")
     return ct.by_client(clients, find)
+
+
+def unchanged(client, path):
+    """Fail when the verified code changed while a run read it: a reload then loaded something else."""
+    build = json.loads((ROOT / "tools/clients" / f"{client}.json").read_text(encoding="utf-8"))["build"]
+    try:
+        verify_checkout(Path(path), PINS[client][1], build)
+    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+        raise ValueError(f"Blizzard's UI code for {client} changed during the run, so its results do not count ({exc}). "
+                         f"Delete {path}, run ct setup --ui-source {client} and test again") from exc
 
 
 def check_layouts(build):

@@ -199,7 +199,7 @@ If the game names CheckThat, save the report from `/ct log` before reloading. In
 
 **Cause:** `ct test` runs level 10, which always uses Blizzard's own UI code. CheckThat cannot ship that code.
 
-**Fix:** run `ct setup --ui-source` once. Run it again after a toolkit upgrade with a new game version. To test without the code, put `level = 9` in the test or set `CT_TEST_LEVEL=9`. When the message says that a copy is modified or has the wrong commit, delete that folder and run the setup again.
+**Fix:** run `ct setup --ui-source` once. Run it again after a toolkit upgrade with a new game version. To run without the code, put `level = 9` in the test and `level: 9` in the plan's offline block. `CT_TEST_LEVEL=9` does it for `ct test` alone. When the message says that a copy is modified or has the wrong commit, delete that folder and run the setup again.
 
 ## A test passes or fails differently at the newest level
 

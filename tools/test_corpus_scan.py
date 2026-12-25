@@ -2434,6 +2434,18 @@ class SeededTest(unittest.TestCase):
             Path(tmp, "era.bin").unlink()
             self.assertFalse(exercise()["results"][0]["ok"])
 
+    def test_a_fault_check_runs_at_the_level_of_the_clean_run(self):
+        from unittest.mock import patch
+        import ct
+        levels = []
+        def run(*args, level=None, **kw):
+            levels.append(level)
+            return {"builds": {}}
+        with patch.dict(os.environ, CT_TEST_LEVEL="9"), patch.object(ct, "addon_tests", run):
+            for shared in (None, 8):
+                self.assertEqual(cs.exercise_control(".", "era", {}, {"builds": {}, "sharedLevel": shared}, None, ())[0], "wrong build")
+        self.assertEqual(levels, [ct.newest_level(), 8])
+
     def test_the_controls_name_their_level_and_ignore_the_author_s(self):
         from unittest.mock import patch
         import ct

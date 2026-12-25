@@ -690,7 +690,7 @@ class UISourceTest(unittest.TestCase):
             self.assertEqual(row["verifiedAfterLoad"], "Blizzard_MacroUI -> EditMacro")
             rows = {key: ("defaulted", "blizzard-ui (nothing)"), ("api", "Other"): ("modeled", "Blizzard UI Lua")}
             with mock.patch.object(ui, "checkout"), mock.patch.object(ui.cov, "probe", return_value=rows), \
-                    mock.patch("builtins.print") as output:
+                    mock.patch.dict(os.environ, CT_UI_CACHE=str(root / "cache")), mock.patch("builtins.print") as output:
                 ui.prepare("era", root, [key[1]])
             output.assert_any_call("api MacroFrame_SaveMacro: defaulted (blizzard-ui (nothing))")
             output.assert_any_call("api MacroFrame_SaveMacro after load: Blizzard_MacroUI -> EditMacro")

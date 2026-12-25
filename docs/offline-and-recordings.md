@@ -135,7 +135,7 @@ Keep the exported recordings inside your own addon repository (for example `MyAd
 
 ### 1. Run `ct test` and read the answered-nothing report
 
-Run `ct test` (offline level 9 by default) or `ct offline`. Most client functions exist offline, but they return nothing or a typed default until you mock or record them. After each run, CheckThat lists the functions your addon or its libraries called. It orders them by call count and shows the first call's arguments:
+Run `ct test` (offline level 10 by default) or `ct offline`. Most client functions exist offline, but they return nothing or a typed default until you mock or record them. After each run, CheckThat lists the functions your addon or its libraries called. It orders them by call count and shows the first call's arguments:
 
 ```text
 forever: answered nothing: 2 game function(s) the fake client has no answer for. Mock them, or record them in game (ct recordings --suggest):

@@ -35,7 +35,7 @@ local nativePcall, nativeXpcall = pcall, xpcall
 Runner.LEVEL = 10
 -- Level 10 is level 9 with Blizzard's own UI code on every load (#1129). Without the code it stops: it never uses the packaged copies alone.
 function Runner.needsSource(client)
-    return ("offline level 10 runs Blizzard's own UI code, and the code for %s is not set up. Run once: ct setup --ui-source %s. To test without the code, use level 9"):format(client, client)
+    return ("offline level 10 runs Blizzard's own UI code, and the code for %s is not set up. Run once: ct setup --ui-source %s. To run without the code, name level 9"):format(client, client)
 end
 -- The CheckThat API level each public function came in (docs/agent-integration.md, "Since api"). ct test's checkThat = { api = n }
 -- leaves out every function above n. tools/test_ct.py fails when Facts.API() has a function this list lacks.
@@ -2946,7 +2946,7 @@ local function run(spec, opts)
     table.sort(guessedKeys)
     if providers == 0 then
         local reason = madeClients[1].uiSource and madeClients[1].uiSource.error and "folder unavailable" or "no providers installed"
-        local fix = ". Check tools/ui_source.py --prepare " .. surface.client
+        local fix = l10 and ". Run ct setup --ui-source " .. surface.client or ". Check tools/ui_source.py --prepare " .. surface.client
         if l10 then
             ok = false
             table.insert(results, 1, { step = 0, kind = "source", ok = false, detail = "offline level 10 loaded none of Blizzard's own UI code (" .. reason .. ")" .. fix })

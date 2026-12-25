@@ -490,7 +490,7 @@ JSON format 10 keeps raw `nilReads`. Look for the global and label in `scenarios
 | Field | What it does |
 | --- | --- |
 | `ctx.ns` | Your addon's private namespace (the second value of `...` in its files) for the current load. `ctx.reload()` or a new offline group creates a new table. |
-| `ctx.client`, `ctx.level` | The running client (`"era"` or `"forever"`) and offline level (`9` in `ct test`, or the `level` option of the test). |
+| `ctx.client`, `ctx.level` | The running client (`"era"` or `"forever"`) and offline level (`10` in `ct test`, or the `level` option of the test). |
 | `ctx.fire(event, ...)` | Fires an event at frames your addon created that registered it. Returns how many handlers ran. Raises if a handler raises or the event catalog rejects the name or argument count. Unknown payloads and unchecked argument types can [limit confidence](#require-specific-outcomes). |
 | `ctx.combat(on)` | Enters (`true`) or leaves (`false`) combat. Entering fires `PLAYER_REGEN_DISABLED`, then sets `InCombatLockdown()` to `true`; leaving sets it `false`, then fires `PLAYER_REGEN_ENABLED`. State drivers (`[combat] hide`) update right after the event in the same call. No event fires when the state does not change. |
 | `ctx.advance(seconds)` | Moves the virtual clock in 1/32-second frames, running due `C_Timer` callbacks and visible `OnUpdate` scripts. Returns how many timers ran; raises when a timer or `OnUpdate` raises. |
