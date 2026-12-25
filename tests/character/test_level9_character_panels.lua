@@ -1049,7 +1049,7 @@ for _,client in ipairs({ERA,FOREVER}) do
             SetMultiCastSpell(78,0)
             ctx.advance(0)
             return J(assigned,GetActionInfo(78)==nil,select(2,GetActionInfo(1))==78,table.concat(log,","))
-        end,client),"returned [spell|41||true|true|ACTIONBAR_SLOT_CHANGED|78,ACTIONBAR_SLOT_CHANGED|78]")
+        end,client),"returned [spell|41|spell|true|true|ACTIONBAR_SLOT_CHANGED|78,ACTIONBAR_SLOT_CHANGED|78]")
     end)
 end
 test("multicast gaps: slot flyout reuses buttons and stays open until explicit dismissal",function()

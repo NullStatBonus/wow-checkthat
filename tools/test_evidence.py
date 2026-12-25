@@ -22,7 +22,7 @@ WINDOW = ('{"addon":"Blizzard_MailFrame","name":"MailFrame","client":"era","stat
           '"aliases":[]},')
 
 
-def fixture(root, build, readings, match, gaps):
+def fixture(root, build, readings, match, gaps, compared=None):
     """A small repository: one client on build, with its readings {name: {argument: (build, value)}}, compared answers and probe captures."""
     def put(path, data):
         path = root / path
@@ -39,6 +39,7 @@ def fixture(root, build, readings, match, gaps):
     put("tools/clients/measured-shapes.json", both({}))
     put("tools/clients/measured-gaps.json", both({"gaps": {gap: {"MAGE-Gnome-1": {"sourceBuild": NEW, "v": v}} for gap, v in gaps.items()}}))
     put("tests/fixtures/CTProbe/uncompared-getters.json", {"uncompared": ["*.SetWidth"]})
+    put("tools/clients/compared-readings.json", both({"match": compared or {}}))
     put("tools/clients/situations.json", {"situations": {"mail": "Open the mailbox."}, "rules": [["mail", "Mail"]]})
     put("tools/ctprobe/CTProbe/ProbeLists.lua", "local VALUE_NAMES = [[\nEcho\n]]\n")
     put("docs/stock-windows.html", WINDOW + "\n")
@@ -50,11 +51,16 @@ WHO = {("api", "Echo"): ("ours", []), ("api", "Both"): ("ours", []), ("api", "Bu
 
 
 class Evidence(unittest.TestCase):
-    def rows(self, build=NEW, readings=None, match=None, who=WHO, gaps=None):
+    def rows(self, build=NEW, readings=None, match=None, who=WHO, gaps=None, compared=None):
         with tempfile.TemporaryDirectory() as tmp:
-            fixture(Path(tmp), build, readings or {}, match or {}, gaps or {})
+            fixture(Path(tmp), build, readings or {}, match or {}, gaps or {}, compared)
             with patch.object(evidence, "ROOT", Path(tmp)):
                 return {row[2]: dict(zip(evidence.COLUMNS, row)) for row in evidence.build_rows("era", who)}
+
+    def test_a_compared_model_counts_for_its_build_only(self):
+        read = {"Echo": {"1": (NEW, 5)}, "Busy": {"1": (NEW, 5)}}
+        rows = self.rows(readings=read, compared={NEW: ["Echo"], OLD: ["Busy"]})
+        self.assertEqual((rows["Echo"]["state"], rows["Busy"]["state"]), ("match", "read"))
 
     def test_every_used_name_has_a_row(self):
         rows = self.rows()

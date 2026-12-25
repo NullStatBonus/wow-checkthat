@@ -368,7 +368,8 @@ return function(env)
     def("C_SpecializationInfo.GetNumSpecGroups", function() return S.numSpecGroups end, "capi-state")
     def("GetActiveSpecGroup", function() return S.specGroup end, "capi-state")
     -- Era 1.15.9 has GetNumSpecGroups, but the call raises (measured, CTProbe v19, gap S8); Forever 1.60.1 answers the count.
-    def("GetNumSpecGroups", function()
+    def("GetNumSpecGroups", function(inspect)
+        if client == "forever" and inspect then return 0 end -- measured
         if client == "era" then error("Script_GetNumSpecGroups: API unsupported in this version of World of Warcraft.", 2) end
         return S.numSpecGroups
     end, "capi-state")
@@ -443,6 +444,7 @@ return function(env)
         local id, s = st.lookupSpell(x)
         -- CTProbe measured these two glyph combinations only. Era accepts both.
         if client == "forever" and id == 1 and (glyphID == 1 or glyphID == 2) then return end
+        if client == "era" then if s and s.name then return s.name end; return end -- Era has no spell links: the name alone (measured)
         if s and s.name then return ("|cff71d5ff|Hspell:%d:0|h[%s]|h|r"):format(id, s.name) end
     end, "census-data")
     -- The school masks 1, 2, 4, ... 64 name SPELL_SCHOOL0_CAP ... SPELL_SCHOOL6_CAP; a mask of several schools answers nothing here; with the recording

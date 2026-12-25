@@ -816,7 +816,9 @@ return function(env)
         return list and list[i] or nil
     end)
     -- wiki: API GetNumSpecializations: the number of specializations of the player's class (the talent tabs the state holds, else the class count).
-    def("GetNumSpecializations", function()
+    -- Era answers 0, and so does Forever for an inspected unit (a true first argument; measured).
+    def("GetNumSpecializations", function(...)
+        if client == "era" or (...) then return 0 end
         local n = #tabs()
         if n > 0 then return n end
         local classID = select(3, call("UnitClass", "player"))
@@ -861,7 +863,7 @@ return function(env)
         if not call("UnitExists", unit) then return extended and 5 or 4 end
         local isPlayer = call("UnitIsUnit", unit, "player")
         if extended and not isPlayer and call("UnitIsDeadOrGhost", unit) then return 9 end
-        if isPlayer then return extended and 5 or 4 end
+        if isPlayer or call("UnitIsUnit", unit, "pet") then return extended and 5 or 4 end
         if call("UnitInParty", unit) or call("UnitInRaid", unit) then return 6 end
         local reaction = call("UnitReaction", unit, "player")
         if not reaction then return call("UnitCanAttack", "player", unit) and 0 or 3 end
@@ -873,6 +875,7 @@ return function(env)
     -- extended colors, 0.37647059559822, 0.37647059559822, 1; a dead mob with extended colors the grey 0.50196081399918. Measured (CTProbe v20,
     -- Era 1.15.9 and Forever 1.60.1, gap U6): a hostile mob (reaction 2) is type 0 and red 1,0,0; an attackable neutral mob (reaction 4) is type 2 and 1,1,0.
     -- Orange (unfriendly) and party blue are chosen (gap U6): no unfriendly mob was read (the colors sit in HighlightColor.db2, which no census holds).
+    -- The pet answers the player's blue (CTProbe values, both clients).
     local SELECTION_COLORS = { [0] = { 1, 0, 0 }, { 1, 0.5, 0 }, { 1, 1, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 0.37647059559822, 0.37647059559822, 1 }, { 0.667, 0.667, 1 }, nil, nil,
         { 0.50196081399918, 0.50196081399918, 0.50196081399918 } }
     def("UnitSelectionType", function(unit, extended) return selectionType(unit, extended) end)
@@ -1937,6 +1940,7 @@ return function(env)
         if st.rejectedActionSlot(slot) then return end
         local info = call("C_ActionBar.GetActionLossOfControlCooldown", slot)
         if type(info) == "table" then return newDuration(info.startTime, info.duration) end
+        if not call("C_ActionBar.HasAction", slot) then return nil end -- an empty slot answers 0 and 0, but no span
         local start, duration = call("GetActionLossOfControlCooldown", slot)
         if type(start) == "number" then return newDuration(start, duration) end
         return nil

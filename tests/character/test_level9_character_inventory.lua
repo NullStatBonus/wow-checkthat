@@ -406,7 +406,7 @@ test("level 9 character: action bar slots answer type, id, texture and count", f
         local got = watch("ACTIONBAR_SLOT_CHANGED")
         ctx.character({ bags = { [0] = { slots = { [1] = { id = 118, count = 4 } } } }, actionbars = { [1] = { type = "spell", id = 78 }, [2] = { type = "item", id = 118 }, [3] = { type = "macro", id = 1, text = "Sap" } } })
         return J(J(GetActionInfo(1)), J(GetActionInfo(2)), GetActionInfo(9), HasAction(1), HasAction(9), GetActionTexture(1), GetActionCount(2), GetActionText(3), table.concat(got, ","))
-    end, ERA), "returned [spell|78||item|118|nil|true|false|132282|4|Sap|ACTIONBAR_SLOT_CHANGED|1,ACTIONBAR_SLOT_CHANGED|2,ACTIONBAR_SLOT_CHANGED|3]")
+    end, ERA), "returned [spell|78|spell|item|118|nil|true|false|132282|4|Sap|ACTIONBAR_SLOT_CHANGED|1,ACTIONBAR_SLOT_CHANGED|2,ACTIONBAR_SLOT_CHANGED|3]")
 end)
 
 test("group fixture: a ready check needs authority, ignores duplicates and expires on the clock", function()
@@ -1607,7 +1607,7 @@ test("skill rows: Forever abandons a profession from its book slot without a ski
         ctx.character({ professions = { prof1 = { name = "Mining", skillLine = 186 } } })
         C_SkillInfo.AbandonSkill(186)
         return J(GetProfessions())
-    end, FOREVER), "returned [nil|nil|nil|nil|nil]")
+    end, FOREVER), "returned [nil|nil|nil|nil|nil|nil|nil]") -- seven positions (measured)
 end)
 
 test("level 9 character: reputation, skills and professions answer from the state", function()
@@ -3182,7 +3182,7 @@ test("bar-capi: seasons, strings, coin text, school names and spell links comput
             C_StringUtil.WrapString("a", "<", ">"), C_StringUtil.WrapString("a"), f2:Format(93), f2:Format(3700), f:Format(3700), f2:Format(0), f:GetDesiredUnitCount(),
             C_Spell.GetSchoolString(2), C_Spell.GetSchoolString(3), C_Spell.GetSchoolString(64),
             (C_CurrencyInfo.GetCoinTextureString(5):gsub("|T.-|t", "T")), (C_CurrencyInfo.GetCoinTextureString(10203):gsub("|T.-|t", "T")), (C_CurrencyInfo.GetCoinTextureString(0):gsub("|T.-|t", "T")))
-    end, ERA), "returned [false||12||<a>|a|1m 33s|1h 1m|1h|0s|1|Holy|nil|Arcane|5T|1T 2T 3T|0T]")
+    end, ERA), "returned [false||12||<a>|a|1m 33s|1h 1m|1h|0s|1|Holy|Unknown|Arcane|5T|1T 2T 3T|0T]")
 end)
 
 test("bar-capi: spell links and identifiers come from the harvested spells", function()
@@ -3190,7 +3190,7 @@ test("bar-capi: spell links and identifiers come from the harvested spells", fun
         return J(C_Spell.GetSpellLink(1), C_Spell.GetSpellLink("Charge"), C_Spell.GetSpellIDForSpellIdentifier("Blizzard"), C_Spell.GetSpellIDForSpellIdentifier(10),
             C_Spell.GetSpellIDForSpellIdentifier("|cff71d5ff|Hspell:100:0|h[Charge]|h|r"), C_Spell.GetSpellIDForSpellIdentifier("No Such Spell"),
             C_Spell.IsSpellDataCached(100), C_Spell.IsSpellDataCached(99999999), (C_Spell.GetSpellLink(99999999)))
-    end, ERA), "returned [|cff71d5ff|Hspell:1:0|h[Word of Recall (OLD)]|h|r||cff71d5ff|Hspell:100:0|h[Charge]|h|r|10|10|100|nil|true|false|nil]")
+    end, ERA), "returned [Word of Recall (OLD)|Charge|10|10|100|nil|true|false|nil]")
 end)
 
 -- === end of feat/bar-capi ===
@@ -4735,7 +4735,7 @@ test("quest log watches skip headers and report a single change for each transit
             end
             ctx.advance(0)
             return state .. "#" .. table.concat(events, ",")
-        end, client), "returned [1|2|91|false#QUEST_WATCH_LIST_CHANGED|91|true,QUEST_WATCH_LIST_CHANGED|91|false]")
+        end, client), "returned [1|2|91" .. (client == ERA and "" or "|false") .. "#QUEST_WATCH_LIST_CHANGED|91|true,QUEST_WATCH_LIST_CHANGED|91|false]")
     end
 end)
 

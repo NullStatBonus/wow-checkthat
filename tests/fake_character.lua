@@ -1051,7 +1051,7 @@ return function(env)
             return r.alliedRace == true, r.heritageArmorUnlocked == true
         end
     end
-    onUnit("UnitPlayerControlled", function(r) return r.player and true or false end, false)
+    onUnit("UnitPlayerControlled", function(r) return (r.player or r == S.pet) and true or false end, false)
     onUnit("UnitClassification", function(r) return r.classification or "normal" end)
     onUnit("UnitCreatureType", function(r)
         local name = r.creatureType or (r.player and "Humanoid" or nil)
@@ -1324,7 +1324,7 @@ return function(env)
     -- UnitPopup keeps client loot-spec capability separate from the active specialization.
     d.HasLootSpecializations = function() return (S.talents or {}).hasLootSpecializations == true end
     d.GetInspectSpecialization = function(u) local r = unitRec(u); return r and r.specID or 0 end
-    d.HasPetUI = function() local r = S.pet; return r ~= nil and true or false, r and r.canRename and true or false end
+    d.HasPetUI = function() local r = S.pet; return r ~= nil and true or false, r and (r.canRename or d.UnitClassBase and select(2, _G.UnitClass("player")) == "HUNTER") and true or false end
     d.IsInInstance = function() local i = S.instance; if not i then return false, "none" end; return true, i.type or "party" end
     d.GetInstanceInfo = function()
         local i = S.instance
@@ -1397,7 +1397,7 @@ return function(env)
             _G.SetPortraitToTexture(texture, d.GetInventoryItemTexture(unit, slot))
         end
     end
-    d.GetInventoryItemCount = function(u, slot) local i = worn(u, slot); return i and i.count or 0 end
+    d.GetInventoryItemCount = function(u, slot) local i = worn(u, slot); return i and i.count or (slot == nil or lower(u) == "player") and 1 or 0 end -- 1 for an empty slot too (measured)
     d.GetInventoryItemQuality = function(u, slot) local i = worn(u, slot); return i and i.quality end
     d.GetInventoryItemBroken = function(u, slot)
         local i = worn(u, slot)
@@ -1431,10 +1431,11 @@ return function(env)
     local function cool(rec) if rec then return rec.start, rec.duration end; return 0, 0 end
     local function cdOf(kind, key)
         local c = S.cooldowns[kind]; local r = c and c[key]
-        if not r then return 0, 0, 1, 1 end
+        local on = kind ~= "actions" and 1 or true -- GetActionCooldown answers a boolean (measured on Era and Forever)
+        if not r then return 0, 0, on, 1 end
         local dur = r.duration or 0
         local start = r.start or (r.remaining and (now() - (dur - r.remaining)) or 0)
-        return start, dur, 1, r.modRate or 1
+        return start, dur, on, r.modRate or 1
     end
     d.GetInventoryItemCooldown = function(u, slot)
         local key = lower(u) == "player" and tonumber(slot) or nil
@@ -1587,8 +1588,8 @@ return function(env)
         return bag and (bag.bagType or 0) ~= 0 or false
     end
     d.GetRepairAllCost = function()
-        -- Forever 71427 I3: damaged gear, open merchant without repairs, one zero.
-        if client == "forever" and S.merchant and not S.merchant.canRepair then return 0 end
+        -- One zero away from a repair vendor, also with damaged gear (I3 on Forever 71427; on Era 71313 the same gear cost 33 at the vendor).
+        if not (S.merchant and S.merchant.canRepair) then return 0 end
         local quote = S.merchant and S.merchant.repairAllCost
         if quote ~= nil then return quote, quote > 0 end
         local cost, estimated = 0, false
@@ -1599,8 +1600,7 @@ return function(env)
             end
         end
         if estimated and st.onChosen then st.onChosen("GetRepairAllCost") end
-        -- Measured (CTProbe gaps, Era 1.15.9.71313 and Forever 1.60.1.71309, gap I3): away from a repair vendor one value; at one, two, and the second is true only when something costs money.
-        if not (S.merchant and S.merchant.canRepair) then return cost end
+        -- Measured (CTProbe gaps, Era 1.15.9.71313 and Forever 1.60.1.71309, gap I3): at a repair vendor two values; the second is true only when something costs money.
         return cost, cost > 0
     end
 
@@ -1764,7 +1764,7 @@ return function(env)
     d["C_Spell.GetSpellCooldown"] = function(s)
         local k = spellKey(s); if k == nil or pastData(k) or st.missingSpell(k) then return end
         local a, b, c, m = cdOf("spells", k)
-        return { startTime = a, duration = b, isEnabled = c == 1, modRate = m }
+        return { startTime = a, duration = b, isEnabled = c == 1, isActive = b > 0, modRate = m }
     end
     d.GetItemCooldown = function(i) if i == nil then return end; local a, b = cdOf("items", tonumber(i)); return a, b, pastData(tonumber(i)) and 0 or 1 end
     function env.findCarriedItem(token)
@@ -1923,10 +1923,16 @@ return function(env)
     d.UnitDebuff = function(u, i, f) return tuple(pick(u, i, (f or "") .. " HARMFUL")) end
     d["C_UnitAuras.GetAuraDataByIndex"] = function(u, i, f) return auraData(u, pick(u, i, f, "helpful")) end
     d["C_UnitAuras.GetBuffDataByIndex"] = function(u, i, f) return auraData(u, pick(u, i, (f or "") .. " HELPFUL")) end
-    d["C_UnitAuras.GetDebuffDataByIndex"] = function(u, i, f) return auraData(u, pick(u, i, (f or "") .. " HARMFUL")) end
+    d["C_UnitAuras.GetDebuffDataByIndex"] = function(u, i, f) -- nothing for the opposite filter (measured)
+        if type(f) == "string" and f:find("HELPFUL") then return nil end
+        return auraData(u, pick(u, i, (f or "") .. " HARMFUL"))
+    end
     local function slots(u, f, max, token)
         local out, list = {}, auraList(u)
         if max and max <= 0 then return out end
+        -- No aura without HELPFUL or HARMFUL in the filter (measured for an absent filter, "1", "pet" and "target").
+        local upper = type(f) == "string" and f:upper() or ""
+        if not upper:find("HELPFUL", 1, true) and not upper:find("HARMFUL", 1, true) then return out end
         -- The next matching fixture slot is our opaque continuation token.
         if token ~= nil and (type(token) ~= "number" or token < 1 or token % 1 ~= 0) then return out end
         for i = token or 1, #list do
@@ -2510,7 +2516,7 @@ return function(env)
             flags[1] == true, flags[2] == true, flags[3] == true
     end
     d.GetQuestIndexForWatch = function(n) return questRow(watched()[n]) end
-    d.IsQuestWatched = function(i) local q = logEntry(i); if q then return not q.header and q.watched and true or false end end
+    d.IsQuestWatched = function(i) local q = logEntry(i); if q then local on = not q.header and q.watched and true or false; if on or client == "forever" then return on end end end -- Era: nothing for a quest that is not watched (measured)
     if client == "era" then
         d.IsQuestHardWatched = function(i)
             local q = logEntry(i)
@@ -2519,9 +2525,8 @@ return function(env)
     end
     d.GetQuestLogSelectedID = function() local q = S.quests[S.quests.selected]; return q and q.id end
     d.GetQuestLogSelection = function() return questRow(S.quests.selected) or 0 end
-    d.GetQuestLink = function(id) -- Era takes the log index, the current client the quest id
-        local q = logEntry(id)
-        if not (q and q.id) then local _; _, q = byId(id) end
+    d.GetQuestLink = function(id) -- the quest ID (Era's WatchFrame.lua; the probe's log index 2 answered nothing)
+        local _, q = byId(id)
         if q and q.id then return ("|cffffff00|Hquest:%d:%d|h[%s]|h|r"):format(q.id, q.level or level, q.title) end
     end
     d.GetQuestLogSpecialItemInfo = function(i)
@@ -2971,7 +2976,7 @@ return function(env)
         local a = action(slot)
         if not a then return end
         if a.type == "item" and not a.subType then return a.type, a.id end
-        return a.type, a.id, a.subType or ""
+        return a.type, a.id, a.subType or a.type == "spell" and "spell" or ""
     end
     d.HasAction = function(slot) return action(slot) ~= nil end
     d.GetActionTexture = function(slot)
@@ -2985,7 +2990,10 @@ return function(env)
     d.GetActionText = function(slot) local a = action(slot); return a and a.type == "macro" and a.text or (a and a.text) or nil end
     d.GetActionCount = function(slot) local a = action(slot); if not a then return 0 end; if a.type == "item" then return count(a.id) end; return a.count or 0 end
     d.IsUsableAction = function(slot) local a = action(slot); if not a then return false, false end; return a.usable ~= false, a.noMana and true or false end
-    d.GetActionCharges = function(slot) local a = action(slot); if a and a.charges then return a.charges, a.maxCharges or a.charges, 0, 0, 1 end end
+    d.GetActionCharges = function(slot) -- Deprecated_ActionBar.lua: the fields of the table form, also for an empty slot
+        local info = _G.C_ActionBar.GetActionCharges(slot)
+        if info then return info.currentCharges, info.maxCharges, info.cooldownStartTime, info.cooldownDuration, info.chargeModRate end
+    end
 
     -- Blizzard_DeprecatedActionBar/Deprecated_ActionBar.lua delegates these global queries to C_ActionBar.
     d["C_ActionBar.GetActionText"] = function(slot)
@@ -3050,8 +3058,7 @@ return function(env)
             return findSlots(S.pet and S.pet.actions, set, function(a) return a.actionID == id end)
         end)
         d["C_ActionBar.GetActionLossOfControlCooldown"] = function(slot)
-            if not action(slot) then return end
-            local info = _G.C_ActionBar.GetActionLossOfControlCooldownInfo(slot)
+            local info = _G.C_ActionBar.GetActionLossOfControlCooldownInfo(slot) -- a table for an empty slot too (measured)
             if info then return info.startTime, info.duration end
         end
         d.GetActionLossOfControlCooldown = d["C_ActionBar.GetActionLossOfControlCooldown"]
@@ -3791,8 +3798,8 @@ return function(env)
             if row then out[i] = row.index or i end
         end
         -- Camelot RefreshRightTabs consumes two primary and five secondary positions.
-        if next(out) then return unpack(out, 1, #PROF_KEYS) end
-        if client == "forever" then return nil, nil, nil, nil, nil end
+        if next(out) then return unpack(out, 1, client == "forever" and 7 or #PROF_KEYS) end
+        if client == "forever" then return nil, nil, nil, nil, nil, nil, nil end -- seven positions (measured)
     end
     d.GetProfessionInfo = function(i)
         local r
@@ -3837,7 +3844,10 @@ return function(env)
         return rows
     end
     d.GetNumTradeSkills = function() return #recipes() end
-    d.GetTradeSkillLine = function() return S.tradeskill.name, S.tradeskill.rank or 0, S.tradeskill.max or 0 end
+    d.GetTradeSkillLine = function()
+        if S.tradeskill.name == nil and client == "era" then return "UNKNOWN", 0, 0 end -- no open window (measured)
+        return S.tradeskill.name, S.tradeskill.rank or 0, S.tradeskill.max or 0
+    end
     d.GetTradeSkillInfo = function(i)
         local r = recipes()[i]
         if r then return r.name, r.header and "header" or (r.difficulty or "optimal"), r.available or 0, r.expanded and true or false end
@@ -4900,7 +4910,12 @@ return function(env)
         if before then return before() end
     end
     def("GetZoneText", function(before) return zoneText(before) end)
-    def("GetRealZoneText", function(before) return zoneText(before) end)
+    -- With an instance map ID: the continents' names, and empty text for an ID that is no such map (measured for 0, 1, 2 and 1414).
+    def("GetRealZoneText", function(before, map)
+        if map == nil then return zoneText(before) end
+        local continent = _G.C_Map.GetMapInfo(map == 0 and 1415 or map == 1 and 1414 or -1)
+        return continent and continent.name or ""
+    end)
     -- Camelot FriendsFrame uses this for the zone term in its default /who search.
     d.GetAreaText = function() return _G.GetZoneText() end
     def("GetSubZoneText", function(before) local l = loc(); if l.subzone ~= nil then return l.subzone end; if before then return before() end end)
@@ -4927,8 +4942,10 @@ return function(env)
             local inst, x, y = worldPos()
             if inst ~= nil then return x, y, 0, inst end
         end
-        -- Both pins keep all four fields for an absent unit.
-        if not unitRec(u) then return nil, nil, nil, client == "forever" and 0 or nil end
+        -- Both pins keep all four fields for a unit with no position. The last is 0 for the pet, and on Forever for an absent unit.
+        local r = unitRec(u)
+        if not r then return nil, nil, nil, client == "forever" and 0 or nil end
+        if r == S.pet then return nil, nil, nil, 0 end
         if before then return before(u) end
     end)
     local function project(map, inst, wx, wy)
@@ -5411,14 +5428,17 @@ return function(env)
     end)
     -- Attributes and defense (wiki: API UnitStat, UnitDefense): the stats area's attributes ([statID] = value) and defense.
     def("UnitStat", function(before, u, id)
-        local a = S.stats and S.stats.attributes
-        local v = lower(u) == "player" and a and a[tonumber(id)]
+        local r, k = unitRec(u)
+        local stats = k == "player" and S.stats or r and r.stats
+        local v = stats and stats.attributes and stats.attributes[tonumber(id)]
         if type(v) == "table" then return unpack(v, 1, 4) end
         if v then return v, v, 0, 0 end
         if before then return before(u, id) end
     end)
     def("UnitDefense", function(before, u)
-        local v = lower(u) == "player" and S.stats and S.stats.defense
+        local r, k = unitRec(u)
+        local stats = k == "player" and S.stats or r and r.stats
+        local v = stats and stats.defense
         if type(v) == "number" then return v, 0 end
         if v then return v[1], v[2] or 0 end
         if before then return before(u) end
@@ -5608,7 +5628,7 @@ return function(env)
     end
     def("C_Item.GetItemMaxStackSizeByID", function(_, item)
         local id = _G.C_Item.GetItemIDForItemInfo(item)
-        if not id or not _G.C_Item.IsItemDataCachedByID(id) then return nil end
+        if not id or id == 0 or not _G.C_Item.IsItemDataCachedByID(id) then return nil end
         local it = knownItem(id)
         return it and it.maxStack
     end)
@@ -6346,7 +6366,7 @@ return function(env)
     end
     onUnit("UnitGetTotalAbsorbs", function(r) return r.absorb or 0 end, 0)
     onUnit("UnitGetTotalHealAbsorbs", function(r) return r.healAbsorb or 0 end, 0)
-    onUnit("UnitStagger", function(r) return r.stagger end)
+    onUnit("UnitStagger", function(r, u) return r.stagger or (r == S.pet or u == "player") and 0 or nil end) -- 0 measured for both
     -- PartyInfoDocumentation and CompactUnitFrame: unanswered members become notready when the check expires.
     local function finishReady(g)
         if S.group ~= g or not g.readyUntil then return end
@@ -6392,7 +6412,7 @@ return function(env)
     -- CheckInteractDistance: 1 inspect 28 yd, 2 trade 11.11, 3 duel 9.9, 4 follow 28) and the squared distance (wiki: API UnitDistanceSquared).
     d.UnitInRange = function(u)
         local r, k = unitRec(u)
-        if k == "player" then return true, true end
+        if k == "player" then local grouped = client == "forever" or _G.IsInGroup and _G.IsInGroup() or false; return grouped, grouped end -- false without a group (measured on Era)
         if r and entryOf(u) then return not r.outOfRange, true end
         return false, false
     end
@@ -6429,6 +6449,7 @@ return function(env)
     d.UnitDistanceSquared = function(u)
         local r = unitRec(u)
         if not r then return 0, false end
+        if r == S.pet and r.distance == nil then return 0, false end -- measured
         local yd = r.distance or 0
         return yd * yd, true
     end
@@ -6471,7 +6492,7 @@ return function(env)
             end
             return t.tanking and true or false, t.status or 0, t.scaledPct or 0, t.rawPct or 0, t.value or 0
         end
-        local THREAT = { [0] = { 0.69, 0.69, 0.69 }, { 1, 1, 0.47 }, { 1, 0.6, 0 }, { 1, 0, 0 } } -- wiki: API GetThreatStatusColor
+        local THREAT = { [0] = { 0.69019609689713, 0.69019609689713, 0.69019609689713 }, { 1, 1, 0.46666669845581 }, { 1, 0.60000002384186, 0 }, { 1, 0, 0 } } -- 0 to 2 measured (single precision), 3 from the wiki
         d.GetThreatStatusColor = function(status) local c = THREAT[tonumber(status) or -1]; if c then return c[1], c[2], c[3] end end
     end
     -- Group assignments and roles (wiki: API GetPartyAssignment, UnitSetRole, InitiateRolePoll)
@@ -9021,7 +9042,8 @@ return function(env)
     end
     for path, key in pairs({ GetRangedCritChance = "rangedCrit", GetHaste = "haste", GetArmorPenetration = "armorPenetration", GetSpellPenetration = "spellPenetration",
         GetShieldBlock = "shieldBlock", GetLifesteal = "lifesteal", GetVersatilityBonus = "versatility", UnitSpellHaste = "spellHaste" }) do
-        d[path] = function() return statv(key) end
+        local idle = key == "shieldBlock" and 1 or 0 -- 1 without a shield (measured on both clients)
+        d[path] = function() return statv(key, nil, idle) end
     end
     -- a list of numbers a stat holds: expertise = { main, off, ranged }
     local function listStat(path, key, n, perUnit)
@@ -9040,6 +9062,8 @@ return function(env)
             end
             local out = {}
             for i = 1, n do out[i] = type(v) == "table" and v[i] or (i == 1 and type(v) == "number" and v) or 0 end
+            if key == "masteryEffect" and client == "era" and v == nil then out[2] = 1 end -- measured
+            if key == "rangedDamage" and client == "forever" and type(v) ~= "table" then out[6] = 1 end -- the damage factor, also for no unit (measured)
             return unpack(out, 1, n)
         end
     end
@@ -9448,7 +9472,9 @@ return function(env)
         preferences("GroupBuffVisualAlerts", "GROUP_BUFF_VISUAL_ALERTS_CHANGED", true)
     end
     d.GetSpellLink = function(spell)
+        if spell == nil then return end
         local s = bookSpell(spell)
+        if client == "era" then return s and not st.missingSpell(s.id) and s.name or "", nil end -- Era has no spell links (measured)
         if s then return ("|cff71d5ff|Hspell:%d:0|h[%s]|h|r"):format(s.id, s.name), s.id end
     end
     d.GetSpellSubtext = function(spell)
@@ -9493,8 +9519,9 @@ return function(env)
     d.IsUsableSpell = function(spell)
         if spell == nil then return end
         local id = spellFrom(spell)
-        if not id or not knows(id) then return false, false end
-        return st.spellUsability(bookSpell(id))
+        local s = id and bookSpell(id)
+        if not s or st.missingSpell(id) then return false, false end -- a spell that the character does not know is usable (measured on Era)
+        return st.spellUsability(s)
     end
     -- SecureTemplates and SlashCommands issue casts by slot, name or ID.
     -- A targeted spell waits for an eligible unit, item or quest. Cast duration is in ms on
@@ -9543,7 +9570,7 @@ return function(env)
             fire(s.channel and "UNIT_SPELLCAST_CHANNEL_START" or "UNIT_SPELLCAST_START", caster, id, s.id)
         end
         local function cast(s, unit)
-            if not s or not d.IsUsableSpell(s.id) or castingNow("player") then return end
+            if not s or not knows(s.id) or not d.IsUsableSpell(s.id) or castingNow("player") then return end -- an unlearned spell can be usable
             if needsNonUnitTarget(s) or (s.groundTarget and not unit) then targeting(s); return end
             if s.harmful or s.helpful or s.requiresTarget then
                 unit = unit or "target"
@@ -9741,7 +9768,7 @@ return function(env)
         d["C_AssistedCombat.GetActionSpell"] = function() return (S.player.assistedCombat or {}).actionSpell end
         d["C_AssistedCombat.GetRotationSpells"] = function() return copy((S.player.assistedCombat or {}).rotation or {}) end
     end
-    d.FindSpellBookSlotBySpellID = function(id) return (slotFor(id)) end
+    d.FindSpellBookSlotBySpellID = function(id, pet) if pet then return nil end; return (slotFor(id)) end
     d.GetSpellCharges = function(spell)
         local id = spellFrom(spell)
         local c = id and S.cooldowns.charges and S.cooldowns.charges[id]
@@ -9808,7 +9835,7 @@ return function(env)
         local q = listOf("available")[tonumber(i) or 0]
         if q then return q.trivial and true or false, q.frequency or 0, q.repeatable and true or false, q.legendary and true or false, q.id end
     end
-    d.GetActiveQuestID = function(i) local q = listOf("active")[tonumber(i) or 0]; return q and q.id end
+    d.GetActiveQuestID = function(i) local q = listOf("active")[tonumber(i) or 0]; return q and q.id or 0 end -- 0 without a quest (measured)
     d.SelectAvailableQuest = function(i)
         local q = listOf("available")[tonumber(i) or 0]
         if q then giver().current = q; fire("QUEST_DETAIL") end
@@ -13153,6 +13180,7 @@ return function(env)
         end
     end
     local function normKey(key)
+        if type(key) == "number" then key = tostring(key) end
         if type(key) ~= "string" or key == "" then return nil end
         local mods, rest = {}, key:upper()
         while true do
@@ -13217,7 +13245,7 @@ return function(env)
     end)
     d.GetBinding = function(i)
         local e = binds()[tonumber(i) or 0]
-        if e then local k = keysOf(e.command, e.context); return e.command, e.category or "", k[1], k[2] end
+        if e then local k = keysOf(e.command, e.context); return e.command, e.category or "", unpack(k, 1, math.min(#k, 2)) end -- one value for each key (measured)
     end
     def("SetBinding", function(_, key, command, context) return setBinding(key, command, context) end, true)
     def("SetBindingClick", function(_, key, name, button)
@@ -14404,8 +14432,9 @@ return function(env)
             end
         end
         if not data and client == "era" and id == 0 then return end
-        return fill(data or {}, { friendshipFactionID = 0, standing = 0, maxRep = 0, text = "", texture = 0, reaction = "",
-            reactionThreshold = 0, reversedColor = false })
+        data = fill(data or {}, { friendshipFactionID = 0, standing = 0, maxRep = 0, text = "", texture = 0, reaction = "", reactionThreshold = 0 })
+        if client == "forever" and data.reversedColor == nil then data.reversedColor = false end -- Era's table has no such field (measured)
+        return data
     end)
     -- What the player picked is kept in gossip.selected: { id, text, confirmed } for an option, available and active for a quest.
     local function selected() S.gossip = S.gossip or {}; S.gossip.selected = S.gossip.selected or {}; return S.gossip.selected end
@@ -18324,7 +18353,8 @@ return function(env)
         local k = spellKey(s)
         if st.missingSpell(k) then return end
         local l = k ~= nil and S.cooldowns.spells and S.cooldowns.spells[k] and S.cooldowns.spells[k].lossOfControl
-        return { startTime = l and l.start or 0, duration = l and l.duration or 0 }
+        local duration = l and l.duration or 0
+        return { startTime = l and l.start or 0, duration = duration, modRate = 1, isActive = duration > 0, shouldReplaceNormalCooldown = false }
     end)
     -- DeprecatedSpellScript/Deprecated_SpellScript.lua forwards the info tuple.
     d["C_Spell.GetSpellLossOfControlCooldown"] = function(x)

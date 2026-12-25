@@ -5915,7 +5915,7 @@ test("level 9 character: equipment answers from the slots and fires its events",
         return J(GetInventoryItemLink("player", 1), GetInventoryItemID("player", 1), GetInventoryItemTexture("player", 1), GetInventoryItemQuality("player", 1),
             dur, max, GetInventoryItemID("player", 16), GetInventoryItemLink("player", 2), GetInventoryItemID("target", 1), (GetInventorySlotInfo("HEADSLOT")),
             (GetRepairAllCost()), table.concat(got, ","))
-    end, ERA), "returned [|cffa335ee|Hitem:12640::::::::60::::::::::|h[Lionheart Helm]|h|r|12640|133070|4|30|60|19019|nil|nil|1|300|PLAYER_EQUIPMENT_CHANGED|1|false,PLAYER_EQUIPMENT_CHANGED|16|false,UNIT_INVENTORY_CHANGED|player]")
+    end, ERA), "returned [|cffa335ee|Hitem:12640::::::::60::::::::::|h[Lionheart Helm]|h|r|12640|133070|4|30|60|19019|nil|nil|1|0|PLAYER_EQUIPMENT_CHANGED|1|false,PLAYER_EQUIPMENT_CHANGED|16|false,UNIT_INVENTORY_CHANGED|player]")
 end)
 
 -- gap I3: measured on Era 1.15.9 and Forever 1.60.1: one value away from a repair vendor, two at one, the second true only when something needs repair.

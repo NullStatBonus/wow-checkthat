@@ -102,7 +102,7 @@ test("feat/l9-v17-consumers: spell flags and text come from the recording; an un
             GetSpellDescription and GetSpellDescription(1001), (GetSpellBaseCooldown(1001)), select(2, GetSpellBaseCooldown(1001)), GetSpellPowerCost(1001)[1].cost,
             (IsPassiveSpell(99999999)) -- an id neither the fixture nor the bundled Era recording has
     end
-    T.eq(ok(9, f, nil, REC), "returned [true, true, true, true, true, Rank 3, Fixture spell text, 6000, 1500, 25, nil]")
+    T.eq(ok(9, f, nil, REC), "returned [true, true, true, true, true, Rank 3, Fixture spell text, 6000, 1500, 25, false]")
     T.eq(ok(9, function() return IsPassiveSpell(1001, "spell") end, nil, REC) ~= "returned [true]", true, "a spell book slot is not a spell id")
     T.eq(ok(9, function() return GetSchoolString(4), GetSchoolString(1) end, nil, REC), "returned [Fire, Physical]")
     -- gap S10: a mask of several schools has the recorded name in C_Spell too (Era and Forever answer "Holystrike" for 3)
@@ -529,7 +529,7 @@ test("feat/bar-final: the specialization role comes from the class, the tab's ow
             { name = "Protection", role = "TANK", talents = { { name = "c", rank = 5, maxRank = 5 } } } } } })
         return J(fresh, GetSpecializationRole(), GetTalentGroupRole(1), GetTalentGroupRole(2), GetNumSpecializations())
     end
-    T.eq(final(f, ERA), "returned [DAMAGER|TANK|3|TANK|TANK|nil|3]")
+    T.eq(final(f, ERA), "returned [DAMAGER|TANK|0|TANK|TANK|nil|0]") -- Era answers 0 (measured)
     T.eq(final(function() return GetNumSpecializations() end, FOREVER), "returned [1]") -- gap S6: one specialization for a Warrior on Forever 1.60.1 (measured)
 end)
 
@@ -650,7 +650,7 @@ test("feat/bar-final: a boolean picks a color value, the combat log call is the 
         local value, default = C_CVar.GetCVarInfo("autoLootDefault")
         return J(C_CurveUtil.EvaluateColorValueFromBoolean(true, 0.25, 0.75), C_CurveUtil.EvaluateColorValueFromBoolean(false, 0.25, 0.75),
             value, default, C_CVar.GetCVarInfo("noSuchCVar"))
-    end, FOREVER), "returned [0.25|0.75|1|0|nil]")
+    end, FOREVER), "returned [0.25|0.75|1|0]")
     T.eq(final(function() return select("#", C_CombatLog.GetCurrentEventInfo()), select("#", CombatLogGetCurrentEventInfo()) end, ERA), "returned [0, 0]")
 end)
 
@@ -689,7 +689,7 @@ test("feat/bar-final: spell overrides, spellbook membership and the spellbook it
         st.character.state().spellOverrides = { [8679] = 999 }
         return J(C_Spell.GetOverrideSpell(8679), C_Spell.GetOverrideSpell(1459), C_SpellBook.IsSpellKnownOrInSpellBook(8679), C_SpellBook.IsSpellKnownOrInSpellBook(1459),
             C_SpellBook.IsSpellKnownOrInSpellBook("x"), C_SpellBook.GetSpellBookItemType(99, 0))
-    end, FOREVER), "returned [999|1459|true|false|false|nil]")
+    end, FOREVER), "returned [999|1459|true|false|false]")
 end)
 
 test("feat/bar-final: tracking, the user waypoint, nameplate insets, a cinematic, a taxi and a shared quest keep their state", function()
