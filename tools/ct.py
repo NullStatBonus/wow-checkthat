@@ -7641,6 +7641,7 @@ def main(argv=None):
     p.add_argument("--verbose", action="store_true", help="name each screenshot that matched no attempt, with the nearest step and the gap in seconds")
     p.add_argument("--all-shots", dest="all_shots", action="store_true", help="copy screenshots that matched no attempt to runs/<id>/unassigned-shots/ of the nearest run")
     p = sub.add_parser("setup", help="create the per-user Python environment with the tools' requirements (PyYAML, jsonschema) that the ct launcher and the skills use; needs Python 3 with venv and network access once")
+    p.add_argument("--ui-source", nargs="?", const="both", choices=("era", "forever", "both"), help="instead, download Blizzard's own UI code for one or both clients to a folder of this user, or verify the copy that is there (needs Git and LuaJIT, and network access once for each game version)")
     p = sub.add_parser("doctor", help="say where collect looks for saved variables, what it finds, the file times and the likely reason for a miss (reads folder listings only)"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder"); p.add_argument("--plan", help="look for the files collect --plan would copy"); p.add_argument("--tools", action="store_true", help="check only Python, its packages and LuaJIT (exit 0 when ready); saved variables are not read")
     p.add_argument("--compare-skills", metavar="DIR", help="with --tools, compare this toolkit's guides and examples with a directory containing both skills")
     p = sub.add_parser("recordings", help="turn the CTProbe saved variables (CTProbe.lua after /ctp record and /reload) into <folder>/<client>.json, the recorded calls a plan mock can name (docs/offline-and-recordings.md, Record what your addon needs)"); p.add_argument("--src", help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="folder for the recording, such as a folder in your addon's repository that the plan's offline.recordings names (default in a checkout: tools/recordings; an installed copy of the tools needs -o, because an update replaces it)"); p.add_argument("--merge", action="store_true", help="keep the calls of the existing file that this run did not record (this run wins where both have a call)"); p.add_argument("--contribute", action="store_true", help="print, between markers, the calls this run recorded that tools/recordings/<client>.json lacks or holds in another shape and that fit signatures.json, ready for a pull request (docs/harvesting.md); writes no file, so an installed copy needs no -o"); p.add_argument("--suggest", metavar="FOLDER", help="run the addon's ct tests in FOLDER and print the /ctp record lines for the game calls that answered nothing (#372); writes no file"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="with --suggest: one client only"); p.add_argument("--tests", metavar="DIR", help="with --suggest: the addon's ct tests folder, as for ct test --tests")
@@ -7761,6 +7762,12 @@ def main(argv=None):
         print(w, file=sys.stderr)
 
     if a.cmd == "setup":
+        if a.ui_source:
+            import ui_source
+            try:
+                return ui_source.main(["--prepare", a.ui_source])
+            except ValueError as e:
+                print("error:", e, file=sys.stderr); return 2
         return cmd_setup()
     if a.cmd == "validate":
         plan = load_yaml(a.plan)

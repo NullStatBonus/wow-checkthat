@@ -102,14 +102,17 @@ def busy():
     return None
 
 
-def folder():
-    if os.environ.get("CT_SLOT_DIR"):
-        return os.environ["CT_SLOT_DIR"]
+def cache():
+    """The folder for files the tools can make again. It sits outside every install, so an update keeps it."""
     if os.name == "nt":
         base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local")
     else:
         base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
-    return os.path.join(base, "checkthat", "slots")
+    return os.path.join(base, "checkthat")
+
+
+def folder():
+    return os.environ.get("CT_SLOT_DIR") or os.path.join(cache(), "slots")
 
 
 def _lock(path):

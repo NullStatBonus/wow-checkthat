@@ -6,14 +6,18 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 
 import coverage as cov
 import corpus_scan as corpus
 import ct
+import slots
 
 ROOT = Path(__file__).resolve().parents[1]
 REMOTE = "https://github.com/Gethe/wow-ui-source.git"
@@ -28,10 +32,56 @@ def git(path, *args, local=False):
     return subprocess.check_output(["git", "-C", path, *args], text=True, env=env).strip()
 
 
+def cached(client):
+    """The download of one pinned client, outside every install. A new pin gets its own folder."""
+    return Path(os.environ.get("CT_UI_CACHE") or os.path.join(slots.cache(), "ui")) / f"{client}-{PINS[client][1][:12]}"
+
+
+def remove(folder):
+    def writable(function, path, _):  # Git marks its object files read-only, and Windows then refuses to delete them
+        os.chmod(path, stat.S_IWRITE)
+        function(path)
+    shutil.rmtree(folder, onerror=writable)
+
+
+def download(client, path):
+    """Check out one pinned client in path, or verify the copy that is there. One run downloads and the others wait for it."""
+    _, pin = PINS[client]
+    build = json.loads((ROOT / "tools/clients" / f"{client}.json").read_text(encoding="utf-8"))["build"]
+    if not shutil.which("git"):
+        raise ValueError("Git is not installed, and the download of Blizzard's UI code needs it")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock, told = slots._lock(str(path) + ".lock"), False
+        while lock is None:
+            if not told:
+                print(f"{client}: another run is preparing {path}, waiting for it", file=sys.stderr)
+                told = True
+            time.sleep(0.2)
+            lock = slots._lock(str(path) + ".lock")
+    except OSError as exc:
+        raise ValueError(f"{client}: cannot write to {path.parent} ({exc}). Set CT_UI_CACHE to another folder") from exc
+    try:
+        for left in path.parent.glob(f".{path.name}.*"):  # an earlier download that was stopped
+            remove(left)
+        if not path.exists():
+            print(f"{client}: downloading Blizzard's UI code (about 50 MB, once for each game version)", file=sys.stderr)
+        try:
+            checkout(path, pin, build)
+        except ValueError as exc:
+            raise ValueError(f"{exc}. Delete the folder or move it aside, then run this command again") from exc
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise ValueError(f"{client}: the download from {REMOTE} failed. Check the network and the free disk space, then run this command again") from exc
+    finally:
+        os.close(lock)
+
+
 def checkout(path, pin, build):
     if not path.exists():
-        with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        with tempfile.TemporaryDirectory(prefix=f".{path.name}.", dir=path.parent) as tmp:
             git(tmp, "init", "-q")
+            git(tmp, "config", "core.longpaths", "true")
+            git(tmp, "config", "core.autocrlf", "false")  # the same bytes on Windows
             git(tmp, "remote", "add", "origin", REMOTE)
             git(tmp, "sparse-checkout", "set", "--no-cone", "*.lua", "*.toc", "*.xml", "/version.txt")
             # Offline git status can inspect blobs outside the sparse working tree.
@@ -284,6 +334,7 @@ def report_calls(out, client, root, files, event_scope=None, verified=None, *, c
 
 
 def prepare(client, build, helpers):
+    """Verify or download one pinned client. A source checkout keeps the copy make ui-source put in build."""
     folder, pin = PINS[client]
     surface = json.loads((ROOT / "tools/clients" / (client + ".json")).read_text())
     key = "CT_UI_SOURCE_" + client.upper()
@@ -291,9 +342,12 @@ def prepare(client, build, helpers):
         verified_pins([client])
         path = Path(os.environ[key]).resolve()
     else:
-        build.mkdir(exist_ok=True)
-        path = build / folder
-        checkout(path, pin, surface["build"])
+        path = build / folder if (build / folder).exists() else cached(client)
+        download(client, path)
+        for old in sorted(set(path.parent.glob(f"{client}-*[0-9a-f]")) - {path}):
+            print(f"{client}: {old} is an older version. You can delete it", file=sys.stderr)
+    if not shutil.which("luajit"):
+        raise ValueError("LuaJIT is not installed, and the check of Blizzard's UI code needs it")
     rows = cov.probe(client, sorted(cov.inventory_names(surface)), env=dict(os.environ, **{key: str(path)}))
     print(require_source(client, rows))
     verified = cov.verified_loads(client, path, {("api", name) for name in helpers if ("api", name) in rows})
@@ -338,15 +392,15 @@ def write_support_scope(out):
     (out / "support-scope.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--prepare", choices=PINS, help="prepare one pinned client and check level 9 providers")
+    modes.add_argument("--prepare", choices=[*PINS, "both"], help="download or verify a pinned client and check level 9 providers")
     parser.add_argument("--helper", action="append", default=[], help="show a census name with --prepare (repeatable)")
     modes.add_argument("--verify", action="store_true", help="check that both configured checkouts match their pins, and stop")
     modes.add_argument("--base", type=Path, help="trusted pre-change checkout with matching censuses")
     modes.add_argument("--toolkit", metavar="ZIP", help="also verify the packaged toolkit against the same pinned checkouts")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.helper and not args.prepare:
         parser.error("--helper needs --prepare")
     if args.verify:
@@ -357,7 +411,8 @@ def main():
     build = ROOT / "build"
     if args.prepare:
         cov.load_env()
-        prepare(args.prepare, build, args.helper)
+        for client in PINS if args.prepare == "both" else [args.prepare]:
+            prepare(client, build, args.helper)
         return 0
     build.mkdir(exist_ok=True)
 
@@ -367,7 +422,7 @@ def main():
         version = json.loads((ROOT / name).read_text())["build"]
         if base and json.loads((base / name).read_text())["build"] != version:
             raise ValueError(f"{client}: baseline needs build {version}")
-        checkout(build / folder, pin, version)
+        download(client, build / folder)
         return version
 
     env = {}

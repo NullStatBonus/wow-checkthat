@@ -86,7 +86,7 @@ CheckThat needs no other addon. These optional addons improve it when installed,
 - `CT_UI_SOURCE_ERA` for the Classic Era fake client.
 - `CT_UI_SOURCE_FOREVER` for the Forever fake client.
 
-At offline level 9, the fake client runs Blizzard's utility Lua from that folder in place of stubs and hand ports. Nothing is copied into CheckThat. Run `ct doctor` to list each folder it finds. See [Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional).
+At offline level 9, the fake client runs Blizzard's utility Lua from that folder in place of stubs and hand ports. Nothing is copied into CheckThat. `ct setup --ui-source` downloads both folders and prints the variables. Run `ct doctor` to list each folder it finds. See [Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional).
 
 ## Stable commands
 
