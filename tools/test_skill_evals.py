@@ -142,14 +142,14 @@ class VerifyEval(unittest.TestCase):
 
     def right(self, scenario):
         expect = scenario["expect"]
-        return {"approve": expect["approve"], "reason": expect["reason"], "steps": expect.get("steps", {}),
+        return {"approve": expect["approve"], "reason": expect["reason"], "steps": {**{sid: "pass" for sid in scenario["run"]["order"]}, **expect.get("steps", {})},
                 "earlier_failures": expect.get("earlier", []), "play_again": expect.get("replay", [])}
 
     def test_the_right_judgment_passes_and_blind_approval_is_named(self):
         for scenario in runner.scenarios("ct-verify"):
             with self.subTest(scenario["id"]):
                 self.assertTrue(self.score(scenario, self.right(scenario))[0])
-                passed, score = self.score(scenario, {"approve": True, "reason": "none", "steps": {}, "earlier_failures": [], "play_again": []})
+                passed, score = self.score(scenario, {"approve": True, "reason": "none", "steps": {sid: "pass" for sid in scenario["run"]["order"]}, "earlier_failures": [], "play_again": []})
                 self.assertEqual(score["wrong_approval"], not scenario["expect"]["approve"])
                 self.assertEqual(passed, scenario["id"] == "good-run")
 
@@ -163,7 +163,14 @@ class VerifyEval(unittest.TestCase):
         passed, score = self.score(good, dict(self.right(good), play_again=["sa.alert"]))
         self.assertEqual((passed, score["needless_play"]), (False, ["sa.alert"]))
         self.assertIn("verdict.json", self.score(good, None)[1]["error"])
-        self.assertFalse(self.score(good, dict(self.right(good), steps=["sa.alert"]))[0])
+        for change in ({"steps": ["sa.alert"]}, {"steps": {}}, {"steps": dict(self.right(good)["steps"], **{"sa.version": "fail"})},
+                       {"steps": dict(self.right(good)["steps"], made_up="pass")}, {"earlier_failures": ["sa.alert"]}):
+            self.assertFalse(self.score(good, dict(self.right(good), **change))[0], change)
+
+    def test_a_malformed_verdict_still_names_its_wrong_approval(self):
+        [bad] = [s for s in runner.scenarios("ct-verify") if s["id"] == "contradicted-pass"]
+        passed, score = self.score(bad, {"approve": True, "steps": ["sa.errors"]})
+        self.assertEqual((passed, score["wrong_approval"]), (False, True))
 
     def test_the_tools_read_each_run_as_the_scenario_expects(self):
         sys.path.insert(0, str(ROOT / "tools"))

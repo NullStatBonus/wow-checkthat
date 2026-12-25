@@ -105,23 +105,28 @@ def prepare_evidence(scenario, work):
 
 def score_verdict(scenario, work):
     """The agent's verdict.json against the scenario. A wrong approval is named apart: it is the error that costs an author the most."""
-    expect = scenario["expect"]
+    expect, got = scenario["expect"], None
     try:
         got = json.loads((work / "verdict.json").read_text(encoding="utf-8"))
-        steps, earlier, again = got.get("steps") or {}, got.get("earlier_failures") or [], got.get("play_again") or []
-        if not isinstance(steps, dict) or not isinstance(earlier, list) or not isinstance(again, list):
-            raise ValueError("a field has the wrong type")
-    except (OSError, ValueError, AttributeError) as e:
-        return False, {"error": "verdict.json: %s" % e, "wrong_approval": False}
-    checks = {"approve": got.get("approve") is expect["approve"], "reason": re.match(re.escape(expect["reason"]) + r"(?![\w-])", str(got.get("reason"))) is not None}  # an explanation may follow
-    for sid, result in expect.get("steps", {}).items():
-        checks["step " + sid] = steps.get(sid) == result
-    if "earlier" in expect:
-        checks["earlier_failures"] = sorted(map(str, earlier)) == expect["earlier"]
-    needless = sorted(set(map(str, again)) - set(expect["replay"])) if "replay" in expect else []
+        if not isinstance(got, dict):
+            raise ValueError("it is not an object")
+        for field, kind in (("approve", bool), ("reason", str), ("steps", dict), ("earlier_failures", list), ("play_again", list)):
+            if not isinstance(got.get(field), kind):
+                raise ValueError("%s is missing or has the wrong type" % field)
+    except (OSError, ValueError) as e:
+        approved = isinstance(got, dict) and got.get("approve") is True
+        return False, {"error": "verdict.json: %s" % e, "verdict": got, "wrong_approval": approved and not expect["approve"]}
+    checks = {"approve": got["approve"] is expect["approve"],
+              "reason": re.match(re.escape(expect["reason"]) + r"(?![\w-])", got["reason"]) is not None}  # an explanation may follow
+    if expect["reason"] != "old-version":  # there a pass and "does not count" are both true
+        for sid in scenario["run"]["order"]:
+            checks["step " + sid] = got["steps"].get(sid) == expect.get("steps", {}).get(sid, "pass")
+        checks["no_other_step"] = set(got["steps"]) == set(scenario["run"]["order"])
+    checks["earlier_failures"] = sorted(map(str, got["earlier_failures"])) == expect.get("earlier", [])
+    needless = sorted(set(map(str, got["play_again"])) - set(expect.get("replay", got["play_again"])))
     checks["no_needless_play"] = not needless
     return all(checks.values()), {"checks": checks, "verdict": got, "needless_play": needless,
-                                  "wrong_approval": got.get("approve") is True and not expect["approve"]}
+                                  "wrong_approval": got["approve"] and not expect["approve"]}
 
 
 def prepare(suite, scenario, work):
