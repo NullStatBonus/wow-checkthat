@@ -6,14 +6,18 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 
 import coverage as cov
 import corpus_scan as corpus
 import ct
+import slots
 
 ROOT = Path(__file__).resolve().parents[1]
 REMOTE = "https://github.com/Gethe/wow-ui-source.git"
@@ -24,14 +28,85 @@ PINS = {
 
 
 def git(path, *args, local=False):
-    env = dict(os.environ, GIT_ALLOW_PROTOCOL="", GIT_OPTIONAL_LOCKS="0") if local else None
+    # A Git hook names its own repository in these variables. They would send every command there.
+    env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY")}
+    if local:
+        env.update(GIT_ALLOW_PROTOCOL="", GIT_OPTIONAL_LOCKS="0")
     return subprocess.check_output(["git", "-C", path, *args], text=True, env=env).strip()
+
+
+def cached(client):
+    """The download of one pinned client, outside every install. A new pin gets its own folder."""
+    return Path(os.environ.get("CT_UI_CACHE") or os.path.join(slots.cache(), "ui")).resolve() / f"{client}-{PINS[client][1][:12]}"
+
+
+def downloads(client):
+    """Every version of a client that download put in the cache folder."""
+    folder = cached(client).parent
+    return sorted(p for p in folder.glob(f"{client}-*") if re.fullmatch(client + "-[0-9a-f]{12}", p.name) and p.is_dir())
+
+
+def remove(folder):
+    def writable(function, path, _):  # Git marks its object files read-only, and Windows then refuses to delete them
+        if function not in (os.unlink, os.rmdir):
+            raise
+        os.chmod(path, stat.S_IRWXU)
+        function(path)
+    shutil.rmtree(folder, onerror=writable)
+
+
+def lock(client, path):
+    """Hold the setup lock of one folder. One run downloads and the others wait for it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    held, told = slots._lock(str(path) + ".lock", strict=True), False
+    while held is None:
+        if not told:
+            print(f"{client}: another run is preparing {path}, waiting for it", file=sys.stderr)
+            told = True
+        time.sleep(0.2)
+        held = slots._lock(str(path) + ".lock", strict=True)
+    return held
+
+
+def download(client, path):
+    """Check out one pinned client in path, or verify the copy that is there."""
+    _, pin = PINS[client]
+    build = json.loads((ROOT / "tools/clients" / f"{client}.json").read_text(encoding="utf-8"))["build"]
+    if not shutil.which("git"):
+        raise ValueError("Git is not installed, and the download of Blizzard's UI code needs it")
+    held = None
+    try:
+        held = lock(client, path)
+    except OSError as exc:
+        if not path.exists():  # a shared copy can be read-only
+            raise ValueError(f"{client}: cannot write to {path.parent} ({exc}). Set CT_UI_CACHE to another folder") from exc
+    try:
+        present = path.exists()
+        if not present:
+            for left in path.parent.glob(f".{path.name}.download-*"):  # an earlier download that was stopped
+                try:
+                    remove(left)
+                except OSError as exc:
+                    print(f"{client}: cannot delete {left}, an earlier download that was stopped ({exc})", file=sys.stderr)
+            print(f"{client}: downloading Blizzard's UI code (about 50 MB, once for each game version)", file=sys.stderr)
+        try:
+            checkout(path, pin, build)
+        except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+            why = "Git gave the error above" if isinstance(exc, subprocess.CalledProcessError) else exc
+            if present:
+                raise ValueError(f"{client}: cannot use the copy at {path}: {why}. Delete the folder or move it aside, then run this command again") from exc
+            raise ValueError(f"{client}: the download from {REMOTE} failed: {why}. Check the network and the free disk space, then run this command again") from exc
+    finally:
+        if held is not None:
+            os.close(held)
 
 
 def checkout(path, pin, build):
     if not path.exists():
-        with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        with tempfile.TemporaryDirectory(prefix=f".{path.name}.download-", dir=path.parent) as tmp:
             git(tmp, "init", "-q")
+            git(tmp, "config", "core.longpaths", "true")
+            git(tmp, "config", "core.autocrlf", "false")  # the same bytes on Windows
             git(tmp, "remote", "add", "origin", REMOTE)
             git(tmp, "sparse-checkout", "set", "--no-cone", "*.lua", "*.toc", "*.xml", "/version.txt")
             # Offline git status can inspect blobs outside the sparse working tree.
@@ -284,17 +359,30 @@ def report_calls(out, client, root, files, event_scope=None, verified=None, *, c
 
 
 def prepare(client, build, helpers):
+    """Verify or download one pinned client. A source checkout keeps the copy make ui-source put in build."""
     folder, pin = PINS[client]
     surface = json.loads((ROOT / "tools/clients" / (client + ".json")).read_text())
     key = "CT_UI_SOURCE_" + client.upper()
-    if os.environ.get(key):
+    configured, own = os.environ.get(key), cached(client)
+    # A path into the cache comes from an earlier setup. It can name the commit of another toolkit version.
+    ours = configured and Path(configured).resolve().parent == own.parent and re.fullmatch(client + "-[0-9a-f]{12}", Path(configured).name)
+    if configured and not ours:
         verified_pins([client])
-        path = Path(os.environ[key]).resolve()
+        path = Path(configured).resolve()
     else:
-        build.mkdir(exist_ok=True)
-        path = build / folder
-        checkout(path, pin, surface["build"])
-    rows = cov.probe(client, sorted(cov.inventory_names(surface)), env=dict(os.environ, **{key: str(path)}))
+        path = build / folder if not ours and (build / folder).exists() else own
+        download(client, path)
+        if ours and Path(configured).resolve() != own:
+            print(f"{client}: {key} names another version. Replace it with the line below", file=sys.stderr)
+        for other in downloads(client):
+            if other != own:
+                print(f"{client}: {other} is another version. You can delete it when no other CheckThat uses it", file=sys.stderr)
+    try:
+        rows = cov.probe(client, sorted(cov.inventory_names(surface)), env=dict(os.environ, **{key: str(path)}))
+    except FileNotFoundError as exc:
+        raise ValueError(f"LuaJIT is not installed, and the check of Blizzard's UI code needs it. The code is in {path}") from exc
+    except subprocess.CalledProcessError as exc:
+        raise ValueError(f"{client}: LuaJIT could not check the code in {path}. Its error is above") from exc
     print(require_source(client, rows))
     verified = cov.verified_loads(client, path, {("api", name) for name in helpers if ("api", name) in rows})
     for name in helpers:
@@ -338,15 +426,15 @@ def write_support_scope(out):
     (out / "support-scope.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--prepare", choices=PINS, help="prepare one pinned client and check level 9 providers")
+    modes.add_argument("--prepare", choices=[*PINS, "both"], help="download or verify a pinned client and check level 9 providers")
     parser.add_argument("--helper", action="append", default=[], help="show a census name with --prepare (repeatable)")
     modes.add_argument("--verify", action="store_true", help="check that both configured checkouts match their pins, and stop")
     modes.add_argument("--base", type=Path, help="trusted pre-change checkout with matching censuses")
     modes.add_argument("--toolkit", metavar="ZIP", help="also verify the packaged toolkit against the same pinned checkouts")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.helper and not args.prepare:
         parser.error("--helper needs --prepare")
     if args.verify:
@@ -357,7 +445,8 @@ def main():
     build = ROOT / "build"
     if args.prepare:
         cov.load_env()
-        prepare(args.prepare, build, args.helper)
+        for client in PINS if args.prepare == "both" else [args.prepare]:
+            prepare(client, build, args.helper)
         return 0
     build.mkdir(exist_ok=True)
 
@@ -367,7 +456,7 @@ def main():
         version = json.loads((ROOT / name).read_text())["build"]
         if base and json.loads((base / name).read_text())["build"] != version:
             raise ValueError(f"{client}: baseline needs build {version}")
-        checkout(build / folder, pin, version)
+        download(client, build / folder)
         return version
 
     env = {}

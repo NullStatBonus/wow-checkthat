@@ -1,10 +1,15 @@
+import contextlib
 import csv
+import errno
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -372,6 +377,163 @@ class UISourceTest(unittest.TestCase):
             self.assertEqual(ui.git(target, "show", "HEAD:excluded.txt", local=True),
                              "outside the sparse selection")
 
+    def origin(self, folder):
+        """A small stand-in for the mirror, with its commit as the Era pin."""
+        origin = Path(folder) / "origin"
+        source = origin / "Interface/AddOns/UI.lua"
+        source.parent.mkdir(parents=True)
+        source.write_text("return true")
+        build = json.loads((ui.ROOT / "tools/clients/era.json").read_text())["build"]
+        (origin / "version.txt").write_text(build)
+        ui.git(origin, "init", "-q")
+        ui.git(origin, "config", "uploadpack.allowFilter", "true")
+        ui.git(origin, "add", ".")
+        ui.git(origin, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "pinned tree")
+        return origin.as_uri(), {"era": ("wus-classic_era", ui.git(origin, "rev-parse", "HEAD"))}
+
+    def test_two_setups_at_once_download_once_and_later_ones_work_offline(self):
+        with tempfile.TemporaryDirectory() as folder:
+            remote, pins = self.origin(folder)
+            real, fetches = ui.git, []
+            def git(path, *args, **kw):
+                if args[0] == "fetch":
+                    fetches.append(path)
+                    time.sleep(0.5)  # the second run arrives while the first one downloads
+                return real(path, *args, **kw)
+            with mock.patch.object(ui, "PINS", pins), mock.patch.object(ui, "git", git), \
+                    mock.patch.dict(os.environ, CT_UI_CACHE=str(Path(folder) / "cache")), contextlib.redirect_stderr(io.StringIO()):
+                path = ui.cached("era")
+                self.assertEqual(path.name, "era-" + pins["era"][1][:12])
+                with mock.patch.object(ui, "REMOTE", remote), ThreadPoolExecutor(2) as pool:
+                    for run in [pool.submit(ui.download, "era", path) for _ in range(2)]:
+                        run.result()
+                self.assertEqual(len(fetches), 1)
+                with mock.patch.object(ui, "REMOTE", "file:///nowhere"):
+                    ui.download("era", path)
+                self.assertEqual(len(fetches), 1)
+                self.assertEqual(sorted(p.name for p in path.parent.iterdir()), [path.name, path.name + ".lock"])
+                (path / "Interface/AddOns/UI.lua").write_text("changed")
+                with self.assertRaisesRegex(ValueError, "modified checkout. Delete the folder or move it aside"):
+                    ui.download("era", path)
+                self.assertEqual((path / "Interface/AddOns/UI.lua").read_text(), "changed")
+
+    def test_a_stopped_or_failed_download_leaves_no_half_copy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            remote, pins = self.origin(folder)
+            with mock.patch.object(ui, "PINS", pins), mock.patch.dict(os.environ, CT_UI_CACHE=str(Path(folder) / "cache")), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                path = ui.cached("era")
+                left = path.parent / f".{path.name}.download-killed" / "objects"
+                left.mkdir(parents=True)
+                (left / "pack").write_text("half")
+                (left / "pack").chmod(0o444)
+                kept = path.parent / f".{path.name}.backup"  # the user's own folder
+                kept.mkdir()
+                with mock.patch.object(ui, "REMOTE", (Path(folder) / "missing").as_uri()):
+                    with self.assertRaisesRegex(ValueError, "download from .* failed: Git gave the error above. Check the network"):
+                        ui.download("era", path)
+                self.assertEqual({p.name for p in path.parent.iterdir()}, {path.name + ".lock", kept.name})
+                with mock.patch.object(ui, "REMOTE", remote):
+                    ui.download("era", path)
+                self.assertTrue((path / "Interface/AddOns/UI.lua").exists())
+                with mock.patch.object(ui.shutil, "which", return_value=None), self.assertRaisesRegex(ValueError, "Git is not installed"):
+                    ui.download("era", path)
+
+    def test_a_leftover_that_cannot_be_deleted_never_blocks_a_download_or_a_good_copy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            remote, pins = self.origin(folder)
+            with mock.patch.object(ui, "PINS", pins), mock.patch.object(ui, "REMOTE", remote), \
+                    mock.patch.dict(os.environ, CT_UI_CACHE=str(Path(folder) / "cache")), contextlib.redirect_stderr(io.StringIO()) as err:
+                path = ui.cached("era")
+                (path.parent / f".{path.name}.download-killed").mkdir(parents=True)
+                with mock.patch.object(ui, "remove", side_effect=OSError(66, "Directory not empty")):
+                    ui.download("era", path)
+                    ui.download("era", path)
+                self.assertIn("cannot delete", err.getvalue())
+                self.assertTrue((path / "Interface/AddOns/UI.lua").exists())
+
+    @unittest.skipUnless(os.name == "posix" and os.getuid(), "needs folder permissions")
+    def test_removal_keeps_a_folder_usable_when_it_fails(self):
+        with tempfile.TemporaryDirectory() as folder:
+            locked = Path(folder) / "left" / "locked"
+            locked.mkdir(parents=True)
+            (locked / "file").write_text("")
+            locked.chmod(0o500)
+            with self.assertRaises(OSError):
+                ui.remove(Path(folder) / "left")
+            self.assertTrue(os.access(locked, os.R_OK | os.X_OK))
+            locked.chmod(0o700)
+
+    def test_a_damaged_copy_is_not_called_a_network_failure(self):
+        with tempfile.TemporaryDirectory() as folder:
+            remote, pins = self.origin(folder)
+            with mock.patch.object(ui, "PINS", pins), mock.patch.object(ui, "REMOTE", remote), \
+                    mock.patch.dict(os.environ, CT_UI_CACHE=str(Path(folder) / "cache")), contextlib.redirect_stderr(io.StringIO()):
+                path = ui.cached("era")
+                ui.download("era", path)
+                (path / ".git/HEAD").rename(path / ".git/HEAD.gone")
+                with self.assertRaisesRegex(ValueError, "cannot use the copy at .* Delete the folder"):
+                    ui.download("era", path)
+
+    def test_a_new_pin_replaces_a_saved_path_into_the_cache(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()) as err, \
+                contextlib.redirect_stdout(io.StringIO()) as out, mock.patch.object(ui, "ROOT", Path(folder) / "root"), \
+                mock.patch.object(ui, "download") as download, mock.patch.object(ui.cov, "probe", return_value={}), \
+                mock.patch.object(ui.cov, "inventory_names", return_value=set()), mock.patch.object(ui.cov, "verified_loads", return_value={}), \
+                mock.patch.object(ui, "require_source", return_value="ok"):
+            census = ui.ROOT / "tools/clients"
+            census.mkdir(parents=True)
+            (census / "era.json").write_text('{"build": "b"}')
+            cache = Path(folder).resolve() / "cache"
+            old = cache / "era-000000000000"
+            for name in ("era-000000000000", "era-verification.md", "era-notes-abc"):
+                (cache / name).mkdir(parents=True)
+            with mock.patch.dict(os.environ, CT_UI_CACHE=str(cache), CT_UI_SOURCE_ERA=str(old)):
+                ui.prepare("era", ui.ROOT / "build", [])
+                new = ui.cached("era")
+            download.assert_called_once_with("era", new)
+            self.assertIn(f"CT_UI_SOURCE_ERA={new}", out.getvalue())
+            self.assertIn("CT_UI_SOURCE_ERA names another version", err.getvalue())
+            self.assertIn(f"{old} is another version", err.getvalue())
+            self.assertNotIn("verification", err.getvalue())
+            self.assertNotIn("notes", err.getvalue())
+
+    def test_a_git_hook_s_repository_is_never_changed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            remote, pins = self.origin(folder)
+            own = Path(folder) / "own"
+            own.mkdir()
+            ui.git(own, "init", "-q")
+            before = (own / ".git/config").read_text()
+            with mock.patch.object(ui, "PINS", pins), mock.patch.object(ui, "REMOTE", remote), contextlib.redirect_stderr(io.StringIO()), \
+                    mock.patch.dict(os.environ, CT_UI_CACHE=str(Path(folder) / "cache"), GIT_DIR=str(own / ".git")):
+                ui.download("era", ui.cached("era"))
+            self.assertEqual((own / ".git/config").read_text(), before)
+
+    @unittest.skipUnless(os.name == "posix", "flock")
+    def test_a_file_system_without_locks_fails_instead_of_waiting(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, CT_UI_CACHE=folder), \
+                mock.patch.object(fcntl, "flock", side_effect=OSError(errno.ENOTSUP, "not supported")):
+            with self.assertRaisesRegex(ValueError, "Set CT_UI_CACHE to another folder"):
+                ui.download("era", ui.cached("era"))
+
+    def test_a_cache_folder_that_cannot_be_written_names_the_setting(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "file").write_text("")
+            with mock.patch.dict(os.environ, CT_UI_CACHE=str(Path(folder) / "file")), self.assertRaisesRegex(ValueError, "Set CT_UI_CACHE to another folder"):
+                ui.download("era", ui.cached("era"))
+
+    def test_ct_setup_prepares_the_named_client_and_reports_a_failure(self):
+        import ct
+        for args, clients in ((["--ui-source"], ["era", "forever"]), (["--ui-source", "era"], ["era"])):
+            with mock.patch.object(ui, "prepare") as prepare:
+                self.assertEqual(ct.main(["setup", *args]), 0)
+            self.assertEqual([call.args[0] for call in prepare.call_args_list], clients)
+        with mock.patch.object(ui, "prepare", side_effect=ValueError("no network")), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(ct.main(["setup", "--ui-source"]), 2)
+        self.assertIn("no network", err.getvalue())
+
     def test_checkout_never_repairs_existing_files(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(ui, "git") as git:
             git.side_effect = ["wrong", "pin", "wrong", "pin", "build", " M file.lua"]
@@ -540,7 +702,17 @@ class UISourceTest(unittest.TestCase):
     def test_author_preparation_checks_only_requested_pin_and_actual_providers(self):
         for client, (folder, pin) in ui.PINS.items():
             with self.subTest(client=client), tempfile.TemporaryDirectory() as tmp, \
-                    mock.patch.object(ui, "checkout") as checkout, mock.patch.object(ui.cov, "probe") as probe:
+                    mock.patch.object(ui, "checkout") as checkout, mock.patch.object(ui.cov, "probe") as probe, \
+                    mock.patch.dict(os.environ, CT_UI_CACHE=str(Path(tmp) / "cache")), contextlib.redirect_stderr(io.StringIO()):
+                Path(tmp, folder).mkdir()  # the copy of a source checkout comes first
+                probe.side_effect = subprocess.CalledProcessError(1, "luajit")
+                with self.assertRaisesRegex(ValueError, "LuaJIT could not check the code"):
+                    ui.prepare(client, Path(tmp), [])
+                probe.side_effect = FileNotFoundError("luajit")
+                with self.assertRaisesRegex(ValueError, "LuaJIT is not installed"):
+                    ui.prepare(client, Path(tmp), [])
+                checkout.reset_mock()
+                probe.side_effect = None
                 probe.return_value = {("api", "GetTime"): ("modeled", "clock")}
                 with self.assertRaisesRegex(ValueError, "no Blizzard"):
                     ui.prepare(client, Path(tmp), [])
