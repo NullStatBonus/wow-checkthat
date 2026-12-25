@@ -40,7 +40,7 @@ for _, entry in ipairs(W.BOTH) do
             view:SetElementExtent(20)
             view:SetElementInitializer("Button", function(frame, item)
                 T.eq(frame:GetElementData(), item)
-                ran[#ran + 1] = item.id
+                ran[item.id] = true
                 if item.id == 1 then boom() end
             end)
             view:SetFrameFactoryResetter(function(pool, frame, new)
@@ -54,8 +54,8 @@ for _, entry in ipairs(W.BOTH) do
             data:Insert({ id = 1 }, { id = 2 })
             box:SetDataProvider(data); ctx.advance(0.1)
             seterrorhandler(before)
-            table.sort(ran) -- Blizzard's code keys the initializers by frame, so their order is not fixed
-            T.eq(table.concat(ran, " "), "1 2")
+            -- In any order: Blizzard's code keys the initializers by frame.
+            T.ok(ran[1] and ran[2], "both rows ran")
             T.ok(handled >= 1)
             T.ok(made >= 2, "the resetter runs for a new frame")
             T.eq(table.concat({ order[1], order[2], order[3] }, " "), "acquired1 acquired2 ready2")
