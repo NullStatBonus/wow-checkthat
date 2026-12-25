@@ -21,13 +21,17 @@ local cases = {
     ["row initializer"] = function(v) v:SetElementInitializer("Button", boom) end,
     ["element factory"] = function(v) v:SetElementFactory(boom) end,
     ["factory initializer"] = function(v) v:SetElementFactory(function(make) make("Button", boom) end) end,
+    ["row OnHide"] = function(v) v:SetElementInitializer("Button", function(f) f:SetScript("OnHide", boom) end) end,
+    ["use of the factory's missing return value"] = function(v)
+        v:SetElementFactory(function(make) if make("Button") == nil then boom() end end)
+    end,
     ["row resetter"] = function(v) v:SetElementResetter(boom) end,
     ["extent calculator"] = function(v) v:SetElementExtentCalculator(boom) end,
 }
 for _, entry in ipairs(W.BOTH) do
     test(entry[1] .. ": a row has its data before the initializer, and one bad row does not stop the others", function()
         W.withState(9, function(ctx)
-            local handled, ran, reset = 0, {}, nil
+            local handled, ran, order, made, reset = 0, {}, {}, 0, nil
             local before = geterrorhandler()
             seterrorhandler(function() handled = handled + 1 end)
             local box = CreateFrame("Frame", nil, UIParent, "WowScrollBoxList")
@@ -39,14 +43,21 @@ for _, entry in ipairs(W.BOTH) do
                 ran[#ran + 1] = item.id
                 if item.id == 1 then boom() end
             end)
-            view:SetFrameFactoryResetter(function(_, frame, new) if not new then reset = frame:GetElementData().id end end)
+            view:SetFrameFactoryResetter(function(pool, frame, new)
+                T.ok(pool, "the resetter gets the pool")
+                if new then made = made + 1 else reset = frame:GetElementData().id end
+            end)
             box:Init(view)
+            box:RegisterCallback("OnAcquiredFrame", function(_, _, item) order[#order + 1] = "acquired" .. item.id end, order)
+            box:RegisterCallback("OnInitializedFrame", function(_, _, item) order[#order + 1] = "ready" .. item.id end, order)
             local data = CreateDataProvider()
             data:Insert({ id = 1 }, { id = 2 })
             box:SetDataProvider(data); ctx.advance(0.1)
             seterrorhandler(before)
             T.eq(ran[1], 1); T.eq(ran[2], 2)
             T.ok(handled >= 1)
+            T.ok(made >= 2, "the resetter runs for a new frame")
+            T.eq(table.concat({ order[1], order[2], order[3] }, " "), "acquired1 acquired2 ready2")
             box:RemoveDataProvider()
             T.ok(reset, "the frame factory's resetter gets the pool, the frame and new")
         end, entry[2])
