@@ -6459,6 +6459,7 @@ return function(env)
         local function metadata(x)
             if x == nil then return nil end
             local id = itemId(x) or _G.C_Item.GetItemIDForItemInfo(x)
+            if id == 0 then id = nil end -- no item with that name
             local state, match = C()
             local function find(slots)
                 for _, it in pairs(slots) do

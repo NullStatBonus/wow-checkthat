@@ -10764,7 +10764,7 @@ end)
 test("level 9: the nameplate, range and item lookups answer nil and the list functions answer an empty table (docobj)", function()
     local function f()
         return C_NamePlate.GetNamePlateForUnit("target") == nil, C_Spell.IsSpellInRange(133, "target") == nil,
-            C_Item.IsItemInRange(6948, "target") == nil, C_Item.GetItemIconByID(1006948) == nil, C_Spell.GetSpellCharges(133) == nil,
+            C_Item.IsItemInRange(6948, "target") == nil, C_Item.GetItemIconByID(1006948) == 134400, C_Spell.GetSpellCharges(133) == nil,
             #C_NamePlate.GetNamePlates(), #C_GossipInfo.GetOptions(), #C_EquipmentSet.GetEquipmentSetIDs(), #C_Spell.GetSpellPowerCost(133),
             C_UnitAuras.GetPlayerAuraBySpellID(133) == nil, C_QuestLog.GetLogIndexForQuestID(1) == nil
     end

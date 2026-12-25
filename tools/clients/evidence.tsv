@@ -1106,7 +1106,7 @@ era	cApi	C_Container.SplitContainerItem	2	ours	none	-	-	bags	player	-
 era	cApi	C_Container.UseContainerItem	5	ours	none	-	-	bags	player	-
 era	cApi	C_CooldownViewer.GetCooldownViewerCooldownInfo	2	data	idle	values	1.15.9.71313	spells	alone	-
 era	cApi	C_CooldownViewer.IsCooldownViewerAvailable	2	ours	match	values	1.15.9.71313	spells	alone	-
-era	cApi	C_CreatureInfo.GetClassInfo	5	ours	read	values	1.15.9.71313	probe	alone	-
+era	cApi	C_CreatureInfo.GetClassInfo	5	ours	match	values	1.15.9.71313	probe	alone	-
 era	cApi	C_CreatureInfo.GetRaceInfo	4	ours	read	values	1.15.9.71313	probe	alone	-
 era	cApi	C_CurrencyInfo.GetCoinIcon	2	ours	none	-	-	character	review	-
 era	cApi	C_CurrencyInfo.GetCoinTextureString	8	ours	read	values	1.15.9.71313	character	alone	-

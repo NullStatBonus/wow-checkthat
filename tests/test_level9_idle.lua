@@ -1698,7 +1698,7 @@ test("level 9: UnitStat answers the base stats of the profile's level, level 8 a
     end
     local d = ok(9, f)
     local lvl = tonumber(d:match("returned %[(%d+),"))
-    T.eq(d, ("returned [%d, %d, %d, 0, 0, true, nil]"):format(lvl, math.floor(23 + 1.5 * (lvl - 1)), math.floor(23 + 1.5 * (lvl - 1))))
+    T.eq(d, ("returned [%d, %d, %d, 0, 0, true, 0]"):format(lvl, math.floor(23 + 1.5 * (lvl - 1)), math.floor(23 + 1.5 * (lvl - 1))))
     T.eq(ok(8, function() return UnitStat("player", 1) end), "returned []")
     -- gap U2: Era's UnitDefense answers five for each level above the first, at least 1 (two readings, CTProbe v19: 1 at level 1, 45 at level 10)
     T.eq(ok(9, function() return UnitDefense("player") end), "returned [295, 0]")

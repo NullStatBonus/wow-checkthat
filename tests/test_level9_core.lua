@@ -12626,9 +12626,9 @@ test("level 9: a key binding an addon sets stays until it clears it", function()
     T.eq(ok(8, function() return select("#", GetBindingKey("X")), select("#", GetCurrentBindingSet()) end, ERA), "returned [0, 0]")
 end)
 
-test("level 9: an empty action slot, no season and no guild answer nothing but the season number", function()
+test("level 9: an empty action slot, no season and no guild answer nothing", function()
     local function f() return GetActionInfo(1), C_Seasons.GetActiveSeason(), GetGuildInfo("player"), select("#", GetGuildInfo("player")) end
-    T.eq(ok(9, f, ERA), "returned [nil, 0, nil, 1]")
+    T.eq(ok(9, f, ERA), "returned [nil, nil, nil, 1]")
     T.eq(ok(8, function() return select("#", GetActionInfo(1)), select("#", C_Seasons.GetActiveSeason()), select("#", GetGuildInfo("player")) end, ERA), "returned [0, 0, 0]")
 end)
 -- === end of idle character ===

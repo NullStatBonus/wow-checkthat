@@ -2516,7 +2516,7 @@ return function(env)
             flags[1] == true, flags[2] == true, flags[3] == true
     end
     d.GetQuestIndexForWatch = function(n) return questRow(watched()[n]) end
-    d.IsQuestWatched = function(i) local q = logEntry(i); if q and not q.header and q.watched then return true end end -- nothing for a quest that is not watched (measured on Era)
+    d.IsQuestWatched = function(i) local q = logEntry(i); if q then local on = not q.header and q.watched and true or false; if on or client == "forever" then return on end end end -- Era: nothing for a quest that is not watched (measured)
     if client == "era" then
         d.IsQuestHardWatched = function(i)
             local q = logEntry(i)
@@ -5618,7 +5618,7 @@ return function(env)
     end
     def("C_Item.GetItemMaxStackSizeByID", function(_, item)
         local id = _G.C_Item.GetItemIDForItemInfo(item)
-        if not id or not _G.C_Item.IsItemDataCachedByID(id) then return nil end
+        if not id or id == 0 or not _G.C_Item.IsItemDataCachedByID(id) then return nil end
         local it = knownItem(id)
         return it and it.maxStack
     end)
@@ -14085,7 +14085,6 @@ return function(env)
     d.GetNumClasses = function() return #classes() end
     -- wiki: API GetClassInfo(classID): className, classFile, classID (nil for a class the client does not have)
     d.GetClassInfo = function(classID)
-        if classID == 0 then classID = 1 end -- measured on Era
         for _, c in ipairs(classes()) do if c.id == tonumber(classID) then return c.name, c.token, c.id end end
     end
     -- Expansion (wiki: API GetExpansionLevel; Blizzard_UIParent: MAX_PLAYER_LEVEL_TABLE[expansionLevel])

@@ -3,12 +3,15 @@
 -- tools/compare_readings.py hides the readings and asks our models again. A rule changes only an answer of nothing. A fixture, a recording
 -- and a model that knows the ID keep theirs.
 
+-- Names after "era:" have no Forever reading, so the rule holds for Era only.
 -- The game returns no value at all. One nil is a different answer: select("#", ...) sees it.
 local NONE = [[
 C_CVar.GetCVarInfo C_EncounterJournal.GetSectionInfo C_Item.GetItemSpell C_Map.GetMapArtLayers C_MapExplorationInfo.GetExploredMapTextures
-C_Spell.GetSpellName C_Texture.GetAtlasInfo C_XMLUtil.GetTemplateInfo
-GetAchievementCriteriaInfo GetDetailedItemLevelInfo GetQuestLink GetSpecializationInfoByID IsQuestWatched
+C_Spell.GetSpellName C_XMLUtil.GetTemplateInfo GetQuestLink
+era: GetAchievementCriteriaInfo GetDetailedItemLevelInfo GetSpecializationInfoByID IsQuestWatched
 ]]
+-- Of those, an empty text or list stands for nothing too: no model answers them, only an idle recording or default.
+local IDLE = { ["C_Item.GetItemSpell"] = true, ["C_MapExplorationInfo.GetExploredMapTextures"] = true }
 -- Text of a spell: empty for a spell without the text, nothing for an ID that is no spell.
 local SPELL_TEXT = { "C_Spell.GetSpellDescription", "C_Spell.GetSpellSubtext", "GetSpellSubtext" }
 return function(st, client)
@@ -18,30 +21,37 @@ return function(st, client)
         ["C_CooldownViewer.IsCooldownViewerAvailable"] = { true, "", n = 2, bare = true },
         ["C_Item.GetItemIDForItemInfo"] = { 0, n = 1 },
         ["C_Item.GetItemIconByID"] = { 134400, n = 1 },
-        ["C_Item.GetItemSetInfo"] = { nil, n = 1 },
+        ["C_Item.GetItemSetInfo"] = { nil, n = 1, idle = true },
         ["C_Scenario.GetStepInfo"] = { nil, nil, 0, false, false, false, false, 0, nil, nil, nil, nil, n = 12, bare = true },
-        ["C_Seasons.GetActiveSeason"] = { nil, n = 1, bare = true, idle = true },
+        ["C_Seasons.GetActiveSeason"] = { nil, n = 1, bare = true, idle = true, client = "era" },
         ["C_Spell.GetSchoolString"] = { "Unknown", n = 1 },
         GetAvailableQuestInfo = client == "era" and { true, 1, false, false, n = 4 } or { false, 0, false, false, 0, false, false, 0, n = 8 },
-        GetCraftInfo = { nil, nil, nil, 0, nil, 0, 0, n = 7 },
-        GetItemIcon = { 134400, n = 1 },
+        GetCraftInfo = { nil, nil, nil, 0, nil, 0, 0, n = 7, client = "era" },
+        GetItemIcon = { 134400, n = 1, client = "era" },
         GetMasteryEffect = { 0, 1, n = 2, bare = true, idle = true, client = "era" },
-        GetSpellCount = { 0, n = 1 },
-        GetSpellTabInfo = { nil, nil, 0, 0, false, false, false, nil, n = 8 },
+        GetSpellCount = { 0, n = 1, client = "era" },
+        GetSpellTabInfo = { nil, nil, 0, 0, false, false, false, nil, n = 8, client = "era" },
         GetSpellTexture = { nil, nil, n = 2, client = "era" },
         GetTalentTabInfo = { 0, nil, nil, nil, 0, nil, 0, true, n = 8, client = "era" },
         GetText = { "", n = 1 },
-        GetTradeSkillInfo = { nil, nil, 0, nil, nil, 0, 0, false, 0, 0, 0, n = 11 },
-        GetTradeSkillLine = { "UNKNOWN", 0, 0, n = 3, bare = true, idle = true },
+        GetTradeSkillInfo = { nil, nil, 0, nil, nil, 0, 0, false, 0, 0, 0, n = 11, client = "era" },
+        GetTradeSkillLine = { "UNKNOWN", 0, 0, n = 3, bare = true, idle = true, client = "era" },
         HasLFGRestrictions = { false, n = 1, bare = true },
-        IsItemInRange = { nil, n = 1, need = 2 },
-        IsPassiveSpell = { false, n = 1 },
-        IsSpellInRange = { nil, n = 1, need = 2, slot = true },
+        IsItemInRange = { nil, n = 1, need = 2, client = "era" },
+        IsPassiveSpell = { false, n = 1, client = "era" },
+        IsSpellInRange = { nil, n = 1, need = 2, slot = true, client = "era" },
         UnitClassification = { "normal", n = 1, bare = true },
-        UnitDefense = { 0, 0, n = 2 },
-        UnitStat = { 0, 0, 0, 0, n = 4 },
+        UnitDefense = { 0, 0, n = 2, client = "era" },
     }
     local function pack(...) return { n = select("#", ...), ... } end
+    -- An error names the addon's line, not this file.
+    local function call(before, ...)
+        local got = pack(pcall(before, ...))
+        if got[1] then return pack(unpack(got, 2, got.n)) end
+        local text, own = tostring(got[2]):gsub("^[^:]*fake_answers%.lua:%d+: ", "")
+        if own > 0 then error(text, 3) end
+        error(got[2], 0)
+    end
     -- A typed default is no answer of a model: empty text, 0, false or an empty table there means nothing too.
     local function answered(got, typed)
         for i = 1, got.n do
@@ -55,10 +65,11 @@ return function(st, client)
         local before = holder and rawget(holder, name or path)
         if type(before) ~= "function" or rule and rule.client and rule.client ~= client then return end
         local from = st.installedFrom and st.installedFrom[path]
+        if tostring(from):find("measured") then return end -- the reading itself answers
         st.answerRules[path] = true
-        local typed = rule and rule.idle or not tostring(from):find("state")
+        local typed = rule and rule.idle or not rule and IDLE[path] or tostring(from):find("^fake_typed") ~= nil
         holder[name or path] = function(...)
-            local got = pack(before(...))
+            local got = call(before, ...)
             if answered(got, typed) then return unpack(got, 1, got.n) end
             local count = select("#", ...)
             if not rule or count == 0 and not rule.bare or count < (rule.need or 0) or rule.slot and type((select(2, ...))) ~= "number" then return end
@@ -69,14 +80,15 @@ return function(st, client)
         local space, name = path:match("^([^.]+)%.(.+)$")
         local holder = space and rawget(_G, space) or not space and _G
         local before = holder and rawget(holder, name or path)
-        if type(before) == "function" then holder[name or path], st.answerRules[path] = make(before), true end
+        if type(before) == "function" and not tostring(st.installedFrom and st.installedFrom[path]):find("measured") then holder[name or path], st.answerRules[path] = make(before), true end
     end
-    for path in NONE:gmatch("%S+") do wrap(path) end
+    for path in (client == "era" and NONE:gsub("era:", "") or NONE:gsub("era:.*", "")):gmatch("%S+") do wrap(path) end
     for _, path in ipairs(SPELL_TEXT) do
         replace(path, function(before)
             return function(id, ...)
                 if id == nil then return end
-                if _G.C_Spell.DoesSpellExist(id) then return before(id, ...) or "" end
+                local text = before(id, ...)
+                if text and text ~= "" or _G.C_Spell.DoesSpellExist(id) then return text or "" end
                 if path == "GetSpellSubtext" then return nil end
             end
         end)
@@ -97,13 +109,21 @@ return function(st, client)
             return function(unit, ...) if token(unit) then return before(unit, ...) end; return false, true end
         end)
     end
-    replace("GetInventoryItemLink", function(before)
-        return function(unit, slot, ...) if slot ~= nil then return before(unit, slot, ...) end end
+    local function withoutSlot(before)
+        return function(unit, ...)
+            local got = call(before, unit, ...)
+            if select("#", ...) == 0 and got[1] == nil then return end
+            return unpack(got, 1, got.n)
+        end
+    end
+    replace("GetInventoryItemLink", withoutSlot)
+    replace("UnitStat", function(before)
+        return function(unit, ...) if token(unit) and _G.UnitExists(unit) then return before(unit, ...) end; return 0, 0, 0, 0 end
     end)
     if client == "era" then
-        replace("GetInventoryItemID", function(before)
-            return function(unit, slot, ...) if slot ~= nil then return before(unit, slot, ...) end end
-        end)
+        replace("GetInventoryItemID", withoutSlot)
+        replace("C_CreatureInfo.GetClassInfo", function(before) return function(id, ...) if id == 0 then return nil end; return before(id, ...) end end)
+        replace("GetClassInfo", function(before) return function(id, ...) return before(id == 0 and 1 or id, ...) end end)
     end
     -- Rage counts in tenths. Only the types 0, 1 and 2 are measured; the others answer 1 here.
     replace("UnitPowerDisplayMod", function() return function(power) return power == 1 and 10 or 1 end end)

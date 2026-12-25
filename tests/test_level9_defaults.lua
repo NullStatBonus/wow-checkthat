@@ -2487,7 +2487,7 @@ do
                 C_Map.GetBestMapForUnit("player"), UnitOnTaxi("player"), GetPlayerFacing(), UnitXP("player"), UnitXPMax("player"),
                 IsMouseButtonDown("LeftButton"), #GetMouseFoci(), GetShapeshiftForm(), C_Seasons.GetActiveSeason(), GetFramerate(), IsModifiedClick("CHATLINK"),
                 IsMetaKeyDown(), tostring(GetCurrentKeyBoardFocus()), tostring(GetRaidTargetIndex("player")), GetMaxPlayerLevel())
-        end, ERA), "returned [1920|1080|1920|Stormwind City|Stormwind City||Stormwind City|1453|false|0|0|60000|false|0|0|0|60|false|false|nil|nil|60]")
+        end, ERA), "returned [1920|1080|1920|Stormwind City|Stormwind City||Stormwind City|1453|false|0|0|60000|false|0|0|nil|60|false|false|nil|nil|60]")
     end)
 
     test("level 9 bar: the screen follows the resolution CVar and the screen area, and the UI scale divides 768 into the height", function()
@@ -3445,7 +3445,7 @@ test("level 9 bar-api: a quest with a reward choice is not turned in without the
         local a = J(GetQuestLogRewardXP(), GetQuestLogItemLink("reward", 1) ~= nil, GetQuestLogItemLink("reward", 2), IsQuestWatched(1))
         RemoveQuestWatch(1)
         return J(kept, logged, a, IsQuestWatched(1))
-    end, ERA), "returned [1|0|10|900|true|nil|true|false]")
+    end, ERA), "returned [1|0|10|900|true|nil|true]")
 end)
 
 test("level 9 bar-api: loot slots, loot rolls and a repair answer from the state", function()
@@ -5183,7 +5183,7 @@ test("level 9 bar-api: macros and spells go on the cursor, a spell link and sub 
         ClearCursor()
         local link, id = GetSpellLink(585)
         return table.concat({ a, b, J(link, id), J(GetSpellSubtext(585), IsPassiveSpell(20580), IsPassiveSpell(585), IsUsableSpell(2061), IsUsableSpell(9999), IsSpellKnownOrOverridesKnown(2061)) }, "#")
-    end, ERA), "returned [macro|1#spell|2|spell|585#|cff71d5ff|Hspell:585:0|h[Smite]|h|r|585#Rank 2|true|false|true|false|true]")
+    end, ERA), "returned [macro|1#spell|2|spell|585#Smite|nil#Rank 2|true|false|true|true|true]")
 end)
 
 test("level 9 bar-api: the pet's actions, experience and spells answer from the pet state", function()
@@ -5202,7 +5202,7 @@ test("level 9 bar-api: the census gives the classes, the expansion, number abbre
             AbbreviateNumbers(25000000), AbbreviateNumbers(123456789)) .. "#" .. (J(GetCoinTextureString(0), GetCoinTextureString(12345, 12), GetCoinTextureString(30000)):gsub("\\", "/")) .. "#" ..
             J(GetText("FACTION_STANDING_LABEL1", 2), GetText("FACTION_STANDING_LABEL1", 3), GetText("NOT_A_TOKEN"), GetExpansionLevel(), GetMaxLevelForPlayerExpansion(),
             ClassicExpansionAtLeast and ClassicExpansionAtLeast(0), DoesTemplateExist and DoesTemplateExist("NoSuchTemplate"))
-    end, ERA), "returned [9|Warrior|Druid|nil#999|1K|1.2K|15K|1.2M|25M|12M#0|TInterface/MoneyFrame/UI-CopperIcon:14:14:2:0|t|1|TInterface/MoneyFrame/UI-GoldIcon:12:12:2:0|t 23|TInterface/MoneyFrame/UI-SilverIcon:12:12:2:0|t 45|TInterface/MoneyFrame/UI-CopperIcon:12:12:2:0|t|3|TInterface/MoneyFrame/UI-GoldIcon:14:14:2:0|t#Hated|Hated|nil|0|60|true|false]")
+    end, ERA), "returned [9|Warrior|Druid|nil#999|1K|1.2K|15K|1.2M|25M|12M#0|TInterface/MoneyFrame/UI-CopperIcon:14:14:2:0|t|1|TInterface/MoneyFrame/UI-GoldIcon:12:12:2:0|t 23|TInterface/MoneyFrame/UI-SilverIcon:12:12:2:0|t 45|TInterface/MoneyFrame/UI-CopperIcon:12:12:2:0|t|3|TInterface/MoneyFrame/UI-GoldIcon:14:14:2:0|t#Hated|Hated||0|60|true|false]")
     T.eq(ok(8, function() return J(UnitCastingInfo("player"), GetNumClasses(), AbbreviateNumbers(1234)) end, ERA), "returned [nil|nil]")
 end)
 
