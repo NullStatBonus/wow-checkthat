@@ -25,6 +25,32 @@ local cases = {
     ["extent calculator"] = function(v) v:SetElementExtentCalculator(boom) end,
 }
 for _, entry in ipairs(W.BOTH) do
+    test(entry[1] .. ": a row has its data before the initializer, and one bad row does not stop the others", function()
+        W.withState(9, function(ctx)
+            local handled, ran, reset = 0, {}, nil
+            local before = geterrorhandler()
+            seterrorhandler(function() handled = handled + 1 end)
+            local box = CreateFrame("Frame", nil, UIParent, "WowScrollBoxList")
+            box:SetSize(100, 100); box:SetPoint("CENTER")
+            local view = CreateScrollBoxListLinearView()
+            view:SetElementExtent(20)
+            view:SetElementInitializer("Button", function(frame, item)
+                T.eq(frame:GetElementData(), item)
+                ran[#ran + 1] = item.id
+                if item.id == 1 then boom() end
+            end)
+            view:SetFrameFactoryResetter(function(_, frame, new) if not new then reset = frame:GetElementData().id end end)
+            box:Init(view)
+            local data = CreateDataProvider()
+            data:Insert({ id = 1 }, { id = 2 })
+            box:SetDataProvider(data); ctx.advance(0.1)
+            seterrorhandler(before)
+            T.eq(ran[1], 1); T.eq(ran[2], 2)
+            T.ok(handled >= 1)
+            box:RemoveDataProvider()
+            T.ok(reset, "the frame factory's resetter gets the pool, the frame and new")
+        end, entry[2])
+    end)
     local function run(setup)
         return Runner.run({ toc = entry[2], level = 9, steps = { { hook = "test" } } }, { uiSource = false,
             hooks = { test = function(ctx) list(ctx, setup) end } })

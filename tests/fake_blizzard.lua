@@ -7307,12 +7307,13 @@ return function(env)
         for i = #list, 1, -1 do fn(list[i], map[list[i]]) end
     end
     function View:FlushFrames()
-        local reset = self.elementResetter or self.frameFactoryResetter
         local list, map = self.frames or {}, self.dataByFrame or {}
         for _, f in ipairs(list) do
             if self.layoutOwner then self.layoutOwner:TriggerEvent("OnReleasedFrame", f, map[f]) end
-            if type(reset) == "function" then reset(f, map[f]) end
+            if type(self.elementResetter) == "function" then self.elementResetter(f, map[f]) end
             if type(f.Hide) == "function" then pcall(f.Hide, f) end
+            -- The frame pool calls this one: (pool, frame, new).
+            if type(self.frameFactoryResetter) == "function" then self.frameFactoryResetter(self.framePool, f, false) end
         end
         self.frames, self.frameByData, self.dataByFrame, self.indexByFrame = {}, {}, {}, {}
     end
@@ -7350,22 +7351,16 @@ return function(env)
             if type(dp.Find) == "function" then
                 if tree then elem = dp:Find(i, true) else elem = dp:Find(i) end
             end
-            local frame
+            local frame, initializer
             if type(self.elementFactory) == "function" then
                 self.elementFactory(function(template, init)
                     local cok, cf = pcall(create, rowType(template), nil, parent, template)
-                    if cok and cf then
-                        frame = cf
-                        if type(init) == "function" then init(cf, elem) end
-                    end
+                    if cok and cf then frame, initializer = cf, init end
                     return frame
                 end, elem)
             else
                 local cok, cf = pcall(create, rowType(self.template), nil, parent, self.template)
-                if cok and cf then
-                    frame = cf
-                    if type(self.initializer) == "function" then self.initializer(cf, elem) end
-                end
+                if cok and cf then frame, initializer = cf, self.initializer end
             end
             if frame then
                 local ext = self.elementExtent
@@ -7383,6 +7378,9 @@ return function(env)
                 if elem ~= nil then self.frameByData[elem] = frame end
                 self.dataByFrame[frame] = elem
                 self.indexByFrame[frame] = i
+                -- Blizzard's ScrollBoxListView.lua runs an initializer once the row has its accessors, through secureexecuterange:
+                -- an error goes to the error handler and the other rows still run.
+                if type(initializer) == "function" then _G.securecallfunction(initializer, frame, elem) end
                 if self.layoutOwner then
                     self.layoutOwner:TriggerEvent("OnAcquiredFrame", frame, elem, true)
                     self.layoutOwner:TriggerEvent("OnInitializedFrame", frame, elem)

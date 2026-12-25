@@ -15595,8 +15595,10 @@ for _,client in ipairs({"era","forever"}) do
         function parent:SelectClub(id,force) self.selected,self.force=id,force end
         function parent:UpdateClubSelection() self.updated=true end
         function parent:GetSelectedClubId() return self.selected end
+        parent:Hide() -- the rows read parent.CommunitiesList, which the game's XML sets before the list is shown
         local list=CreateFrame("Frame",nil,parent,"CommunitiesListFrameTemplate")
         parent.CommunitiesList=list
+        parent:Show()
         list:OnShow()
         return list,parent,social
     end
