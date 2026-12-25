@@ -14,42 +14,53 @@ THEIRS = ("ok", gaps.SOURCE, "1")
 
 
 def result(**changes):
-    base = dict(build="1.2.3.4", pin="a" * 40, used=["Same", *gaps.DIFFERENCES], changed=sorted(gaps.DIFFERENCES),
-                gained=gaps.Counter({"global": 2, "table": 3}), owners=gaps.Counter({"MixinA": 3}), hosts=["MailFrame"])
+    base = dict(build="1.2.3.4", pin="a" * 40, used=["Same", *gaps.DIFFERENCES], uncounted=5, known=[],
+                changed=dict.fromkeys(gaps.DIFFERENCES, "0a1b2c3d"), gained=gaps.Counter(api=2, cApi=1, tableMethods=3), owners=gaps.Counter({"MixinA": 3}), hosts=["MailFrame"])
     return {"era": {**base, **changes}}
 
 
 class LevelGaps(unittest.TestCase):
-    def test_queue_holds_used_copies_that_blizzard_replaces(self):
-        ours = ("modeled", "fake_blizzard.lua")
-        keys = [("api", "Copy"), ("api", "Rare"), ("api", "Engine"), ("api", "Stock"), ("tableMethods", "Util.Copy")]
-        before = dict(zip(keys, (ours, ours, ours, STOCK, ours)))
-        after = dict(zip(keys, (STOCK, STOCK, ours, STOCK, STOCK)))
-        usage = {"api": {"Copy": [3], "Rare": [2], "Engine": [9], "Stock": [9]}, "tableCalls": {"Util.Copy": [4]}}
-        self.assertEqual(gaps.queue(usage, before, after), {"Copy": 3, "Util.Copy": 4})
+    def test_queue_holds_used_answers_that_blizzard_replaces(self):
+        ours, measured = ("modeled", "fake_blizzard.lua"), ("measured", "measured-values")
+        keys = [("api", "Copy"), ("api", "Rare"), ("api", "Engine"), ("api", "Stock"), ("api", "Read"), ("tableMethods", "Util.Copy"),
+                ("tableMethods", "Util.Unknown")]
+        before = dict(zip(keys, (ours, ours, ours, STOCK, measured, ours, ours)))
+        after = dict(zip(keys, (STOCK, STOCK, ours, STOCK, STOCK, STOCK, STOCK)))
+        usage = {"api": {"Copy": [3], "Rare": [1], "Engine": [9], "Stock": [9], "Read": [5]}, "tableCalls": {"Util.Copy": [4]}}
+        self.assertEqual(gaps.queue(usage, before, after), ({"Copy": 3, "Read": 5, "Util.Copy": 4}, 1))
         with self.assertRaisesRegex(ValueError, "no copied function found"):
             gaps.queue(usage, before, before)
 
     def test_differences_need_a_good_reading_from_the_right_provider(self):
-        self.assertEqual(gaps.differences("era", ["A"], {"A": OURS}, {"A": THEIRS}), [])
-        self.assertEqual(gaps.differences("era", ["A"], {"A": OURS}, {"A": ("ok", gaps.SOURCE, "2")}), ["A"])
-        window = {"window W": ("ok", "-", "1")}
-        self.assertEqual(gaps.differences("era", [], window, {"window W": ("ok", "-", "2")}), ["window W"])
+        def compare(before, after, copies=("A",), others=()):
+            return gaps.differences("era", copies, others, before, after)
+        self.assertEqual(compare({"A": OURS}, {"A": THEIRS}), {})
+        two, three = (compare({"A": OURS}, {"A": ("ok", gaps.SOURCE, v)}) for v in "23")
+        self.assertEqual((list(two), list(three)), (["A"], ["A"]))
+        self.assertNotEqual(two, three, "another reading gives another mark")
+        # A name that keeps our provider can still change, and a copy that does nothing is a difference, not an error.
+        self.assertEqual(list(compare({"W": OURS}, {"W": ("ok", OURS[1], "2")}, (), ("W",))), ["W"])
+        self.assertEqual(list(compare({"A": ("weak", OURS[1], "")}, {"A": THEIRS})), ["A"])
         for before, after, text in (
                 ({}, {"A": THEIRS}, "A without Blizzard's code: missing"),
                 ({"A": OURS}, {}, "A with Blizzard's code: missing"),
-                ({"A": ("error", "fake_blizzard.lua", "boom")}, {"A": THEIRS}, "error: boom"),
+                ({"A": ("error", OURS[1], "boom")}, {"A": THEIRS}, "error: boom"),
                 ({"A": ("absent", "-", "")}, {"A": THEIRS}, "absent"),
+                ({"A": OURS}, {"A": ("weak", gaps.SOURCE, "1")}, "A with Blizzard's code: weak"),
+                ({"A": ("ok", "-", "1")}, {"A": THEIRS}, "answered by -"),
                 ({"A": OURS}, {"A": OURS}, "answered by fake_blizzard.lua"),
                 ({"A": THEIRS}, {"A": THEIRS}, "answered by blizzard-ui")):
             with self.subTest(text), self.assertRaisesRegex(ValueError, text):
-                gaps.differences("era", ["A"], before, after)
+                compare(before, after)
 
     def test_every_difference_has_one_explanation(self):
         with self.assertRaisesRegex(ValueError, "Explain in DIFFERENCES: New"):
-            gaps.render(result(changed=[*gaps.DIFFERENCES, "New"]))
+            gaps.render(result(changed={**result()["era"]["changed"], "New": "1"}))
         with self.assertRaisesRegex(ValueError, "Remove from it: SecondsToTime"):
-            gaps.render(result(changed=sorted(set(gaps.DIFFERENCES) - {"SecondsToTime"})))
+            gaps.render(result(changed={k: v for k, v in result()["era"]["changed"].items() if k != "SecondsToTime"}))
+        page = gaps.render(result())
+        other = gaps.render(result(changed={**result()["era"]["changed"], "SecondsToTime": "ffffffff"}))
+        self.assertNotEqual(page, other, "a changed reading makes the page out of date")
 
     def test_an_old_page_fails_and_write_refreshes_it(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(gaps, "PAGE", Path(tmp) / "page.md"), \
@@ -65,7 +76,7 @@ class LevelGaps(unittest.TestCase):
     def test_the_real_scenarios_show_a_planted_difference(self):
         plain = gaps.readings("era", "")
         planted = gaps.readings("era", "", env={"CT_LEVEL_GAPS_PLANT": "Wrap"})
-        self.assertEqual({r[0] for r in plain.values()} - {"ok", "absent"}, set(), plain)
+        self.assertEqual({r[0] for r in plain.values()} - {"ok", "weak", "absent"}, set(), plain)
         self.assertEqual([name for name in plain if plain[name] != planted[name]], ["Wrap"])
         self.assertLessEqual(set(gaps.DIFFERENCES), set(plain))
 
