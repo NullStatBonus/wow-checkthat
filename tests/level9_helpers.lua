@@ -307,7 +307,7 @@ local function widgetColor(r,g,b,a)
     local function channel(x) return math.floor(x * 255 + .5) / 255 end
     return {channel(r),channel(g),channel(b),a and channel(a)}
 end
-local api = { inventory = inventory, widgetColor = widgetColor, probeReaders = probeReaders, calibration = calibration, Runner = Runner, FAKE_MEASURED = FAKE_MEASURED, withRealData = withRealData, FX = FX, ERA = ERA, FOREVER = FOREVER, at = at, ok = ok,
+local api = { decode = decode, inventory = inventory, widgetColor = widgetColor, probeReaders = probeReaders, calibration = calibration, Runner = Runner, FAKE_MEASURED = FAKE_MEASURED, withRealData = withRealData, FX = FX, ERA = ERA, FOREVER = FOREVER, at = at, ok = ok,
     both = both, BOTH = BOTH, helpers = helpers, HB = HB, helpers2 = helpers2, finish = finishAll, handled = handled, snippet = snippet, withMeasured = withMeasured, J = J, watch = watch, charError = charError,
     withState = withState, REC = REC, tmpTree = tmpTree, final = final }
 skip[api] = true -- the helpers hold the waiting clients: nothing a test changes

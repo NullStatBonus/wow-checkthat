@@ -12,6 +12,7 @@ local client, namesPath, loadfile = arg[1], arg[2], loadfile
 -- Inspect the original Lua function without running it. Compare the sole opcode
 -- to RET0 for this LuaJIT build. Returning a parameter or nil is different.
 local jitutil, upvalue = require("jit.util"), debug.getupvalue
+local vmdef = arg[3] == "--below" and require("jit.vmdef")
 local ret0 = jitutil.funcbc(function() end, 1) % 256
 local function emptyBody(fn)
     if type(fn) ~= "function" then return false end
@@ -274,9 +275,163 @@ if namesPath == "--inventory" then
     return
 end
 
+-- What Blizzard's function rests on (#1131): each answer of ours that its code, or Blizzard's code below it, can reach. The walk reads the
+-- names in the code. It pairs a table of functions with every name, so it can list too much. "Frame.Name" is a widget method. "?Name" is a
+-- call the walk cannot follow: a method of an unknown object, a function argument, or a namespace this client does not have.
+local function unwrap(fn) -- fake_uisource.lua wraps some of Blizzard's functions in a guard
+    if (jitutil.funcinfo(fn).source or ""):match("tests/fake_uisource%.lua$") then
+        for i = 1, jitutil.funcinfo(fn).upvalues do
+            local name, value = upvalue(fn, i)
+            if name == "inner" and type(value) == "function" then return value end
+        end
+    end
+    return fn
+end
+local function origin(fn)
+    local about = jitutil.funcinfo(fn)
+    return about.addr and "lua" or about.source:find("/Interface/AddOns/", 1, true) and "blizzard" or "ours"
+end
+local widgetMethods, objectMethods, tableNames, functionNames = {}, {}, {}, {}
+local function sorted(t)
+    local keys = {}
+    for key in pairs(t) do if type(key) == "string" then keys[#keys + 1] = key end end
+    table.sort(keys, function(a, b)
+        local x, y = a:find("Mixin$") ~= nil, b:find("Mixin$") ~= nil
+        if x ~= y then return x end
+        return a < b
+    end)
+    return keys
+end
+if vmdef then -- one fixed name for each function and table, whatever order Lua iterates in
+    for _, methods in pairs(surface.widgets) do for key in pairs(methods) do widgetMethods[key] = true end end
+    local names = sorted(_G)
+    for _, name in ipairs(names) do
+        local value = rawget(_G, name)
+        if type(value) == "function" then functionNames[unwrap(value)] = functionNames[unwrap(value)] or name end
+    end
+    for _, name in ipairs(names) do
+        local value = rawget(_G, name)
+        if type(value) == "table" and value ~= _G then
+            tableNames[value] = tableNames[value] or name
+            for _, key in ipairs(sorted(value)) do
+                local fn = rawget(value, key)
+                if type(fn) == "function" then
+                    if name:find("Mixin$") then objectMethods[key] = true end
+                    if not widgetMethods[key] then functionNames[unwrap(fn)] = functionNames[unwrap(fn)] or name .. "." .. key end
+                end
+            end
+        end
+    end
+end
+
+-- Name each call of the code that does not reach a function under a fixed name: unknown(name). known: the values of the locals it holds.
+local function calls(code, known, unknown)
+    local function op(ins) return (vmdef.bcnames:sub(ins % 256 * 6 + 1, ins % 256 * 6 + 6):gsub("%s", "")) end
+    local function field(ins, shift, size) return math.floor(ins / 2 ^ shift) % 2 ^ size end
+    local function writer(pc, slot)
+        for at = pc - 1, 1, -1 do
+            local ins, mode = jitutil.funcbc(code, at)
+            ins = ins % 2 ^ 32
+            if mode % 8 == 1 and field(ins, 8, 8) == slot then return op(ins), ins, at end
+            if op(ins):find("^CALL") and field(ins, 8, 8) <= slot then return "CALL" end
+        end
+    end
+    -- What a slot holds: the instruction that wrote it, its value (for TGETS the slot of the object), its name and its place.
+    local function read(pc, slot)
+        local kind, ins, at = writer(pc, slot)
+        if kind == "GGET" then
+            local name = jitutil.funck(code, -field(ins, 16, 16) - 1)
+            return kind, rawget(_G, name), name, at
+        elseif kind == "UGET" then
+            local name = jitutil.funcuvname(code, field(ins, 16, 16))
+            return kind, known[name], name, at
+        elseif kind == "TGETS" then return kind, field(ins, 24, 8), jitutil.funck(code, -field(ins, 16, 8) - 1), at end
+        return kind
+    end
+    for pc = 1, jitutil.funcinfo(code).bytecodes - 1 do
+        local ins = jitutil.funcbc(code, pc) % 2 ^ 32
+        if op(ins):find("^CALL") then
+            local kind, value, name, at = read(pc, field(ins, 8, 8))
+            if kind == "TGETS" then
+                local owner, object, where = read(at, value)
+                local fixed = owner == "GGET" or owner == "UGET"
+                local ok, fn = pcall(function() return object[name] end)
+                if fixed and not (ok and type(fn) == "function") then unknown(where .. "." .. name)
+                elseif not fixed and not widgetMethods[name] and not string[name] then unknown(name) end
+            elseif kind == "GGET" or kind == "UGET" then
+                if type(value) ~= "function" then unknown(name) end
+            elseif kind ~= "FNEW" then unknown("call") end
+        end
+    end
+end
+
+local function below(path)
+    local seen, found, ours, strings, tables, held, queue = {}, {}, {}, {}, {}, {}, { unwrap(lookup(path)) }
+    -- A shared function has many names. Keep the first in sorted order that this code can reach.
+    local function visit(fn, name)
+        fn = unwrap(fn)
+        local owner = origin(fn)
+        if owner == "blizzard" then queue[#queue + 1] = fn
+        elseif owner == "ours" then ours[fn] = ours[fn] or {}; if name then ours[fn][name] = true end end
+    end
+    local function unknown(name) found["?" .. name] = true end
+    local function read(code, known)
+        calls(code, known, unknown)
+        for i = 1, math.huge do
+            local value = jitutil.funck(code, -i)
+            if value == nil then return end
+            if type(value) == "string" then strings[value] = true elseif type(value) == "proto" then read(value, known) end
+        end
+    end
+    while #queue > 0 do
+        while #queue > 0 do
+            local fn = table.remove(queue)
+            if not seen[fn] then
+                seen[fn] = true
+                local known = {}
+                for i = 1, jitutil.funcinfo(fn).upvalues do
+                    local name, value = upvalue(fn, i)
+                    known[name] = value
+                    if type(value) == "function" then visit(value)
+                    elseif type(value) == "table" then if tableNames[value] then tables[tableNames[value]] = value else held[value] = true end end
+                end
+                read(fn, known)
+            end
+        end
+        for text in pairs(strings) do
+            local value = text ~= "_G" and rawget(_G, text)
+            if value == nil and text:find("^C_%u%w+$") then unknown(text) end
+            if type(value) == "function" then visit(value, text) elseif type(value) == "table" then tables[text] = value end
+            if widgetMethods[text] then found["Frame." .. text] = true elseif objectMethods[text] and type(value) ~= "function" then unknown(text) end
+        end
+        for value in pairs(held) do -- a wrapped namespace has no global name: take each namespace that has the method
+            for key in pairs(strings) do
+                local ok, fn = pcall(function() return value[key] end)
+                if ok and type(fn) == "function" then
+                    for space, methods in pairs(surface.namespaces) do if methods[key] then tables[space] = rawget(_G, space) end end
+                end
+            end
+        end
+        for owner, value in pairs(tables) do
+            for key, fn in pairs(value) do
+                if type(fn) == "function" and strings[key] and not widgetMethods[key] then visit(fn, owner .. "." .. key) end
+            end
+        end
+        for i = #queue, 1, -1 do if seen[queue[i]] then table.remove(queue, i) end end
+    end
+    for fn, names in pairs(ours) do found[sorted(names)[1] or functionNames[fn] or "?local"] = true end
+    return table.concat(sorted(found), " ")
+end
+
 for line in io.lines(namesPath) do
     local cat, name = line:match("^([^\t]+)\t(.+)$")
-    if cat then
+    if cat and arg[3] == "--below" then
+        local fn = cat ~= "widgetMethods" and lookup(name)
+        if type(fn) == "function" then
+            local owner = origin(unwrap(fn))
+            io.write("@below\t", name, "\t", owner, "\t", owner == "blizzard" and below(name) or "", "\n")
+        end
+    elseif cat then
         local fn = classify[cat]
         local class, source = "unknown", ""
         if fn then
