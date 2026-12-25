@@ -6775,12 +6775,33 @@ function H.level8(st, env)
     if st.level9 then
         local fn = loadfile(here .. "/fake_answers.lua")
         if fn then fn()(st, env.client) end
+        local needs = not (st.uiSource and not st.uiSource.error) and H.level10Needs(env.client)
+        fn = needs and loadfile(here .. "/fake_level10.lua")
+        if fn then fn()(st, needs) end
     end
     if st.installFallbacks then
         st.installFallbacks(installed)
         st.installFallbacks = nil
     end
     return installed
+end
+
+-- What level 9 is proven to answer differently without Blizzard's UI code: name -> sentence (tools/clients/level10-needs.json), read once.
+function H.level10Needs(client)
+    local data = package.loaded["checkthat.level10Needs"]
+    if data == nil then
+        data = false
+        local f = io.open(here .. "/../tools/clients/level10-needs.json", "r")
+        local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
+        if f and chunk then
+            local jns = {}
+            chunk("CheckThat", jns, "snapshot")
+            data = jns.Json.Decode(f:read("*a")) or false
+        end
+        if f then f:close() end
+        package.loaded["checkthat.level10Needs"] = data
+    end
+    return data and data[client] or nil
 end
 
 -- Level 9: the measured return values of one client (tools/clients/measured-values.json, written by ct.py values), read once. A test sets

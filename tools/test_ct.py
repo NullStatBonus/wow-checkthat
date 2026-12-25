@@ -3760,6 +3760,17 @@ end)
             self.assertEqual(got, 0, out + err)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_a_level_9_run_says_what_it_cannot_check(self):
+        d = self.folder({"tests/test_pool.lua": 'local ct = ...\nct.test("pool", { level = 9 }, function() CreateFramePool("Frame") end)\n'}, bare=True)
+        with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA=""):
+            code, out, _ = self.run_test(d, "--client", "era", "--confidence")
+            data = json.loads(self.run_test(d, "--client", "era", "--format", "json")[1])
+        self.assertEqual(code, 0, out)
+        self.assertIn("era: not checked: needs level 10", out)
+        self.assertIn("  CreateFramePool: The pool has no `DoesObjectBelongToPool`.", out)
+        self.assertEqual(data["needsLevel10"], {"era": ["CreateFramePool"]})
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_restart_that_fails_never_reuses_the_first_answer(self):
         d = self.folder({"tests/test_retry.lua": 'local ct = ...\nlocal f = io.open("seen"); if f then os.exit(1) end\n'
                          'f = io.open("seen", "w"); f:write("1"); f:close()\nct.test("ten", { level = 10 }, function() end)\n'}, bare=True)
