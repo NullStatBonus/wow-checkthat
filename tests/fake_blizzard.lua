@@ -7311,7 +7311,7 @@ return function(env)
         local list, map = self.frames or {}, self.dataByFrame or {}
         for _, f in ipairs(list) do
             if self.layoutOwner then self.layoutOwner:TriggerEvent("OnReleasedFrame", f, map[f]) end
-            if type(reset) == "function" then pcall(reset, f, map[f]) end
+            if type(reset) == "function" then reset(f, map[f]) end
             if type(f.Hide) == "function" then pcall(f.Hide, f) end
         end
         self.frames, self.frameByData, self.dataByFrame, self.indexByFrame = {}, {}, {}, {}
@@ -7352,27 +7352,25 @@ return function(env)
             end
             local frame
             if type(self.elementFactory) == "function" then
-                local ok = pcall(self.elementFactory, function(template, init)
+                self.elementFactory(function(template, init)
                     local cok, cf = pcall(create, rowType(template), nil, parent, template)
                     if cok and cf then
                         frame = cf
-                        if type(init) == "function" then pcall(init, cf, elem) end
+                        if type(init) == "function" then init(cf, elem) end
                     end
                     return frame
                 end, elem)
-                if not ok then frame = nil end
             else
                 local cok, cf = pcall(create, rowType(self.template), nil, parent, self.template)
                 if cok and cf then
                     frame = cf
-                    if type(self.initializer) == "function" then pcall(self.initializer, cf, elem) end
+                    if type(self.initializer) == "function" then self.initializer(cf, elem) end
                 end
             end
             if frame then
                 local ext = self.elementExtent
                 if type(self.elementExtentCalculator) == "function" then
-                    local eok, val = pcall(self.elementExtentCalculator, i, elem)
-                    if eok and tonumber(val) then ext = tonumber(val) end
+                    ext = tonumber(self.elementExtentCalculator(i, elem)) or ext
                 end
                 if tonumber(ext) then
                     if horiz and type(frame.SetWidth) == "function" then pcall(frame.SetWidth, frame, tonumber(ext))
