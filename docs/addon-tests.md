@@ -108,7 +108,7 @@ Replay requires the same test, client, build, checkpoint and scene. It checks th
 
 ### Test against a Blizzard window
 
-Prepare the [pinned UI sources](offline-and-recordings.md). At level 9, selected stock windows use Blizzard Lua, XML and templates. Open the [window inventory](stock-windows.html) locally to check support for each client. Use the matching real window when testing an addon that attaches controls to it.
+Prepare the [pinned UI sources](offline-and-recordings.md). At level 9, selected stock windows use Blizzard Lua, XML and templates. Open the [window inventory](stock-windows.html) locally to check support for each client. Use the matching real window when testing an addon that attaches controls to it. [What level 9 cannot test](level-9-gaps.md) lists what changes without these sources.
 
 Save this as `MyAddon/tests/test_auction.lua`.
 

@@ -396,8 +396,10 @@ def main():
 
 
 def verify_inventory(build, base):
-    from window_report import verify
-    verify({client: pin for client, (_, pin) in PINS.items()})
+    import level_gaps
+    import window_report
+    for report in (window_report, level_gaps):
+        report.verify({client: pin for client, (_, pin) in PINS.items()})
     for module, case in (("blizzlua", "logout cancellation and browser dispatch"),
                          ("uisource", "Blizzard auction categories"),
                          ("idle", "pinned group manager")):
