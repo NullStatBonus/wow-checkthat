@@ -3778,6 +3778,17 @@ end)
         self.assertIn("the runner wrote no result", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_an_addon_error_the_handler_gets_fails_a_level_10_test_unless_it_opts_out(self):
+        body = 'pcall(securecallfunction, function() error("ADDON-BUG") end)'
+        for level, option, passes in ((10, "", False), (10, ", failOnError = false", True), (9, "", True), (9, ", failOnError = true", False)):
+            d = self.folder({"tests/test_bug.lua": 'local ct = ...\nct.test("bug", { level = %d%s }, function() %s end)\n' % (level, option, body)}, bare=True)
+            with self.subTest(level=level, option=option), self.blizzard_code():
+                code, out, _ = self.run_test(d, "--client", "era", "--format", "json")
+                self.assertEqual(code, 0 if passes else 1, out)
+                errors = json.loads(out)["handledErrors"]["era"]
+                self.assertEqual([bool(e.get("failedTest")) for e in errors], [not passes], out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_named_level_10_test_starts_again_when_the_shared_level_is_older(self):
         d = self.folder({"tests/test_ten.lua": 'local ct = ...\nct.test("ten", { level = 10 }, function(ctx) ctx.eq(ctx.level, 10, "level") end)\n'}, bare=True)
         with self.blizzard_code(), unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL="9"):

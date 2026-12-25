@@ -1680,7 +1680,9 @@ function M.load(st, folder, client, env, late)
                 -- The addon's own error goes on to the caller, as in the game (#1154).
                 if not late or addon then addon = nil; error((...), 0) end
                 -- Error text and call arguments can contain private UI data: report only the place.
-                if st.onUIFailure then st.onUIFailure(path, at) end
+                local where = at
+                at = nil
+                if st.onUIFailure then st.onUIFailure(path, where) end
             end
             local function locate(err)
                 if st.errorSite then addon, at = st.errorSite(err) end

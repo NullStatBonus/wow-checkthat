@@ -222,32 +222,59 @@ local function gamePath(src)
     local rest = path:match("[/\\]AddOns[/\\](.*)$")
     return rest and ("Interface/AddOns/" .. rest) or path
 end
--- Where the error e started, for an xpcall message handler (#1154): true when the addon or the test raised it, then its place in the
--- game's path form. The frame that e's own position names is the origin, as error(text, 2) blames the caller; without one, the innermost
--- Lua frame is. A rethrown error keeps its origin (st.addonError).
+-- The path of an error's text in the game's form: no path of this machine goes into a report.
+local function reportPath(src)
+    local p = gamePath(src)
+    if p:find("^[/\\]") or p:find("^%a:[/\\]") then return p:match("[^/\\]*$") end
+    return p
+end
+function H.errorText(e)
+    local text = tostring(e)
+    local path, rest = text:match("^(.-)(:%d+: .*)$")
+    if not path or path:find("[\n\"]") then return text end
+    return reportPath("@" .. path) .. rest
+end
+local modelSource = "@" .. here .. "/"
+-- Whether a chunk name or an error's path is the addon's or the test's. The host cuts a long path in an error to "...<its end>".
+local function addonPath(path, st)
+    if st.testPrefix and path:sub(1, #st.testPrefix - 1) == st.testPrefix:sub(2) then return true end
+    for root, name in pairs(H.addonRoots) do
+        if path:sub(1, #root + 1) == root .. "/" or path:sub(1, #root + 3) == "./" .. root .. "/"
+            or path:sub(1, 3) == "..." and path:find("/" .. name .. "/", 1, true) then return true end
+    end
+    return false
+end
+-- Where the error e started (#1154): true when the addon or the test raised it, then its place. Call it from an xpcall message handler,
+-- while the stack is there. It is the addon's when the innermost Lua frame is, when e's own position names its code (error(text, 2), a
+-- coroutine), or when the fake client rejects the addon's own call without a position. st.addonError keeps the origin for a rethrow by
+-- the fake client.
 function H.errorSite(e, st)
-    if st.addonError ~= nil and rawequal(e, st.addonError) then return true, st.addonErrorAt end
-    local origin
+    local first, named, caller
+    local text = type(e) == "string" and e or ""
+    local reporter = _G.geterrorhandler and _G.geterrorhandler()
     for level = 3, 60 do
-        local i = debug.getinfo(level, "Sl")
+        local i = debug.getinfo(level, "Slf")
         if not i then break end
-        if i.what ~= "C" then
-            origin = origin or i
-            if type(e) ~= "string" then break end
+        if i.what ~= "C" and i.func ~= reporter and i.func ~= st.errorHandler and i.func ~= _G.CallErrorHandler then
+            first = first or i
+            if not caller and i.source:sub(1, #modelSource) ~= modelSource then caller = i end
             local at = i.short_src .. ":" .. tostring(i.currentline) .. ":"
-            if e:sub(1, #at) == at then origin = i; break end
+            if not named and text:sub(1, #at) == at then named = i end
         end
     end
-    if not origin then return false, "?" end
-    local src, addon = origin.source, false
-    if st.testPrefix and src:sub(1, #st.testPrefix) == st.testPrefix then addon = true end
-    for root in pairs(H.addonRoots) do
-        if src:sub(1, #root + 2) == "@" .. root .. "/" or src:sub(1, #root + 4) == "@./" .. root .. "/" then addon = true end
-    end
-    local path = gamePath(src)
-    if path:find("^[/\\]") or path:find("^%a:[/\\]") then path = path:match("[^/\\]*$") end
-    local place = ("%s:%d"):format(path, origin.currentline)
-    if addon then st.addonError, st.addonErrorAt = e, place end
+    local model = not first or first.source:sub(1, #modelSource) == modelSource
+    local noted = st.addonError
+    if model and noted and rawequal(e, noted.value) then return true, noted.at end
+    local origin = named or first
+    local path, line = text:match("^(.-):(%d+): ")
+    local addon = path and addonPath(path, st) or first and addonPath(first.source:sub(2), st) or false
+    if not addon and model and not path and caller and addonPath(caller.source:sub(2), st) then addon, origin = true, caller end
+    if addon and first and not named and addonPath(first.source:sub(2), st) then origin = first end
+    local place
+    if addon and path and addonPath(path, st) then place = reportPath("@" .. path) .. ":" .. line
+    elseif origin then place = ("%s:%d"):format(reportPath(origin.source), origin.currentline)
+    else place = "?" end
+    if addon then st.addonError = { value = e, at = place } end
     return addon, place
 end
 -- For a call whose error goes to the error handler after the stack is gone: notes the origin and passes the error on.
@@ -3000,7 +3027,7 @@ function H.level7(st, opts)
         for _, cb in ipairs(list) do
             if cb ~= -1 and (success or forever) then -- era drops the callbacks of a failed load (Item.lua:255-266)
                 local ok, err
-                if forever then ok, err = pcall(cb, id, success) else ok, err = pcall(cb) end
+                if forever then ok, err = xpcall(cb, H.noteError, id, success) else ok, err = xpcall(cb, H.noteError) end
                 if not ok then errorHandler(err) end
             end
         end
@@ -3562,14 +3589,10 @@ function H.stubClient(opts)
     -- The error handler is one global slot, as in the game: seterrorhandler replaces it.
     -- It also records each error that reaches it (#409): the runner reports them as warnings, as the game's own handler shows them.
     st.handled = {}
-    -- A path outside the addon roots is cut to its file name: no path of this machine goes into a report.
-    local function reportPath(src)
-        local p = gamePath(src)
-        if p:find("^[/\\]") or p:find("^%a:[/\\]") then return p:match("[^/\\]*$") end
-        return p
-    end
     local handler = function(e)
-        local msg = tostring(e)
+        -- Endless recursion leaves no stack to read, so its origin is unknown. It is never a normal answer: it counts like an addon error.
+        local addon = H.errorSite(e, st) or type(e) == "string" and e:find("stack overflow", 1, true) ~= nil
+        local msg = H.errorText(e)
         local frames = {}
         -- The game's path for each frame (gamePath), not a path on this machine: the warning goes into reports and run records.
         for level = 2, 40 do
@@ -3582,7 +3605,11 @@ function H.stubClient(opts)
             end
         end
         local stack = table.concat(frames, " <- ")
-        if #st.handled < 50 then st.handled[#st.handled + 1] = { message = msg, stack = stack, addon = H.errorSite(e, st) } end
+        -- The first addon error is always kept: it decides a level 10 test.
+        if #st.handled < 50 or addon and not st.addonHandled then
+            st.handled[#st.handled + 1] = { message = msg, stack = stack, addon = addon }
+            st.addonHandled = st.addonHandled or addon
+        end
         if st.notifyLuaError and not st.notifying then
             st.notifying = true
             pcall(st.notifyLuaError,msg,stack)
@@ -3590,7 +3617,7 @@ function H.stubClient(opts)
         end
         error(e, 0)
     end
-    st.errors = {}
+    st.errors, st.errorHandler = {}, handler
     _G.geterrorhandler = function() return handler end
     -- A value that is not a function raises "Usage: seterrorhandler(errfunc)" and leaves the handler alone (measured, gap H10).
     _G.seterrorhandler = function(fn)
@@ -3750,7 +3777,7 @@ end
         st.installed = H.level8(st, { client = surface.client, st = st, state9 = H.state9, sharedMeta = sharedMeta, addons = opts.addons, events = opts.events or (st.level9 and H.eventList(surface.client) or nil), profile = opts.profile,
             cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs, st.level9 and dataBuild or nil),
             recorded = st.level9 and H.recordedData(surface.client, opts.recordingsDirs, dataBuild) or nil,
-            generateTextColorCode = COLOR.GenerateHexColor, qualityColors = surface.qualityColors, level9 = st.level9, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
+            generateTextColorCode = COLOR.GenerateHexColor, qualityColors = surface.qualityColors, noteError = H.noteError, level9 = st.level9, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
             inspectUISource = opts.inspectUISource, combatLog = function() return st.combatLog end })
         -- Apply stock XML to the captured frame identities after mixins and native APIs settle.
         for _, def in ipairs(st.managedFrames or {}) do
@@ -5479,7 +5506,7 @@ function H.applyTemplates(frames, f, templates, onLoads)
             table.insert(frames.templateErrors, tostring(err))
             if at then
                 frames.onLoadErrors = frames.onLoadErrors or {}
-                table.insert(frames.onLoadErrors, { message = tostring(err), stack = at, addon = addon })
+                table.insert(frames.onLoadErrors, { message = H.errorText(err), stack = at, addon = addon })
             end
         end, frames.l9 and frames.templates8 and true or false, frames.errorSite)
     end

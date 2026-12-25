@@ -14,6 +14,8 @@ local function mix(o, ...)
 end
 local function fromMixins(...) return mix({}, ...) end
 local function noop() end
+-- Keeps where an error started until the error handler gets it (H.noteError, #1154).
+local noteError = function(e) return e end
 -- A call that fails the way the game reports it: through the error handler, without stopping the caller (assertsafe).
 local function soft(msg)
     local get = _G.geterrorhandler
@@ -6060,6 +6062,7 @@ local function characterPanels(defs, env, era)
 end
 
 return function(env)
+    noteError = env.noteError or noteError
     local era = env.client == "era"
     local defs = {}
 
@@ -6248,7 +6251,7 @@ return function(env)
                         if fn then
                             local ok, err
                             if observe then observe(boundCallbacks[fn] or fn) end
-                            if kind == 1 then ok, err = pcall(fn, ...) else ok, err = pcall(fn, owner, ...) end
+                            if kind == 1 then ok, err = xpcall(fn, noteError, ...) else ok, err = xpcall(fn, noteError, owner, ...) end
                             if not ok then soft(err) end
                         end
                     end
@@ -6273,7 +6276,7 @@ return function(env)
                 local all, c = { entry.owner }, 1
                 for i = 1, entry.bound.n do c = c + 1; all[c] = entry.bound[i] end
                 for i = 1, n do c = c + 1; all[c] = args[i] end
-                local ok, err = pcall(entry.func, unpack(all, 1, c))
+                local ok, err = xpcall(entry.func, noteError, unpack(all, 1, c))
                 if not ok then soft(err) end
             end
         end
@@ -11203,13 +11206,13 @@ return function(env)
         end
         local modifiers, generated = {}, {} -- Menu.ModifyMenu callbacks and latest descriptions by tag
         local function populate(generator, owner, description, ...)
-            local ok, err = pcall(generator, owner, description, ...)
+            local ok, err = xpcall(generator, noteError, owner, description, ...)
             if not ok then soft(err) end
             local tag = description.tag
             if tag then generated[tag] = { owner, description } end
             if tag and modifiers[tag] then
                 for _, callback in ipairs(modifiers[tag]) do
-                    local cok, cerr = pcall(callback, owner, description, description.contextData)
+                    local cok, cerr = xpcall(callback, noteError, owner, description, description.contextData)
                     if not cok then soft(cerr) end
                 end
             end

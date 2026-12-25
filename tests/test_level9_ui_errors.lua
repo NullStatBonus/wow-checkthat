@@ -16,6 +16,12 @@ ZzMixin = {}
 function ZzMixin:OnLoad() error("ADDON-BUG") end
 function ZzBoom() error("ADDON-BUG") end
 function ZzAssert() assert(false, "ADDON-BUG") end
+function ZzCaller() error("ADDON-BUG", 2) end
+function ZzNil() error() end
+function ZzTable() error({}) end
+function ZzRecurse() return 1 + ZzRecurse() end
+function ZzCoroutine() coroutine.wrap(ZzBoom)() end
+function ZzRejected() seterrorhandler(5) end
 ]],
             ["Zz/Zz.xml"] = '<Ui><Frame name="ZzTemplate" virtual="true" mixin="ZzMixin"><Scripts><OnLoad method="OnLoad"/></Scripts></Frame></Ui>',
         }) .. "/Zz/Zz.toc"
@@ -86,6 +92,45 @@ function ZzAssert() assert(false, "ADDON-BUG") end
             end,
             ["function hook"] = function(_, bad) hooksecurefunc("ToggleGameMenu", bad); ToggleGameMenu() end,
         }
+        for _, raiser in ipairs({ "ZzCaller", "ZzNil", "ZzTable", "ZzRecurse", "ZzCoroutine", "ZzRejected" }) do
+            test(client .. ": an addon " .. raiser .. " in a list row fails a level 10 test", function()
+                T.eq(run(10, source, function(ctx) cases["list row"](ctx, _G[raiser]) end).ok, false)
+            end)
+        end
+        test(client .. ": an addon error caught by a frame's CallMethod fails a level 10 test", function()
+            local r = run(10, source, function()
+                local f = CreateFrame("Frame", nil, UIParent, "SecureHandlerBaseTemplate")
+                f.Zz = ZzBoom
+                f:Execute([[ self:CallMethod("Zz") ]])
+            end)
+            T.eq(r.ok, false)
+            T.ok(text(r):find("ADDON-BUG", 1, true), text(r))
+        end)
+        test(client .. ": an error in Blizzard's code is not the addon's, also with the text of an earlier addon error", function()
+            local r = run(10, source, function()
+                local quiet = geterrorhandler()
+                pcall(securecallfunction, function() end)
+                local stock = assert(loadstring("return function() error('SAME', 0) end", "@/x/Interface/AddOns/Blizzard_X/UI.lua"))()
+                local before = seterrorhandler
+                before(function() end)
+                securecallfunction(function() error("SAME", 0) end)
+                before(quiet)
+                pcall(securecallfunction, stock)
+            end)
+            T.eq(r.ok, true, text(r))
+            T.eq(#r.handledErrors, 1)
+        end)
+        test(client .. ": the failure names the addon's error, and no path of this machine", function()
+            local r = run(10, source, function()
+                local stock = assert(loadstring("return function() error('STOCK') end", "@/private/me/Interface/AddOns/Blizzard_X/UI.lua"))()
+                pcall(securecallfunction, stock)
+                pcall(securecallfunction, ZzBoom)
+            end)
+            T.eq(r.ok, false)
+            T.ok(tostring(r.steps[#r.steps].detail):find("Interface/AddOns/Zz/Zz.lua:%d+: ADDON%-BUG"), text(r))
+            T.eq(r.handledErrors[1].message, "Interface/AddOns/Blizzard_X/UI.lua:1: STOCK")
+            T.eq(text(r):find("/private/me", 1, true), nil)
+        end)
         for name, body in pairs(cases) do
             for _, raiser in ipairs({ "ZzBoom", "ZzAssert" }) do
                 test(client .. ": an addon " .. raiser .. " in a " .. name .. " fails a level 10 test", function()

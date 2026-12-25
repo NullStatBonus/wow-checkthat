@@ -321,7 +321,7 @@ for index, t in ipairs(tests) do
             delayedServer = t.options.delayedServer, recordings = job.recordings, steps = { { hook = "test" } } }
         local foe = t.options.failOnError
         if job.forceErrors then foe = true elseif foe == nil then foe = job.failOnError end
-        foe = foe and true or false
+        if foe ~= nil then foe = foe and true or false end -- unset stays unset: level 10 has its own default (#1154)
         local optDeps = t.options.optionalDeps
         if optDeps == nil then optDeps = job.optionalDeps end
         if optDeps == nil then optDeps = true end
@@ -424,9 +424,9 @@ for index, t in ipairs(tests) do
                     if not seenHandled[key] then
                         seenHandled[key] = true
                         local entry = { message = e.message, stack = e.stack }
-                        if foe then entry.failedTest = true end
+                        if foe or e.failedTest then entry.failedTest = true end
                         out.handledErrors[#out.handledErrors + 1] = entry
-                    elseif foe then
+                    elseif foe or e.failedTest then
                         for _, prev in ipairs(out.handledErrors) do
                             if prev.message == e.message and prev.stack == e.stack then prev.failedTest = true; break end
                         end
