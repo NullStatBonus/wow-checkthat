@@ -510,7 +510,7 @@ def main(argv=None):
         return status
     settings = build / "ui-source.env"
     settings.write_text("".join(f"{key}={value}\n" for key, value in env.items()))
-    print(f"Use CT_ENV={settings} with ct offline or ct test at level 9")
+    print(f"Use CT_ENV={settings} with ct offline or ct test")
     return 0
 
 

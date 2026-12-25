@@ -1674,20 +1674,28 @@ function M.load(st, folder, client, env, late)
         end
         if (late or trace) and type(value) == "function" then
             local inner = value
+            local addon, at
             local function pass(ok, ...)
                 if ok then return ... end
-                if not late then error((...), 0) end
-                -- Error text and call arguments can contain private UI data.
-                if st.onUIFailure then st.onUIFailure(path) end
+                -- The addon's own error goes on to the caller, as in the game (#1154).
+                if not late or addon then addon = nil; error((...), 0) end
+                -- Error text and call arguments can contain private UI data: report only the place.
+                local where = at
+                at = nil
+                if st.onUIFailure then st.onUIFailure(path, where) end
+            end
+            local function locate(err)
+                if st.errorSite then addon, at = st.errorSite(err) end
+                return err
             end
             if trace then
                 local function traceback(err)
                     ioerr:write("TRACE ", path, "\n", dbgtb("", 2), "\n")
-                    return err
+                    return locate(err)
                 end
                 value = function(...) return pass(xpcall(inner, traceback, ...)) end
             else
-                value = function(...) return pass(pcall(inner, ...)) end
+                value = function(...) return pass(xpcall(inner, locate, ...)) end
             end
         end
         return value

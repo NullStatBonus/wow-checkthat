@@ -63,7 +63,7 @@ local function isFrame(f) return type(f) == "table" and type(f.GetAttribute) == 
             local t = type(args[i])
             if t ~= "number" and t ~= "string" and t ~= "boolean" then args[i] = nil end
         end
-        local ok, err = pcall(fn, f, unpack(args, 1, n))
+        local ok, err = xpcall(fn, H.noteError, f, unpack(args, 1, n))
         if not ok then soft(err) end
     end
     -- The binding methods of a handle (RestrictedFrames.lua) change override bindings, which the fake client does not keep.
@@ -384,7 +384,7 @@ local function isFrame(f) return type(f) == "table" and type(f.GetAttribute) == 
     local wrapped = setmetatable({}, { __mode = "k" }) -- wrapper function -> { orig, header, pre, post }
     local function eligible(f) return not inCombat() or f:IsProtected() end
     local function callOrig(w, self, ...)
-        if type(w.orig) == "function" then local ok, err = pcall(w.orig, self, ...); if not ok then soft(err) end end
+        if type(w.orig) == "function" then local ok, err = xpcall(w.orig, H.noteError, self, ...); if not ok then soft(err) end end
     end
     local SIMPLE = { OnShow = { "self", "self,message" }, OnHide = { "self", "self,message" }, OnMouseWheel = { "self,offset", "self,message,offset" },
         OnDragStart = { "self,button,kind,value,...", "self,message,button" }, OnReceiveDrag = { "self,button,kind,value,...", "self,message,button" } }

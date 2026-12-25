@@ -977,6 +977,14 @@ class EmptyCalls(unittest.TestCase):
             self.assertIn("UI source", ct.confidence_text(confidence))
             self.assertIn("UI source", ct.strict_test_failures(got, [])[0])
 
+    def test_a_ui_failure_names_its_place_and_files_that_did_not_load_are_listed(self):
+        failed = {"name": "GetExample", "count": 1, "uiSourceError": True, "at": "Interface/AddOns/Blizzard_A/B.lua:2"}
+        calls = ct.merge_empty_calls([{"name": "GetExample", "count": 1}], [failed])
+        self.assertEqual(calls[0]["at"], failed["at"])
+        self.assertIn("at Interface/AddOns/Blizzard_A/B.lua:2", ct.empty_call_report(calls))
+        got = {"clients": ["era"], "results": [{"client": "era", "ok": True}], "uiSourceNotLoaded": {"era": ["Blizzard_A/C.lua"]}}
+        self.assertIn("did not load: Blizzard_A/C.lua", ct.confidence_text(ct.confidence_report(got)))
+
     def test_call_text_writes_lua_literals_or_marks_unknown_arguments(self):
         self.assertEqual(ct.call_text({"name": "GetCVar", "args": ["minimapZoom"]}), 'GetCVar("minimapZoom")')
         self.assertEqual(ct.call_text({"name": "C_Map.GetMapInfo", "args": [1415, True, 2.5]}), "C_Map.GetMapInfo(1415, true, 2.5)")
@@ -1474,7 +1482,8 @@ end)
         data = json.loads(out)
         self.assertNotIn("private argument", out)
         for cl in ("era", "forever"):
-            self.assertEqual(data["emptyCalls"][cl], [dict(name="AddonList_IsAddOnLoadOnDemand", count=2, uiSourceError=True)])
+            self.assertEqual(data["emptyCalls"][cl], [dict(name="AddonList_IsAddOnLoadOnDemand", count=2, uiSourceError=True,
+                                                              at="Interface/AddOns/Blizzard_Channels/Panel.lua:1")])
             self.assertEqual(data["confidence"][cl]["uiSourceErrors"], ["AddonList_IsAddOnLoadOnDemand"])
             self.assertEqual(data["confidence"][cl]["unmodeledStubs"], [])
 
@@ -3760,6 +3769,32 @@ end)
             self.assertEqual(got, 0, out + err)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_a_level_9_run_says_what_it_cannot_check(self):
+        d = self.folder({"tests/test_pool.lua": 'local ct = ...\nct.test("pool", { level = 9 }, function() CreateFramePool("Frame") end)\n'}, bare=True)
+        with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA="", CT_UI_SOURCE_FOREVER=""):
+            code, out, _ = self.run_test(d, "--confidence")
+            data = json.loads(self.run_test(d, "--format", "json")[1])
+        self.assertEqual(code, 0, out)
+        for client in ("era", "forever"):
+            self.assertIn(client + ": not checked: needs level 10", out)
+        self.assertEqual(out.count("  CreateFramePool: The pool has no `DoesObjectBelongToPool`."), 2)
+        self.assertEqual(data["needsLevel10"], {"era": ["CreateFramePool"], "forever": ["CreateFramePool"]})
+        # An offline block says it too, for each client.
+        toc = {cl: os.path.join(os.path.basename(d), os.path.basename(t["toc"])) for cl, t in ct.addon_tocs(d).items()}
+        plan = os.path.join(d, "plan.yaml")
+        with open(os.path.join(d, "hooks.lua"), "w", encoding="utf-8") as f:
+            f.write('return { pool = function() CreateFramePool("Frame") end }\n')
+        with open(plan, "w", encoding="utf-8") as f:
+            step = {"id": "a", "title": "A", "action": {"kind": "manual", "text": "t"}, "expect": "e", "verify": ["player"]}
+            json.dump({"ct": 1, "addon": os.path.basename(d), "title": "t", "sections": [{"id": "s", "title": "S", "steps": [step]}],
+                       "offline": {"toc": toc["era"], "tocs": toc, "level": 9, "hooks": os.path.join(os.path.basename(d), "hooks.lua"), "steps": [{"hook": "pool"}]}}, f)
+        done = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "ct.py"), "offline", plan, "--addons", os.path.dirname(d), "--client", "both"],
+                              env=dict(os.environ, CT_ENV="", CT_UI_SOURCE_ERA="", CT_UI_SOURCE_FOREVER=""), text=True, capture_output=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        for client in ("era", "forever"):
+            self.assertIn(client + ": not checked: needs level 10", done.stderr)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_restart_that_fails_never_reuses_the_first_answer(self):
         d = self.folder({"tests/test_retry.lua": 'local ct = ...\nlocal f = io.open("seen"); if f then os.exit(1) end\n'
                          'f = io.open("seen", "w"); f:write("1"); f:close()\nct.test("ten", { level = 10 }, function() end)\n'}, bare=True)
@@ -3767,6 +3802,19 @@ end)
             got, out, _ = self.run_test(d, "--client", "era")
         self.assertEqual(got, 1, out)
         self.assertIn("the runner wrote no result", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_an_addon_error_the_handler_gets_fails_a_level_10_test_unless_it_opts_out(self):
+        body = 'pcall(securecallfunction, function() error("ADDON-BUG") end)'
+        for level, option, passes in ((10, "", False), (10, ", failOnError = false", True), (9, "", True), (9, ", failOnError = true", False)):
+            d = self.folder({"tests/test_bug.lua": 'local ct = ...\nct.test("bug", { level = %d%s }, function() %s end)\n' % (level, option, body)}, bare=True)
+            with self.subTest(level=level, option=option), self.blizzard_code():
+                code, out, _ = self.run_test(d, "--client", "era", "--format", "json")
+                self.assertEqual(code, 0 if passes else 1, out)
+                errors = json.loads(out)["handledErrors"]["era"]
+                self.assertEqual([bool(e.get("failedTest")) for e in errors], [] if "false" in option else [not passes], out)
+                self.assertNotIn(d, out)
+                self.assertNotIn("...", " ".join(e["message"] for e in errors))
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_named_level_10_test_starts_again_when_the_shared_level_is_older(self):

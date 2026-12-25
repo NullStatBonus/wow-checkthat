@@ -1061,7 +1061,7 @@ local function run(spec, opts)
                 local seen = emptySeen[e.name]
                 if seen then
                     seen.count = seen.count + e.count
-                    if e.uiSourceError then seen.uiSourceError, seen.defaulted, seen.args = true, nil, nil end
+                    if e.uiSourceError then seen.uiSourceError, seen.defaulted, seen.args, seen.at = true, nil, nil, seen.at or e.at end
                 else emptySeen[e.name] = e end
             end
             cur.stopEmpty = nil
@@ -1461,6 +1461,7 @@ local function run(spec, opts)
             if td:sub(1, #folder + 1) == folder .. "/" then skip[#skip + 1] = "/" .. td:sub(#folder + 2):lower() .. "/" end
         end
         H.addonRoots[(folder:gsub("^%./", ""))] = folder:match("[^/\\]+$") -- debugstack names the addon's files by its folder (#389)
+        if l8 then H.addonRoots[(H.foldPath(folder):gsub("^%./", ""))] = H.foldPath(folder):match("[^/\\]+$") end -- the chunks' own names
         cur.nilCounts, cur.fresh, cur.made = {}, {}, {}
         if absence then absence.sample() end
         cur.stopNil = H.recordNilReads({ sourcePrefix }, skip, cur.nilCounts)
@@ -2874,13 +2875,36 @@ local function run(spec, opts)
     local steps = 0
     for _, r in ipairs(results) do if r.step > 0 then steps = steps + 1 end end
     if chunks and steps ~= want then ok = false end
-    local handledErrors, seenHandled = {}, {}
+    local handledErrors, seenHandled, addonErrors = {}, {}, {}
     for _, c in ipairs(l9 and madeClients or {}) do -- level 9 only, matching warnings below
         for _, e in ipairs(c.handled or {}) do
             local key = e.message .. "\0" .. e.stack
+            local entry = seenHandled[key] or { message = e.message, stack = e.stack }
+            if e.addon then addonErrors[#addonErrors + 1] = entry end
             if not seenHandled[key] then
-                seenHandled[key] = true
-                handledErrors[#handledErrors + 1] = { message = e.message, stack = e.stack }
+                seenHandled[key] = entry
+                handledErrors[#handledErrors + 1] = entry
+            end
+        end
+    end
+    -- An OnLoad error of the addon's own template (#1154): the game shows it and keeps the frame.
+    local stockOnLoads = {}
+    for _, c in ipairs(l8 and madeClients or {}) do
+        for _, e in ipairs(c.frames and c.frames.onLoadErrors or {}) do
+            local key = e.message .. "\0" .. e.stack
+            if not e.addon then
+                if l9 and not seenHandled[e.stack] then
+                    seenHandled[e.stack] = true
+                    stockOnLoads[#stockOnLoads + 1] = ("a frame's stock OnLoad failed at %s, so the frame can lack parts the game gives it"):format(e.stack)
+                end
+            else
+                if not seenHandled[key] then
+                    seenHandled[key] = true
+                    local entry = { message = e.message, stack = e.stack }
+                    addonErrors[#addonErrors + 1] = entry
+                    if l9 then handledErrors[#handledErrors + 1] = entry end
+                    stockOnLoads[#stockOnLoads + 1] = ("an error in a template's OnLoad, so part of the addon did not run: %s (%s)"):format(e.message, e.stack)
+                end
             end
         end
     end
@@ -2896,9 +2920,15 @@ local function run(spec, opts)
     end
     local failOnError = opts.forceErrors or spec.failOnError
     if failOnError == nil then failOnError = opts.failOnError end
+    -- Level 10: an addon error the game shows fails the test unless it says failOnError = false.
+    local blamed = failOnError == nil and l10 and addonErrors[1]
+    if blamed then
+        failOnError = true
+        for _, e in ipairs(addonErrors) do e.failedTest = true end
+    end
     if failOnError and #handledErrors > 0 then
         ok = false
-        local first = handledErrors[1]
+        local first = blamed or addonErrors[1] or handledErrors[1]
         local msg = ("an error reached the error handler: %s%s"):format(first.message, first.stack ~= "" and (" (" .. first.stack .. ")") or "")
         local marked = false
         for _, r in ipairs(results) do
@@ -2910,6 +2940,17 @@ local function run(spec, opts)
     end
     local guessedKeys, seenGK, totalInteractions = {}, {}, 0
     local providers, missing
+    for _, w in ipairs(stockOnLoads) do runWarnings[#runWarnings + 1] = w end
+    -- Blizzard's files that did not load (#1154), so no function of theirs was there.
+    local notLoaded, seenFile = nil, {}
+    for _, c in ipairs(madeClients) do
+        for _, phase in ipairs({ c.uiSource or {}, c.uiSource and c.uiSource.late or {} }) do
+            for id in pairs(phase.skipped or {}) do
+                if not seenFile[id] then seenFile[id] = true; notLoaded = notLoaded or {}; notLoaded[#notLoaded + 1] = id end
+            end
+        end
+    end
+    if notLoaded then table.sort(notLoaded) end
     for loadIndex, c in ipairs(madeClients) do
         for _, name in ipairs(spec.uiHelpers or {}) do
             if not c.installedFrom or c.installedFrom[name] ~= "blizzard-ui" then
@@ -2954,8 +2995,16 @@ local function run(spec, opts)
             runWarnings[#runWarnings + 1] = "CT_UI_SOURCE_" .. surface.client:upper() .. ": " .. reason .. ". Using packaged fallback" .. fix
         end
     end
-    return { ok = ok, level = level, uiSourceProviders = providers, interface = interface, build = surface and surface.build or nil,
+    return { ok = ok, level = level, uiSourceProviders = providers, uiSourceNotLoaded = notLoaded, interface = interface, build = surface and surface.build or nil,
         absenceEvidence = absence and absence.finish(opts.checks, not ok and failedCheck and failedCheck.label, nilSeen),
+        needsLevel10 = (function()
+            local names, seen = {}, {}
+            for _, c in ipairs(madeClients) do
+                for name in pairs(c.needsLevel10 or {}) do if not seen[name] then seen[name] = true; names[#names + 1] = name end end
+            end
+            table.sort(names)
+            return names[1] and names or nil
+        end)(),
         nilReads = nilReads, freshSavedReads = fresh, emptyCalls = emptyCalls, handledErrors = handledErrors, guessedKeys = guessedKeys, interactions = totalInteractions, warnings = (function()
             local all = {}
             for _, w in ipairs(warnings or {}) do all[#all + 1] = w end
@@ -2987,7 +3036,7 @@ local function run(spec, opts)
                     local key = e.message .. "\0" .. e.stack
                     if not seenErr[key] then
                         seenErr[key] = true
-                        all[#all + 1] = ("an error reached the error handler, so part of the addon did not run: %s%s"):format(e.message, e.stack ~= "" and (" (" .. e.stack .. ")") or "")
+                        all[#all + 1] = ("an error reached the error handler, so part of %s did not run: %s%s"):format(e.addon and "the addon" or "the UI", e.message, e.stack ~= "" and (" (" .. e.stack .. ")") or "")
                     end
                 end
             end

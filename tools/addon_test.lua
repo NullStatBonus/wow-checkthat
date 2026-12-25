@@ -231,10 +231,10 @@ end
 collectgarbage("setpause", 300)
 local HEAP_KB = 200 * 1024
 local seen, failed, empty, warned, seenHandled, seenGuessed = {}, false, {}, {}, {}, {}
-local expected = {}
+local expected, notLoaded = {}, {}
 local Fork = dofile(here .. "/tools/fork_tests.lua")
-local CARRIED = { "ok", "level", "steps", "interface", "build", "uiSourceProviders", "nilReads", "freshSavedReads", "absenceEvidence", "emptyCalls",
-    "handledErrors", "guessedKeys", "interactions", "warnings" }
+local CARRIED = { "ok", "level", "steps", "interface", "build", "uiSourceProviders", "uiSourceNotLoaded", "nilReads", "freshSavedReads", "absenceEvidence", "emptyCalls",
+    "handledErrors", "guessedKeys", "interactions", "warnings", "needsLevel10" }
 local shared, carries, roots = {}, false, {}
 for i, t in ipairs(tests) do roots[2 * i - 1], roots[2 * i] = t.fn, t.options end
 for _, value in ipairs(made) do roots[#roots + 1] = value end
@@ -321,7 +321,7 @@ for index, t in ipairs(tests) do
             delayedServer = t.options.delayedServer, recordings = job.recordings, steps = { { hook = "test" } } }
         local foe = t.options.failOnError
         if job.forceErrors then foe = true elseif foe == nil then foe = job.failOnError end
-        foe = foe and true or false
+        if foe ~= nil then foe = foe and true or false end -- unset stays unset: level 10 has its own default (#1154)
         local optDeps = t.options.optionalDeps
         if optDeps == nil then optDeps = job.optionalDeps end
         if optDeps == nil then optDeps = true end
@@ -392,6 +392,10 @@ for index, t in ipairs(tests) do
             else
                 out.uiSourceProviders = math.min(out.uiSourceProviders or r.uiSourceProviders, r.uiSourceProviders)
             end
+            for _, id in ipairs(r.uiSourceNotLoaded or {}) do
+                out.uiSourceNotLoaded = out.uiSourceNotLoaded or {}
+                if not notLoaded[id] then notLoaded[id] = true; table.insert(out.uiSourceNotLoaded, id) end
+            end
             for _, n in ipairs(r.nilReads or {}) do
                 seen[n] = seen[n] ~= false and r.freshSavedReads[n] == true
                 if r.absenceEvidence and r.absenceEvidence[n] then
@@ -411,7 +415,7 @@ for index, t in ipairs(tests) do
                 end
                 if e.uiSourceError then
                     local row = empty[e.name]
-                    row.uiSourceError, row.args, row.defaulted = true, nil, nil
+                    row.uiSourceError, row.args, row.defaulted, row.at = true, nil, nil, row.at or e.at
                 end
             end
             if job.forceErrors or t.options.failOnError ~= false then
@@ -420,9 +424,9 @@ for index, t in ipairs(tests) do
                     if not seenHandled[key] then
                         seenHandled[key] = true
                         local entry = { message = e.message, stack = e.stack }
-                        if foe then entry.failedTest = true end
+                        if foe or e.failedTest then entry.failedTest = true end
                         out.handledErrors[#out.handledErrors + 1] = entry
-                    elseif foe then
+                    elseif foe or e.failedTest then
                         for _, prev in ipairs(out.handledErrors) do
                             if prev.message == e.message and prev.stack == e.stack then prev.failedTest = true; break end
                         end
@@ -430,6 +434,7 @@ for index, t in ipairs(tests) do
                 end
             end
             for _, gk in ipairs(r.guessedKeys or {}) do seenGuessed[gk] = true end
+            for _, name in ipairs(r.needsLevel10 or {}) do out.needsLevel10 = out.needsLevel10 or {}; out.needsLevel10[name] = true end
             res.interactions = r.interactions or 0
             for _, w in ipairs(r.warnings or {}) do if not warned[w] then warned[w] = true; out.warnings[#out.warnings + 1] = w end end
             res.ok = r.ok

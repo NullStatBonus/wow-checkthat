@@ -793,6 +793,17 @@ Level 10 SHALL answer as level 9 does with the pinned Blizzard UI code of the cl
 - **WHEN** every test of a file has `{ level = 9 }` and the code is not set up
 - **THEN** the tests run and pass as before
 
+### Requirement: Level 9 names what it cannot check
+When addon or test code at level 9 uses a function or window that `tools/clients/level10-needs.json` lists for the client, and Blizzard's UI code is not loaded, the report SHALL name it under "not checked: needs level 10" with the difference, and the JSON output SHALL list it in `needsLevel10`. The note SHALL NOT change an answer, a result, a confidence score or an exit code. `make ui-source` SHALL fail when the list no longer matches the proven differences.
+
+#### Scenario: A pool at level 9
+- **WHEN** a level 9 test calls `CreateFramePool` without Blizzard's UI code
+- **THEN** the test passes as before, and the report says that `CreateFramePool` needs level 10
+
+#### Scenario: With the code
+- **WHEN** the same test runs with Blizzard's UI code or at level 10
+- **THEN** the report has no such line
+
 ### Requirement: Level 9 answers from recorded and measured data
 At level 9 the fake client SHALL read the harvested items, spells, atlases, spell flags, traits, item classes and widgets from `tools/recordings`, then from the block's `recordings` folder, and the values in `tools/clients/measured-values.json`. State models SHALL keep their calls; recorded data SHALL fill only where a model answers nothing or only nils. A measured value SHALL replace only a typed default, a census stub or a chosen "answers nothing".
 

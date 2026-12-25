@@ -1,6 +1,7 @@
 """Offline tests of the level 9 gap list: the comparison sees a difference and rejects a missing reading or an old page."""
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
 import shutil
@@ -67,14 +68,24 @@ class LevelGaps(unittest.TestCase):
 
     def test_an_old_page_fails_and_write_refreshes_it(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(gaps, "PAGE", Path(tmp) / "page.md"), \
-                patch.object(gaps, "collect", return_value=result()), contextlib.redirect_stdout(io.StringIO()):
+                patch.object(gaps, "NEEDS", Path(tmp) / "needs.json"), patch.object(gaps, "collect", return_value=result()), contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(ValueError, "out of date"):
                 gaps.verify({})
             gaps.verify({}, write=True)
             gaps.verify({})
-            gaps.PAGE.write_text(gaps.PAGE.read_text() + "old")
-            with self.assertRaisesRegex(ValueError, "out of date"):
-                gaps.verify({})
+            self.assertIn("SecondsToTime", json.loads(gaps.NEEDS.read_text())["era"])
+            for path in (gaps.PAGE, gaps.NEEDS):
+                good = path.read_text()
+                path.write_text(good + "old")
+                with self.assertRaisesRegex(ValueError, "out of date"):
+                    gaps.verify({})
+                path.write_text(good)
+
+    def test_the_level_9_reports_know_both_clients(self):
+        needs = json.loads(gaps.NEEDS.read_text())
+        self.assertEqual(sorted(needs), ["era", "forever"])
+        for client, names in needs.items():
+            self.assertTrue(set(names) <= set(gaps.DIFFERENCES) and len(names) > 15, client)
 
     @unittest.skipUnless(shutil.which("luajit") and hasattr(os, "fork"), "needs luajit and fork")
     def test_the_real_scenarios_show_a_planted_difference(self):

@@ -2463,6 +2463,7 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
         if "uiSourceProviders" in res:
             info["uiSourceProviders"] = res["uiSourceProviders"]
         info["interface"] = res.get("interface")
+        info["needsLevel10"] = as_list(res.get("needsLevel10"))
         info["nilReads"] = list((res.get("nilReads") or {}).values()) if isinstance(res.get("nilReads"), dict) else list(res.get("nilReads") or [])
         info["emptyCalls"] = as_list(res.get("emptyCalls"))
         info["warnings"] = as_list(res.get("warnings"))
@@ -2553,6 +2554,8 @@ def merge_empty_calls(old, new):
             by[e["name"]] = dict(e)
         if e.get("uiSourceError"):
             by[e["name"]]["uiSourceError"] = True
+            if e.get("at"):
+                by[e["name"]].setdefault("at", e["at"])
     for row in by.values():
         if row.get("uiSourceError"):
             row.pop("args", None)
@@ -2588,7 +2591,8 @@ def empty_call_report(calls):
         return ""
     failed = [e for e in calls if e.get("uiSourceError")]
     calls = [e for e in calls if not e.get("uiSourceError")]
-    lines = ["UI source failed for %s (%dx). Check the local UI files and fixture state." % (e["name"], e["count"])
+    lines = ["UI source failed for %s (%dx)%s. Check the local UI files and fixture state."
+             % (e["name"], e["count"], " at " + e["at"] if e.get("at") else "")
              for e in failed]
     if calls:
         lines.append("answered nothing: %d game function(s) the fake client has no answer for. Mock them, or record them in game (ct recordings --suggest):" % len(calls))
@@ -2894,7 +2898,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 if fail_fast and (res.get("error") or any(not t.get("ok") for t in res.get("tests") or [])):
                     break
 
-        providers, without_code = {}, set()
+        providers, without_code, not_loaded, needs = {}, set(), {}, collections.defaultdict(set)
         skipped_scenarios, filtered_scenarios = set(), set()
         names_by_client, iface_by_client, seen_handled, guessed_by_client = {}, {}, {}, {}
         chosen, touched = collections.defaultdict(set), {cl: set() for cl in tocs}
@@ -2956,8 +2960,10 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             expected[cl].update(n for n in names if explained.get(n) is True)
             unexplained[cl].update(n for n in names if fresh.get(n) is not True and explained.get(n) is not True)
             empty[cl] = merge_empty_calls(empty.get(cl, []), as_list(res.get("emptyCalls")))
+            needs[cl].update(res.get("needsLevel10") or ())
             if res.get("withoutUiSource"):
                 without_code.add(cl)
+            not_loaded.setdefault(cl, set()).update(as_list(res.get("uiSourceNotLoaded")))
             if "uiSourceProviders" in res:
                 count = res["uiSourceProviders"]
                 providers[cl] = min(providers.get(cl, count), count)
@@ -2993,7 +2999,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             "freshSavedReads": {cl: sorted(names - unexplained[cl] - expected[cl]) for cl, names in names_by_client.items()},
             "expectedAbsent": {cl: sorted(group - unexplained[cl]) for cl, group in expected.items() if group},
             "unverifiedAbsences": {cl: sorted(group) for cl, group in unresolved.items() if group},
-            "emptyCalls": empty, "warnings": warned, "uiSourceProviders": providers, "withoutUiSource": sorted(without_code & providers.keys()), "uiSourcePins": pins, "builds": builds, "handledErrors": handled, "sharedLevel": shared,
+            "emptyCalls": empty, "warnings": warned, "uiSourceProviders": providers, "withoutUiSource": sorted(without_code & providers.keys()), "uiSourceNotLoaded": {cl: sorted(v) for cl, v in not_loaded.items() if v}, "needsLevel10": {cl: sorted(names) for cl, names in needs.items() if names}, "uiSourcePins": pins, "builds": builds, "handledErrors": handled, "sharedLevel": shared,
             "chosenDefaults": {cl: sorted(v) for cl, v in chosen.items()},
             "guessedKeys": {cl: sorted(v) for cl, v in guessed_by_client.items()}}
     if KEPT is not None and not name:
@@ -3161,6 +3167,7 @@ def confidence_report(got, *, defaults_only=None):
             **({"withoutUiSource": True} if cl in got.get("withoutUiSource", ()) else {}),
             **({"uiSourcePin": got["uiSourcePins"][cl]} if cl in got.get("uiSourcePins", {}) else {}),
             **({"uiSourceErrors": ui_errors} if ui_errors else {}),
+            **({"uiSourceNotLoaded": got["uiSourceNotLoaded"][cl]} if (got.get("uiSourceNotLoaded") or {}).get(cl) else {}),
             **({"mockAnswers": mocks} if mocks else {}),
             **({"chosenDefaults": chosen} if chosen else {}),
             "guessedKeys": guessed, "nilReads": nils, "freshSavedReads": fresh, "handledErrors": len(errs),
@@ -3186,6 +3193,8 @@ def confidence_text(conf):
                          + (" (some tests ran at level 9 without Blizzard's code)" if c.get("withoutUiSource") else ""))
         if c.get("uiSourceErrors"):
             lines.append("    UI source failures: " + ", ".join(c["uiSourceErrors"]))
+        if c.get("uiSourceNotLoaded"):
+            lines.append("    Blizzard UI files that did not load: " + ", ".join(c["uiSourceNotLoaded"]))
         if c["unmodeledStubs"]:
             lines.append("    unmodeled stubs: " + ", ".join(c["unmodeledStubs"][:12]) + (" ..." if len(c["unmodeledStubs"]) > 12 else ""))
         if c["typedDefaults"]:
@@ -3276,7 +3285,18 @@ def test_json(got, strict=False, strict_failures=None):
         "skipped": list(got.get("skipped") or []),
         "strictFailures": sf,
         **({"sharedLevel": got["sharedLevel"]} if got.get("sharedLevel") else {}),
+        **({"needsLevel10": got["needsLevel10"]} if got.get("needsLevel10") else {}),
     }
+
+
+def level10_report(client, names):
+    """What a level 9 run used and cannot check, because it is proven to act differently with Blizzard's UI code. It changes no result."""
+    if not names:
+        return ""
+    with open(os.path.join(ROOT, "tools", "clients", "level10-needs.json"), encoding="utf-8") as f:
+        why = json.load(f)[client]
+    return "\n".join(["%s: not checked: needs level 10 (docs/level-9-gaps.md)" % client] +
+                     ["  %s: %s" % (n.replace("window ", ""), why.get(n, "")) for n in names])
 
 
 def scenario_fidelity_lines(row):
@@ -7973,6 +7993,8 @@ def main(argv=None):
                 warnings += [w for w in info.get("warnings") or [] if w not in warnings]
                 er = empty_call_report(info.get("emptyCalls") or [])
                 empty_report += ("%s: %s" % (cl, er)) if er and len(clients) > 1 else er
+                if info.get("needsLevel10"):
+                    empty_report += level10_report(toc_client(info["interface"]), info["needsLevel10"]) + "\n"
         except (ValueError, RuntimeError) as e:
             print("error:", e, file=sys.stderr); return 2
         bad = sum(i["result"] == "fail" for i in items)
@@ -8133,6 +8155,8 @@ def main(argv=None):
                 er = empty_call_report(got["emptyCalls"].get(cl, []))
                 if er:
                     lines.append(("%s: %s" % (cl, er)).rstrip("\n"))
+                if cl in got["needsLevel10"]:
+                    lines.append(level10_report(cl, got["needsLevel10"][cl]))
             if got["skipped"]:
                 lines.append("skipped %d file(s) that do not call ct.test: %s" % (len(got["skipped"]), ", ".join(got["skipped"][:5]) + (", ..." if len(got["skipped"]) > 5 else "")))
             for msg in strict_failures:

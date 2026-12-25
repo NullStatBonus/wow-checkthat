@@ -222,6 +222,79 @@ local function gamePath(src)
     local rest = path:match("[/\\]AddOns[/\\](.*)$")
     return rest and ("Interface/AddOns/" .. rest) or path
 end
+local POSITION = "^(%a?:?[^:\n\"]+):(%d+): (.*)$"
+-- The path of an error's text in the game's form: no path of this machine goes into a report.
+local function reportPath(src)
+    local p = gamePath(src)
+    if p:sub(1, 3) == "..." then -- the host cut a long path
+        for _, name in pairs(H.addonRoots) do
+            local _, stop = p:find("/" .. name .. "/", 1, true)
+            if stop then return "Interface/AddOns/" .. name .. p:sub(stop) end
+        end
+        return p:match("[^/\\]*$")
+    end
+    if p:find("^[/\\]") or p:find("^%a:[/\\]") then return p:match("[^/\\]*$") end
+    return p
+end
+function H.errorText(e)
+    local out, rest = "", tostring(e)
+    while true do -- an error that a coroutine passes on names both places
+        local path, line, more = rest:match(POSITION)
+        if not path then return out .. rest end
+        out, rest = out .. reportPath("@" .. path) .. ":" .. line .. ": ", more
+    end
+end
+local modelSource = "@" .. here .. "/"
+-- Whether a chunk name or an error's path is the addon's or the test's. The host cuts a long path in an error to "...<its end>".
+local function addonPath(path, st)
+    if st.testPrefix and path:sub(1, #st.testPrefix - 1) == st.testPrefix:sub(2) then return true end
+    for root, name in pairs(H.addonRoots) do
+        if path:sub(1, #root + 1) == root .. "/" or path:sub(1, #root + 3) == "./" .. root .. "/"
+            or path:sub(1, 3) == "..." and path:find("/" .. name .. "/", 1, true) then return true end
+    end
+    return false
+end
+-- Where the error e started (#1154): true when the addon or the test raised it, then its place. Call it from an xpcall message handler,
+-- while the stack is there. It is the addon's when the innermost Lua frame is, when e's own position names its code (error(text, 2), a
+-- coroutine), or when the fake client rejects the addon's own call without a position. st.lastError keeps the origin of the last error for
+-- the fake client's own rethrow, after the stack is gone.
+function H.errorSite(e, st)
+    local first, named, caller
+    local text = type(e) == "string" and e or ""
+    local reporter = _G.geterrorhandler and _G.geterrorhandler()
+    for level = 3, 60 do
+        local i = debug.getinfo(level, "Slf")
+        if not i then break end
+        if i.what ~= "C" and i.func ~= reporter and i.func ~= st.errorHandler and i.func ~= _G.CallErrorHandler then
+            first = first or i
+            if not caller and i.source:sub(1, #modelSource) ~= modelSource then caller = i end
+            local at = i.short_src .. ":" .. tostring(i.currentline) .. ":"
+            if not named and text:sub(1, #at) == at then named = i end
+        end
+    end
+    local model = not first or first.source:sub(1, #modelSource) == modelSource
+    local noted = st.lastError
+    if model and noted and rawequal(e, noted.value) then return noted.addon, noted.at end
+    local origin = named or first
+    local path, line, rest = text:match(POSITION)
+    local place, addon
+    local at, on, more = path, line, rest
+    while at do -- a coroutine's error names both places
+        if addonPath(at, st) then addon, place = true, reportPath("@" .. at) .. ":" .. on; break end
+        at, on, more = more:match(POSITION)
+    end
+    addon = addon or first and addonPath(first.source:sub(2), st) or false
+    if not addon and model and not path and caller and addonPath(caller.source:sub(2), st) then addon, origin = true, caller end
+    if addon and first and not named and addonPath(first.source:sub(2), st) then origin = first end
+    if not place then place = origin and ("%s:%d"):format(reportPath(origin.source), origin.currentline) or "?" end
+    st.lastError = { value = e, at = place, addon = addon }
+    return addon, place
+end
+-- For a call whose error goes to the error handler after the stack is gone: notes the origin and passes the error on.
+function H.noteError(e)
+    if H.errorState then H.errorSite(e, H.errorState) end
+    return e
+end
 function H.debugstack(start, count1, count2)
     start, count1, count2 = tonumber(start) or 1, tonumber(count1) or 12, tonumber(count2) or 10
     local lines, level = {}, 1 + math.max(start, 1)
@@ -490,7 +563,7 @@ local TOOLTIP = {
 local function tooltipCallbacks(tip)
     -- A throwing script, hook or post call goes to the error handler and does not stop the tooltip call or the others.
     local function run(fn, ...)
-        local ok, result = pcall(fn, ...)
+        local ok, result = xpcall(fn, H.noteError, ...)
         if ok then return result end
         local handler = type(_G.geterrorhandler) == "function" and _G.geterrorhandler()
         if type(handler) == "function" then pcall(handler, result) end
@@ -2301,7 +2374,7 @@ function H.taint(st)
             local prevExec = st.taintedExec
             st.taintedExec = true
             -- A hook that throws does not change what the original returned: the error goes to the error handler.
-            local ok, err = pcall(fn, ...)
+            local ok, err = xpcall(fn, H.noteError, ...)
             st.taintedExec = prevExec
             if not ok then
                 st.hookErrors = st.hookErrors or {}
@@ -2311,6 +2384,7 @@ function H.taint(st)
             end
             return unpack(r, 1, r.n)
         end
+        if st.hookWrappers then st.hookWrappers[wrapper] = true end
         rawset(tbl, name, wrapper)
         if tbl == _G and st.secureValue and st.secureValue[name] ~= nil then st.secureValue[name] = wrapper end
         if tbl ~= _G and st.secureTables and st.secureTables[tbl] and st.secureTables[tbl][name] ~= nil then
@@ -2696,7 +2770,7 @@ function H.level7(st, opts)
     local popup = frames.l9 and assert(loadfile(here .. "/fake_popup.lua"))(st, shown, dialogs)
     if popup then
         st.popupTextTypes = popup
-        frames.popupShown = {}
+        frames.popupShown = frames.popupShown or {}
     end
     -- StaticPopup_CollapseTable checks IsShown, so a hidden ancestor does not
     -- remove a dialog from the pool's shown list. Update membership with the
@@ -2967,7 +3041,7 @@ function H.level7(st, opts)
         for _, cb in ipairs(list) do
             if cb ~= -1 and (success or forever) then -- era drops the callbacks of a failed load (Item.lua:255-266)
                 local ok, err
-                if forever then ok, err = pcall(cb, id, success) else ok, err = pcall(cb) end
+                if forever then ok, err = xpcall(cb, H.noteError, id, success) else ok, err = xpcall(cb, H.noteError) end
                 if not ok then errorHandler(err) end
             end
         end
@@ -3310,6 +3384,9 @@ function H.stubClient(opts)
     st.frames.l8 = st.level8 and st.frames.real
     st.level9 = st.level8 and opts.level9 and true or false -- offline level 9 (#385-#393): needs level 8
     st.frames.l9 = st.level9 and st.frames.l8
+    st.errorSite = function(e) return H.errorSite(e, st) end
+    H.errorState = st
+    if st.frames.l8 then st.frames.errorSite = st.errorSite end
     st.frames.widgetName = H.widgetName
     if st.frames.l9 then
         -- Level 9 (#408): the secure handler functions and the handlers SecureHandler*Template frames have (tests/fake_secure.lua).
@@ -3526,14 +3603,10 @@ function H.stubClient(opts)
     -- The error handler is one global slot, as in the game: seterrorhandler replaces it.
     -- It also records each error that reaches it (#409): the runner reports them as warnings, as the game's own handler shows them.
     st.handled = {}
-    -- A path outside the addon roots is cut to its file name: no path of this machine goes into a report.
-    local function reportPath(src)
-        local p = gamePath(src)
-        if p:find("^[/\\]") or p:find("^%a:[/\\]") then return p:match("[^/\\]*$") end
-        return p
-    end
     local handler = function(e)
-        local msg = tostring(e)
+        -- Endless recursion leaves no stack to read, so its origin is unknown. It is never a normal answer: it counts like an addon error.
+        local addon = H.errorSite(e, st) or type(e) == "string" and e:find("stack overflow", 1, true) ~= nil
+        local msg = H.errorText(e)
         local frames = {}
         -- The game's path for each frame (gamePath), not a path on this machine: the warning goes into reports and run records.
         for level = 2, 40 do
@@ -3546,7 +3619,11 @@ function H.stubClient(opts)
             end
         end
         local stack = table.concat(frames, " <- ")
-        if #st.handled < 50 then st.handled[#st.handled + 1] = { message = msg, stack = stack } end
+        -- The first addon error is always kept: it decides a level 10 test.
+        if #st.handled < 50 or addon and not st.addonHandled then
+            st.handled[#st.handled + 1] = { message = msg, stack = stack, addon = addon }
+            st.addonHandled = st.addonHandled or addon
+        end
         if st.notifyLuaError and not st.notifying then
             st.notifying = true
             pcall(st.notifyLuaError,msg,stack)
@@ -3554,7 +3631,7 @@ function H.stubClient(opts)
         end
         error(e, 0)
     end
-    st.errors = {}
+    st.errors, st.errorHandler = {}, handler
     _G.geterrorhandler = function() return handler end
     -- A value that is not a function raises "Usage: seterrorhandler(errfunc)" and leaves the handler alone (measured, gap H10).
     _G.seterrorhandler = function(fn)
@@ -3618,11 +3695,11 @@ end
     -- again, so a test still sees it; an addon's own handler (seterrorhandler) gets it and the caller goes on.
     local function secureDone(ok, ...)
         if ok then return ... end
-        st.errors[#st.errors + 1] = tostring((...))
+        st.errors[#st.errors + 1] = H.errorText((...))
         local handled, err = st.pathCall(pcall, handler, (...))
         if not handled then error(err, 0) end
     end
-    local function secureRun(fn, ...) return secureDone(st.pathCall(pcall, fn, ...)) end
+    local function secureRun(fn, ...) return secureDone(st.pathCall(xpcall, fn, H.noteError, ...)) end
     st.secureRun = secureRun
     _G.securecall = function(f, ...)
         if type(f) == "string" then f = rawget(_G, f) end
@@ -3636,7 +3713,7 @@ end
     _G.secureexecuterange = function(t, fn, ...)
         -- Pinned GlobalCallbackRegistry's frame calls TriggerEvent, which enumerates
         -- each callback table here. Exclude manual and nested registry notifications.
-        local observe, base, listener
+        local observe, base, listener, first
         if st.observeListener and st.uiSource and st.eventListener then
             base = "@" .. st.uiSource.folder .. "/Interface/AddOns/Blizzard_SharedXMLBase/"
             local frame = debug.getinfo(3, "Sf")
@@ -3655,8 +3732,11 @@ end
                 observe(callback)
                 st.eventListener = listener -- the second callback table still belongs to the same frame
             end
-            secureRun(fn, k, v, ...)
+            -- The default handler raises the error again. The other pairs still run first, as in the game.
+            local ok, err = pcall(secureRun, fn, k, v, ...)
+            if not ok and not first then first = { err } end
         end
+        if first then error(first[1], 0) end
     end
     _G.print = function(...) st.said[#st.said + 1] = table.concat({ ... }, " ") end
     local helpers = opts.widgets and HELPERS or LEVEL6_HELPERS -- level 7 has the game's own strsplit and wipe
@@ -3714,7 +3794,7 @@ end
         st.installed = H.level8(st, { client = surface.client, st = st, state9 = H.state9, sharedMeta = sharedMeta, addons = opts.addons, events = opts.events or (st.level9 and H.eventList(surface.client) or nil), profile = opts.profile,
             cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs, st.level9 and dataBuild or nil),
             recorded = st.level9 and H.recordedData(surface.client, opts.recordingsDirs, dataBuild) or nil,
-            generateTextColorCode = COLOR.GenerateHexColor, qualityColors = surface.qualityColors, level9 = st.level9, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
+            generateTextColorCode = COLOR.GenerateHexColor, qualityColors = surface.qualityColors, noteError = H.noteError, level9 = st.level9, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
             inspectUISource = opts.inspectUISource, combatLog = function() return st.combatLog end })
         -- Apply stock XML to the captured frame identities after mixins and native APIs settle.
         for _, def in ipairs(st.managedFrames or {}) do
@@ -4031,7 +4111,7 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
     local stockPrefix = st.uiSource and st.uiSource.folder and "@" .. st.uiSource.folder .. "/"
     st.onEmpty = function(name, ...) return hear(name, false, ...) end
     local uiFailure = {}
-    st.onUIFailure = function(name) return hear(name, uiFailure) end
+    st.onUIFailure = function(name, at) return hear(name, uiFailure, at) end
     st.onDefault = function(name, ...) return hear(name, true, ...) end
     if mocks then st.onMock = function(name, result) return hear(name, "mock", result) end end
     if chosen then
@@ -4041,7 +4121,7 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
     st.peekEmptyCalls = function()
         local out = {}
         for _, e in pairs(seen) do
-            out[#out + 1] = { name = e.name, count = e.count, defaulted = e.defaulted, uiSourceError = e.uiSourceError }
+            out[#out + 1] = { name = e.name, count = e.count, defaulted = e.defaulted, uiSourceError = e.uiSourceError, at = e.at }
         end
         return out
     end
@@ -4231,7 +4311,7 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
             if defaulted then e.defaulted = true end
             seen[name] = e
         end
-        if defaulted == uiFailure then e.uiSourceError, e.defaulted, e.args = true, nil, nil end
+        if defaulted == uiFailure then e.uiSourceError, e.defaulted, e.args, e.at = true, nil, nil, e.at or (...) end
         e.count = e.count + 1
     end
     if measured then st.onMeasured = hear end
@@ -5224,7 +5304,7 @@ end
 -- onLoads: { order = {frames}, fn = {[frame] = handler} }: one OnLoad per frame; a later definition (the frame's own after its
 -- template's) replaces it unless it says inherit="prepend" or "append" (wiki: XML Scripts, inherit).
 local function newOnLoads() return { order = {}, fn = {} } end
-local function runOnLoads(onLoads, onError, childrenFirst)
+local function runOnLoads(onLoads, onError, childrenFirst, site)
     local order = onLoads.order
     if childrenFirst and #order > 1 then
         -- Level 9 (#157): the game fires a child's OnLoad before its parent's (the XML is built bottom up), so a parent's OnLoad finds its
@@ -5246,8 +5326,14 @@ local function runOnLoads(onLoads, onError, childrenFirst)
         table.sort(order, function(a, b) if depth[a] ~= depth[b] then return depth[a] > depth[b] end return idx[a] < idx[b] end)
     end
     for _, fr in ipairs(order) do
-        local ok, err = pcall(onLoads.fn[fr], fr)
-        if not ok then onError(err) end
+        local addon, at
+        local ok, err = xpcall(onLoads.fn[fr], function(e)
+            if site then addon, at = site(e) end
+            return e
+        end, fr)
+        -- Endless recursion can end before the handler finds a place. It counts like an addon error, as in the error handler.
+        if not ok and site and type(err) == "string" and err:find("stack overflow", 1, true) then addon, at = true, at or "?" end
+        if not ok then onError(err, addon, at) end
     end
 end
 function H.xmlSize(f, def)
@@ -5434,7 +5520,14 @@ function H.applyTemplates(frames, f, templates, onLoads)
     end
     for name in tostring(templates or ""):gmatch("[^,%s]+") do applyName(name, 0) end
     if top then
-        runOnLoads(onLoads, function(err) frames.templateErrors = frames.templateErrors or {}; table.insert(frames.templateErrors, tostring(err)) end, frames.l9 and frames.templates8 and true or false)
+        runOnLoads(onLoads, function(err, addon, at)
+            frames.templateErrors = frames.templateErrors or {}
+            table.insert(frames.templateErrors, tostring(err))
+            if at then
+                frames.onLoadErrors = frames.onLoadErrors or {}
+                table.insert(frames.onLoadErrors, { message = H.errorText(err), stack = at, addon = addon })
+            end
+        end, frames.l9 and frames.templates8 and true or false, frames.errorSite)
     end
 end
 -- Makes a frame for a template child or an XML widget. A frame goes through the client's CreateFrame, so the runner's event
@@ -5485,7 +5578,7 @@ function H.makeAnimGroup(frames, parent)
     local function fire(name, ...)
         local fn = rawget(g, "scripts") and g.scripts[name]
         if type(fn) == "function" then
-            local ok, err = pcall(fn, g, ...)
+            local ok, err = xpcall(fn, H.noteError, g, ...)
             if not ok then local h = rawget(_G, "geterrorhandler"); if type(h) == "function" then h()(err) end end
         end
     end
@@ -6775,12 +6868,33 @@ function H.level8(st, env)
     if st.level9 then
         local fn = loadfile(here .. "/fake_answers.lua")
         if fn then fn()(st, env.client) end
+        local needs = not (st.uiSource and not st.uiSource.error) and H.level10Needs(env.client)
+        fn = needs and loadfile(here .. "/fake_level10.lua")
+        if fn then fn()(st, needs, here) end
     end
     if st.installFallbacks then
         st.installFallbacks(installed)
         st.installFallbacks = nil
     end
     return installed
+end
+
+-- What level 9 is proven to answer differently without Blizzard's UI code: name -> sentence (tools/clients/level10-needs.json), read once.
+function H.level10Needs(client)
+    local data = package.loaded["checkthat.level10Needs"]
+    if data == nil then
+        data = false
+        local f = io.open(here .. "/../tools/clients/level10-needs.json", "r")
+        local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
+        if f and chunk then
+            local jns = {}
+            chunk("CheckThat", jns, "snapshot")
+            data = jns.Json.Decode(f:read("*a")) or false
+        end
+        if f then f:close() end
+        package.loaded["checkthat.level10Needs"] = data
+    end
+    return data and data[client] or nil
 end
 
 -- Level 9: the measured return values of one client (tools/clients/measured-values.json, written by ct.py values), read once. A test sets
@@ -6866,6 +6980,7 @@ function H.snapshot()
         for k, v in next, c do rawset(t, k, v) end
     end
     local born, frozenAt = wSerial, freezeSerial
+    local errorState = H.errorState -- it holds the whole client that reads it (#1154)
     -- keepWidgets: the globals go back but the widget states stay (the runner's reload: a frame the test file holds across
     -- ctx.reload keeps answering what it was set to, as it did before the states were dropped). Without it, the widget states
     -- made since the snapshot belong to the fake client it removes: they are dropped, so that client can be collected.
@@ -6876,6 +6991,7 @@ function H.snapshot()
                 frozenPlain[t] = nil
             end
         end
+        H.errorState = errorState
         put(_G, g)
         setmetatable(_G, gmt)
         for t, c in pairs(libs) do put(t, c) end

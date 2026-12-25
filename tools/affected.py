@@ -200,7 +200,7 @@ def record(jobs):
             kind, name = test.split(":", 1)
             if kind == "lua":
                 command, part = lua_command(test)
-                for more in [{}] + ([source] if source and "/test_level9_" in name else []):  # with Blizzard's code other functions run
+                for more in [{}] + ([source] if source and re.search("/test_level(9|10)_", name) else []):  # with Blizzard's code other functions run
                     with slots.slot("record " + name) as held:
                         done = subprocess.run(command, cwd=tree, env=dict(env, **part, **more, **held), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                     if done.returncode:
@@ -447,7 +447,7 @@ def run(p, jobs):
     lua = [(t[4:], *lua_command(t)) for t in sorted(p.why) if t.startswith("lua:")]
     work = [(name, command, dict(plain, **part)) for name, command, part in lua]
     if source:
-        work += [(name + " with Blizzard's code", command, dict(plain, **part, **source)) for name, command, part in lua if "/test_level9_" in name]
+        work += [(name + " with Blizzard's code", command, dict(plain, **part, **source)) for name, command, part in lua if re.search("/test_level(9|10)_", name)]
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
         for name, code, text in pool.map(one, work):
             print(("ok    " if code == 0 else "FAIL  ") + name, flush=True)
