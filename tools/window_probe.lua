@@ -58,6 +58,8 @@ local boundaries = {
         function(ctx) ctx.character({questgiver={available={}}}) end},
     {"GossipFrame", function(ctx) ctx.character({gossip={text="Hello",options={}}}) end,
         function() C_GossipInfo.CloseGossip() end},
+    {"AddonCompartmentFrame", function() AddonCompartmentFrame:RegisterAddon({text="Probe"}); AddonCompartmentFrame:OpenMenu() end,
+        function() AddonCompartmentFrame:CloseMenu() end},
     {"ContainerFrame1", function() ToggleBackpack() end, function() CloseBackpack() end},
     {"CharacterFrame", function() ToggleCharacter("PaperDollFrame") end},
     {"SettingsPanel", function() Settings.OpenToCategory(Settings.SOCIAL_CATEGORY_ID or 1) end},

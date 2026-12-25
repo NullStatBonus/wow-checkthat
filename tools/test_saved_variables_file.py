@@ -118,6 +118,27 @@ class SavedVariablesFile(unittest.TestCase):
                 code, text = self.run_tests(TESTS, CT_FORK=fork)
                 self.assertEqual(code, 0, text)
 
+    def test_a_missing_file_with_a_copy_loads_the_copy_only_on_forever(self):
+        """Measured, one reading for each client (#1060, #1086)."""
+        self.put("tests/gone.lua.bak", OLD)
+        for fork in ("1", "0"):
+            with self.subTest(fork=fork):
+                code, text = self.run_tests("local ct = ...\nct.test('x', { savedVariablesFile = 'gone.lua' }, function(ctx)\n"
+                                            "ctx.eq(SavedOneDB.first, ct.client == 'era' or nil); ctx.reload(); ctx.eq(SavedOneDB.first, ct.client == 'era' or nil) end)\n", CT_FORK=fork)
+                self.assertEqual(code, 0, text)
+        code, text = self.run_tests("local ct = ...\nct.test('x', { savedVariablesFile = 'nowhere.lua' }, function() end)\n")
+        self.assertEqual(code, 1, text)
+        self.assertIn("savedVariablesFile:", text)
+
+    @unittest.skipIf(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, "needs file permissions")
+    def test_an_unreadable_file_is_an_error_beside_a_copy(self):
+        self.put("tests/locked.lua", OLD)
+        self.put("tests/locked.lua.bak", OLD)
+        os.chmod(os.path.join(self.addon, "tests", "locked.lua"), 0)
+        code, text = self.run_tests("local ct = ...\nct.test('x', { savedVariablesFile = 'locked.lua' }, function() end)\n")
+        self.assertEqual(code, 1, text)
+        self.assertIn("Permission denied", text)
+
     def test_a_damaged_file_loads_nothing(self):
         """Measured on both clients (#1060, #1086): the addon starts as if it had no file."""
         self.put("tests/old.lua", OLD[:-10])

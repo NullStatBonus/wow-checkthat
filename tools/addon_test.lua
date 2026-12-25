@@ -37,7 +37,17 @@ local function readSaved(name, path)
     if savedFiles[path] then return savedFiles[path] end
     local full = path
     if not (path:match("^[/\\]") or path:match("^%a:")) then full = (job.file:match("^(.*)[/\\][^/\\]*$") or ".") .. "/" .. path end -- beside the test file
-    local h, why = io.open(full, "rb")
+    local h, why, code = io.open(full, "rb")
+    if not h and code == 2 then -- ENOENT: any other error is reported
+        -- The file is gone and its .bak copy is there: Forever loads the copy and Era starts without saved data (measured, #1086).
+        local copy = io.open(full .. ".bak", "rb")
+        if copy and job.client == "forever" then h = copy
+        elseif copy then
+            copy:close()
+            savedFiles[path] = { vars = {}, text = "" }
+            return savedFiles[path]
+        end
+    end
     if not h then error(("ct.test %q: savedVariablesFile: %s"):format(name, tostring(why)), 3) end
     local text = h:read("*a")
     h:close()

@@ -4795,6 +4795,30 @@ local function menuActions(defs, Desc, newDesc, inserters, era, st)
         self.responseCallbacks = self.responseCallbacks or {}
         table.insert(self.responseCallbacks, fn)
     end
+    -- Menu.lua runs the row's own handler first, then the one of the description, with the row and the description.
+    for _, script in ipairs({ "OnEnter", "OnLeave" }) do
+        local key = "hover" .. script
+        Desc["Set" .. script] = function(self, fn) self[key] = fn end
+        Desc["Get" .. script] = function(self) return self[key] end
+        Desc["Hook" .. script] = function(self, fn)
+            local before = self[key]
+            self[key] = before and function(...) before(...); fn(...) end or fn
+        end
+        Desc["Handle" .. script] = function(self, frame)
+            local own = rawget(frame, script)
+            if own then own(frame, self) end
+            if self[key] then self[key](frame, self) end
+            if script == "OnLeave" then
+                local tip = self:GetTooltipFrame()
+                if tip:GetOwner() == frame then
+                    tip:Hide()
+                    tip:SetWindow(nil)
+                end
+            end
+        end
+    end
+    function Desc:SetTooltipFrame(tip) (self.root or self).tooltipFrame = tip end
+    function Desc:GetTooltipFrame() return (self.root or self).tooltipFrame or g.GetAppropriateTooltip() end
     function Desc:SetSelectionIgnored() self.isSelectionIgnored = true end
     function Desc:IsSelectionIgnored() return self.isSelectionIgnored == true end
     function Desc:SetMinimumWidth(width) self.minimumWidth = width end
@@ -4873,13 +4897,27 @@ local function menuActions(defs, Desc, newDesc, inserters, era, st)
         if desc:HasResponder() then
             row:SetScript("OnClick", function(_, button) desc:Pick(g.MenuInputContext.MouseButton, button) end)
         end
-        if desc.onEnter then row.OnEnter = function() desc.onEnter(desc.data) end end
         local width, height
         for _, fn in ipairs(desc.initializers) do
             local w, h = fn(row, desc, menu)
             if w and h then width, height = w, h end
         end
         if width then row:SetSize(width, height) end
+        -- After the initializers, so none of them can replace these two.
+        for _, script in ipairs({ "OnEnter", "OnLeave" }) do
+            row:SetScript(script, function() desc["Handle" .. script](desc, row) end)
+        end
+    end
+    -- Closing a menu hides its entries, so the entry under the mouse gets its OnLeave.
+    local function leaveRow(menu)
+        local row = st and st.hovered
+        local parent = row
+        while parent and parent ~= menu do parent = parent:GetParent() end
+        if not parent then return end
+        st.hovered = nil
+        local fn = row:GetScript("OnLeave")
+        if fn then fn(row) end
+        for _, hook in ipairs((rawget(row, "hooks") or {}).OnLeave or {}) do hook(row) end
     end
     if st then st.menuRows = { attach = attach, initialize = initialize, description = Desc } end
     function manager:GetOpenMenu() return active end
@@ -4893,6 +4931,7 @@ local function menuActions(defs, Desc, newDesc, inserters, era, st)
             menu:Hide()
             if menu.closedCallback then menu.closedCallback(menu, nil)
             elseif dropdown and type(dropdown.OnMenuClosed)=="function" then dropdown:OnMenuClosed(menu,nil) end
+            leaveRow(menu)
         end
     end
     function manager:CloseMenus() self:CloseMenu(active) end
@@ -7417,10 +7456,14 @@ return function(env)
         end
         take("GetTextColor", "SetTextColor"); take("GetShadowColor", "SetShadowColor"); take("GetShadowOffset", "SetShadowOffset")
         take("GetJustifyH", "SetJustifyH"); take("GetJustifyV", "SetJustifyV"); take("GetSpacing", "SetSpacing")
-        -- No recording holds the shadow of a game font, so a copy of one has an unknown shadow too (gap W7). The renderer reads this.
-        local fonts = env.st and env.st.frames and env.st.frames.fonts
+        -- The shadow of most game fonts was not read, so a copy of one has an unknown shadow too (gap W7). The renderer reads this.
+        local frames = env.st and env.st.frames
+        local fonts, shadows = frames and frames.fonts, frames and frames.fontShadows
+        local name = call(other, "GetName")
         self.stockShadow = rawget(other, "stockShadow")
-        if self.stockShadow == nil then self.stockShadow = getmetatable(other) ~= Font or fonts and fonts[other.fontName or ""] ~= nil end
+        if self.stockShadow == nil then
+            self.stockShadow = not (shadows and shadows[name or ""]) and (getmetatable(other) ~= Font or fonts and fonts[other.fontName or ""] ~= nil)
+        end
     end
     function Font:SetAlpha(a) self.alpha = tonumber(a) or 1 end
     function Font:GetAlpha() return self.alpha or 1 end
@@ -11118,6 +11161,11 @@ return function(env)
         local function newDesc(kind, text, fields)
             local d = setmetatable({ kind = kind, text = text, elements = {}, initializers = {} }, Desc)
             for k, v in pairs(fields or {}) do d[k] = v end
+            local enter = d.onEnter
+            if enter then
+                d.onEnter = nil
+                d:SetOnEnter(function() enter(fields.data) end)
+            end
             return d
         end
         function Desc:Insert(child) self.elements[#self.elements + 1] = child; return child end

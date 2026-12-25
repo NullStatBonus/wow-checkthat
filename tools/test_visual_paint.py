@@ -48,7 +48,11 @@ class VisualPaint(unittest.TestCase):
                     self.close(text["Red shadow"]["shadow"], [2 * scale, 3 * scale, 1, 0, 0, 0.5])
                 self.close(text["Red on game font"]["shadow"], [2 * scale, 3 * scale, 1, 0, 0, 1])
                 self.close(text["Font shadow"]["shadow"], [scale, 2 * scale, 0, 0, 1, 1])
-                self.assertNotIn("shadow", text["Game font"])  # not recorded: the preview keeps its usual shadow
+                self.close(text["Game font"]["shadow"], [scale, scale, 0, 0, 0, 1])
+                self.assertIs(text["Tooltip font"]["shadow"], False)
+                moved = text["Moved shadow"]["shadow"]
+                self.close(moved[:2], [2 * scale, 2 * scale])
+                self.assertGreater(moved[2], moved[4])  # the brown of QuestTitleFont, not black
 
 
 if __name__ == "__main__":

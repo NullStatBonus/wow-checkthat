@@ -136,7 +136,28 @@ DEFAULT9.GetFillStyle, DEFAULT9.GetRenderMode = D(0), D(0)
 DEFAULT9.GetRadialProgressBarPercent = D(1)
 DEFAULT9.GetScaleAnimationMode = D(0)
 DEFAULT9.GetAlphaGradient = byKind({ fontstring = { -1, 0 } })
-DEFAULT9.GetShadowColor = byKind({ fontstring = { 0, 0, 0, 1 } }, { 0, 0, 0, 0 })
+-- The shadow of the game's fonts, the same on both clients (gap W7, CTProbe session of 2026-12-24): { x, y, r, g, b, a }.
+-- A game font that is not listed was not read.
+local black, brown, none = { 1, -1, 0, 0, 0, 1 }, { 1, -1, 125 / 255, 89 / 255, 13 / 255, 1 }, { 0, 0, 0, 0, 0, 0 }
+H.fontShadows = { QuestTitleFont = brown }
+for name in ("GameFontNormal GameFontNormalSmall GameFontNormalLarge GameFontNormalHuge GameFontHighlight GameFontHighlightSmall "
+    .. "GameFontHighlightLarge GameFontDisable GameFontRed GameFontGreen ChatFontNormal SystemFont_Shadow_Med1"):gmatch("%S+") do
+    H.fontShadows[name] = black
+end
+for name in ("GameFontBlack GameTooltipText GameTooltipHeaderText NumberFontNormal NumberFontNormalSmall QuestFont SystemFont_Small"):gmatch("%S+") do
+    H.fontShadows[name] = none
+end
+local function fontShadow(self) return kindOf(self) == "font" and H.fontShadows[H.widgetName(self) or ""] end
+local otherShadowColor = byKind({ fontstring = { 0, 0, 0, 1 } }, { 0, 0, 0, 0 })
+DEFAULT9.GetShadowColor = function(self)
+    local shadow = fontShadow(self)
+    if shadow then return unpack(shadow, 3, 6) end
+    return otherShadowColor(self)
+end
+DEFAULT9.GetShadowOffset = function(self)
+    local shadow = fontShadow(self) or none
+    return shadow[1], shadow[2]
+end
 DEFAULT9.GetTexelSnappingBias, DEFAULT9.IsSnappingToPixelGrid = D(0.30000001192093), D(true)
 
 -- The values a typed default gives for the documented returns of a method.
@@ -194,6 +215,8 @@ local function setter(frames, k, role, slot, defaults)
                     if not font and measured and rawget(_G, "CreateFont") then
                         font = _G.CreateFont(name)
                         font:SetFont(unpack(measured))
+                        local shadow = H.fontShadows[name]
+                        if shadow then font:SetShadowOffset(shadow[1], shadow[2]); font:SetShadowColor(unpack(shadow, 3, 6)) end
                     end
                     v[1] = font or name
                 end
@@ -1329,6 +1352,16 @@ function H.takeChangedText(frames, visible)
     end
     frames.textDirty = wait[1] and wait or nil
     return due
+end
+-- Measured on both clients (CTProbe session of 2026-12-24, #1074): the text region of an edit box gets the text of SetText in the next
+-- frame, and never in a box without a size. A hidden box waits until it is shown (chosen, gap W23).
+function H.drawBoxText(boxes, visible)
+    for _, box in ipairs(boxes) do
+        local label, text = W[box].editBoxLabel, rawget(box, "text")
+        if text ~= nil and rawget(label, "text") ~= text and visible(box) and box:GetWidth() > 0 and box:GetHeight() > 0 then
+            rawset(label, "text", text)
+        end
+    end
 end
 function X.SetText(self, v)
     if W[self] and W[self].buttonLabel then return W[self].buttonLabel:SetText(v) end
