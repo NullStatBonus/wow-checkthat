@@ -47,6 +47,13 @@ for _, client in ipairs(both) do
         end), { "CreateFramePool" }, "a hooked function")
         T.same(run(client, function() GameMenuFrame:Show() end), { "window GameMenuFrame" }, "a direct Show, and not what our menu calls")
         T.same(run(client, function() if SettingsPanelMixin and SettingsPanelMixin.Close then SettingsPanelMixin.Close(SettingsPanel) else SettingsPanel:Close() end end), { "window SettingsPanel" })
+        for _, method in ipairs({ "SetScript", "HookScript" }) do
+            T.same(run(client, function(ctx)
+                local box = CreateFrame("EditBox", nil, CreateFrame("ScrollFrame", nil, UIParent))
+                box[method](box, "OnShow", CreateFramePool)
+                box:Hide(); box:Show(); ctx.advance(0.1)
+            end), { "CreateFramePool" }, method .. ": the client runs it")
+        end
         local dir = os.tmpname(); os.remove(dir); os.execute("mkdir -p '" .. dir .. "'")
         T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)
         local f = assert(io.open(dir .. "/fake_widgets.lua", "w")); f:write("return function() CreateFramePool('Frame') end"); f:close()
