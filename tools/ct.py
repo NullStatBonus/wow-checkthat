@@ -947,6 +947,27 @@ def card_move_warnings(plan):
                     out.append((st["id"], l.strip()))
     return out
 
+RUN_LINES, RUN_CHARS = 4, 255  # App.MAX_COPY in CheckThat/Model/App.lua, and the game's limit for a macro
+
+def run_button_warnings(plan):
+    """[(step id, why)] for a step whose commands together make no macro, so its card shows no working Run button. A step whose notes
+    say "copy only", or whose text says that there is no Run button, is left out."""
+    out = []
+    macros = {m.get("id"): m.get("text") or "" for m in plan.get("macros") or []}
+    for sec in expand_cases(plan)["sections"]:
+        for st in sec["steps"]:
+            act = st.get("action") or {}
+            text = "\n".join(act.get("commands") or []) or (macros.get(act.get("macro"), "") if act.get("kind") == "secure-macro" else act.get("text") or "" if act.get("kind") == "copy-slash" else "")
+            said = act.get("text") if isinstance(act.get("text"), str) else "\n".join(act.get("text") or [])
+            if "copy only" in (st.get("notes") or "").lower() or "no run button" in said.lower():
+                continue
+            lines, size = sum(1 for l in text.split("\n") if l), len(text.encode("utf-8"))
+            if lines > RUN_LINES:
+                out.append((st["id"], "%d command lines, and a Run button holds %d" % (lines, RUN_LINES)))
+            elif size > RUN_CHARS:
+                out.append((st["id"], "%d characters of commands with their line breaks, and a Run button holds %d" % (size, RUN_CHARS)))
+    return out
+
 def cleanup_warnings(plan):
     """A step cleanup with Markdown: the card shows cleanup since #247, and the game does not render Markdown."""
     return ["%s: markdown in cleanup: use native color codes (|cffffd100text|r), not backticks or **" % st.get("id")
@@ -960,6 +981,8 @@ def print_warnings(plan, toc=None):
         print("warning: " + w); n += 1
     for sid, cmd in card_move_warnings(plan):
         print("warning: %s: the Run button sends %s, which moves the card or records a result. Say so in notes (on purpose) or take it out of commands" % (sid, cmd)); n += 1
+    for sid, why in run_button_warnings(plan):
+        print("warning: %s: no Run button: %s. Split the step, or write copy only in notes when the player copies the commands" % (sid, why)); n += 1
     for sid, cmd in warnings(plan):
         print("warning: %s: command named in text but not in commands: %s" % (sid, cmd)); n += 1
     w = version_warning(plan)

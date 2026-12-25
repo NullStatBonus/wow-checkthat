@@ -7557,6 +7557,49 @@ class SkillFlags(unittest.TestCase):
                     self.assertIn(flag, real[cmd], "%s: ct %s names %s" % (path, cmd, flag))
 
 
+class RunButtonWarning(unittest.TestCase):
+    def why(self, action, **extra):
+        plan = {"sections": [{"steps": [dict({"id": "a.1", "action": action}, **extra)]}], "macros": [{"id": "m", "text": "\n".join(["/ct version"] * 5)}]}
+        return [why for _, why in ct.run_button_warnings(plan)]
+
+    def manual(self, *commands, **extra):
+        return self.why({"kind": "manual", "text": "Press Run.", "commands": list(commands)}, **extra)
+
+    def test_the_limits_are_those_of_the_card(self):
+        with open(os.path.join(ct.ROOT, "CheckThat", "Model", "App.lua"), encoding="utf-8") as f:
+            self.assertIn("App.MAX_COPY = %d\n" % ct.RUN_LINES, f.read())
+        with open(os.path.join(ct.ROOT, "CheckThat", "UI", "Card.lua"), encoding="utf-8") as f:
+            self.assertIn("MACRO_CHARS = %d " % ct.RUN_CHARS, f.read())
+
+    def test_four_command_lines_fit_and_five_do_not(self):
+        self.assertEqual(self.manual(*["/ct version"] * 4), [])
+        self.assertIn("5 command lines", self.manual(*["/ct version"] * 5)[0])
+        self.assertIn("5 command lines", self.manual("/ct version\n/ct version", *["/ct version"] * 3)[0])
+        self.assertIn("5 command lines", self.why({"kind": "secure-macro", "macro": "m"})[0])
+
+    def test_the_joined_length_counts_the_line_breaks(self):
+        self.assertEqual(self.manual("/ct " + "a" * 123, "/ct " + "b" * 123), [])
+        self.assertIn("256 characters", self.manual("/ct " + "a" * 123, "/ct " + "b" * 124)[0])
+
+    def test_an_automatic_step_warns_and_a_copy_only_step_does_not(self):
+        self.assertEqual(self.manual(*["/ct version"] * 5, notes="Copy only: the player pastes each line."), [])
+        self.assertEqual(len(self.manual(*["/ct version"] * 5, auto=True)), 1)
+
+    def test_strict_validation_fails_and_names_the_step(self):
+        plan = ct.load_yaml(os.path.join(ct.ROOT, "examples", "HelloCT", "plans", "hello.yaml"))
+        step = plan["sections"][0]["steps"][-1]
+        step["action"] = {"kind": "manual", "text": "Press Run.", "commands": ["/reload"] * 5}
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "p.yaml")
+            for code in (1, 0):
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(plan, f)  # JSON is YAML
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(ct.main(["validate", path, "--strict"]), code, out.getvalue())
+                self.assertEqual("%s: no Run button: 5 command lines" % step["id"] in out.getvalue(), code == 1)
+                step["action"]["text"] = "Copy each line, as there is no Run button."
+
+
 class CardMoveWarning(unittest.TestCase):
     def plan(self, cmds, **extra):
         st = {"id": "a.1", "action": {"kind": "manual", "text": "t", "commands": cmds}}
