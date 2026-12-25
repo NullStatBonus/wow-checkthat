@@ -87,7 +87,7 @@ The related count tracks activity in the same window. Era counts money, quest wa
 
 ## One recording session (#1086)
 
-`!CTProbeSession` runs by itself and shows its next step on the screen: fight one easy monster, `/reload`, log out. It saves the order of events and timers with a time and a frame, edit box text by frame, repeated sounds, font shadow values, execution warnings and two texts anchored to each other. It takes one screenshot of a covered screen. `CTProbeSessionLoD` loads on demand. `CTProbeFileA`, `CTProbeFileB` and `CTProbeFileC` read the [prepared damaged files](damaged/README.md).
+`!CTProbeSession` only collects. The CheckThat plan `plans/ctprobe-session.yaml` guides the player: wait for the readings, fight one easy monster, `/reload`, log out. The addon saves the order of events and timers with a time and a frame, edit box text by frame, repeated sounds, font shadow values, execution warnings and two texts anchored to each other. It takes one screenshot of a covered screen. `CTProbeSessionLoD` loads on demand. `CTProbeFileA`, `CTProbeFileB` and `CTProbeFileC` read the [prepared damaged files](damaged/README.md). The answers are in [the contracts](../../docs/contracts.md#one-recorded-session-1086).
 
 Install all five with CheckThat and no other addon. The results are in `CTProbeSessionDB.loads[build]`. Names of other addons, characters and items are not saved. `tools/test_ctprobe_session.py` plays the session in the fake client.
 

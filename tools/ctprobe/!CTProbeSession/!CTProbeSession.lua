@@ -1,4 +1,4 @@
--- One recording session for each client (#1086). Log in, then follow the line on the screen: fight one monster, /reload, log out.
+-- One recording session for each client (#1086). It only collects. The CheckThat plan plans/ctprobe-session.yaml guides the player.
 -- Answers: the order of events and timers with a time and a frame (#1080, #66), edit box text (#1074), repeated sounds (#882), damaged
 -- saved files (#1060, with CTProbeFileA to C), execution warnings (#509), two texts anchored to each other, and a picture of a gradient
 -- over an image and the game's font shadows.
@@ -41,19 +41,10 @@ local function returns(fn, ...)
     return pack(pcall(fn, ...))
 end
 
--- What to do next, on the screen.
+-- The test texts and edit boxes hang here.
 local panel = CreateFrame("Frame", nil, UIParent)
 panel:SetSize(620, 54); panel:SetPoint("TOP", 0, -120); panel:SetFrameStrata("DIALOG")
-local back = panel:CreateTexture(nil, "BACKGROUND"); back:SetAllPoints(); back:SetColorTexture(0, 0, 0, 0.85)
-local line = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge"); line:SetPoint("CENTER"); line:SetWidth(600)
-local function say(text) line:SetText("CTProbeSession: " .. text) end
-local state -- db.state[build]: which parts are done
-local function nextStep()
-    if not state.tests then say("working. Please wait and do not type.")
-    elseif not state.combat then say("Step 1 of 3. Fight one easy monster until combat ends.")
-    elseif not state.reload then say("Step 2 of 3. Type /reload")
-    else say("Step 3 of 3. Log out to the character screen. Then you are done.") end
-end
+local state -- db.state[build]: which parts are done. db.status is the same for the plan, which cannot name a build.
 
 -- Runs one part and always goes on: an error or a part that never ends is recorded, and the next part starts.
 local function part(name, seconds, fn, done)
@@ -187,7 +178,6 @@ local function tests()
         local p = parts[i]
         if p then return part(p[1], p[2], p[3], function() run(i + 1) end) end
         state.tests = true
-        nextStep()
     end
     run(1)
 end
@@ -213,7 +203,7 @@ local function combat(event)
         end)
     elseif event == "PLAYER_REGEN_ENABLED" then
         later(0, "combat end+0")
-        later(1, "combat end+1", function() if state and state.tests and not state.combat then state.combat = true; nextStep() end end)
+        later(1, "combat end+1", function() if state and state.tests and not state.combat then state.combat = true end end)
     end
 end
 
@@ -236,6 +226,7 @@ main:SetScript("OnEvent", function(_, event, a, b)
             db.loads, db.state = db.loads or {}, db.state or {}
             db.loads[build], db.state[build] = db.loads[build] or {}, db.state[build] or {}
             state = db.state[build]
+            db.status = state
             local loads = db.loads[build]
             loads[#loads + 1] = load
             while #loads > MAX_LOADS do table.remove(loads, 1) end
@@ -254,7 +245,10 @@ main:SetScript("OnEvent", function(_, event, a, b)
     elseif event == "PLAYER_ENTERING_WORLD" then
         later(0, "PLAYER_ENTERING_WORLD+0")
         if b and state.combat then state.reload = true end
-        nextStep()
+        if a and state.reload then -- the last session is complete, so this login starts a new one
+            state = {}
+            db.state[build], db.status = state, state
+        end
         if not state.tests and not load.running then load.running = true; later(3, "tests", tests) end
     end
     combat(event)

@@ -392,7 +392,7 @@ end)
 ```
 
 - Use `{ account = "saved.lua", character = "saved-char.lua" }` when the addon also has a file per character. The character file goes to the first character.
-- The file is read as data. Code in it never runs. A damaged file fails the test file with the line and the reason. What the game does with a damaged file is not measured (#1060).
+- The file is read as data. Code in it never runs. A damaged file, such as one cut off by a crash, loads nothing: the addon starts without saved data, as in the game, and the report names the line. A file with code in it fails the test file.
 - A variable that your TOC does not declare is left out, with a warning.
 - Nothing is written to disk. `ctx.savedText()` has sorted keys, and leaves out the comments the game writes for values it skips.
 - Remove character, realm and account names before you commit a player's file.

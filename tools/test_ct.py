@@ -2427,7 +2427,7 @@ end)
         self.assertEqual(code, 0, err + out)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
-    def test_known_sound_repeat_mismatch_cannot_earn_high_confidence(self):
+    def test_only_an_unmeasured_sound_repeat_lowers_confidence(self):
         folder = self.folder({
             "Core.lua": """
 local _, ns = ...
@@ -2445,20 +2445,20 @@ end
 local ct = ...
 ct.test("immediate", function(ctx)
     ctx.ns.start()
-    local ok, handle = ctx.ns.repeatKit()
-    ctx.ok(ok and handle, "simulator still returns a handle")
+    ctx.eq(ctx.ns.repeatKit(), nil, "refused, as measured (#882)")
 end)
-ct.test("other", function(ctx)
+ct.test("between", function(ctx)
     ctx.ns.start()
     ctx.advance(.1)
-    ctx.ok(ctx.ns.repeatKit(), "later frame")
-    StopSound(ctx.ns.start())
-    ctx.ok(ctx.ns.repeatKit(), "stopped handle")
+    ctx.ok(ctx.ns.repeatKit(), "not measured, so it plays")
+end)
+ct.test("later", function(ctx)
     ctx.ns.start()
-    PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+    ctx.advance(.2)
+    ctx.ok(ctx.ns.repeatKit(), "plays again, as measured")
 end)
 """}, bare=True)
-        for name, status in (("immediate", 1), ("other", 0)):
+        for name, status in (("immediate", 0), ("between", 1), ("later", 0)):
             with self.subTest(name=name):
                 code, out, err = self.run_test(folder, "--name", name, "--confidence-min", "HIGH", "--format", "json")
                 self.assertEqual(code, status, err)

@@ -1778,25 +1778,23 @@ return function(env)
             st.activeSounds[h] = { kit = id, volume = volume or 1, runFinishCallback = callback == true or nil }
             return ok, h
         end
-        -- C8 observed zero results for this exact pair on both pins. The
-        -- cause (timing or channel) is unresolved, so flag the simulated answer.
-        local checkboxFrame, checkboxHandle
+        -- Measured on both clients (#882, #1086) with the checkbox kit: a second call up to 0.05 s after the first returns nothing, on
+        -- any channel. After 0.2 s it plays again. The limit between the two and other kits are not measured (gap C8).
+        local checkboxAt
         d.PlaySound = function(id, channel, unique, callback, priority, volume)
-            local previous = checkboxHandle
-            checkboxHandle = nil
             if type(id) == "string" and not tonumber(id) then
                 error("bad argument #1 to '?' (outside of expected range -2147483648 to 2147483647 - Usage: local success, soundHandle = C_Sound.PlaySound(params))", 2)
             end
             id = tonumber(id)
             if not id or id <= 0 or id > 9999999 then return end
             if id == 856 and unique == nil and callback == nil and priority == nil and volume == nil then
-                if channel == "SFX" then
-                    local ok, h = startSound(id)
-                    checkboxFrame, checkboxHandle = st.frameNo, h
-                    return ok, h
-                elseif channel == nil and previous and st.frameNo == checkboxFrame and st.activeSounds[previous] and st.onChosen then
-                    st.onChosen("PlaySound")
+                local now = _G.GetTime()
+                local waited = checkboxAt and now - checkboxAt
+                if waited and waited >= 0 and waited < 0.2 - 1e-6 then
+                    if waited <= 0.05 + 1e-6 then return end
+                    if st.onChosen then st.onChosen("PlaySound") end
                 end
+                checkboxAt = now
             end
             return startSound(id, unique, volume, callback)
         end

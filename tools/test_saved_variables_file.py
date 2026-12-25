@@ -118,11 +118,23 @@ class SavedVariablesFile(unittest.TestCase):
                 code, text = self.run_tests(TESTS, CT_FORK=fork)
                 self.assertEqual(code, 0, text)
 
-    def test_a_damaged_file_fails_with_its_line(self):
+    def test_a_damaged_file_loads_nothing(self):
+        """Measured on both clients (#1060, #1086): the addon starts as if it had no file."""
         self.put("tests/old.lua", OLD[:-10])
+        for fork in ("1", "0"):
+            with self.subTest(fork=fork):
+                code, text = self.run_tests("local ct = ...\nct.test('x', { savedVariablesFile = 'old.lua' }, function(ctx)\n"
+                                            "ctx.eq(SavedOneDB.first, true); ctx.eq(SavedOneDB.count, 0); ctx.reload(); ctx.eq(SavedOneDB.count, 0) end)\n", CT_FORK=fork)
+                self.assertEqual(code, 0, text)
+                self.assertIn("old.lua, line 4: a string has no end", text)
+                self.assertIn("starts without saved data", text)
+
+    def test_a_file_with_code_is_refused_and_never_runs(self):
+        self.put("tests/old.lua", 'SavedOneDB = { count = error("ran") }\n')
         code, text = self.run_tests(TESTS)
         self.assertNotEqual(code, 0)
-        self.assertIn("old.lua, line 4: a string has no end", text)
+        self.assertIn("The game never writes such a file", text)
+        self.assertNotIn("ran", text.replace("ran out", ""))
 
     def test_wrong_options(self):
         for options, want in (('{ savedVariablesFile = "none.lua" }', "none.lua"),
