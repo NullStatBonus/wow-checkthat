@@ -1,0 +1,169 @@
+{
+ "note": "The situations that give game evidence (#1131, #1134). A rule is a pattern for names, and the first match wins. Edit it when a name lands in the wrong place.",
+ "situations": {
+  "probe": "The probe reads it on its own frames or values. No player needed.",
+  "login": "Log in, reload or log out.",
+  "empty": "The game has the function but not the content. One reading that shows it empty is enough.",
+  "pet": "Have a pet out, dismissed and dead, or visit the stable.",
+  "vendor": "Buy, sell, buy back and repair at a vendor, also with full bags or too little money.",
+  "trainer": "Open a trainer and learn a skill.",
+  "bank": "Open the bank and move an item.",
+  "mail": "Open the mailbox, take and send mail.",
+  "auction": "Search, bid and post at the auction house.",
+  "craft": "Open a profession and craft an item.",
+  "quest": "Accept, progress and turn in a quest.",
+  "gossip": "Talk to an NPC with choices.",
+  "taxi": "Open a flight map and fly.",
+  "loot": "Loot a creature, also with full bags.",
+  "bags": "Move, use, split and equip items in your bags.",
+  "battleground": "Queue for and play a battleground, or duel.",
+  "group": "Join a group, then a raid. Use roles, marks, ready checks and loot rolls.",
+  "finder": "Search and list in the group finder.",
+  "trade": "Trade with another player.",
+  "guild": "Open the guild window while in a guild. Use the guild bank if there is one.",
+  "friends": "Open the friends and who windows.",
+  "chat": "Send and receive messages, also between addons.",
+  "instance": "Enter a dungeon or raid and fight a boss.",
+  "talents": "Open the talents and spend a point.",
+  "spells": "Cast, fail, cancel and wait for a cooldown. Move a spell on the action bars.",
+  "auras": "Gain and lose a buff and a debuff.",
+  "combat": "Fight a creature, get hurt and die.",
+  "units": "Target friendly, neutral, hostile and dead units and players. Inspect a player.",
+  "character": "Open the character window. Change gear, gain experience and reputation.",
+  "map": "Open the map, walk to another zone, a city and an inn.",
+  "vehicle": "Mount up, or use a vehicle.",
+  "input": "Press keys, move the mouse and use a gamepad if you have one.",
+  "windows": "Open, use and close the window.",
+  "sound": "Play a sound, music or a movie."
+ },
+ "rules": [
+  [
+   "empty",
+   "PetBattle|PET_BATTLE|Azerite|Artifact|ArtifactPower|Garrison|C_Housing|^House|HouseEditor|HOUSING|TrackedHouse|C_ChallengeMode|CHALLENGE_MODE|C_MythicPlus|MythicPlus|Keystone|^EJ_|EncounterJournal|Archaeology|Covenant|Soulbind|Torghast|Delves|Plunderstorm|WoWLabs|PlayerChoice|PLAYER_CHOICE|WeeklyRewards|MajorFaction|Paragon|Transmog|ToyBox|PlayerHasToy|C_MountJournal|C_PetJournal|Heirloom|Wardrobe|Eclipse|Glyph|NEUTRAL_FACTION|Timerunning|PerksProgram|(?<!Current)Calendar|BonusRoll|WarGame|Scenario|WorldQuest|VoidStorage|Achievement|Criteria|TrackedAchievement|C_Engraving|Engraving|RUNE_|^GetRune|ExtraAction|EXTRA_ACTION|GLIDING|GLIDE|Empower|HasOverrideActionBar|BLACK_MARKET|Totem|MultiCast|MULTI_CAST"
+  ],
+  [
+   "login",
+   "^ADDON_|VARIABLES_LOADED|PLAYER_LOGIN|PLAYER_LOGOUT|ENTERING_WORLD|LEAVING_WORLD|SETTINGS_LOADED|FIRST_FRAME|LOADING_SCREEN|AddOn|ReloadUI|C_UI.Reload|IsLoggedIn|TIME_PLAYED|TimePlayed|GetBuildInfo|GetLocale|GetRealm|RealmName|RealmID|CurrentRegion|C_EventToast|EVENT_TOASTS|EXPANSION_LEVEL|TrialAccount|StoreMicro|EDIT_MODE_LAYOUTS"
+  ],
+  [
+   "pet",
+   "StablePet|PET_STABLE|PetHappiness|HAPPINESS|PetAction|^PET_|UNIT_PET|PetHasActionBar|PetFrame|PetCasting|C_StableInfo|Companion|PetActionBar|C_PetInfo|PetUI|PetExperience|PetStable|SummonPets"
+  ],
+  [
+   "vendor",
+   "Merchant|Buyback|Repair|Durability"
+  ],
+  [
+   "trainer",
+   "Trainer|NEW_RECIPE"
+  ],
+  [
+   "bank",
+   "^Bank|BANKFRAME|BANK_|PLAYERBANK|C_Bank|BankFrame"
+  ],
+  [
+   "mail",
+   "Mail|Inbox|INBOX"
+  ],
+  [
+   "auction",
+   "Auction|Commodity|AUCTION"
+  ],
+  [
+   "craft",
+   "TradeSkill|TRADE_SKILL|Craft|CRAFT|Recipe|SKILL_LINES|SkillLine|SkillInfo|SkillFrame|SkillHeader|CHAT_MSG_SKILL|Profession"
+  ],
+  [
+   "quest",
+   "Quest|SuperTrack|SUPER_TRACKING|ObjectiveTracker|QUEST"
+  ],
+  [
+   "gossip",
+   "Gossip|GOSSIP|ItemText(?!ure)|ITEM_TEXT|HEARTHSTONE"
+  ],
+  [
+   "taxi",
+   "Taxi|FlightMap"
+  ],
+  [
+   "talents",
+   "Talent|TALENT|Specialization|SPECIALIZATION|SpecGroup|LOOT_SPEC|C_Traits|TRAIT_|CHARACTER_POINTS|UnitCharacterPoints|PLAYER_SPEC|MASTERY"
+  ],
+  [
+   "finder",
+   "LFG|LFD|LFR|QueueStatus|QuickJoin"
+  ],
+  [
+   "group",
+   "^(?!Chat|CHAT).*(?:Party(?!Kill)|Raid(?!Notice|Warning)|GROUP_|(?<!Map)Group(?!Guild|Finder)|Subgroup|PlayerRoles|EveryoneAssistant|READY_CHECK|ReadyCheck|ROLE_|RolePoll|UnitSetRole|LootMethod|MasterLoot|MASTER_LOOT|LootRoll|LOOT_ROLL|RollOnLoot|LOOT_HISTORY|C_LootHistory|INCOMING_SUMMON|IncomingSummon|COUNTDOWN|DoCountdown|RAID_TARGET|RaidTarget|INCOMING_RESURRECT)"
+  ],
+  [
+   "trade",
+   "TRADE_|^Trade|Trade(Frame|Money|Player|Target)|InitiateTrade|ClickTargetTrade|PickupPlayerMoney"
+  ],
+  [
+   "loot",
+   "Loot|LOOT|IsFishingLoot|CHAT_MSG_MONEY|CHAT_MSG_CURRENCY"
+  ],
+  [
+   "battleground",
+   "Battlefield|Battleground|BATTLEFIELD|BATTLEGROUND|Arena|ARENA|PVP|PvP|HONOR|Honor|_BG_|Duel|DUEL|WarMode|WAR_MODE"
+  ],
+  [
+   "guild",
+   "Guild|GUILD|Communit|COMMUNITIES|C_Club|Petition|OFFICER"
+  ],
+  [
+   "friends",
+   "Friend|FRIEND|BNet|^BN|BATTLENET|Ignore|SocialQueue|WhoInfo|C_BattleNet|FriendList|RecentAllies"
+  ],
+  [
+   "chat",
+   "Chat|CHAT|Channel(?!Info)|CHANNEL_UI|DoEmote|SendAddon|Language|FCF|VoiceTranscription|Voice|AutoComplete|Whisper|TextToSpeech|TalkingHead"
+  ],
+  [
+   "instance",
+   "Encounter|ENCOUNTER|BOSS|Boss|Instance|INSTANCE|Dungeon|DUNGEON|DIFFICULTY|DifficultyID|SavedInstance|SCENARIO|DAMAGE_METER|C_DamageMeter|DamageMeter"
+  ],
+  [
+   "auras",
+   "Aura|AURA|Buff|Debuff|WeaponEnchant|WEAPON_ENCHANT|LOSS_OF_CONTROL|LossOfControl|Shapeshift|SHAPESHIFT|STEALTH|Stealth"
+  ],
+  [
+   "spells",
+   "Spell|SPELL|Cast(?!le)|Cooldown|COOLDOWN|ActionBar|ACTIONBAR|ActionButton|^Get.*Action|^Has.*Action|^Is.*Action|ACTION_|PickupAction|PlaceAction|Flyout|AUTOREPEAT|C_AssistedCombat|AssistedCombat|OverrideBar|OverrideAction|BONUS_ACTIONBAR|POSSESS|Macro|MACRO|MainMenuBar(?!Vehicle)|MultiBar|StanceBar|UseAction|UI_ERROR_MESSAGE"
+  ],
+  [
+   "combat",
+   "Combat|COMBAT|REGEN|Threat|THREAT|_DEAD|PLAYER_ALIVE|UNGHOST|UNIT_DIED|PARTY_KILL|Corpse|DeathInfo|RepopMe|MIRROR_TIMER|MirrorTimer|HEALTH|ABSORB|HEAL_|HealPrediction|HealAbsorb|AttackTarget|UNIT_ATTACK|Swing|Release|IsEncounterInProgress|AutoAttack|StartAttack|UNIT_POWER|UnitPower|UnitHealth|UNIT_MAX|DISPLAYPOWER|ComboPoints|ChargedPower"
+  ],
+  [
+   "vehicle",
+   "Vehicle|VEHICLE|Mount|MOUNT|Dismount"
+  ],
+  [
+   "character",
+   "Equipment|EQUIPMENT|Inventory(Item|Slot|Alert)|UNIT_INVENTORY|PaperDoll|CharacterFrame|CharacterMicro|CharacterModel|Faction(?!Group)|FACTION|Reputation|XP|EXHAUSTION|LEVEL|UnitStat|UNIT_STATS|UNIT_RES|UNIT_DEF|UNIT_DAMAGE|UNIT_RANGED|RATING|Rating|Crit|Dodge|Parry|Block(Chance)?$|Haste|HASTE|ItemLevel|AVG_ITEM|ArmorEffect|UnitArmor|UnitResistance|UnitDefense|DAMAGE_DONE_MODS|SOCKET|ItemSocket|DressUp|Durability|ManaRegen|PowerRegen|HitModifier|Mastery|Currency|CURRENCY|Title|Expertise|SheatheState|PlayedTime|C_PlayerInfo|UnitAttackSpeed|UnitAttackPower|UnitRanged|UnitDamage|ArmorPenetration|Avoidance|Lifesteal|Versatility|^GetSpeed$|MaxPlayerLevel|WeaponSlot|InventoryAlerts"
+  ],
+  [
+   "bags",
+   "Container|BAG_|Bag(?!pipe)|Backpack|KeyRing|KEYRING|Cursor|CURSOR|ITEM_|C_Item|^GetItem|^IsItem|ItemInfo|ItemGem|^UseItem|^Pickup|NewItems|ItemLocation|PLAYER_MONEY|GetMoney$|ItemButton|EquipItem|ITEM_LOCK|ItemRef|C_NewItems|AccountMoney|INVENTORY_SEARCH"
+  ],
+  [
+   "units",
+   "^Unit|UNIT_|Target|TARGET|FOCUS|(?<!Board)(?<!Box_Clear)Focus(?!ed)|MOUSEOVER|Inspect|INSPECT|NamePlate|NAME_PLATE|SOFT_ENEMY|C_NamePlate|CheckInteract|Portrait|PORTRAIT|PlayerFrame|AssistUnit|FollowUnit|ClassPower|CompactUnit|PlayerIsPVP|C_Secrets|RestrictedActions|GetUnitName|PlayerInfoByGUID|ModifiedMaxHealth"
+  ],
+  [
+   "map",
+   "Map|MAP|ZONE|Zone|SubZone|Minimap|MINIMAP|Resting|RESTING|Indoors|Outdoors|NEW_WMO|AreaPoi|POI|Vignette|Swimming|Falling|IsMoving|MOVING|GetUnitSpeed|PlayerFacing|Weather|TRACKING|Tracking|UI_WIDGET|UIWidget|CONTROL_GAINED|CONTROL_LOST|FARSIGHT|PLAYER_FLAGS|GameTime|Interaction|INTERACTION|LANDMARK|IsFlying|PlayerMoving|RestState|BindLocation"
+  ],
+  [
+   "sound",
+   "Sound|Music|Movie|MOVIE|Cinematic|CINEMATIC|Screenshot|MuteSound"
+  ],
+  [
+   "input",
+   "(?<!Text)Binding|BINDING|Modifier|MODIFIER|KeyDown|IsMouse|GamePad|GAME_PAD|GLOBAL_MOUSE|CursorPosition|MouseFoc|MouseIsOver|KeyBoardFocus|ModifiedClick|(?<!On)Click(?!Binding)|CameraZoom|Camera|InputDevice"
+  ]
+ ]
+}

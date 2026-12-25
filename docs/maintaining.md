@@ -234,6 +234,19 @@ After an intentional change, export both verified source paths from `build/ui-so
 
 `make ui-source` also runs `tools/level_gaps.py`. It runs one scenario from `tools/level_gaps.lua` for each copied function that 2 or more addon families use, with and without Blizzard's code, and compares the result with [What level 9 cannot test](level-9-gaps.md). Each scenario runs in its own copy of the client, then again with the function emptied out. It fails when a scenario is missing, raises (also inside Blizzard's code), comes from the wrong provider or reads the same with the empty function. A new difference needs a sentence in `DIFFERENCES`, and a changed reading changes a mark at the end of the table. After you check the change, run `.venv/bin/python tools/level_gaps.py --write` with both source paths exported.
 
+#### The evidence list
+
+`tools/clients/evidence.tsv` has one row for each function, event and frame that 2 or more addon families use, for each client. A row says who answers, whether game readings back the answer, their build, the situation that gives the missing evidence, and whether the probe can read it alone. `tools/evidence.py` writes the list, checks it, and explains each state at its top.
+
+An answer counts as verified in two cases only:
+
+- A test compares it with a reading of the pinned build, and the reading holds more than an empty, zero or false value.
+- Blizzard's own code gives it, and every answer of ours below that code is verified. A call that the tool cannot follow blocks the credit.
+
+A new build therefore takes the credit away until the game is read again. To see what one situation can still give, run `.venv/bin/python tools/evidence.py --need vendor`. The situations and the name patterns that choose them are in `tools/clients/situations.json`. Correct a pattern there when a name lands in the wrong place.
+
+`make ui-source` rebuilds the list with Blizzard's code and fails when a row is missing or out of date. `tools/test_evidence.py` rebuilds it without that code and keeps the two columns that need it (`answer` and `rests`). After you check a change, run `.venv/bin/python tools/evidence.py --write` with both source paths exported.
+
 To reproduce the pinned UI job in CI, run these commands from the repository root.
 
 ```sh

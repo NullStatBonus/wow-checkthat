@@ -274,9 +274,82 @@ if namesPath == "--inventory" then
     return
 end
 
+-- What Blizzard's function rests on: names in its code, and in the Blizzard functions below it, that our models answer (#1131). Names
+-- come from the strings of the code, and a table of functions pairs with every string of the walk. That can name too much. A method
+-- name built at run time stays unseen. "?Name" is a method of an unknown Blizzard object.
+local owners = {}
+for name, value in pairs(_G) do if type(value) == "table" and name ~= "_G" then owners[value] = name end end
+local objectMethods = {}
+for name, value in pairs(_G) do
+    if type(value) == "table" and type(name) == "string" and name:find("Mixin$") then
+        for key, fn in pairs(value) do if type(key) == "string" and type(fn) == "function" then objectMethods[key] = true end end
+    end
+end
+local function below(path)
+    local seen, found, strings, tables, held, queue = {}, {}, {}, {}, {}, { lookup(path) }
+    local function visit(name, fn)
+        if seen[fn] or jitutil.funcinfo(fn).addr then return end -- addr: Lua's own function
+        if from[name] == "blizzard-ui" then queue[#queue + 1] = fn else seen[fn] = true; found[name] = true end
+    end
+    local function read(code)
+        for i = 1, math.huge do
+            local value = jitutil.funck(code, -i)
+            if value == nil then return end
+            if type(value) == "string" then strings[value] = true elseif type(value) == "proto" then read(value) end
+        end
+    end
+    while #queue > 0 do
+        while #queue > 0 do
+            local fn = table.remove(queue)
+            if not seen[fn] and not jitutil.funcinfo(fn).addr then
+                seen[fn] = true
+                read(fn)
+                for i = 1, jitutil.funcinfo(fn).upvalues do
+                    local _, value = upvalue(fn, i)
+                    if type(value) == "function" then queue[#queue + 1] = value elseif owners[value] then tables[owners[value]] = value
+                    elseif type(value) == "table" then held[value] = true end
+                end
+            end
+        end
+        for text in pairs(strings) do
+            local value = text ~= "_G" and rawget(_G, text)
+            if value == nil and text:find("^C_%u%w+$") then found["?" .. text] = true end -- a namespace the client does not have
+            if type(value) == "function" then visit(text, value) elseif type(value) == "table" then tables[text] = value end
+            for _, methods in pairs(surface.widgets) do if methods[text] then found["Frame." .. text] = true break end end
+        end
+        -- A wrapped table has no global name. Take each game namespace that has the method it is asked for.
+        for value in pairs(held) do
+            for key in pairs(strings) do
+                local ok, fn = pcall(function() return value[key] end)
+                if ok and type(fn) == "function" then
+                    for space, methods in pairs(surface.namespaces) do if methods[key] then tables[space] = rawget(_G, space) end end
+                end
+            end
+        end
+        for owner, value in pairs(tables) do
+            for key, fn in pairs(value) do if type(fn) == "function" and strings[key] then visit(owner .. "." .. key, fn) end end
+        end
+    end
+    -- A method of some Blizzard object, such as object:Refresh(). The walk cannot tell which object, so it only names the method.
+    for text in pairs(strings) do
+        if objectMethods[text] and not found["Frame." .. text] and type(rawget(_G, text)) ~= "function" then found["?" .. text] = true end
+    end
+    local out = {}
+    for name in pairs(found) do out[#out + 1] = name end
+    table.sort(out)
+    return table.concat(out, " ")
+end
+
 for line in io.lines(namesPath) do
     local cat, name = line:match("^([^\t]+)\t(.+)$")
-    if cat then
+    if cat and arg[3] == "--below" then
+        local fn = cat ~= "widgetMethods" and lookup(name)
+        if type(fn) == "function" then
+            local lua = jitutil.funcinfo(fn).addr
+            io.write("@below\t", name, "\t", lua and "lua" or from[name] == "blizzard-ui" and "blizzard" or "ours", "\t",
+                not lua and from[name] == "blizzard-ui" and below(name) or "", "\n")
+        end
+    elseif cat then
         local fn = classify[cat]
         local class, source = "unknown", ""
         if fn then
