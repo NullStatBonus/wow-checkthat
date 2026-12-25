@@ -54,7 +54,8 @@ for _, entry in ipairs(W.BOTH) do
             data:Insert({ id = 1 }, { id = 2 })
             box:SetDataProvider(data); ctx.advance(0.1)
             seterrorhandler(before)
-            T.eq(ran[1], 1); T.eq(ran[2], 2)
+            table.sort(ran) -- Blizzard's code keys the initializers by frame, so their order is not fixed
+            T.eq(table.concat(ran, " "), "1 2")
             T.ok(handled >= 1)
             T.ok(made >= 2, "the resetter runs for a new frame")
             T.eq(table.concat({ order[1], order[2], order[3] }, " "), "acquired1 acquired2 ready2")
