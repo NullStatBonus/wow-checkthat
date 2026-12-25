@@ -35,7 +35,7 @@ Prove each outcome once, at the first stage that can. Move on only with what is 
 
 `ct check ADDON PLAN` runs `validate`, `compile`, `lines`, `ct test`, `check-plan` and `verify-addon --offline-only` in order. It stops at the first failure. It skips `ct test` when `check-plan` runs the tests. It skips `verify-addon` when the addon lacks a TOC or scenarios for one client.
 
-In CI, add `--strict`. A log line or fact key that the source lacks, a missing required scenario and a skipped stage then fail the check. A stage that does not apply to the addon shows `n/a` and passes: the plan stages without a plan, and `verify-addon` for an addon with a TOC for one client only. Without a plan, `--tests DIR` names a tests folder outside the addon.
+In CI, add `--strict`. A log line or fact key that the source lacks, a missing required scenario and a skipped stage then fail the check. A stage that does not apply to the addon shows `n/a` and passes: the plan stages without a plan, and `verify-addon` for an addon with a TOC for one client only. `--strict` also wants at least one test for each client that the addon has a TOC for. `--tests DIR` names a tests folder outside the addon, with its `scenarios.json` when there is one. Without a plan, those are the tests that count. With a plan, they run in the `test` stage, and `check-plan` and `verify-addon` still read `ADDON/tests/`.
 
 `check-plan` and `verify-addon` end with one line, such as `PLAN CHECK PASSED. 2 cards still need a live run.` or `OFFLINE FAILED:` and the first cause.
 

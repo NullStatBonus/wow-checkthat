@@ -10092,6 +10092,47 @@ class AuthorCli(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join("build", "hello.ct")))
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_the_command_itself_reports_the_tests_that_check_plan_ran(self):
+        self.work()
+        done = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "ct.py"), "check", "HelloCT", "HelloCT/plans/hello.yaml", "--report", "r.md"],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.assertEqual(done.returncode, 0, done.stdout)
+        with open("r.md") as f:
+            self.assertRegex(f.read(), r"(?m)^\| Offline \| (\d+) of \1 tests passed")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_strict_check_uses_the_scenarios_beside_the_tests_and_wants_a_test_for_each_client(self):
+        self.work()
+        shutil.move(os.path.join("HelloCT", "tests"), "outside")
+        code, out = self.ct("check", "HelloCT", "--strict", "--tests", "outside")
+        self.assertEqual(code, 0, out)
+        with open("outside/scenarios.json") as f:
+            required = json.load(f)
+        required["era"]["nobody-tests-this"] = ["a check"]
+        with open("outside/scenarios.json", "w") as f:
+            json.dump(required, f)
+        code, out = self.ct("check", "HelloCT", "--strict", "--tests", "outside")
+        self.assertEqual(code, 1, out)
+        self.assertIn("nobody-tests-this", out)
+        shutil.rmtree("outside"); os.mkdir("outside")
+        with open("outside/test_era.lua", "w") as f:
+            f.write('local ct = ...\nct.test("loads", { clients = { "era" } }, function() end)\n')
+        self.assertEqual(self.ct("check", "HelloCT", "--tests", "outside")[0], 0)
+        code, out = self.ct("check", "HelloCT", "--strict", "--tests", "outside")
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"(?m)^test +failed +no test ran for forever")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_a_folder_of_tests_is_run_with_a_plan_too(self):
+        self.work()
+        os.mkdir("outside")
+        with open("outside/test_bad.lua", "w") as f:
+            f.write('local ct = ...\nct.test("fails", function(ctx) ctx.eq(1, 2) end)\n')
+        code, out = self.ct("check", "HelloCT", "HelloCT/plans/hello.yaml", "--tests", "outside")
+        self.assertEqual(code, 1, out)
+        self.assertIn("CHECK FAILED at test.", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_check_runs_the_tests_of_a_client_the_plan_leaves_out(self):
         self.work()
         real = ct.addon_tocs

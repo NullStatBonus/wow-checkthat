@@ -7388,15 +7388,24 @@ def run_stage(argv):
             code = 2
     return code, out.getvalue()
 
+def untested(addon):
+    """The clients of the addon that no kept test run has a test for."""
+    ran = {r["client"] for folder, got in KEPT or [] if folder == os.path.realpath(addon) for r in got["results"] if r.get("name")}
+    return [client for client in addon_tocs(addon) if client not in ran]
+
 def cmd_check(a):
+    global KEPT
     if not a.report:
-        return run_check(a)
+        KEPT = []
+        try:
+            return run_check(a)
+        finally:
+            KEPT = None
     import check_report
     review = os.path.join("build", "review.json")
     def written():
         return os.stat(review).st_mtime_ns if os.path.isfile(review) else None
     before = written()
-    global KEPT
     KEPT = []
     try:
         code = run_check(a)
@@ -7429,7 +7438,8 @@ def run_check(a):
     """Run the handoff commands in order and stop at the first that fails. With --strict a missing line or a stage that cannot run fails too."""
     addon, plans = a.addon, a.plans
     scenarios = os.path.join(addon, "tests", "scenarios.json")
-    test = ["test", addon] + (["--tests", a.tests] if a.tests else [])
+    required = os.path.join(a.tests, "scenarios.json") if a.tests else scenarios  # for the test stage: the one beside its tests
+    test = ["test", addon] + (["--tests", a.tests] if a.tests else []) + (["--require-scenarios", required] if a.strict and os.path.isfile(required) else [])
     a.visual = a.visual or bool(a.visual_profile)
     a.ran = {}
     visual = (["--visual"] if a.visual else []) + (["--visual-profile", a.visual_profile] if a.visual_profile else [])
@@ -7464,8 +7474,15 @@ def run_check(a):
                 print("Next: fix the first error above, then run: " + shlex.join(fixed))
         return code
 
+    def test_stage(skip=None):
+        code = stage("test", test, skip=skip)
+        if code or skip or not a.strict:
+            return code
+        none = untested(addon)
+        return stage("test", skip="no test ran for %s, which the addon has a TOC for" % " and ".join(none), need=True) if none else 0
+
     if not plans:
-        code = stage("test", test + (["--require-scenarios", scenarios] if a.strict and os.path.isfile(scenarios) else []))
+        code = test_stage()
         if code:
             return code
         if a.strict:
@@ -7489,9 +7506,9 @@ def run_check(a):
     if code:
         return code
     loaded = [load_yaml(p) for p in plans]
-    runs_tests = (os.path.isfile(scenarios) and all(os.path.isfile(os.path.splitext(p)[0] + ".review.json") for p in plans)
+    runs_tests = (not a.tests and os.path.isfile(scenarios) and all(os.path.isfile(os.path.splitext(p)[0] + ".review.json") for p in plans)
                   and (a.visual or all(p.get("ct") != 2 for p in loaded)))
-    code = stage("test", test, skip="check-plan runs the tests" if runs_tests else None)
+    code = test_stage("check-plan runs the tests" if runs_tests else None)
     if code:
         return code
     code = stage("check-plan", ["check-plan", addon, *plans, "--out", os.path.join("build", "review.json")] + visual)
@@ -7501,7 +7518,7 @@ def run_check(a):
         with open(os.path.join("build", "review.json"), encoding="utf-8") as fh:
             covered = json.load(fh)["routes"]
         if set(addon_tocs(addon)) - set(covered):  # the plans leave out a client that the addon supports
-            code = stage("test", test)
+            code = test_stage()
             if code:
                 return code
     why, need = None, True
@@ -8313,6 +8330,7 @@ def next_step(argv, code):
 
 
 if __name__ == "__main__":
+    sys.modules["ct"] = sys.modules["__main__"]  # plan_check and the other tools import ct: one module, so one KEPT
     code = main()
     hint = next_step(sys.argv[1:], code)
     if hint:
