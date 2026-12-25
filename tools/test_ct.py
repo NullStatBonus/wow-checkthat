@@ -10174,6 +10174,11 @@ class AuthorCli(unittest.TestCase):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
         dest = os.path.join(d, name)
         shutil.copytree(os.path.join(ROOT, "examples", name), dest)
+        for path in glob.glob(os.path.join(dest, "tests", "test_*.lua")):   # verify-addon runs the newest level, and CI has none of Blizzard's code
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text.replace("{ scenario =", "{ level = 9, scenario ="))
         old = os.getcwd(); os.chdir(d); self.addCleanup(os.chdir, old)
         return dest
 
