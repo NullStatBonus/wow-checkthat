@@ -59,6 +59,17 @@ class MainReport(unittest.TestCase):
         for text in ("FAIL test_b.lua", "abc123", "o/r/actions/runs/7", "suites (lua, 1/3)"):
             self.assertIn(text, body)
 
+    def test_a_red_main_says_what_test_affected_would_have_missed(self):
+        import affected
+        lines, answers = [], [(["py:test_ct.Names"], 1), ([], 1), ([], 0), None]
+        keep, affected.missed = affected.missed, lambda base, found: lines.extend([base, *found]) or answers.pop(0)
+        self.addCleanup(setattr, affected, "missed", keep)
+        for text in ("would have missed: `py:test_ct.Names`", "missed no failed test", "so not compared: suites (lua, 1/3)", "not compared: no record", "not compared: IndexError"):
+            hub = FakeGitHub(RED, log=STAMP + "FAIL  test_b.lua")
+            main_report.main(dict(ENV, AFFECTED_BASE="def456"), hub)
+            self.assertIn(text, hub.writes[0][1])
+        self.assertEqual(lines[:2], ["def456", "FAIL test_b.lua"])
+
     def test_an_unreadable_log_still_gives_an_issue(self):
         hub = FakeGitHub(RED, log=None)
         main_report.main(ENV, hub)
