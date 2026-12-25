@@ -9155,6 +9155,23 @@ class Drift(unittest.TestCase):
         self.assertIn("forever: 1 of 2 steps have matching current evidence", text)
         self.assertIn("Historical comparison (partial counts as pass)\n" + original, text)
 
+    def test_totals_count_wrong_passes_and_never_a_partial(self):
+        preds = self.preds(a="pass", b="pass", c="fail", d="pass", e="fail", f="pass")
+        rep = ct.drift_report(preds, self.runs({"a": "pass", "b": "fail", "c": "pass", "d": "partial", "e": "partial", "f": "skip"}))
+        self.assertEqual(rep["counts"]["era"], {"predictedPass": 2, "wrongPass": 1, "predictedFail": 1, "wrongFail": 1, "partial": 2, "noResult": 1})
+        clean = ct.drift_report(self.preds(a="pass"), self.runs({"a": "pass"}))
+        total = ct.drift_total([rep, clean])
+        era = total["clients"]["era"]
+        self.assertEqual((era["reports"], era["predictedPass"], era["wrongPass"], era["wrongPassRate"], era["wrongFailRate"]), (2, 3, 1, 0.333, 1.0))
+        self.assertIn("passed offline, failed in the game: 1 of 3 (33.3%)", ct.drift_total_text(total))
+        self.assertNotIn("KeepThat", json.dumps(total))
+        with self.assertRaisesRegex(ValueError, "with counts"):
+            ct.drift_total([{"flavors": {}}])
+        good = rep["counts"]["era"]
+        for bad in ({"Someone": good}, {"era": dict(good, wrongPass=3)}, {"era": dict(good, noResult=-1)}, {"era": {}}):
+            with self.assertRaisesRegex(ValueError, "not valid"):
+                ct.drift_total([{"counts": bad}])
+
     def test_matching_predictions_score_and_a_wrong_one_is_drift(self):
         rep = ct.drift_report(self.preds(a="pass", b="pass", c="fail"), self.runs({"a": "pass", "b": "fail", "c": "fail"}))
         self.assertEqual(rep["flavors"]["era"], {"matched": 2, "total": 3, "score": 0.667})

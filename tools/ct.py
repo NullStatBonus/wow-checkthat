@@ -3393,9 +3393,10 @@ def drift_report(preds, runs, addon=None, title=None, version=None):
     left = [m["runId"] for m in ms if version is not None and m["targetVersion"] != version]
     stale = collections.Counter(FLAVOR.get(m["client"]) for m in ms if m["runId"] in left)
     ms = [m for m in ms if m["runId"] not in left]
-    flavors, outcomes, drift = {}, {}, []
+    flavors, outcomes, counts, drift = {}, {}, {}, []
     for fl, steps in preds.items():
         tot = hit = partial_n = failed_n = 0
+        count = dict.fromkeys(DRIFT_COUNTS, 0)
         seen_sids = set()
         for m in ms:
             if FLAVOR.get(m["client"]) != FLAVOR.get(fl, fl):
@@ -3409,6 +3410,11 @@ def drift_report(preds, runs, addon=None, title=None, version=None):
                 tot += 1
                 if s["result"] == "partial":
                     partial_n += 1
+                    count["partial"] += 1
+                else:
+                    count["predictedPass" if p["predicted"] == "pass" else "predictedFail"] += 1
+                    if p["predicted"] != actual:
+                        count["wrongPass" if actual == "fail" else "wrongFail"] += 1
                 if s["result"] == "fail":
                     failed_n += 1
                 if p["predicted"] == actual:
@@ -3417,9 +3423,47 @@ def drift_report(preds, runs, addon=None, title=None, version=None):
                     drift.append({"flavor": fl, "run": m["runId"], "step": s["id"], "predicted": p["predicted"], "actual": actual,
                                   "offline": p["offline"], "why": p["why"] or s["reason"]})
         missing_n = len(set(steps.keys()) - seen_sids)
+        count["noResult"] = missing_n
+        counts[fl] = count
         flavors[fl] = {"matched": hit, "total": tot, "score": round(hit / tot, 3) if tot else None}
         outcomes[fl] = {"partial": partial_n, "failed": failed_n, "missing": missing_n, "stale": stale[FLAVOR.get(fl, fl)]}
-    return {"flavors": flavors, "outcomes": outcomes, "drift": drift, "leftOut": left}
+    return {"flavors": flavors, "outcomes": outcomes, "counts": counts, "drift": drift, "leftOut": left}
+
+# Strict counts of one drift report (#1085). A partial result is neither a pass nor a failure here. noResult counts predicted
+# steps that no compared run judged.
+DRIFT_COUNTS = ("predictedPass", "wrongPass", "predictedFail", "wrongFail", "partial", "noResult")
+
+def drift_total(reports):
+    """Add up the counts of ct drift JSON reports for each client. Holds totals only: no addon, plan, step or run."""
+    clients = {}
+    for rep in reports:
+        if not isinstance(rep, dict) or not isinstance(rep.get("counts"), dict):
+            raise ValueError("not a ct drift JSON report with counts: write it again with this ct.py")
+        for fl, counts in rep["counts"].items():
+            if FLAVOR.get(fl, fl) not in CLIENT_ALIAS or any(type(counts.get(k)) is not int or counts[k] < 0 for k in DRIFT_COUNTS) \
+                    or any(counts["wrong" + k] > counts["predicted" + k] for k in ("Pass", "Fail")):
+                raise ValueError("the counts of a ct drift JSON report are not valid")
+            total = clients.setdefault(FLAVOR.get(fl, fl), dict.fromkeys(("reports",) + DRIFT_COUNTS, 0))
+            total["reports"] += 1
+            for key in DRIFT_COUNTS:
+                total[key] += counts[key]
+    for total in clients.values():
+        for kind in ("Pass", "Fail"):
+            n = total["predicted" + kind]
+            total["wrong%sRate" % kind] = round(total["wrong" + kind] / n, 3) if n else None
+    return {"clients": clients}
+
+def drift_total_text(rep):
+    out = []
+    for cl, t in sorted(rep["clients"].items()):
+        def rate(kind):
+            n = t["predicted" + kind]
+            return "%d of %d (%.1f%%)" % (t["wrong" + kind], n, 100 * t["wrong" + kind] / n) if n else "none compared"
+        out.append("%s: %d report(s), %d prediction(s) compared" % (cl, t["reports"], t["predictedPass"] + t["predictedFail"]))
+        out.append("  passed offline, failed in the game: " + rate("Pass"))
+        out.append("  failed offline, passed in the game: " + rate("Fail"))
+        out.append("  not compared: %d partial, %d without a live result" % (t["partial"], t["noResult"]))
+    return "\n".join(out) or "no predictions"
 
 def evidence_conflict(status):
     return status not in ("matched", "open-matched", "missing") and not status.startswith("stale-")
@@ -6543,7 +6587,7 @@ JSON_FORMAT = 1
 # from-md, sv2json and drift are stable because the shipped skills run them.
 STABLE_COMMANDS = ("init", "check", "check-plan", "verify-addon", "validate", "compile", "coverage", "replay", "offline", "replay-flow", "lines", "decode", "from-md", "sv2json",
                    "collect", "doctor", "drift", "capture-drift", "report", "show", "browse", "status", "import-results", "diff", "trend", "setup", "recordings", "test", "mutate", "slots")
-MAINTAINER_COMMANDS = ("visual", "census", "census-diff", "shapes", "values", "gaps", "behavior")
+MAINTAINER_COMMANDS = ("visual", "drift-total", "census", "census-diff", "shapes", "values", "gaps", "behavior")
 MAINTAINER_NOTE = "maintainer tool, output may change: "
 
 def report_json(runs, dest=None, with_stacks=False, with_lines=False):
@@ -7567,6 +7611,7 @@ def main(argv=None):
     p = sub.add_parser("drift", help="compare what the offline block predicts (offline.predicts) with the steps of real runs, for each client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts (as for offline)"); p.add_argument("--tests", help="addon folder whose ct test suite (predicts option) is also compared"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--format", choices=("text", "json"), default="text"); p.add_argument("--expect-version", dest="expect_version", help="compare only runs of this addon version (the version of the checkout under test)"); p.add_argument("--strict", action="store_true", help="exit 1 when a prediction was wrong or no step was compared")
     p.add_argument("--require-evidence", action="store_true", help="require current, checked evidence for every prediction (needs --expect-version)")
     p = sub.add_parser("capture-drift", help="emit /ctp record commands for steps where offline predictions drifted from real runs"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons()); p.add_argument("--tests", help="addon folder whose ct test suite (predicts option) is also compared"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--expect-version", dest="expect_version"); p.add_argument("--format", choices=("text", "json"), default="text")
+    p = sub.add_parser("drift-total", help="maintainer tool, output may change: add up ct drift --format json reports and count offline passes that failed in the game, for each client"); p.add_argument("reports", nargs="+", metavar="REPORT"); p.add_argument("--format", choices=("text", "json"), default="text")
     p = sub.add_parser("mutate", help="run mutation testing against an addon's ct test suite"); p.add_argument("addon", help="addon checkout folder"); p.add_argument("--files", nargs="+", help="glob(s) to limit mutated files"); p.add_argument("--limit", type=int, default=0); p.add_argument("--seed", type=int, default=1); p.add_argument("--jobs", type=int, default=1); p.add_argument("--timeout", type=int, default=60); p.add_argument("--client", choices=("era", "forever")); p.add_argument("--format", choices=("md", "json"), default="md"); p.add_argument("--list", action="store_true", dest="list_only")
     sub.add_parser("slots", help="show how many test processes may run on this computer, its free memory and load, and which runs hold a slot (CT_SLOTS=N sets the limit, CT_SLOTS=off turns it off)")
     p = sub.add_parser("census-diff", help="maintainer tool, output may change: compare two client census JSON snapshots and report API, widget, enum, CVar, frame, and template changes"); p.add_argument("old", help="older census JSON"); p.add_argument("new", help="newer census JSON"); p.add_argument("--format", choices=("text", "json"), default="text")
@@ -8075,6 +8120,17 @@ def main(argv=None):
         if a.require_evidence and not rep["evidence"]["complete"]:
             return 1
         return 1 if a.strict and (rep["drift"] or not any(s["total"] for s in rep["flavors"].values())) else 0
+    if a.cmd == "drift-total":
+        try:
+            reports = []
+            for name in a.reports:
+                with open(name, encoding="utf-8") as f:
+                    reports.append(json.load(f))
+            rep = drift_total(reports)
+        except (ValueError, OSError, KeyError, TypeError) as e:
+            print("error:", e, file=sys.stderr); return 2
+        print(json.dumps(dict(rep, format=JSON_FORMAT), indent=1) if a.format == "json" else drift_total_text(rep))
+        return 0
     if a.cmd == "capture-drift":
         plan = load_yaml(a.plan)
         empty_calls, nil_reads = {}, {}
