@@ -1,114 +1,53 @@
-G boolean A	2 52489384
-G boolean C	1 8bf14997
-G boolean D	4 59223432
-G boolean G	2 f2a90299
-G boolean L	3 2ef97e60
-G boolean M	1 b30b669c
-G boolean P	1 4fff99b9
-G boolean T	1 e6db8325
-G boolean U	3 8b0aa79b
-G function A	193 67729222
-G function B	158 1d05c627
-G function C	947 c7dd4f9a
-G function D	98 f52d4a74
-G function E	118 87d8c1f4
-G function F	277 3d6e5ebc
-G function G	1172 2bfafce4
-G function H	96 b6452d88
-G function I	282 47db5cc4
-G function J	10 82d0e36b
-G function K	6 89ced139
-G function L	146 155426cf
-G function M	273 941874ff
-G function N	41 08826e7f
-G function O	39 8e4343f3
-G function P	391 36785de9
-G function Q	191 168e1e67
-G function R	151 2d8a2dd8
-G function S	661 f73be69a
-G function T	289 c6d87b5a
-G function U	383 d56120a9
-G function V	88 3f246f29
-G function W	29 028915e7
-G function X	1 e1ab98b9
-G function Z	3 822a8e1c
-G number A	59 7033cf01
-G number B	30 d24511d5
-G number C	141 08389d6a
-G number D	27 ae394315
-G number E	40 cc72bf9b
-G number F	23 983b6184
-G number G	18 af01bbcb
-G number H	7 2095bdf6
-G number I	35 a2d4bf02
-G number J	1 81897c3c
-G number K	1 63876a36
-G number L	1614 cfb4e006
-G number M	96 d55b2d9c
-G number N	76 85e98db9
-G number O	12 0e206963
-G number P	34 d76edbe0
-G number Q	7 67046df7
-G number R	27 4b1f5142
-G number S	54 0897feb3
-G number T	18 0ecee837
-G number U	18 ad4f4ade
-G number V	7 36dd34e9
-G number W	24 12c8c603
-G number Z	4 934a7a4c
-G string A	1407 eec1f694
-G string B	1417 bfdac15e
-G string C	2617 30d01aa6
-G string D	1105 3a2480ca
-G string E	3044 fea16b4f
-G string F	332 d7eb2bae
-G string G	1159 8d678371
-G string H	1533 c019d5b9
-G string I	761 027fa7d2
-G string J	63 ffc0684c
-G string K	314 606dcbce
-G string L	678 3a02b706
-G string M	580 3db2fa54
-G string N	582 7c03a7bc
-G string O	793 03d11d23
-G string P	1876 05849670
-G string Q	245 beee1720
-G string R	1018 6f747e0b
-G string S	3612 672dd43b
-G string T	1270 f9549139
-G string U	382 7ec7145d
-G string V	1302 161b2971
-G string W	402 a2c76061
-G string X	8 5f344002
-G string Y	24 8f1498f7
-G string Z	11 1b440e42
-G string _	1 83f141b2
-G table A	178 e9a18558
-G table B	143 f192836d
-G table C	898 261fb91d
-G table D	137 c7635d59
-G table E	184 51e63c57
-G table F	87 093333a3
-G table G	225 ad67c0a1
-G table H	44 b9912710
-G table I	101 cf33870a
-G table J	3 fdf179d4
-G table K	8 3dc7db5d
-G table L	89 972df201
-G table M	759 fb784516
-G table N	89 0996bb84
-G table O	267 dd970428
-G table P	234 47686db5
-G table Q	194 2a2f5579
-G table R	153 7f9b3a1f
-G table S	484 46f84d51
-G table T	192 95f1e8bc
-G table U	363 dcedf0d7
-G table V	56 6d344d7b
-G table W	68 db3952ba
-G table Y	2 f231e238
-G table Z	4 5088d2f1
-G table _	1 6a0b9b8b
+E A	148 39f717e9
+E B	74 a982dd2b
+E C	341 aae9604f
+E D	37 39c9f16c
+E E	42 3078fd8d
+E F	16 ab8ae665
+E G	128 b4a7ec7c
+E H	109 d00c81d6
+E I	63 87db79bf
+E J	1 eec26e5c
+E K	10 da890fd7
+E L	87 55de457e
+E M	46 de95499b
+E N	31 7e9b2297
+E O	16 b0dbd655
+E P	203 7b3cb798
+E Q	31 0b6feabc
+E R	53 abfd15b6
+E S	161 ff877934
+E T	110 88608706
+E U	137 b2d3787b
+E V	71 1deeb68d
+E W	24 4081b54f
+E Z	3 628bc966
+G A	1837 7a91b7b5
+G B	1747 9cd1eabf
+G C	4602 7c079dee
+G D	1370 df3d22e5
+G E	3385 3b069fb6
+G F	719 74a6584d
+G G	2573 79c3431b
+G H	1680 d62a3ab4
+G I	1177 e2ddbd80
+G J	76 53681aee
+G K	329 9dfaf81b
+G L	2529 0df96bbd
+G M	1708 c84f3acc
+G N	786 ab7c06d4
+G O	1110 2277e61d
+G P	2532 b13c0af4
+G Q	637 af96b61e
+G R	1346 11513b2e
+G S	4807 f81aed9c
+G T	1766 de7fa318
+G U	1148 7d8708ac
+G V	1453 05297895
+G W	523 dbeffb53
+G X	8 1db642f7
+G Y	26 a29c2add
+G Z	22 610ec3f2
 I addons C_AddOns	2 06f3a9ad
 I blizzard-ui AccessibilitySettingsPreviewMixin	5 d85aaba4
 I blizzard-ui AccumulatorMixin	5 df61ea5b
@@ -3548,6 +3487,304 @@ I measured-values C_Minimap	1 869e8583
 I measured-values C_PlayerInfo	2 75e81ae4
 I measured-values C_QuestLog	1 0d68c1bf
 I measured-values _G	7 5250f4cf
+M A	2429 a1112b83
+M B	2382 980cc168
+M C	11643 5216fc36
+M C_AccountInfo	3 4a769414
+M C_AccountServices	10 e9dbdd09
+M C_AccountStore	11 3f6b404f
+M C_AchievementInfo	6 2e646fac
+M C_AchievementTelemetry	3 5bbd0b38
+M C_ActionBar	74 e3ba29bd
+M C_AddOnProfiler	10 e5843dd2
+M C_AddOns	29 8c0a2ed0
+M C_AdventureJournal	8 a8a58106
+M C_AdventureMap	13 a693ce41
+M C_AlliedRaces	2 598cceaa
+M C_AnimaDiversion	7 a93b0733
+M C_ArdenwealdGardening	2 f4a2e2c5
+M C_AreaPoiInfo	8 fcc4b937
+M C_ArrowCalloutManager	2 fac16e97
+M C_ArtifactUI	62 0a6ec214
+M C_AssistedCombat	4 14717127
+M C_AuctionHouse	86 fdd5b515
+M C_AuraContainerUtil	10 f6761bc3
+M C_AutoComplete	4 96731882
+M C_AutoLoot	1 bda7c4ae
+M C_AzeriteEmpoweredItem	18 f02f53fe
+M C_AzeriteEssence	21 2e27ee76
+M C_AzeriteItem	10 48e1f37c
+M C_Bank	26 e89c1ed7
+M C_BarberShop	29 f5bad421
+M C_BattleNet	37 c04be87e
+M C_BehavioralMessaging	1 5329479f
+M C_BlackMarket	8 22ad4513
+M C_BlizzCon2026	4 f132d22b
+M C_Browser	1 bae7eb4a
+M C_CVar	12 deb52fb7
+M C_Calendar	90 92735613
+M C_CampaignInfo	10 dbdde869
+M C_CatalogShop	38 787177d8
+M C_ChallengeMode	29 90ca7171
+M C_CharacterServices	23 a0bff51a
+M C_CharacterServicesPublic	1 e4b62bf6
+M C_ChatBubbles	1 497d7562
+M C_ChatInfo	45 a9e4dd22
+M C_ChromieTime	4 57c6e8df
+M C_ClassColor	1 864875ff
+M C_ClassTalents	31 64cd6dc8
+M C_ClassTrial	2 99147b56
+M C_ClickBindings	11 9c998915
+M C_ClientScene	1 acf84340
+M C_Club	84 b1135ec3
+M C_ClubFinder	55 ad546172
+M C_ColorOverrides	6 bd8bd60a
+M C_ColorUtil	7 ed25bcb5
+M C_CombatAudioAlert	16 ace985c5
+M C_CombatLog	11 e2750ff4
+M C_CombatText	3 2a4943af
+M C_Commentator	144 e72dc838
+M C_ConsoleScriptCollection	4 e65ad9ee
+M C_Container	47 2181f3f5
+M C_ContentTracking	18 ff8066b7
+M C_ContributionCollector	18 3725cf74
+M C_CooldownViewer	7 dfef3e12
+M C_CovenantCallings	2 73a694bb
+M C_CovenantPreview	2 92212188
+M C_CovenantSanctumUI	16 6cac0aa2
+M C_Covenants	3 2f11961d
+M C_CraftingOrders	36 3618992a
+M C_CreatureInfo	8 185ca634
+M C_CurrencyInfo	43 c9760eb3
+M C_Cursor	1 b1c44ade
+M C_CurveUtil	5 1f284de8
+M C_DamageMeter	8 5df1f498
+M C_DateAndTime	11 f58cb04e
+M C_DeathInfo	5 9e35048b
+M C_DeathRecap	4 18d29657
+M C_Debug	8 ba6c3d5e
+M C_DelvesUI	40 9fd6c227
+M C_Discord	21 59c5256e
+M C_DurationUtil	3 171fbe65
+M C_DyeColor	10 2d678fe9
+M C_EditMode	12 2c811d7f
+M C_EncodingUtil	10 47c3d89e
+M C_EncounterEvents	8 ee6a8d26
+M C_EncounterJournal	22 f529db36
+M C_EncounterTimeline	34 dd7ee577
+M C_EncounterWarnings	10 a8a21793
+M C_EndOfMatchUI	1 79db8da9
+M C_EquipmentSet	23 4fb5f516
+M C_EventScheduler	11 7e68d350
+M C_EventToastManager	3 2d5aaecf
+M C_EventUtils	2 fb7b14e8
+M C_ExpansionTrial	2 09842df1
+M C_ExternalEventURL	4 dd3973f1
+M C_Flyout	6 01743f70
+M C_FogOfWar	2 6d197444
+M C_FrameManager	1 90b404c5
+M C_FriendList	32 a60a6436
+M C_FunctionContainers	1 b4222ca8
+M C_GamePad	25 4e989142
+M C_GameRules	30 501c112b
+M C_GamepadTargeting	3 d71703c8
+M C_GamepadUI	5 047356b0
+M C_Garrison	227 8bfd69c5
+M C_GenericWidgetDisplay	2 c22dad7d
+M C_Glue	2 bff1d14d
+M C_GossipInfo	20 db5f1246
+M C_GuildBank	1 37864654
+M C_GuildInfo	39 f06ef82c
+M C_Heirloom	24 101e11da
+M C_HeirloomInfo	8 5039721c
+M C_HouseEditor	10 0212d811
+M C_HouseExterior	23 c5d0cebf
+M C_Housing	63 d0cc06ca
+M C_HousingBasicMode	22 ef35644b
+M C_HousingBlueprint	19 a3833ea9
+M C_HousingCatalog	37 c6003651
+M C_HousingCleanupMode	3 6a1eb9d2
+M C_HousingCustomizeMode	32 3ef13bc6
+M C_HousingDecor	38 86ae9ec2
+M C_HousingExpertMode	18 2d408277
+M C_HousingInspectMode	5 af531691
+M C_HousingLayout	42 402c75a4
+M C_HousingNeighborhood	30 e3e7c991
+M C_ImmersiveInteraction	1 8380de8f
+M C_IncomingSummon	2 0d69e25f
+M C_InputInterfaceStyle	1 9e5c8ed3
+M C_InstanceEncounter	4 ff0c1b22
+M C_InstanceLeaver	1 e5eeb23b
+M C_InterfaceFileManifest	1 2d42d7be
+M C_Intl	27 fde614d6
+M C_InvasionInfo	4 6080a927
+M C_IslandsQueue	6 a179611c
+M C_Item	121 ea104d88
+M C_ItemInteraction	10 be2fc428
+M C_ItemSocketInfo	16 d3e2a3a4
+M C_ItemUpgrade	16 2ad365de
+M C_KeyBindings	11 11f23aff
+M C_LFGInfo	23 623ebe04
+M C_LFGList	88 40f4ce6e
+M C_LFGListRoles	3 628d9ab9
+M C_LegendaryCrafting	20 53687c10
+M C_LevelLink	2 bd35a567
+M C_LevelSquish	2 af38de4a
+M C_LimitedInput	1 c679b6b3
+M C_LobbyMatchmakerInfo	8 dd0dcfbe
+M C_Log	4 fdb6064d
+M C_Loot	2 1a2d590f
+M C_LootFrame	1 369b154c
+M C_LootHistory	5 a256ecbf
+M C_LootJournal	2 292e445e
+M C_LoreText	1 9d0077c8
+M C_LossOfControl	5 5094be7d
+M C_Macro	3 94195cac
+M C_Mail	6 d588b1e2
+M C_MajorFactions	14 ba8ff11e
+M C_Map	40 e99ec0e1
+M C_MapExplorationInfo	2 4baeb280
+M C_MerchantFrame	7 cee6a47b
+M C_Minimap	23 0548f32e
+M C_ModelInfo	8 6ae7c70a
+M C_ModifiedInstance	1 8da76d60
+M C_MountJournal	50 150cd50c
+M C_MythicPlus	21 d8dc3a0b
+M C_NamePlate	4 2dcbd0c1
+M C_NamePlateManager	4 40a5c3fa
+M C_NameUtil	1 825db54f
+M C_Navigation	7 0777fc3c
+M C_NeighborhoodInitiative	20 31c9f966
+M C_NewItems	3 a1ca9253
+M C_PaperDollInfo	21 17a3c39a
+M C_PartyInfo	55 964694ae
+M C_PartyPose	4 de216cf5
+M C_PerksActivities	10 2e9fa91d
+M C_PerksProgram	24 4107a454
+M C_PetBattles	56 870b5504
+M C_PetInfo	14 10e8af30
+M C_PetJournal	80 cf0abbb6
+M C_PhotoSharing	11 c4d1cfa4
+M C_Ping	6 85750801
+M C_PlayerChoice	7 4132a658
+M C_PlayerInfo	40 d2b5669a
+M C_PlayerInteractionManager	8 99683777
+M C_PlayerMentorship	5 4fa77084
+M C_ProfSpecs	27 bb004339
+M C_PrototypeDialog	2 5f160f32
+M C_PvP	113 0a2ea688
+M C_QuestHub	2 1a2ff4ca
+M C_QuestInfoSystem	9 57dc1c1d
+M C_QuestItemUse	1 d965022b
+M C_QuestLine	7 f08bb00d
+M C_QuestLog	93 126830b1
+M C_QuestOffer	4 171e2014
+M C_QuestSession	14 0f6b92a6
+M C_RaidLocks	4 6ba072bf
+M C_RecentAllies	15 3e60415c
+M C_RecruitAFriend	16 6d918fd0
+M C_Reincarnation	4 97840b76
+M C_RemixArtifactUI	8 74b6c728
+M C_ReportSystem	12 886406d3
+M C_Reputation	27 61076fa3
+M C_ResearchInfo	1 0b818fe1
+M C_RestrictedActions	3 0d8d6d14
+M C_Roleset	3 82ffc270
+M C_Scenario	9 1d8be2b9
+M C_ScenarioInfo	10 641a2d0c
+M C_ScrappingMachineUI	11 bbe7028d
+M C_ScriptedAnimations	1 d325067f
+M C_SeasonInfo	3 1c0904f8
+M C_Secrets	27 538e1319
+M C_SettingsUtil	2 d867e65d
+M C_SharedCharacterServices	10 9ea2716b
+M C_SkillInfo	8 ba716358
+M C_SocialQueue	10 cd74ce76
+M C_SocialRestrictions	12 b0eacc33
+M C_SocialUI	1 b21c3a3a
+M C_Soulbinds	39 135eea8a
+M C_Sound	6 2c88d13a
+M C_SpecializationInfo	31 eaaaf145
+M C_SpectatingUI	6 9f65ca38
+M C_Spell	73 3de14300
+M C_SpellActivationOverlay	1 82053d82
+M C_SpellBook	52 8a0f8fcd
+M C_SpellDiminish	4 0c4a688e
+M C_SplashScreen	5 a608d9ee
+M C_StableInfo	17 de8c285c
+M C_StorePublic	3 59904ab7
+M C_StringUtil	15 5b1346b8
+M C_SummonInfo	7 c2634b1c
+M C_SuperTrack	21 9b72a32d
+M C_SwingTimer	2 9821585c
+M C_System	1 41ef92b5
+M C_SystemVisibilityManager	1 15f6dbb6
+M C_TTSSettings	19 7114ea02
+M C_TalkingHead	6 d144f9ad
+M C_TaskQuest	12 b60d2061
+M C_TaxiMap	3 cb0a4c38
+M C_Texture	11 1a90bb56
+M C_Timer	4 39317fc7
+M C_TimerunningUI	1 3f147b8b
+M C_TooltipComparison	3 028bf537
+M C_TooltipInfo	82 deb06ee3
+M C_ToyBox	26 4678e2ef
+M C_ToyBoxInfo	6 054e6d12
+M C_TradeInfo	4 1715df7a
+M C_TradeSkillUI	147 bde04c55
+M C_Trainer	3 7aba58c1
+M C_Traits	53 b0fe28e8
+M C_Transmog	7 dee7346b
+M C_TransmogCollection	84 93dd9606
+M C_TransmogOutfitInfo	69 e1718f3f
+M C_TransmogSets	42 f01323c2
+M C_Trophy	9 e0bee1b4
+M C_Tutorial	4 2f097354
+M C_UI	7 a2582903
+M C_UIColor	1 e5638d82
+M C_UIFileAsset	3 29e748e1
+M C_UIWidgetManager	42 e41e1137
+M C_UnitAuras	40 e390cb52
+M C_UserFeedback	2 6187fcc5
+M C_VideoOptions	11 c75c1180
+M C_VignetteInfo	6 2630b565
+M C_VoiceChat	82 950d22c9
+M C_WarbandScene	7 c2d808bc
+M C_Weather	1 ade0a8f0
+M C_WeeklyRewards	21 91145c2e
+M C_Widget	3 73ad04a8
+M C_WoWLabsMatchmaking	25 c9094c34
+M C_WorldLootObject	8 25f17d67
+M C_WowLabsDataManager	7 b02ca5cd
+M C_WowSurvey	2 e2c1a358
+M C_WowTokenPublic	11 769d49e5
+M C_WowTokenUI	2 8d9b983b
+M C_XMLUtil	2 be0b6232
+M C_ZoneAbility	2 59cfe8ea
+M Constants	138 b8745abd
+M D	2765 5108d864
+M E	3174 4f1fd65c
+M Enum	3794 7708356b
+M F	1440 d6eb2f5b
+M G	4133 5322a42f
+M H	1328 4940381e
+M I	1443 f05d7fc5
+M J	21 2958e034
+M K	112 28867f45
+M L	1146 f439c68a
+M M	12206 e421440b
+M N	1411 42258c26
+M O	4942 3c34555d
+M P	3973 4897f58d
+M Q	3025 18f99c2c
+M R	1824 e8d2bb53
+M S	10100 e1445b32
+M T	2770 c731a045
+M U	6705 05798dbf
+M V	1142 6c8a15d2
+M W	1483 de134b91
+M Y	36 5b3fc656
+M Z	58 42d55930
 R AnchorUtil.CreateAnchor	3d172824
 R ApproximatelyEqual	311f4cfa
 R AuraContainerInbound.GetDefaultAuraDurationFormatter	a144e43a
@@ -3738,3 +3975,76 @@ R WrapTextInColorCode	f4534704
 R tCompare	50725114
 R window GameMenuFrame	588da645
 R window SettingsPanel	c2c58d75
+T !	17 a03f57e4
+T A	79 8a818953
+T B	94 fb30f7ae
+T C	301 3e6a5750
+T D	89 0f3d16c4
+T E	106 da8a3be2
+T F	75 1fd9c4fd
+T G	270 3cc4523d
+T H	51 ddfc3806
+T I	52 7d6209b2
+T K	4 cc06584b
+T L	75 773c7d09
+T M	114 60be46ee
+T N	93 549fe710
+T O	51 998cd7aa
+T P	156 c7306d31
+T Q	99 7648ff8c
+T R	91 19e9aa15
+T S	412 1227fe3e
+T T	167 d7c8a7d4
+T U	193 dd68aecc
+T V	40 112be8b1
+T W	63 3e04565f
+T Y	1 cda5c804
+T Z	4 e898bf8a
+T _	30 3be61dba
+V A	101 9018e60b
+V B	14 9cc08180
+V C	487 fd9938a4
+V D	48 5131a6eb
+V E	53 e7ae8cdd
+V F	62 a750870b
+V G	156 0759807c
+V H	44 20e501d7
+V I	12 6d138d71
+V K	7 667b5645
+V L	54 e70c537e
+V M	47 5b5c7047
+V N	72 b43549ae
+V O	15 2cfceee4
+V P	67 362f8498
+V Q	6 0e7a7db0
+V R	116 42a27037
+V S	247 61685479
+V T	94 ffb2bc7a
+V U	52 54c36cbe
+V V	38 fed0e350
+V W	51 fb9a3ac5
+V X	1 e0722bb9
+W Animation	849 303287ff
+W AnimationGroup	849 8665e469
+W Button	849 7e6206f1
+W CheckButton	849 3d03a221
+W ColorSelect	849 40b3e460
+W Cooldown	849 3593dac5
+W DressUpModel	849 2215d9b2
+W EditBox	849 777ba6b0
+W Font	849 a1d9b719
+W FontString	849 eddc1667
+W Frame	849 705558f7
+W GameTooltip	849 4fea111d
+W Line	849 946df5a8
+W MaskTexture	849 d7f01f72
+W MessageFrame	849 a64153b2
+W Model	849 ea0b4234
+W ModelScene	849 99605e58
+W PlayerModel	849 5be24906
+W ScrollFrame	849 14321a04
+W ScrollingMessageFrame	849 16e9b4a8
+W SimpleHTML	849 3a8666fc
+W Slider	849 48692c00
+W StatusBar	849 1bfc358f
+W Texture	849 b6b1a284

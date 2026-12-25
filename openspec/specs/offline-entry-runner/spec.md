@@ -717,11 +717,15 @@ At level 8, where the client has a function and level 7 left a stub that answers
 - **THEN** `UnitLevel("player")` is 12
 
 ### Requirement: ct test runs the newest level and a test may keep an older one
-`ct test` SHALL run each test at the newest level unless its options hold `level` (a whole number from 7 to the newest). `ct.API` SHALL be 3. At level 8 and above `ctx.addonSent()` SHALL return the addon messages sent so far, each `{ prefix, message, chatType, target }`. At level 9 the option `state` SHALL set the starting character state, in the shape `ctx.character` takes, and the runner SHALL apply it again at each reload.
+`ct test` SHALL run each test at the newest level unless its options hold `level` (a whole number from 7 to the newest). For the tests whose options hold no `level`, the environment variable `CT_TEST_LEVEL` SHALL set the level, and the run SHALL name a level other than the newest in a note and in the JSON output (`sharedLevel`). `verify-addon` SHALL ignore the variable. `ct.API` SHALL be 3. At level 8 and above `ctx.addonSent()` SHALL return the addon messages sent so far, each `{ prefix, message, chatType, target }`. At level 9 the option `state` SHALL set the starting character state, in the shape `ctx.character` takes, and the runner SHALL apply it again at each reload.
 
 #### Scenario: A test keeps level 7
 - **WHEN** a test file has a test with `{ level = 7 }`, one with `{ level = 8 }`, one without, and one with `{ level = 10 }`
 - **THEN** the first runs at level 7, the second at level 8, the third at level 9, and the file fails with "level is a whole number from 7 to 9"
+
+#### Scenario: CT_TEST_LEVEL keeps the other tests at an older level
+- **WHEN** `CT_TEST_LEVEL` is 8 and a test file has a test with `{ level = 9 }` and one without
+- **THEN** the first runs at level 9, the second at level 8, and the run prints a note that names level 8
 
 ### Requirement: Level 8 answers maps and spells from harvested data
 At level 8 the fake client SHALL read `<client>-maps.json` and `<client>-spells.json` from `tools/recordings`, then from the block's `recordings` folder. Harvested maps SHALL replace the built-in map tree for the `C_Map` answers. Harvested spells SHALL answer the spell name, icon and info calls for their ids, and nothing for another id. `ct recordings` SHALL write the files from CTProbe's `/ctp harvest` data, keeping only names, types, parents, instances, world rectangles and icons.

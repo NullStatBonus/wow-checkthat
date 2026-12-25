@@ -3667,12 +3667,18 @@ end)
     def test_a_test_can_keep_level_7(self):
         d = self.folder({"tests/test_level.lua": 'local ct = ...\n'
                          'ct.test("seven", { level = 7 }, function(ctx) ctx.eq(ctx.level, 7, "level"); ctx.eq(type(getmetatable(CreateFrame("Frame")).__index), "function", "level 7 frames") end)\n'
-                         'ct.test("newest", function(ctx) ctx.eq(ctx.level, 9, "level") end)\n',
-                         "tests/test_level_bad.lua": 'local ct = ...\nct.test("bad", { level = 10 }, function() end)\n'}, bare=True)
-        code, out, _ = self.run_test(d, "--client", "era")
+                         'ct.test("newest", function(ctx) ctx.eq(ctx.level, %d, "level") end)\n' % self.newest(),
+                         "tests/test_level_bad.lua": 'local ct = ...\nct.test("bad", { level = %d }, function() end)\n' % (self.newest() + 1)}, bare=True)
+        with unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL=""):
+            code, out, _ = self.run_test(d, "--client", "era")
         self.assertIn("ok    era      tests/test_level.lua  seven", out)
         self.assertIn("ok    era      tests/test_level.lua  newest", out)
-        self.assertIn("level is a whole number from 7 to 9", out)
+        self.assertIn("level is a whole number from 7 to %d" % self.newest(), out)
+
+    @staticmethod
+    def newest():
+        with open(os.path.join(ROOT, "tools", "entry_runner.lua"), encoding="utf-8") as f:
+            return int(re.search(r"^Runner\.LEVEL = (\d+)$", f.read(), re.M).group(1))
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_ct_test_level_is_for_the_tests_that_name_no_level(self):
@@ -3680,12 +3686,22 @@ end)
                          'ct.test("own", { level = 9 }, function(ctx) ctx.eq(ctx.level, 9, "level") end)\n'
                          'ct.test("shared", function(ctx) ctx.eq(ctx.level, 8, "level") end)\n'}, bare=True)
         with unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL="8"):
-            code, out, _ = self.run_test(d, "--client", "era")
+            code, out, err = self.run_test(d, "--client", "era")
+            data = json.loads(self.run_test(d, "--client", "era", "--format", "json")[1])
         self.assertEqual(code, 0, out)
+        self.assertIn("note: CT_TEST_LEVEL=8", err)
+        self.assertEqual(data["sharedLevel"], 8)
+        with unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL=str(self.newest())):
+            self.assertNotIn("CT_TEST_LEVEL", self.run_test(d, "--client", "era")[2])
         with unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL="99"):
             code, out, _ = self.run_test(d, "--client", "era", "--name", "shared")
         self.assertEqual(code, 1, out)
         self.assertIn("offline level 99 is not supported", out)
+        with open(os.path.join(d, "tests", "test_level.lua"), "w", encoding="utf-8") as f:
+            f.write('local ct = ...\nct.test("saved", { savedVariablesFile = "old.lua" }, function() end)\n')
+        with unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL="8"):
+            _, out, _ = self.run_test(d, "--client", "era")
+        self.assertIn("savedVariablesFile needs offline level 9", out)
         for bad in ("6", "nine"):
             with unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL=bad):
                 code, _, err = self.run_test(d, "--client", "era")

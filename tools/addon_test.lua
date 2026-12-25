@@ -120,7 +120,7 @@ function ct.test(name, options, fn)
     local from, files = (options or {}).savedVariablesFile, nil
     if from ~= nil then
         if options.savedVariables ~= nil then error(("ct.test %q: use savedVariables or savedVariablesFile, not both"):format(name), 2) end
-        if lvl ~= nil and lvl < 9 then error(("ct.test %q: savedVariablesFile needs offline level 9"):format(name), 2) end
+        if (lvl or job.level or Runner.LEVEL) < 9 then error(("ct.test %q: savedVariablesFile needs offline level 9"):format(name), 2) end
         if type(from) ~= "table" then from = { account = from } end
         for k in pairs(from) do if k ~= "account" and k ~= "character" then error(("ct.test %q: savedVariablesFile takes account and character, got %s"):format(name, tostring(k)), 2) end end
         files = { account = from.account ~= nil and readSaved(name, from.account) or nil, character = from.character ~= nil and readSaved(name, from.character) or nil }

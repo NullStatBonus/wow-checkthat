@@ -261,7 +261,7 @@ A new build takes the credit away until the game is read again. To see what one 
 
 #### Level 9 stays as it is
 
-`tests/test_level9_golden.lua` compares the names, globals and answers of level 9 with `tests/fixtures/Level9Golden/`, on both clients. `make test` checks the lists without Blizzard's code and `make test-uisource` the lists with it. A change for a higher level must not change them. After an intended level 9 change, such as a new measurement, write both lists again with the two commands at the top of that test and check the difference before you commit.
+`tests/test_level9_golden.lua` compares level 9 with `tests/fixtures/Level9Golden/`, on both clients: names, globals, table fields, widget methods, events, CVars, templates and the answers of the gap scenarios. It cannot see new behavior of a function without a scenario. `make test` checks the lists without Blizzard's code and `make test-uisource` the lists with it. A change for a higher level must not change them. After an intended level 9 change, such as a new measurement, write both lists again with the two commands at the top of that test and check the difference before you commit.
 
 Repository tests that name no level run at level 9: `tools/run_py_tests.py` sets `CT_TEST_LEVEL=9`. A test of the newest level names it.
 

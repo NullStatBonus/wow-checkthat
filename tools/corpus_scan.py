@@ -1016,7 +1016,7 @@ def _seeded_report(jobs, sources, local):
         surfaces = ct.prepare_surfaces(tmp, clients)
         def baseline(client):
             return ct.addon_tests(folder, client=client, jobs=1, check_scenarios=required, force_errors=True,
-                                  require_ui_source=sources, static_snapshot=snapshots[client], surfaces=surfaces)
+                                  require_ui_source=sources, static_snapshot=snapshots[client], surfaces=surfaces, level=9)
 
         with concurrent.futures.ThreadPoolExecutor(ct.test_workers(jobs, clients, clients)) as pool:
             clean = dict(zip(clients, pool.map(baseline, clients)))
@@ -1043,7 +1043,7 @@ def _seeded_report(jobs, sources, local):
             case, client, mutant, _ = task
             run = ct.addon_tests(mutant, client=client, name=case, exact_name=True, jobs=1, force_errors=True,
                                  check_scenarios={client: {case: []}}, static_snapshot=snapshots[client],
-                                 require_ui_source=sources, surfaces=surfaces)
+                                 require_ui_source=sources, surfaces=surfaces, level=9)
             return ([r for r in run["results"] if r["client"] == client],
                     run.get("uiSourceProviders", {}).get(client, 0), run["builds"].get(client))
 
