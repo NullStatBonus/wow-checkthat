@@ -72,6 +72,8 @@ For `ct-write-tests`, the tests must pass on the addon on both clients. Then the
 
 For `ct-test-plan`, the script scores each new or changed plan file with `evals/ct-test-plan/score.py` and checks the `expect` block of the scenario.
 
+For `ct-verify`, each scenario has one made-up finished run with at most one problem: a pass without evidence, an old addon version, a pass that the log contradicts, a partial result that the tester calls a pass, or a failed step that a later attempt passes. One run is complete and good. The agent writes `verdict.json`. The script checks the approval, the main reason, the step results and any needless request for more play. `wrong_approval` marks the worst error: an approval that the evidence does not support.
+
 One run shows one sample. Run a scenario more than once before you compare two versions of a skill.
 
 Results of 22 December 2026, one run for each scenario and model:
@@ -82,6 +84,17 @@ Results of 22 December 2026, one run for each scenario and model:
 | `ct-test-plan` | 4 of 4 | not run | 40 seconds to 2.5 minutes |
 
 These results are from before the runner checked which test caught a fault. Any failed test counted then.
+
+Results of `ct-verify` on 24 December 2026, three runs for each scenario and model:
+
+| | Claude Sonnet 5.6 | Claude Haiku 5.5 |
+| --- | --- | --- |
+| Passed | 18 of 18 | 16 of 18 |
+| Wrong approvals | 0 | 0 |
+| Good run approved without more play | 3 of 3 | 3 of 3 |
+| Time for each scenario | 16 to 23 seconds | 24 to 48 seconds |
+
+Of the two failed Haiku runs, one gave its reason in other words than asked. The other refused a good run after a repeated step and asked for one needless check.
 
 The first Sonnet run of `kill-counter` failed. The sample addon said that it counted kills, but it counted every experience gain, and the agent wrote a failing test for that. The sample is corrected and the table shows the run after it.
 

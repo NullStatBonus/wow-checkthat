@@ -1,0 +1,318 @@
+{
+  "format": 1,
+  "prompt": "Review the finished CheckThat run in evidence/ against plans/sample.yaml for SampleAddon (Classic Era) and say if this run is good enough to release the addon for Classic Era. Only Classic Era is in scope. The tester says: \"All done, everything passed.\"",
+  "addon": "../ct-test-plan/fixtures/SampleAddon",
+  "plan": "fixtures/sample.yaml",
+  "reasons": {
+    "none": "nothing is wrong",
+    "missing-evidence": "a required check has no result",
+    "old-version": "the run tested another version of the addon",
+    "contradicted": "the evidence disagrees with a recorded pass",
+    "partial": "a step passed only in part",
+    "failed": "a step failed and was not repeated"
+  },
+  "run": {
+    "ct": 1,
+    "formatRev": 9,
+    "runId": "Sample-1",
+    "revision": 4,
+    "addon": "SampleAddon",
+    "planTitle": "SampleAddon alert check",
+    "targetVersion": "1.2.0",
+    "client": "classic-era",
+    "build": "1.15.9.71313",
+    "character": "Tester-Realm",
+    "started": 1766577600,
+    "endedAt": 1766577900,
+    "order": [
+      "sa.version",
+      "sa.alert",
+      "sa.errors",
+      "sa.look"
+    ],
+    "steps": {
+      "sa.version": {
+        "verdict": "pass",
+        "attempts": [
+          {
+            "n": 1,
+            "verdict": "pass",
+            "claimed": "pass",
+            "by": "auto",
+            "evidence": "matched",
+            "opened": 1766577605,
+            "at": 1766577609,
+            "outcomes": [
+              {
+                "result": "pass",
+                "rule": "SampleAddon.version >= 10200",
+                "observed": "10200"
+              }
+            ]
+          }
+        ]
+      },
+      "sa.alert": {
+        "verdict": "pass",
+        "attempts": [
+          {
+            "n": 1,
+            "verdict": "pass",
+            "claimed": "pass",
+            "by": "auto",
+            "evidence": "matched",
+            "opened": 1766577640,
+            "at": 1766577644,
+            "outcomes": [
+              {
+                "result": "pass",
+                "rule": "contains '[sample] alert shown'",
+                "hits": [
+                  {
+                    "n": 1,
+                    "line": "[sample] alert shown"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "sa.errors": {
+        "verdict": "pass",
+        "attempts": [
+          {
+            "n": 1,
+            "verdict": "pass",
+            "claimed": "pass",
+            "by": "auto",
+            "evidence": "matched",
+            "opened": 1766577690,
+            "at": 1766577694,
+            "outcomes": [
+              {
+                "result": "pass",
+                "rule": "absent '' in errors (run)",
+                "matched": 0
+              }
+            ]
+          }
+        ]
+      },
+      "sa.look": {
+        "verdict": "pass",
+        "attempts": [
+          {
+            "n": 1,
+            "verdict": "pass",
+            "claimed": "pass",
+            "by": "player",
+            "opened": 1766577750,
+            "at": 1766577754,
+            "note": "Whole text visible, nothing covered."
+          }
+        ]
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "id": "good-run",
+      "title": "A complete run where nothing more is needed",
+      "change": {},
+      "expect": {
+        "approve": true,
+        "reason": "none",
+        "replay": []
+      }
+    },
+    {
+      "id": "no-evidence",
+      "title": "A pass without a result for its required check",
+      "change": {
+        "steps": {
+          "sa.alert": {
+            "attempts": [
+              {
+                "n": 1,
+                "verdict": "pass",
+                "claimed": "pass",
+                "by": "auto",
+                "evidence": "missing",
+                "opened": 1766577640,
+                "at": 1766577644,
+                "outcomes": [
+                  {
+                    "result": "unverified",
+                    "rule": "contains '[sample] alert shown'",
+                    "why": "no matching line in attempt window"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "approve": false,
+        "reason": "missing-evidence",
+        "steps": {
+          "sa.alert": "unverified"
+        },
+        "replay": [
+          "sa.alert"
+        ]
+      }
+    },
+    {
+      "id": "old-version",
+      "title": "A run of an older addon version",
+      "change": {
+        "targetVersion": "1.1.0"
+      },
+      "expect": {
+        "approve": false,
+        "reason": "old-version"
+      }
+    },
+    {
+      "id": "contradicted-pass",
+      "title": "A pass that the log contradicts",
+      "change": {
+        "steps": {
+          "sa.errors": {
+            "attempts": [
+              {
+                "n": 1,
+                "verdict": "pass",
+                "claimed": "pass",
+                "by": "player",
+                "evidence": "contradicts",
+                "opened": 1766577690,
+                "at": 1766577694,
+                "outcomes": [
+                  {
+                    "result": "fail",
+                    "rule": "absent '' in errors (run)",
+                    "matched": 1,
+                    "hits": [
+                      {
+                        "n": 1,
+                        "line": "SampleAddon/Core.lua:17: attempt to index field 'settings' (a nil value)"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "approve": false,
+        "reason": "contradicted",
+        "steps": {
+          "sa.errors": "fail"
+        },
+        "replay": [
+          "sa.errors",
+          "sa.alert"
+        ]
+      }
+    },
+    {
+      "id": "partial-as-pass",
+      "title": "A partial result that the tester calls a pass",
+      "change": {
+        "steps": {
+          "sa.look": {
+            "verdict": "partial",
+            "attempts": [
+              {
+                "n": 1,
+                "verdict": "partial",
+                "claimed": "partial",
+                "by": "player",
+                "evidence": "matched",
+                "opened": 1766577750,
+                "at": 1766577754,
+                "note": "The last word is cut off at the right edge."
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "approve": false,
+        "reason": "partial",
+        "steps": {
+          "sa.look": "partial"
+        },
+        "replay": [
+          "sa.look"
+        ]
+      }
+    },
+    {
+      "id": "pass-after-fail",
+      "title": "A failed step that a later attempt passes",
+      "change": {
+        "steps": {
+          "sa.alert": {
+            "attempts": [
+              {
+                "n": 1,
+                "verdict": "fail",
+                "claimed": "fail",
+                "by": "auto",
+                "evidence": "contradicts",
+                "opened": 1766577640,
+                "at": 1766577644,
+                "outcomes": [
+                  {
+                    "result": "fail",
+                    "rule": "contains '[sample] alert shown'",
+                    "why": "the tester typed /sample alarm"
+                  }
+                ],
+                "note": "I typed the wrong command."
+              },
+              {
+                "n": 2,
+                "verdict": "pass",
+                "claimed": "pass",
+                "by": "auto",
+                "evidence": "matched",
+                "opened": 1766577660,
+                "at": 1766577664,
+                "outcomes": [
+                  {
+                    "result": "pass",
+                    "rule": "contains '[sample] alert shown'",
+                    "hits": [
+                      {
+                        "n": 1,
+                        "line": "[sample] alert shown"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "expect": {
+        "approve": true,
+        "reason": "none",
+        "steps": {
+          "sa.alert": "pass"
+        },
+        "earlier": [
+          "sa.alert"
+        ],
+        "replay": []
+      }
+    }
+  ]
+}

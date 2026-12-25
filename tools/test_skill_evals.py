@@ -128,6 +128,56 @@ end)
             self.assertEqual(self.run_main(*argv)[0], 2, argv)
 
 
+
+class VerifyEval(unittest.TestCase):
+    """The ct-verify scenarios need no LuaJIT to score. runner.run asks for it, as the skill's tools do."""
+
+    def score(self, scenario, verdict):
+        with tempfile.TemporaryDirectory() as d:
+            work = Path(d)
+            runner.prepare("ct-verify", scenario, work)
+            if verdict is not None:
+                (work / "verdict.json").write_text(json.dumps(verdict), encoding="utf-8")
+            return runner.score_verdict(scenario, work)
+
+    def right(self, scenario):
+        expect = scenario["expect"]
+        return {"approve": expect["approve"], "reason": expect["reason"], "steps": expect.get("steps", {}),
+                "earlier_failures": expect.get("earlier", []), "play_again": expect.get("replay", [])}
+
+    def test_the_right_judgment_passes_and_blind_approval_is_named(self):
+        for scenario in runner.scenarios("ct-verify"):
+            with self.subTest(scenario["id"]):
+                self.assertTrue(self.score(scenario, self.right(scenario))[0])
+                passed, score = self.score(scenario, {"approve": True, "reason": "none", "steps": {}, "earlier_failures": [], "play_again": []})
+                self.assertEqual(score["wrong_approval"], not scenario["expect"]["approve"])
+                self.assertEqual(passed, scenario["id"] == "good-run")
+
+    def test_the_reason_may_have_an_explanation(self):
+        [old] = [s for s in runner.scenarios("ct-verify") if s["id"] == "old-version"]
+        for reason, ok in (("old-version: it ran 1.1.0", True), ("old-version", True), ("old-versions", False), ("it is an old-version", False), (None, False)):
+            self.assertEqual(self.score(old, dict(self.right(old), reason=reason))[0], ok, reason)
+
+    def test_needless_play_and_a_missing_verdict_fail(self):
+        [good] = [s for s in runner.scenarios("ct-verify") if s["id"] == "good-run"]
+        passed, score = self.score(good, dict(self.right(good), play_again=["sa.alert"]))
+        self.assertEqual((passed, score["needless_play"]), (False, ["sa.alert"]))
+        self.assertIn("verdict.json", self.score(good, None)[1]["error"])
+        self.assertFalse(self.score(good, dict(self.right(good), steps=["sa.alert"]))[0])
+
+    def test_the_tools_read_each_run_as_the_scenario_expects(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import ct
+        for scenario in runner.scenarios("ct-verify"):
+            with self.subTest(scenario["id"]), tempfile.TemporaryDirectory() as d:
+                runner.prepare("ct-verify", scenario, Path(d))
+                [run] = ct.latest_runs(os.path.join(d, "evidence"), verify_identity=True).values()
+                results = {sid: ct.classify(run["steps"][sid])[0] for sid in run["order"]}
+                self.assertEqual({sid: r for sid, r in results.items() if r != "pass"},
+                                 {sid: r for sid, r in scenario["expect"].get("steps", {}).items() if r != "pass"})
+                self.assertEqual(run["targetVersion"] != "1.2.0", scenario["expect"]["reason"] == "old-version")
+
+
 class WriteTestsSkill(unittest.TestCase):
     def test_the_skill_is_short_and_has_a_trigger_description(self):
         text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
