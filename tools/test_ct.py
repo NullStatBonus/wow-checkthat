@@ -4754,6 +4754,10 @@ class OfflineBlock(unittest.TestCase):
             self.assertNotIn("offline.0", [i["step"] for i in items if i["result"] == "fail"])
             self.assertGreater(info["uiSourceProviders"], 0)
             self.assertEqual(len(info["uiSourcePin"]), 40)
+            import ui_source
+            with unittest.mock.patch.object(ui_source, "ready", return_value={"era": os.path.join(ROOT, "tests", "fixtures", "UISource")}), \
+                    self.assertRaisesRegex(ValueError, "changed during the run"):   # the folder no longer holds the checked code
+                ct.offline_plan(p, os.path.join(ROOT, "tests", "fixtures"))
             with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA=""), self.assertRaisesRegex(ValueError, "ct setup --ui-source"):
                 ct.offline_plan(p, os.path.join(ROOT, "tests", "fixtures"))
             p["offline"]["tocs"] = {"forever": p["offline"]["toc"]}   # an Era TOC under the wrong client
@@ -10188,6 +10192,11 @@ class AuthorCli(unittest.TestCase):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
         dest = os.path.join(d, name)
         shutil.copytree(os.path.join(ROOT, "examples", name), dest)
+        for path in glob.glob(os.path.join(dest, "tests", "test_*.lua")):   # verify-addon runs the newest level, and CI has none of Blizzard's code
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text.replace("{ scenario =", "{ level = 9, scenario ="))
         old = os.getcwd(); os.chdir(d); self.addCleanup(os.chdir, old)
         return dest
 

@@ -1285,6 +1285,8 @@ end)
         with tempfile.TemporaryDirectory() as d:
             addon = Path(d) / "HelloCT"
             shutil.copytree(Path(ct.ROOT) / "examples/HelloCT", addon)
+            test = addon / "tests/test_bags.lua"  # verify-addon runs the newest level, and CI has none of Blizzard's code
+            test.write_text(test.read_text().replace("{ scenario =", "{ level = 9, scenario ="))
             original = (addon / "Core.lua").read_bytes()
             # An installed example can be read-only. Only the temporary copy may change.
             (addon / "Core.lua").chmod(0o444)
@@ -1304,7 +1306,6 @@ end)
                     self.assertEqual(row["workflow"]["authorFaults"],
                                      {"stuck-count": "detected", "wrong-reset": "detected"})
                     self.assertEqual(row["workflow"]["scenariosWithoutAuthorFaults"], [])
-                test = addon / "tests/test_bags.lua"
                 test.write_text(test.read_text().replace("ctx.eq(HelloCTDB.bags, 2,", "ctx.eq(2, 2,"))
                 spec = json.loads(manifest.read_text())
                 spec["faults"]["stuck-count"]["clients"] = ["era"]
