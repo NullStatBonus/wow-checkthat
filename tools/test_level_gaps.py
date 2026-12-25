@@ -1,7 +1,9 @@
 """Offline tests of the level 9 gap list: the comparison sees a difference and rejects a missing reading or an old page."""
 import contextlib
 import io
+import os
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -74,6 +76,7 @@ class LevelGaps(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "out of date"):
                 gaps.verify({})
 
+    @unittest.skipUnless(shutil.which("luajit") and hasattr(os, "fork"), "needs luajit and fork")
     def test_the_real_scenarios_show_a_planted_difference(self):
         plain = gaps.readings("era", "")
         planted = gaps.readings("era", "", env={"CT_LEVEL_GAPS_PLANT": "Wrap"})
