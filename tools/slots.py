@@ -10,7 +10,7 @@ never stuck. A running test is never stopped. A slot is a file lock: the system 
 
 CT_SLOTS=N sets the limit. CT_SLOTS=off turns slots off, which is the default when CI is set. Standard library only.
 """
-import contextlib, json, os, random, sys, threading, time
+import errno, contextlib, json, os, random, sys, threading, time
 
 GB = 1024 ** 3
 KEEP_FREE = 0.35  # share of memory that stays free after a test process takes its part
@@ -115,8 +115,8 @@ def folder():
     return os.environ.get("CT_SLOT_DIR") or os.path.join(cache(), "slots")
 
 
-def _lock(path):
-    """An open file descriptor that holds the lock, or None when another process has it."""
+def _lock(path, strict=False):
+    """An open file descriptor that holds the lock, or None when another process has it. strict: raise when the file system cannot lock."""
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
     try:
         if os.name == "nt":
@@ -128,8 +128,10 @@ def _lock(path):
             import fcntl
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return fd
-    except OSError:
+    except OSError as e:
         os.close(fd)
+        if strict and e.errno not in (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK, errno.EDEADLK):
+            raise
         return None
 
 

@@ -7766,7 +7766,7 @@ def main(argv=None):
             import ui_source
             try:
                 return ui_source.main(["--prepare", a.ui_source])
-            except ValueError as e:
+            except (ValueError, OSError, subprocess.CalledProcessError) as e:
                 print("error:", e, file=sys.stderr); return 2
         return cmd_setup()
     if a.cmd == "validate":
@@ -8374,7 +8374,7 @@ def next_step(argv, code):
     first = getattr(a, "folder", None) or getattr(a, "plan", None) or "."
     again = shlex.join(["ct"] + list(argv))
     done = {
-        "setup": "ct doctor --tools",
+        "setup": "add the CT_UI_SOURCE lines above to ~/.checkthat.env, then run: ct doctor --tools" if getattr(a, "ui_source", None) else "ct doctor --tools",
         "validate": "ct check ADDON_FOLDER " + shlex.quote(first),
         "lines": "ct check ADDON_FOLDER " + shlex.quote(first),
         "test": shlex.join(["ct", "check", first]),

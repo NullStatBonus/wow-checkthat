@@ -28,57 +28,82 @@ PINS = {
 
 
 def git(path, *args, local=False):
-    env = dict(os.environ, GIT_ALLOW_PROTOCOL="", GIT_OPTIONAL_LOCKS="0") if local else None
+    # A Git hook names its own repository in these variables. They would send every command there.
+    env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY")}
+    if local:
+        env.update(GIT_ALLOW_PROTOCOL="", GIT_OPTIONAL_LOCKS="0")
     return subprocess.check_output(["git", "-C", path, *args], text=True, env=env).strip()
 
 
 def cached(client):
     """The download of one pinned client, outside every install. A new pin gets its own folder."""
-    return Path(os.environ.get("CT_UI_CACHE") or os.path.join(slots.cache(), "ui")) / f"{client}-{PINS[client][1][:12]}"
+    return Path(os.environ.get("CT_UI_CACHE") or os.path.join(slots.cache(), "ui")).resolve() / f"{client}-{PINS[client][1][:12]}"
+
+
+def downloads(client):
+    """Every version of a client that download put in the cache folder."""
+    folder = cached(client).parent
+    return sorted(p for p in folder.glob(f"{client}-*") if re.fullmatch(client + "-[0-9a-f]{12}", p.name) and p.is_dir())
 
 
 def remove(folder):
     def writable(function, path, _):  # Git marks its object files read-only, and Windows then refuses to delete them
-        os.chmod(path, stat.S_IWRITE)
+        if function not in (os.unlink, os.rmdir):
+            raise
+        os.chmod(path, stat.S_IRWXU)
         function(path)
     shutil.rmtree(folder, onerror=writable)
 
 
+def lock(client, path):
+    """Hold the setup lock of one folder. One run downloads and the others wait for it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    held, told = slots._lock(str(path) + ".lock", strict=True), False
+    while held is None:
+        if not told:
+            print(f"{client}: another run is preparing {path}, waiting for it", file=sys.stderr)
+            told = True
+        time.sleep(0.2)
+        held = slots._lock(str(path) + ".lock", strict=True)
+    return held
+
+
 def download(client, path):
-    """Check out one pinned client in path, or verify the copy that is there. One run downloads and the others wait for it."""
+    """Check out one pinned client in path, or verify the copy that is there."""
     _, pin = PINS[client]
     build = json.loads((ROOT / "tools/clients" / f"{client}.json").read_text(encoding="utf-8"))["build"]
     if not shutil.which("git"):
         raise ValueError("Git is not installed, and the download of Blizzard's UI code needs it")
+    held = None
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        lock, told = slots._lock(str(path) + ".lock"), False
-        while lock is None:
-            if not told:
-                print(f"{client}: another run is preparing {path}, waiting for it", file=sys.stderr)
-                told = True
-            time.sleep(0.2)
-            lock = slots._lock(str(path) + ".lock")
+        held = lock(client, path)
     except OSError as exc:
-        raise ValueError(f"{client}: cannot write to {path.parent} ({exc}). Set CT_UI_CACHE to another folder") from exc
+        if not path.exists():  # a shared copy can be read-only
+            raise ValueError(f"{client}: cannot write to {path.parent} ({exc}). Set CT_UI_CACHE to another folder") from exc
     try:
-        for left in path.parent.glob(f".{path.name}.*"):  # an earlier download that was stopped
-            remove(left)
-        if not path.exists():
+        present = path.exists()
+        if not present:
+            for left in path.parent.glob(f".{path.name}.download-*"):  # an earlier download that was stopped
+                try:
+                    remove(left)
+                except OSError as exc:
+                    print(f"{client}: cannot delete {left}, an earlier download that was stopped ({exc})", file=sys.stderr)
             print(f"{client}: downloading Blizzard's UI code (about 50 MB, once for each game version)", file=sys.stderr)
         try:
             checkout(path, pin, build)
-        except ValueError as exc:
-            raise ValueError(f"{exc}. Delete the folder or move it aside, then run this command again") from exc
-        except (OSError, subprocess.CalledProcessError) as exc:
-            raise ValueError(f"{client}: the download from {REMOTE} failed. Check the network and the free disk space, then run this command again") from exc
+        except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+            why = "Git gave the error above" if isinstance(exc, subprocess.CalledProcessError) else exc
+            if present:
+                raise ValueError(f"{client}: cannot use the copy at {path}: {why}. Delete the folder or move it aside, then run this command again") from exc
+            raise ValueError(f"{client}: the download from {REMOTE} failed: {why}. Check the network and the free disk space, then run this command again") from exc
     finally:
-        os.close(lock)
+        if held is not None:
+            os.close(held)
 
 
 def checkout(path, pin, build):
     if not path.exists():
-        with tempfile.TemporaryDirectory(prefix=f".{path.name}.", dir=path.parent) as tmp:
+        with tempfile.TemporaryDirectory(prefix=f".{path.name}.download-", dir=path.parent) as tmp:
             git(tmp, "init", "-q")
             git(tmp, "config", "core.longpaths", "true")
             git(tmp, "config", "core.autocrlf", "false")  # the same bytes on Windows
@@ -338,17 +363,26 @@ def prepare(client, build, helpers):
     folder, pin = PINS[client]
     surface = json.loads((ROOT / "tools/clients" / (client + ".json")).read_text())
     key = "CT_UI_SOURCE_" + client.upper()
-    if os.environ.get(key):
+    configured, own = os.environ.get(key), cached(client)
+    # A path into the cache comes from an earlier setup. It can name the commit of another toolkit version.
+    ours = configured and Path(configured).resolve().parent == own.parent and re.fullmatch(client + "-[0-9a-f]{12}", Path(configured).name)
+    if configured and not ours:
         verified_pins([client])
-        path = Path(os.environ[key]).resolve()
+        path = Path(configured).resolve()
     else:
-        path = build / folder if (build / folder).exists() else cached(client)
+        path = build / folder if not ours and (build / folder).exists() else own
         download(client, path)
-        for old in sorted(set(path.parent.glob(f"{client}-*[0-9a-f]")) - {path}):
-            print(f"{client}: {old} is an older version. You can delete it", file=sys.stderr)
+        if ours and Path(configured).resolve() != own:
+            print(f"{client}: {key} names another version. Replace it with the line below", file=sys.stderr)
+        for other in downloads(client):
+            if other != own:
+                print(f"{client}: {other} is another version. You can delete it when no other CheckThat uses it", file=sys.stderr)
     if not shutil.which("luajit"):
         raise ValueError("LuaJIT is not installed, and the check of Blizzard's UI code needs it")
-    rows = cov.probe(client, sorted(cov.inventory_names(surface)), env=dict(os.environ, **{key: str(path)}))
+    try:
+        rows = cov.probe(client, sorted(cov.inventory_names(surface)), env=dict(os.environ, **{key: str(path)}))
+    except subprocess.CalledProcessError as exc:
+        raise ValueError(f"{client}: LuaJIT could not check the code in {path}. Its error is above") from exc
     print(require_source(client, rows))
     verified = cov.verified_loads(client, path, {("api", name) for name in helpers if ("api", name) in rows})
     for name in helpers:

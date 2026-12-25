@@ -1,5 +1,6 @@
 import contextlib
 import csv
+import errno
 import io
 import json
 import os
@@ -422,19 +423,100 @@ class UISourceTest(unittest.TestCase):
             with mock.patch.object(ui, "PINS", pins), mock.patch.dict(os.environ, CT_UI_CACHE=str(Path(folder) / "cache")), \
                     contextlib.redirect_stderr(io.StringIO()):
                 path = ui.cached("era")
-                left = path.parent / f".{path.name}.killed" / "objects"
+                left = path.parent / f".{path.name}.download-killed" / "objects"
                 left.mkdir(parents=True)
                 (left / "pack").write_text("half")
                 (left / "pack").chmod(0o444)
+                kept = path.parent / f".{path.name}.backup"  # the user's own folder
+                kept.mkdir()
                 with mock.patch.object(ui, "REMOTE", (Path(folder) / "missing").as_uri()):
-                    with self.assertRaisesRegex(ValueError, "download from .* failed. Check the network"):
+                    with self.assertRaisesRegex(ValueError, "download from .* failed: Git gave the error above. Check the network"):
                         ui.download("era", path)
-                self.assertEqual([p.name for p in path.parent.iterdir()], [path.name + ".lock"])
+                self.assertEqual({p.name for p in path.parent.iterdir()}, {path.name + ".lock", kept.name})
                 with mock.patch.object(ui, "REMOTE", remote):
                     ui.download("era", path)
                 self.assertTrue((path / "Interface/AddOns/UI.lua").exists())
                 with mock.patch.object(ui.shutil, "which", return_value=None), self.assertRaisesRegex(ValueError, "Git is not installed"):
                     ui.download("era", path)
+
+    def test_a_leftover_that_cannot_be_deleted_never_blocks_a_download_or_a_good_copy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            remote, pins = self.origin(folder)
+            with mock.patch.object(ui, "PINS", pins), mock.patch.object(ui, "REMOTE", remote), \
+                    mock.patch.dict(os.environ, CT_UI_CACHE=str(Path(folder) / "cache")), contextlib.redirect_stderr(io.StringIO()) as err:
+                path = ui.cached("era")
+                (path.parent / f".{path.name}.download-killed").mkdir(parents=True)
+                with mock.patch.object(ui, "remove", side_effect=OSError(66, "Directory not empty")):
+                    ui.download("era", path)
+                    ui.download("era", path)
+                self.assertIn("cannot delete", err.getvalue())
+                self.assertTrue((path / "Interface/AddOns/UI.lua").exists())
+
+    @unittest.skipUnless(os.name == "posix" and os.getuid(), "needs folder permissions")
+    def test_removal_keeps_a_folder_usable_when_it_fails(self):
+        with tempfile.TemporaryDirectory() as folder:
+            locked = Path(folder) / "left" / "locked"
+            locked.mkdir(parents=True)
+            (locked / "file").write_text("")
+            locked.chmod(0o500)
+            with self.assertRaises(OSError):
+                ui.remove(Path(folder) / "left")
+            self.assertTrue(os.access(locked, os.R_OK | os.X_OK))
+            locked.chmod(0o700)
+
+    def test_a_damaged_copy_is_not_called_a_network_failure(self):
+        with tempfile.TemporaryDirectory() as folder:
+            remote, pins = self.origin(folder)
+            with mock.patch.object(ui, "PINS", pins), mock.patch.object(ui, "REMOTE", remote), \
+                    mock.patch.dict(os.environ, CT_UI_CACHE=str(Path(folder) / "cache")), contextlib.redirect_stderr(io.StringIO()):
+                path = ui.cached("era")
+                ui.download("era", path)
+                (path / ".git/HEAD").rename(path / ".git/HEAD.gone")
+                with self.assertRaisesRegex(ValueError, "cannot use the copy at .* Delete the folder"):
+                    ui.download("era", path)
+
+    def test_a_new_pin_replaces_a_saved_path_into_the_cache(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()) as err, \
+                contextlib.redirect_stdout(io.StringIO()) as out, mock.patch.object(ui, "ROOT", Path(folder) / "root"), \
+                mock.patch.object(ui, "download") as download, mock.patch.object(ui.cov, "probe", return_value={}), \
+                mock.patch.object(ui.cov, "inventory_names", return_value=set()), mock.patch.object(ui.cov, "verified_loads", return_value={}), \
+                mock.patch.object(ui, "require_source", return_value="ok"):
+            census = ui.ROOT / "tools/clients"
+            census.mkdir(parents=True)
+            (census / "era.json").write_text('{"build": "b"}')
+            cache = Path(folder).resolve() / "cache"
+            old = cache / "era-000000000000"
+            for name in ("era-000000000000", "era-verification.md", "era-notes-abc"):
+                (cache / name).mkdir(parents=True)
+            with mock.patch.dict(os.environ, CT_UI_CACHE=str(cache), CT_UI_SOURCE_ERA=str(old)):
+                ui.prepare("era", ui.ROOT / "build", [])
+                new = ui.cached("era")
+            download.assert_called_once_with("era", new)
+            self.assertIn(f"CT_UI_SOURCE_ERA={new}", out.getvalue())
+            self.assertIn("CT_UI_SOURCE_ERA names another version", err.getvalue())
+            self.assertIn(f"{old} is another version", err.getvalue())
+            self.assertNotIn("verification", err.getvalue())
+            self.assertNotIn("notes", err.getvalue())
+
+    def test_a_git_hook_s_repository_is_never_changed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            remote, pins = self.origin(folder)
+            own = Path(folder) / "own"
+            own.mkdir()
+            ui.git(own, "init", "-q")
+            before = (own / ".git/config").read_text()
+            with mock.patch.object(ui, "PINS", pins), mock.patch.object(ui, "REMOTE", remote), contextlib.redirect_stderr(io.StringIO()), \
+                    mock.patch.dict(os.environ, CT_UI_CACHE=str(Path(folder) / "cache"), GIT_DIR=str(own / ".git")):
+                ui.download("era", ui.cached("era"))
+            self.assertEqual((own / ".git/config").read_text(), before)
+
+    @unittest.skipUnless(os.name == "posix", "flock")
+    def test_a_file_system_without_locks_fails_instead_of_waiting(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, CT_UI_CACHE=folder), \
+                mock.patch.object(fcntl, "flock", side_effect=OSError(errno.ENOTSUP, "not supported")):
+            with self.assertRaisesRegex(ValueError, "Set CT_UI_CACHE to another folder"):
+                ui.download("era", ui.cached("era"))
 
     def test_a_cache_folder_that_cannot_be_written_names_the_setting(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -623,6 +705,11 @@ class UISourceTest(unittest.TestCase):
                     mock.patch.object(ui, "checkout") as checkout, mock.patch.object(ui.cov, "probe") as probe, \
                     mock.patch.dict(os.environ, CT_UI_CACHE=str(Path(tmp) / "cache")), contextlib.redirect_stderr(io.StringIO()):
                 Path(tmp, folder).mkdir()  # the copy of a source checkout comes first
+                probe.side_effect = subprocess.CalledProcessError(1, "luajit")
+                with self.assertRaisesRegex(ValueError, "LuaJIT could not check the code"):
+                    ui.prepare(client, Path(tmp), [])
+                checkout.reset_mock()
+                probe.side_effect = None
                 probe.return_value = {("api", "GetTime"): ("modeled", "clock")}
                 with self.assertRaisesRegex(ValueError, "no Blizzard"):
                     ui.prepare(client, Path(tmp), [])
