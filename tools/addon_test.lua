@@ -126,7 +126,7 @@ function ct.test(name, options, fn)
         files = { account = from.account ~= nil and readSaved(name, from.account) or nil, character = from.character ~= nil and readSaved(name, from.character) or nil }
         if not next(files) then error(("ct.test %q: savedVariablesFile is a path, or { account = path, character = path }"):format(name), 2) end
     end
-    tests[#tests + 1] = { name = name, options = options or {}, fn = fn, savedFiles = files }
+    tests[#tests + 1] = { name = name, options = options or {}, fn = fn, savedFiles = files, level = lvl or job.level or Runner.LEVEL }
 end
 
 local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, handledErrors = {}, guessedKeys = {}, chosenDefaults = {}, mockAnswers = {}, touched = {}, warnings = {}, skippedScenarios = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
@@ -207,6 +207,27 @@ end
 if not ok then out.error = "the test file raised " .. tostring(err); finish(1) end
 if #tests == 0 then out.error = "the test file registers no test (ct.test)"; finish(1) end
 
+-- The level is set when the test registers. Level 10 reads only the folder that tools/ct.py checked, never a variable.
+local function pinnedSource(t)
+    if t.level < 10 then return job.uiSource end
+    out.pinnedCode = true
+    return job.pinnedSource or false
+end
+local function selected(t)
+    local forClient = not (t.options.clients and job.client)
+    for _, client in ipairs(t.options.clients or {}) do if client == job.client then forClient = true end end
+    return forClient and (not job.name or t.name == job.name or (not job.exactName and t.name:find(job.name, 1, true) ~= nil))
+end
+-- Level 10 needs Blizzard's own UI code (#1129). tools/ct.py finds it and starts this file again, or stops the run.
+if not job.pinnedSource then
+    for _, t in ipairs(tests) do
+        if selected(t) and t.level >= 10 and t.level <= Runner.LEVEL then
+            out.needsUiSource, out.error = true, Runner.needsSource(job.client)
+            finish(1)
+        end
+    end
+end
+
 -- Collecting after a test does the collector's work at the cheapest time, so let it start later while a test runs.
 collectgarbage("setpause", 300)
 local HEAP_KB = 200 * 1024
@@ -218,11 +239,6 @@ local CARRIED = { "ok", "steps", "interface", "build", "uiSourceProviders", "nil
 local shared, carries, roots = {}, false, {}
 for i, t in ipairs(tests) do roots[2 * i - 1], roots[2 * i] = t.fn, t.options end
 for _, value in ipairs(made) do roots[#roots + 1] = value end
-local function selected(t)
-    local forClient = not (t.options.clients and job.client)
-    for _, client in ipairs(t.options.clients or {}) do if client == job.client then forClient = true end end
-    return forClient and (not job.name or t.name == job.name or (not job.exactName and t.name:find(job.name, 1, true) ~= nil))
-end
 -- Equal options give equal loads. A function is equal only to itself.
 local function groupKey(v)
     if type(v) == "string" then return "string:" .. #v .. ":" .. v end -- the length keeps two fixtures from giving one key
@@ -301,7 +317,7 @@ for index, t in ipairs(tests) do
         end
     end
     if forClient and named then
-        local spec = { toc = job.toc, uiHelpers = job.uiHelpers, level = t.options.level or job.level or Runner.LEVEL, mocks = t.options.mocks, savedVariables = t.options.savedVariables, savedFiles = t.savedFiles,
+        local spec = { toc = job.toc, uiHelpers = job.uiHelpers, level = t.level, mocks = t.options.mocks, savedVariables = t.options.savedVariables, savedFiles = t.savedFiles,
             uncachedItems = t.options.uncachedItems, state = t.options.state, character = t.options.character, perCharacter = t.options.perCharacter,
             delayedServer = t.options.delayedServer, recordings = job.recordings, steps = { { hook = "test" } } }
         local foe = t.options.failOnError
@@ -318,7 +334,7 @@ for index, t in ipairs(tests) do
         local review = job.checkpoints and job.checkpoints[t.options.scenario]
         local observer = review and dofile(here .. "/tools/plan_observer.lua")(here, review)
         local visual = job.visual and (not job.visual.verify or review) and assert(loadfile(here .. "/tools/visual/capture.lua"))(here, Json, job.visual, t.name, review, t.options.scenario)
-        local options = { visual = visual, prepare = visual and visual.prepare, uiSource = job.uiSource, eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
+        local options = { visual = visual, prepare = visual and visual.prepare, uiSource = pinnedSource(t), eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early", observer = observer,
             testCallbacks = callbacks, gapTrace = trace, testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true }
         local plain = Fork.available and not (checks or observer or visual or trace or sequence)
@@ -371,7 +387,9 @@ for index, t in ipairs(tests) do
             out.build = out.build or r.build
             if (job.uiSource or (job.sourceScenarios and job.sourceScenarios[t.options.scenario])) and not r.uiSourceProviders then
                 out.uiSourceProviders = 0
-            elseif r.uiSourceProviders then
+            elseif not r.uiSourceProviders then
+                out.withoutUiSource = true
+            else
                 out.uiSourceProviders = math.min(out.uiSourceProviders or r.uiSourceProviders, r.uiSourceProviders)
             end
             for _, n in ipairs(r.nilReads or {}) do

@@ -206,7 +206,7 @@ def main(argv=None):
         result = report(args.addon, args.inventory, args.client, tests=args.tests, jobs=args.jobs, name=args.name,
                         include_failed=args.include_failed)
     except (OSError, ValueError, KeyError, TypeError, csv.Error):
-        print("Trace failed. Check pinned UI sources, coverage inventory, and addon tests.", file=sys.stderr)
+        print("Trace failed. Check pinned UI sources (ct setup --ui-source), coverage inventory, and addon tests.", file=sys.stderr)
         return 1
     print(json.dumps(result, separators=(",", ":"), sort_keys=True))
     return int(any(not row.get("passed", True) for row in result["clients"].values()))

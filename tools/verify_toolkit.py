@@ -20,7 +20,7 @@ import verify_addon
 def packaged_env():
     # ct.load_env fills absent keys. Empty values disable local inputs.
     env = dict(os.environ, CT_ENV="", CT_TEST_MANIFESTS="", LUA_INIT="", LUA_PATH=";;", LUA_CPATH=";;")
-    env.update(dict.fromkeys((name for name, _ in ct.UI_SOURCE_VARS), ""))
+    env.update(dict.fromkeys((name for name, _ in ct.UI_SOURCE_VARS), ""), CT_TEST_LEVEL="9")  # the package holds none of the code level 10 needs
     return env
 
 

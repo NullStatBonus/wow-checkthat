@@ -10,7 +10,7 @@
 
 `ct test` runs Lua unit tests for your addon in a fake WoW Classic client—without opening the game. You get each client's measured functions, enums, events, load order, saved variables, combat lockdown, dialogs, chat, tooltips, virtual clock, the nil-read report, and a report of the game calls that answered nothing ([Answered-nothing report](offline-and-recordings.md#answered-nothing-report)). Each test gets a fresh load of your addon on every client your TOC files target.
 
-`ct test` needs LuaJIT (`ct doctor --tools` checks your setup; see [Set up the tools](setup.md)). For copy-pasteable patterns (Era vs. Forever API splits, async item loads, combat drivers, character switching, chat filters, and CTProbe recordings), see the [Testing cookbook](recipes.md).
+`ct test` needs LuaJIT and, once for each game version, Blizzard's UI code: run `ct setup --ui-source` (`ct doctor --tools` checks your setup; see [Set up the tools](setup.md)). To test without that code, use `level = 9`. For copy-pasteable patterns (Era vs. Forever API splits, async item loads, combat drivers, character switching, chat filters, and CTProbe recordings), see the [Testing cookbook](recipes.md).
 
 No tests yet? `ct init MyAddon` writes a first one that loads your addon on each client it supports. Then pass the folder that holds your addon's `.toc` files:
 
@@ -280,7 +280,7 @@ ct.test("Forever uses C_Item.GetItemInfo", { clients = { "forever" } }, function
 end)
 ```
 
-- **`level`** keeps a test at an older offline level (7 to the newest). `ct test` runs the newest level (9), whose typed defaults, state models, dependencies, and XML frames can change what a test sees. Keep `{ level = 7 }` or `{ level = 8 }` until you update older tests ([Older offline levels](offline-and-recordings.md#older-offline-levels)). To keep every test that names no level at an older one, set `CT_TEST_LEVEL`, such as `CT_TEST_LEVEL=8 ct test`. The run then prints a note, and the JSON output has `sharedLevel`. `ct verify-addon` ignores it.
+- **`level`** keeps a test at an older offline level (7 to the newest). `ct test` runs the newest level (10): level 9 with Blizzard's own UI code on every load. Set the code up once with [`ct setup --ui-source`](offline-and-recordings.md#run-blizzards-own-ui-lua-optional). Without it the run stops and shows that command. `{ level = 9 }` tests without the code and gives the same answers as before. The typed defaults, state models, dependencies and XML frames of the newer levels can change what a test sees. Keep `{ level = 7 }` or `{ level = 8 }` until you update older tests ([Older offline levels](offline-and-recordings.md#older-offline-levels)). To keep every test that names no level at an older one, set `CT_TEST_LEVEL`, such as `CT_TEST_LEVEL=9 ct test`. The run then prints a note, and the JSON output has `sharedLevel`. `ct verify-addon` ignores it.
 - **`state = { ... }`** (level 9) sets the starting character state, using the same table shape as `ctx.character`. The runner reapplies it on every reload.
 - **`failOnError = true|false`** (level 9) controls whether an error reaching the default error handler (for example through `securecall`) fails the test. `true` fails the test instead of reporting it as a level 9 warning; `false` opts the test out under `--strict` (for tests that deliberately exercise error paths). `ct verify-addon` always fails on these errors. It also fails if a secure callback raises an error that a custom handler consumes, even before a reload.
 
@@ -490,7 +490,7 @@ JSON format 10 keeps raw `nilReads`. Look for the global and label in `scenarios
 | Field | What it does |
 | --- | --- |
 | `ctx.ns` | Your addon's private namespace (the second value of `...` in its files) for the current load. `ctx.reload()` or a new offline group creates a new table. |
-| `ctx.client`, `ctx.level` | The running client (`"era"` or `"forever"`) and offline level (`9` in `ct test`, or the `level` option of the test). |
+| `ctx.client`, `ctx.level` | The running client (`"era"` or `"forever"`) and offline level (`10` in `ct test`, or the `level` option of the test). |
 | `ctx.fire(event, ...)` | Fires an event at frames your addon created that registered it. Returns how many handlers ran. Raises if a handler raises or the event catalog rejects the name or argument count. Unknown payloads and unchecked argument types can [limit confidence](#require-specific-outcomes). |
 | `ctx.combat(on)` | Enters (`true`) or leaves (`false`) combat. Entering fires `PLAYER_REGEN_DISABLED`, then sets `InCombatLockdown()` to `true`; leaving sets it `false`, then fires `PLAYER_REGEN_ENABLED`. State drivers (`[combat] hide`) update right after the event in the same call. No event fires when the state does not change. |
 | `ctx.advance(seconds)` | Moves the virtual clock in 1/32-second frames, running due `C_Timer` callbacks and visible `OnUpdate` scripts. Returns how many timers ran; raises when a timer or `OnUpdate` raises. |

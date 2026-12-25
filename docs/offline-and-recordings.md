@@ -44,7 +44,9 @@ offline:
   - { mockCalls: { api: C_Item.GetItemInfo, count: 1 } }
 ```
 
-Always declare `level: 9` on new offline blocks. At `level: 9`, an offline block can use everything level 8 gives (below), and:
+Declare `level: 10` on new offline blocks. Level 10 is level 9 with Blizzard's own UI code on every load. [Set the code up once](#run-blizzards-own-ui-lua-optional) with `ct setup --ui-source`. When the code is missing, changed or for another client, the run stops and shows that command. It never uses the packaged copies in its place. Declare `level: 9` to run without the code.
+
+At `level: 9`, an offline block can use everything level 8 gives (below), and:
 
 - **Level 9 answers.** Unmodeled documented game functions return typed defaults (`0`, `false`, `""`, or `nil`). The answered-nothing report marks each call `(typed default)`: mock or record the call when a step depends on its answer. Level 9 also adds character and `C_*` state models (`ctx.character`, `ctx.state`), a 16-slot backpack with no skill lines, next-frame nested timers, virtual `<Font>` objects, census child frames, about 1,300 more Blizzard templates (with warnings for unknown templates), `WorldMapFrame` data providers and pins, `C_CurveUtil`, `ScrollBox` tree views, `BackdropTemplateMixin`, `MenuUtil`, `AnchorUtil`, `SpellMixin`, `GameTooltip:IsOwned`, `ScrollingMessageFrame` font methods, case-insensitive `GetAddOnMetadata`, and additional Blizzard helpers. See [contracts.md](contracts.md#fake-client-at-offline-level-9-2026-12-05).
 
@@ -133,7 +135,7 @@ Keep the exported recordings inside your own addon repository (for example `MyAd
 
 ### 1. Run `ct test` and read the answered-nothing report
 
-Run `ct test` (offline level 9 by default) or `ct offline`. Most client functions exist offline, but they return nothing or a typed default until you mock or record them. After each run, CheckThat lists the functions your addon or its libraries called. It orders them by call count and shows the first call's arguments:
+Run `ct test` (offline level 10 by default) or `ct offline`. Most client functions exist offline, but they return nothing or a typed default until you mock or record them. After each run, CheckThat lists the functions your addon or its libraries called. It orders them by call count and shows the first call's arguments:
 
 ```text
 forever: answered nothing: 2 game function(s) the fake client has no answer for. Mock them, or record them in game (ct recordings --suggest):
@@ -275,7 +277,7 @@ CT_UI_SOURCE_FOREVER=/path/to/forever-ui-source
 - **What runs.** Utility addons (`Blizzard_SharedXMLBase`, `Blizzard_SharedXML`, `Blizzard_FrameXMLBase`, `Blizzard_FrameXMLUtil`, `Blizzard_Colors`, and others) run in a sandbox backed by the fake client. No panel is built. Files that fail on missing engine behavior are skipped, keeping the older answer. Widget files (scroll bars, scroll boxes, help tips, tooltips) install too: the fake client reads source intrinsic types (`EventFrame`, `EventButton`) and runs child `OnLoad` handlers before parent `OnLoad` handlers.
 - **What it replaces.** Blizzard definitions replace census stubs and hand-written ports. Census tables keep their identity and gain real members. `tools/coverage.py` counts installed names as modeled (`"Blizzard UI Lua"`).
 
-**Get the code.** Run `ct setup --ui-source` once for each game version, or `ct setup --ui-source era` for one client. It needs Git, LuaJIT and network access, and downloads about 50 MB for each client. The copy goes to `~/.cache/checkthat/ui` (`%LOCALAPPDATA%\checkthat\ui` on Windows), in a folder named by the client and the pinned commit, so a toolkit upgrade keeps it. Set `CT_UI_CACHE` to use another folder. Later runs verify the copy without the network. Two runs at once share one download, and a stopped download leaves no half copy. After a toolkit upgrade with a new game version, run it again and replace the lines you saved. Set the printed variables before running [the verification example](verification.md#use-blizzard-ui-code).
+**Get the code.** Run `ct setup --ui-source` once for each game version, or `ct setup --ui-source era` for one client. It needs Git, LuaJIT and network access, and downloads about 50 MB for each client. The copy goes to `~/.cache/checkthat/ui` (`%LOCALAPPDATA%\checkthat\ui` on Windows), in a folder named by the client and the pinned commit, so a toolkit upgrade keeps it. Set `CT_UI_CACHE` to use another folder. Later runs verify the copy without the network. Two runs at once share one download, and a stopped download leaves no half copy. After a toolkit upgrade with a new game version, run it again and replace the lines you saved. Level 10 finds the copy by itself. For level 9, set the printed variables before running [the verification example](verification.md#use-blizzard-ui-code).
 
 For one client, run `python3 tools/ui_source.py --prepare era --helper Accumulate --helper GetTime` from the tools root. Use `--prepare forever` for Forever. This works in the installed skill bundle with Git and LuaJIT. It checks the configured client folder first. The environment takes precedence over `CT_ENV`, the current directory’s `.ct.env` and `~/.checkthat.env`, in that order. From an addon folder use the full path to `tools/ui_source.py`. Preparation verifies that checkout and reports available level 9 providers for the requested names. Correct a missing or mismatched configured folder before continuing. An unset or empty client path selects the copy from `ct setup --ui-source` and downloads it when it is missing. A source checkout uses its `build/wus-*` folders first when they exist. An unclassified name has no matching inventory entry. A successful probe cannot show which code the addon exercised.
 
@@ -372,7 +374,7 @@ the loader leaves those functions alone. Menu tests check filter state and callb
 
 ## Older offline levels
 
-New plans always use `level: 9`. Older plans keep their declared `offline.level` so stricter fake-client checks do not break existing tests:
+New plans use `level: 10`, or `level: 9` when the computer has no copy of Blizzard's UI code. Older plans keep their declared `offline.level` so stricter fake-client checks do not break existing tests:
 
 | Level | What it adds |
 | --- | --- |

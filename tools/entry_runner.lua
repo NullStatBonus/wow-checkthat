@@ -32,7 +32,11 @@ local getinfo, getlocal, realMetatable = debug.getinfo, debug.getlocal, debug.ge
 local nativePcall, nativeXpcall = pcall, xpcall
 
 -- The newest offline level. A plan without a level runs at level 1, so its results do not change.
-Runner.LEVEL = 9
+Runner.LEVEL = 10
+-- Level 10 is level 9 with Blizzard's own UI code on every load (#1129). Without the code it stops: it never uses the packaged copies alone.
+function Runner.needsSource(client)
+    return ("offline level 10 runs Blizzard's own UI code, and the code for %s is not set up. Run once: ct setup --ui-source %s. To run without the code, name level 9"):format(client, client)
+end
 -- The CheckThat API level each public function came in (docs/agent-integration.md, "Since api"). ct test's checkThat = { api = n }
 -- leaves out every function above n. tools/test_ct.py fails when Facts.API() has a function this list lacks.
 Runner.API_SINCE = { Report = 1, Entry = 2, OnRun = 3, ActiveRun = 3, Commands = 4, Snapshot = 5 }
@@ -652,6 +656,7 @@ local function run(spec, opts)
     local real = level >= 7 -- level 7: widget getters, event registration, OnUpdate, combat events, addon metadata and the profiling clocks
     local l8 = level >= 8 -- level 8: typed widget methods, dependencies and TOC conditions, default answers (#367, #368, #370, #371, #374)
     local l9 = level >= 9 -- level 9: typed function defaults, next-frame timers, Blizzard frame state (#385, #386, #388, #390-#393)
+    local l10 = level >= 10 -- level 10: Blizzard's own UI code is required (#1129)
     local hidden = hiddenNames(strict)
     local groups = spec.groups or { { steps = spec.steps } }
     local grouped = spec.groups ~= nil
@@ -2625,6 +2630,8 @@ local function run(spec, opts)
     end
     if badLevel then
         loadErr = ("offline level %s is not supported (this runner knows 1 to %d)"):format(tostring(spec.level), Runner.LEVEL)
+    elseif l10 and not uiSource then
+        loadErr = Runner.needsSource(surface and surface.client or "era")
     elseif spec.groups and spec.steps then
         loadErr = "a block holds steps or groups, not both"
     elseif spec.groups and (type(spec.groups) ~= "table" or #spec.groups == 0) then
@@ -2939,8 +2946,13 @@ local function run(spec, opts)
     table.sort(guessedKeys)
     if providers == 0 then
         local reason = madeClients[1].uiSource and madeClients[1].uiSource.error and "folder unavailable" or "no providers installed"
-        runWarnings[#runWarnings + 1] = "CT_UI_SOURCE_" .. surface.client:upper() .. ": " .. reason ..
-            ". Using packaged fallback. Check tools/ui_source.py --prepare " .. surface.client
+        local fix = l10 and ". Run ct setup --ui-source " .. surface.client or ". Check tools/ui_source.py --prepare " .. surface.client
+        if l10 then
+            ok = false
+            table.insert(results, 1, { step = 0, kind = "source", ok = false, detail = "offline level 10 loaded none of Blizzard's own UI code (" .. reason .. ")" .. fix })
+        else
+            runWarnings[#runWarnings + 1] = "CT_UI_SOURCE_" .. surface.client:upper() .. ": " .. reason .. ". Using packaged fallback" .. fix
+        end
     end
     return { ok = ok, level = level, uiSourceProviders = providers, interface = interface, build = surface and surface.build or nil,
         absenceEvidence = absence and absence.finish(opts.checks, not ok and failedCheck and failedCheck.label, nilSeen),

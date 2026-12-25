@@ -9,7 +9,7 @@ Test what a player can see or lose. Use the player's own paths. Read [reference.
 
 ## 0. Find the tools
 
-Use `ct` on the PATH. Else use `../ct-test-plan/ct/tools/ct.py` beside this folder, or `tools/ct.py` in a CheckThat checkout. Use its Python environment if one exists (`ct setup` creates it). `ct test` needs `luajit`. Run `ct doctor --tools` if a command does not start. If none works, stop and tell the user. Do not invent results.
+Use `ct` on the PATH. Else use `../ct-test-plan/ct/tools/ct.py` beside this folder, or `tools/ct.py` in a CheckThat checkout. Use its Python environment if one exists (`ct setup` creates it). `ct test` needs `luajit`. It runs level 10, which also needs Blizzard's UI code. If the run says that the code is not set up, ask the author before you run `ct setup --ui-source` (about 50 MB for each client). Without it, use `level = 9` in the test and say so in the report. Run `ct doctor --tools` if a command does not start. If none works, stop and tell the user. Do not invent results.
 
 ## 1. Find the behaviors
 

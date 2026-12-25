@@ -746,8 +746,9 @@ def author_faults(path, folder, required):
 
 def exercise_control(folder, client, required, clean, snapshot, sources):
     import ct
+    # The level of the clean run, whatever CT_TEST_LEVEL says: a check that fails only at another level caught nothing.
     run = ct.addon_tests(folder, client=client, jobs=1, force_errors=True, check_scenarios=required,
-                         static_snapshot=snapshot, require_ui_source=sources)
+                         static_snapshot=snapshot, require_ui_source=sources, level=clean.get("sharedLevel") or ct.newest_level())
     if not clean["builds"].get(client) or run["builds"].get(client) != clean["builds"][client]:
         return "wrong build", []
     if client in sources and not ct._pos(run["uiSourceProviders"].get(client)):

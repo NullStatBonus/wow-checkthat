@@ -367,7 +367,7 @@ A plan MAY hold a top-level `offline` object with `toc`, optional `tocs` (an obj
 - **THEN** both compiled strings are equal
 
 #### Scenario: Offline level
-- **WHEN** an offline block says `level: 8`, another says `level: 9`, and a third says `level: 10`
+- **WHEN** an offline block says `level: 9`, another says `level: 10`, and a third says `level: 11`
 - **THEN** validation passes the first two and fails the third
 
 #### Scenario: One TOC for each client

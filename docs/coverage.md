@@ -10,7 +10,7 @@
 
 The table is a historical snapshot. The Forever harness now uses [71619](contracts.md#forever-build-71619). Measurements from 71427 retain their original build and earn no current-build credit.
 
-This snapshot covers what the scanned addons call or read at offline level 9. A rarely used API can still be critical to your addon. For a release decision, [check your own scenarios](#check-your-addon). [What level 9 cannot test](level-9-gaps.md) lists the functions and windows that need Blizzard's own UI code.
+This snapshot covers what the scanned addons call or read at offline level 9. A rarely used API can still be critical to your addon. For a release decision, [check your own scenarios](#check-your-addon). `ct test` runs level 10, which adds Blizzard's own UI code to level 9. [What level 9 cannot test](level-9-gaps.md) lists the functions and windows that need Blizzard's own UI code.
 
 ## What the simulator answers
 
