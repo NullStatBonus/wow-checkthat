@@ -1739,6 +1739,21 @@ def tools_version():
     return None
 
 
+def tools_build():
+    """The version with the source commit, such as 1.5.0+36e86780ed2e: two toolkits of one version can differ. A build from changed files
+    ends in .modified. A bundle from before SOURCE_COMMIT, or one built without Git, says that the commit is unknown."""
+    version = tools_version() or "(unknown version)"
+    try:
+        with open(os.path.join(ROOT, "SOURCE_COMMIT"), encoding="utf-8") as f:
+            commit = f.read().strip()
+    except OSError:
+        commit = None
+        if not os.path.isfile(os.path.join(ROOT, "VERSION")):  # a checkout
+            from bundle import source_commit
+            commit = source_commit(ROOT)
+    m = re.fullmatch(r"([0-9a-f]{12})[0-9a-f]{28}( modified)?", commit or "")
+    return version + ("+" + m[1] + (".modified" if m[2] else "") if m else " (source commit unknown)")
+
 def base_python():
     """The interpreter a new environment is built from. Inside a venv (the launcher runs the per-user one) that is the base
     Python, never the venv's own, which ct setup is about to replace."""
@@ -1819,7 +1834,7 @@ def ui_source_lines(env=None):
 
 def tools_lines(which=shutil.which, find_spec=importlib.util.find_spec, platform=None, cwd=None):
     """The tools section of ct doctor: the tools version, the Python in use and its packages, and LuaJIT, each miss with its fix."""
-    lines = ["tools: CheckThat %s at %s" % (tools_version() or "(unknown version)", ROOT), "  python: %s" % sys.executable]
+    lines = ["tools: CheckThat %s at %s" % (tools_build(), ROOT), "  python: %s" % sys.executable]
     missing = [pkg for mod, pkg in (("yaml", "PyYAML"), ("jsonschema", "jsonschema")) if find_spec(mod) is None]
     if missing:
         lines.append("  missing Python packages: %s. Run ct setup: it creates %s, which the launcher and the skills use" % (", ".join(missing), user_venv(platform=platform)))

@@ -218,8 +218,15 @@ def check_bundle(root, *, installed=False):
               and not (installed and p.parent.name == "__pycache__" and p.suffix == ".pyc")}
     version = Path("VERSION")
     expected.add(version)
+    made = {version: ct.tools_version()}
+    commit, source_file = bundle.source_commit(source), Path(bundle.COMMIT)
+    if installed:  # the same files can come from another commit, or from a toolkit without this file
+        packed.discard(source_file)
+    elif commit:
+        expected.add(source_file)
+        made[source_file] = commit
     for name in sorted(packed & expected):
-        content = (ct.tools_version() + "\n").encode() if name == version else files[name].read_bytes()
+        content = (made[name] + "\n").encode() if name in made else files[name].read_bytes()
         if (root / name).read_bytes() != content:
             sys.exit(f"Packaged file differs from checkout: {name}")
     if packed - expected:

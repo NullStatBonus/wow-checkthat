@@ -10,7 +10,7 @@
 
 The CheckThat command-line tools (`ct`) run on macOS, Linux, and Windows. You only need them to write tests, validate and compile plans, and collect reports. Players who only run plans in WoW do not need any of these tools.
 
-Run `ct doctor --tools` to identify the toolkit on your path. Use the examples and [integration contract](agent-integration.md#current-contract) that came with that version. A development checkout can include commands that the latest published download lacks.
+Run `ct doctor --tools` to identify the toolkit on your path. Use the examples and [integration contract](agent-integration.md#current-contract) that came with that version. The first line names the version and its source commit, such as `1.5.0+36e86780ed2e`. Copy it into a bug report: two toolkits with the same version can come from different commits. `.modified` means that the files differed from that commit. An older toolkit says `source commit unknown`. A development checkout can include commands that the latest published download lacks.
 
 For a first test use the [Quick Start](getting-started.md). To require Blizzard UI providers, prepare the [pinned sources](offline-and-recordings.md#run-blizzards-own-ui-lua-optional) with Git after setup.
 
