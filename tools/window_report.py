@@ -66,6 +66,8 @@ COMMON = {
     "BankFrame": ("ctx.state({bank={open=true}})", "Opening the bank does not produce a visible stock window."),
     "QuestFrame": ("ctx.character({questgiver={available=…}})", "An offer does not display the quest frame."),
     "GossipFrame": ("ctx.character({gossip={text=…, options={}}})", "The snapshot does not show the stock UIThemeContainerFrame root."),
+    "AddonCompartmentFrame": ("AddonCompartmentFrame:RegisterAddon(info) or AddonCompartmentFunc in the TOC, then a click",
+                              "tests/test_level9_compartment.lua checks the count and the entry callbacks. The place at the minimap and the artwork have no proof."),
     "ContainerFrame1": ("ToggleBackpack()", "Bag data is simulated. Stock button layout has no proof."),
     "CharacterFrame": ("ToggleCharacter(\"PaperDollFrame\")", "A visible placeholder has zero bounds."),
     "SettingsPanel": ("Settings.OpenToCategory(id)", "Opening a category does not display a usable stock panel."),

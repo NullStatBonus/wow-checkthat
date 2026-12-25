@@ -32,11 +32,11 @@ W.helpers2("RegisterAddon shows the compartment, and its menu runs the addon's c
     local entry, row = entries(root)[1], rowOf(AddonCompartmentFrame.menu, 1)
     if row then T.eq(row.fontString:GetText(), "|cffff0000alpha|r") end
     local frame = hover(entry, row)
-    if row then row:Click("RightButton") else entry:Pick(MenuInputContext.MouseButton, "RightButton") end
+    if row then row:Click("LeftButton") else entry:Pick(MenuInputContext.MouseButton, "LeftButton") end
     T.eq(#seen, 3)
     T.eq(seen[1][1], "enter"); T.eq(seen[1][2], frame)
     T.eq(seen[2][1], "leave"); T.eq(seen[2][2], frame)
-    T.eq(seen[3][1], "click"); T.eq(seen[3][3].buttonName, "RightButton")
+    T.eq(seen[3][1], "click"); T.eq(seen[3][3].buttonName, "LeftButton")
     if row then T.eq(AddonCompartmentFrame:IsMenuOpen(), false) end
 end, "returned []", nil, true)
 
