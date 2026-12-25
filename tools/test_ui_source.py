@@ -439,6 +439,27 @@ class UISourceTest(unittest.TestCase):
                 with mock.patch.object(ui.shutil, "which", return_value=None), self.assertRaisesRegex(ValueError, "Git is not installed"):
                     ui.download("era", path)
 
+    def test_level_10_takes_only_a_verified_copy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            remote, pins = self.origin(folder)
+            pins = {"era": ("absent", pins["era"][1])}  # never the copy in build/ of this checkout
+            with mock.patch.object(ui, "PINS", pins), mock.patch.object(ui, "REMOTE", remote), \
+                    mock.patch.dict(os.environ, CT_UI_CACHE=str(Path(folder) / "cache"), CT_UI_SOURCE_ERA=""), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaisesRegex(ValueError, "not set up. Run once: ct setup --ui-source era. .*level = 9"):
+                    ui.ready(["era"])
+                path = ui.cached("era")
+                ui.download("era", path)
+                self.assertEqual(ui.ready(["era"]), {"era": str(path)})
+                os.environ["CT_UI_SOURCE_ERA"] = str(Path(folder) / "other")  # a folder with no checkout never hides the good copy
+                self.assertEqual(ui.ready(["era"]), {"era": str(path)})
+                (path / "Interface/AddOns/UI.lua").write_text("changed")
+                with self.assertRaisesRegex(ValueError, "modified checkout"):
+                    ui.ready(["era"])
+                with mock.patch.object(ui, "PINS", {"era": (pins["era"][0], "0" * 40)}):
+                    os.environ["CT_UI_SOURCE_ERA"] = str(path)
+                    with self.assertRaisesRegex(ValueError, "expected commit 000"):
+                        ui.ready(["era"])
+
     def test_a_leftover_that_cannot_be_deleted_never_blocks_a_download_or_a_good_copy(self):
         with tempfile.TemporaryDirectory() as folder:
             remote, pins = self.origin(folder)

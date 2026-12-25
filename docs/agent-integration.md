@@ -13,11 +13,11 @@ To find the current contract, start at [agent-integration.md](https://raw.github
 ## Current contract
 
 ```ct-integration
-doc: 11
+doc: 12
 checkthat: 1.8.1
 api: 5
 plan_revision: 6
-offline_level: 9
+offline_level: 10
 ctx_api: 10
 ```
 
@@ -54,6 +54,7 @@ A tester's CheckThat must be at least this version for a plan to import, and the
 | ctx 8 (explicit spellcast results in `ctx.character`, `ctx.namedTextColors` and Forever `ctx.itemTextColors`) | 1.5.0 (toolkit) |
 | plan major 2, revision 6 (rendered requirements) and ctx 9 (optional checkpoint bindings) | 1.6.0 |
 | ctx 10 (`savedVariablesFile`, `ctx.quit`, `ctx.crash`, `ctx.savedText`) | the toolkit after 1.7.4 |
+| offline level 10 (Blizzard's own UI code on every load), `ct setup --ui-source` and `CT_TEST_LEVEL` | the toolkit after 1.8.1 |
 
 ## Procedure
 
@@ -370,11 +371,12 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 4 | A `ct test` with `checkThat = { api = n }` one level below the newest function the integration calls. A toolkit whose `ct test` refuses `{ api = n }` predates it: skip that test and report it. |
 | doc 5 | Run `ct lines --strict` again: a format-string line whose value the same file quotes is now found, so drop it from the report. Rewrite a `contains` on the end of a log line as a `pattern` from the line's start. Stop ignoring the exit code of `ct lines --strict` where that only hid such misses. A toolkit that still misses them predates doc 5: keep the report. |
 | doc 6 | When the addon has test settings: meet the rule "Test settings never outlive a run" and add the test-settings tests from [Tests](#tests). Test settings that a run turned on but a hand toggle also controls follow the run marker. An addon without test settings has nothing to add. |
-| doc 7 | Raise each offline block to level 9 and re-run `ct offline` and `ct test` (see `offline 1-9`). Check every `(typed default)` entry in the answered-nothing list; mock or record any call a step depends on. Keep level 8 if the toolkit's newest level is 8. |
+| doc 7 | Raise each offline block to level 9 and re-run `ct offline` and `ct test` (see `offline 1-10`). Check every `(typed default)` entry in the answered-nothing list; mock or record any call a step depends on. Keep level 8 if the toolkit's newest level is 8. |
 | doc 8 | Re-run `ct validate` and `ct replay-flow` on plans with `purpose`: fix multi-sentence `action.text`/`expect` strings, manual steps whose assertions settle alone, and missing `Press Pass.` prompts. Use `Plan.REV 5` probes or `background: true` where they replace manual checks. |
 | doc 9 | Review [verification](#verify) for both clients. Check the target version, replay hooks, focused handoff and fresh evidence across reload. Check local UI source, default answers, mock dependence, blocked actions, table integrity, assertion labels and event delivery before relying on offline results. See [addon tests](addon-tests.md) for optional fixtures. |
 | doc 10 | Require [plan checks](verification.md#check-a-plan-before-handoff) before handoff. Map actual addon evidence, review dependencies and minimize repeat actions. |
 | doc 11 | Preserve version 1 imports. For rendered plans, bind version 2 cards to observed addon assertions. Verify the exact import with `ct check-plan --visual`. Report pending native checks separately. |
+| doc 12 | `ct test` runs tests that name no level at offline level 10, which needs Blizzard's own UI code. Run `ct setup --ui-source` on each computer and in the CI job before `ct test`. Never upload that code or keep it in a CI cache. Where the job cannot download it, set `CT_TEST_LEVEL=9`. Fix the tests that fail at level 10, or give them `level = 9` and report why. Raise offline blocks to level 10 and run them again. |
 | api 1 | `Report` for typed results; a `facts` log source in plans that check them. |
 | api 2 | A `version` entry and any entry a plan `call:` needs. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
@@ -386,7 +388,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | plan 4 | Use the `bind-location` and `in-combat` probes, `call:` on a step the player judges when an entry proves part of it, and `capture` to carry a value from one step to a later one. |
 | plan 5 | Use 1-item `Do`/`Expect` checklists, `background: true` steps, `suite`, `snapshot` assertions, and the read-only `frame-rect`, `frame-overlap`, `frame-alpha`, `frame-strata`, `frame-texture`, `frame-enabled`, `cvar-value`, `tooltip-line`, and `is-secure` probes. |
 | plan 6 | Choose `ct: 2` for portable visual requirements. Declare rendered checks or an exclusion per card. Keep `ct: 1` for older readers. |
-| offline 1-9 | Declare the current level on new offline blocks. Raise existing blocks and run them: fix the block or fix real addon defects; if neither applies, keep the old level and report it. For level 8, place TOC `## Dependencies` and `## OptionalDeps` addons beside the addon folder under `--addons` (missing required dependencies fail the load), drop mocks replaced by level 8 defaults, and keep `{ level = 7 }` on any `ct test` that requires level 7 answers. For level 9, documented unmodeled functions return typed defaults (`0`, `false`, `""`, or `nil`) and appear as `(typed default)` in the answered-nothing list; mock or record any call a test relies on. |
+| offline 1-10 | Declare the current level on new offline blocks. Level 10 needs Blizzard's UI code (doc 12). Raise existing blocks and run them: fix the block or fix real addon defects; if neither applies, keep the old level and report it. For level 8, place TOC `## Dependencies` and `## OptionalDeps` addons beside the addon folder under `--addons` (missing required dependencies fail the load), drop mocks replaced by level 8 defaults, and keep `{ level = 7 }` on any `ct test` that requires level 7 answers. For level 9, documented unmodeled functions return typed defaults (`0`, `false`, `""`, or `nil`) and appear as `(typed default)` in the answered-nothing list; mock or record any call a test relies on. |
 | ctx 10 | `ct.test` option `savedVariablesFile`, with `ctx.quit()`, `ctx.crash()` and `ctx.savedText()`. Add a test that opens a file from an older version when your addon upgrades its saved variables. |
 | ctx 9 | Use `ctx.capture(label)` to label a visual step or `ctx.capture(cardId, bindings)` to verify its targets. Guard the call with `if ctx.capture then` because ordinary runs and older toolkits omit this helper. Visual checks remain optional. |
 | ctx 8 | Check level 9 provider installation with `ctx.uiSourceInstalled(name)`. Inspect `ctx.namedTextColors(fontString)[name]` for named RGB triples on either client. On Forever, inspect `ctx.itemTextColors(fontString)[quality]` before and after a color refresh for the RGB triple of a named item quality tag. After setting a non-channel cast in `casting`, use `ctx.character({ castResult = { unit = "player", outcome = "succeeded" } })`. See [spellcast outcomes](addon-tests.md#spellcast-outcomes). |

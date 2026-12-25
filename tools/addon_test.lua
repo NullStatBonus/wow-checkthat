@@ -207,6 +207,22 @@ end
 if not ok then out.error = "the test file raised " .. tostring(err); finish(1) end
 if #tests == 0 then out.error = "the test file registers no test (ct.test)"; finish(1) end
 
+local function levelOf(t) return t.options.level or job.level or Runner.LEVEL end
+local function selected(t)
+    local forClient = not (t.options.clients and job.client)
+    for _, client in ipairs(t.options.clients or {}) do if client == job.client then forClient = true end end
+    return forClient and (not job.name or t.name == job.name or (not job.exactName and t.name:find(job.name, 1, true) ~= nil))
+end
+-- Level 10 needs Blizzard's own UI code (#1129). tools/ct.py finds it and starts this file again, or stops the run.
+if not job.pinnedSource then
+    for _, t in ipairs(tests) do
+        if selected(t) and levelOf(t) >= 10 and levelOf(t) <= Runner.LEVEL then
+            out.needsUiSource, out.error = true, Runner.needsSource(job.client)
+            finish(1)
+        end
+    end
+end
+
 -- Collecting after a test does the collector's work at the cheapest time, so let it start later while a test runs.
 collectgarbage("setpause", 300)
 local HEAP_KB = 200 * 1024
@@ -218,11 +234,6 @@ local CARRIED = { "ok", "steps", "interface", "build", "uiSourceProviders", "nil
 local shared, carries, roots = {}, false, {}
 for i, t in ipairs(tests) do roots[2 * i - 1], roots[2 * i] = t.fn, t.options end
 for _, value in ipairs(made) do roots[#roots + 1] = value end
-local function selected(t)
-    local forClient = not (t.options.clients and job.client)
-    for _, client in ipairs(t.options.clients or {}) do if client == job.client then forClient = true end end
-    return forClient and (not job.name or t.name == job.name or (not job.exactName and t.name:find(job.name, 1, true) ~= nil))
-end
 -- Equal options give equal loads. A function is equal only to itself.
 local function groupKey(v)
     if type(v) == "string" then return "string:" .. #v .. ":" .. v end -- the length keeps two fixtures from giving one key
@@ -301,7 +312,7 @@ for index, t in ipairs(tests) do
         end
     end
     if forClient and named then
-        local spec = { toc = job.toc, uiHelpers = job.uiHelpers, level = t.options.level or job.level or Runner.LEVEL, mocks = t.options.mocks, savedVariables = t.options.savedVariables, savedFiles = t.savedFiles,
+        local spec = { toc = job.toc, uiHelpers = job.uiHelpers, level = levelOf(t), mocks = t.options.mocks, savedVariables = t.options.savedVariables, savedFiles = t.savedFiles,
             uncachedItems = t.options.uncachedItems, state = t.options.state, character = t.options.character, perCharacter = t.options.perCharacter,
             delayedServer = t.options.delayedServer, recordings = job.recordings, steps = { { hook = "test" } } }
         local foe = t.options.failOnError
@@ -318,7 +329,7 @@ for index, t in ipairs(tests) do
         local review = job.checkpoints and job.checkpoints[t.options.scenario]
         local observer = review and dofile(here .. "/tools/plan_observer.lua")(here, review)
         local visual = job.visual and (not job.visual.verify or review) and assert(loadfile(here .. "/tools/visual/capture.lua"))(here, Json, job.visual, t.name, review, t.options.scenario)
-        local options = { visual = visual, prepare = visual and visual.prepare, uiSource = job.uiSource, eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
+        local options = { visual = visual, prepare = visual and visual.prepare, uiSource = levelOf(t) >= 10 and job.pinnedSource or job.uiSource, eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early", observer = observer,
             testCallbacks = callbacks, gapTrace = trace, testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true }
         local plain = Fork.available and not (checks or observer or visual or trace or sequence)

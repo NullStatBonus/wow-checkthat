@@ -3667,13 +3667,75 @@ end)
     def test_a_test_can_keep_level_7(self):
         d = self.folder({"tests/test_level.lua": 'local ct = ...\n'
                          'ct.test("seven", { level = 7 }, function(ctx) ctx.eq(ctx.level, 7, "level"); ctx.eq(type(getmetatable(CreateFrame("Frame")).__index), "function", "level 7 frames") end)\n'
-                         'ct.test("newest", function(ctx) ctx.eq(ctx.level, %d, "level") end)\n' % self.newest(),
+                         'ct.test("nine", { level = 9 }, function(ctx) ctx.eq(ctx.level, 9, "level") end)\n',
                          "tests/test_level_bad.lua": 'local ct = ...\nct.test("bad", { level = %d }, function() end)\n' % (self.newest() + 1)}, bare=True)
         with unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL=""):
             code, out, _ = self.run_test(d, "--client", "era")
         self.assertIn("ok    era      tests/test_level.lua  seven", out)
-        self.assertIn("ok    era      tests/test_level.lua  newest", out)
+        self.assertIn("ok    era      tests/test_level.lua  nine", out)
         self.assertIn("level is a whole number from 7 to %d" % self.newest(), out)
+
+    @contextlib.contextmanager
+    def blizzard_code(self, lua='function Accumulate() return "from the pinned code" end\n'):
+        """A small stand-in for the pinned Era code, so level 10 is tested without Blizzard's. Yields its folder."""
+        import ui_source
+        with tempfile.TemporaryDirectory() as d:
+            shared = os.path.join(d, "code", "Interface", "AddOns", "Blizzard_SharedXMLBase")
+            os.makedirs(shared)
+            with open(os.path.join(ROOT, "tools", "clients", "era.json"), encoding="utf-8") as f:
+                build = json.load(f)["build"]
+            for path, text in ((os.path.join(shared, "Blizzard_SharedXMLBase.toc"), "## Title: Shared\nHelpers.lua\n"),
+                               (os.path.join(shared, "Helpers.lua"), lua), (os.path.join(d, "code", "version.txt"), build)):
+                with open(path, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(text)
+            code = Path(d, "code")
+            ui_source.git(code, "init", "-q")
+            ui_source.git(code, "config", "core.autocrlf", "false")
+            ui_source.git(code, "add", ".")
+            ui_source.git(code, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "pinned code")
+            pins = {"era": ("absent", ui_source.git(code, "rev-parse", "HEAD")), "forever": ("absent", "0" * 40)}
+            with unittest.mock.patch.object(ui_source, "PINS", pins), \
+                    unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA=str(code), CT_UI_SOURCE_FOREVER="", CT_UI_CACHE=os.path.join(d, "none"), CT_TEST_LEVEL=""):
+                yield str(code)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_a_test_that_names_no_level_runs_at_level_10_with_blizzard_s_code(self):
+        d = self.folder({"tests/test_ten.lua": 'local ct = ...\n'
+                         'local function code() local f = Accumulate; return type(f) == "function" and f({ 1, 2 }) end\n'
+                         'ct.test("ten", function(ctx) ctx.eq(ctx.level, 10, "level"); ctx.eq(code(), "from the pinned code", "first load"); ctx.reload(); ctx.eq(code(), "from the pinned code", "reload") end)\n'
+                         'ct.test("nine", { level = 9 }, function(ctx) ctx.eq(ctx.level, 9, "level") end)\n'}, bare=True)
+        with self.blizzard_code() as code:
+            got, out, err = self.run_test(d, "--client", "era", "--confidence")
+            self.assertEqual(got, 0, out + err)
+            self.assertIn("ok    era      tests/test_ten.lua  ten", out)
+            with open(os.path.join(code, "Interface", "AddOns", "Blizzard_SharedXMLBase", "Helpers.lua"), "a") as f:
+                f.write("-- changed\n")
+            got, out, err = self.run_test(d, "--client", "era")
+            self.assertEqual(got, 2, out)
+            self.assertIn("modified checkout", err)
+            self.assertNotIn("ok ", out)
+            got, _, err = self.run_test(d, "--client", "forever")
+            self.assertEqual(got, 2)
+            self.assertIn("ct setup --ui-source forever", err)
+            got, out, _ = self.run_test(d, "--client", "era", "--name", "nine")
+            self.assertEqual(got, 0, "a level 9 test needs no code: " + out)
+            with unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL="9"):
+                got, out, err = self.run_test(d, "--client", "era")
+            self.assertEqual(got, 1, "the test that expects level 10 now runs at level 9: " + err)
+        with self.blizzard_code(lua="local unused = 1\n"):
+            got, out, _ = self.run_test(d, "--client", "era", "--name", "ten")
+            self.assertEqual(got, 1, out)
+            self.assertIn("loaded none of Blizzard's own UI code", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_a_named_level_10_test_starts_again_when_the_shared_level_is_older(self):
+        d = self.folder({"tests/test_ten.lua": 'local ct = ...\nct.test("ten", { level = 10 }, function(ctx) ctx.eq(ctx.level, 10, "level") end)\n'}, bare=True)
+        with self.blizzard_code(), unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL="9"):
+            self.assertEqual(self.run_test(d, "--client", "era")[0], 0)
+            with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA=""):
+                got, _, err = self.run_test(d, "--client", "era")
+            self.assertEqual(got, 2)
+            self.assertIn("ct setup --ui-source era", err)
 
     @staticmethod
     def newest():

@@ -111,7 +111,7 @@ The runner SHALL load an XML file named on a TOC line by loading each `Script` a
 - **THEN** the command exits 2 and says that covers needs the specs folder
 
 ### Requirement: Runner answers by the plan's offline level
-The offline block MAY declare `level`, a whole number from 1 to 9 (`Runner.LEVEL`, the newest). A block without `level` SHALL run at level 1, so its results do not change: `GetBuildInfo` returns interface 11507 and `issecurevariable` returns false for every name. The JSON result SHALL carry the level and the interface the addon read. `ct.py offline` SHALL print a warning to stderr when the block has no `level`.
+The offline block MAY declare `level`, a whole number from 1 to 10 (`Runner.LEVEL`, the newest). A block without `level` SHALL run at level 1, so its results do not change: `GetBuildInfo` returns interface 11507 and `issecurevariable` returns false for every name. The JSON result SHALL carry the level and the interface the addon read. `ct.py offline` SHALL print a warning to stderr when the block has no `level`.
 
 #### Scenario: Era and Forever interfaces at level 2
 - **WHEN** a block with `level: 2` names a TOC that says `## Interface: 11509`, and another names one that says `## Interface: 16001`
@@ -122,8 +122,8 @@ The offline block MAY declare `level`, a whole number from 1 to 9 (`Runner.LEVEL
 - **THEN** the addon reads interface 11507, `issecurevariable("CreateFrame")` is false, and `ct.py offline` prints the level warning
 
 #### Scenario: Unknown level
-- **WHEN** a block says `level: 10`
-- **THEN** the load step fails with "offline level 10 is not supported" and no addon file runs
+- **WHEN** a block says `level: 11`
+- **THEN** the load step fails with "offline level 11 is not supported" and no addon file runs
 
 #### Scenario: Reload below level 3
 - **WHEN** a block at level 2 holds a `reload` step
@@ -720,8 +720,8 @@ At level 8, where the client has a function and level 7 left a stub that answers
 `ct test` SHALL run each test at the newest level unless its options hold `level` (a whole number from 7 to the newest). For the tests whose options hold no `level`, the environment variable `CT_TEST_LEVEL` SHALL set the level, and the run SHALL name a level other than the newest in a note and in the JSON output (`sharedLevel`). `verify-addon` SHALL ignore the variable. `ct.API` SHALL be 3. At level 8 and above `ctx.addonSent()` SHALL return the addon messages sent so far, each `{ prefix, message, chatType, target }`. At level 9 the option `state` SHALL set the starting character state, in the shape `ctx.character` takes, and the runner SHALL apply it again at each reload.
 
 #### Scenario: A test keeps level 7
-- **WHEN** a test file has a test with `{ level = 7 }`, one with `{ level = 8 }`, one without, and one with `{ level = 10 }`
-- **THEN** the first runs at level 7, the second at level 8, the third at level 9, and the file fails with "level is a whole number from 7 to 9"
+- **WHEN** a test file has a test with `{ level = 7 }`, one with `{ level = 8 }`, one without, and one with `{ level = 11 }`
+- **THEN** the first runs at level 7, the second at level 8, the third at level 10, and the file fails with "level is a whole number from 7 to 10"
 
 #### Scenario: CT_TEST_LEVEL keeps the other tests at an older level
 - **WHEN** `CT_TEST_LEVEL` is 8 and a test file has a test with `{ level = 9 }` and one without
@@ -777,6 +777,21 @@ At level 9, when `CT_UI_SOURCE_ERA` or `CT_UI_SOURCE_FOREVER` (environment, `.ct
 #### Scenario: No source configured
 - **WHEN** neither variable is set
 - **THEN** a level 9 run answers with the fake client's own helpers
+
+### Requirement: Level 10 always runs Blizzard's UI Lua
+Level 10 SHALL answer as level 9 does with the pinned Blizzard UI code of the client, on the first load and on every reload. The tools SHALL find the code in the configured folder, the `build/` folder of a checkout or the download of `ct setup --ui-source`, and SHALL check its commit, build and files. When no folder holds the code, the run SHALL stop and show the setup command. A run whose load installs none of the code SHALL fail. Level 10 SHALL NOT use the packaged copies alone and SHALL NOT download the code. A test file whose tests all name level 9 or lower SHALL run without the code, and a copy found this way SHALL NOT change a level 9 result.
+
+#### Scenario: The code is not set up
+- **WHEN** a test that names no level runs and no folder holds the code
+- **THEN** `ct test` exits 2, runs no test of that file and shows `ct setup --ui-source` for the client
+
+#### Scenario: A changed or wrong copy
+- **WHEN** the only copy has a changed file, or holds the other client's commit
+- **THEN** the run stops and names the folder and the problem
+
+#### Scenario: Only level 9 tests
+- **WHEN** every test of a file has `{ level = 9 }` and the code is not set up
+- **THEN** the tests run and pass as before
 
 ### Requirement: Level 9 answers from recorded and measured data
 At level 9 the fake client SHALL read the harvested items, spells, atlases, spell flags, traits, item classes and widgets from `tools/recordings`, then from the block's `recordings` folder, and the values in `tools/clients/measured-values.json`. State models SHALL keep their calls; recorded data SHALL fill only where a model answers nothing or only nils. A measured value SHALL replace only a typed default, a census stub or a chosen "answers nothing".

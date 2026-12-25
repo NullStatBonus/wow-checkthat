@@ -21,6 +21,7 @@ Quick fixes for the most common CheckThat errors and warnings.
 | No **Run** button on a step card in WoW | [Missing Run button in WoW](#missing-run-button-on-a-step-card-in-wow) |
 | A game value is `nil` in a test; `answered nothing` lines | [A value from the game is nil](#a-value-from-the-game-is-nil-in-a-test) |
 | `warning: ... Lua 5.1 reads \M as the letter M` | [Escape warning](#an-addon-file-has-an-escape-warning) |
+| `ct test` says that Blizzard's UI code is not set up | [Set up the code](#the-run-stops-because-blizzards-ui-code-is-not-set-up) |
 | A test passes or fails differently after updating | [Test behaves differently at the newest level](#a-test-passes-or-fails-differently-at-the-newest-level) |
 | Addon version, CheckThat version, or plan digest warning | [Version-mismatch and stale-plan warnings](#version-mismatch-and-stale-plan-warnings) |
 | Warning that updates replace the `evidence` folder | [Installed-copy evidence folder warning](#installed-copy-evidence-folder-warning) |
@@ -191,6 +192,14 @@ If the game names CheckThat, save the report from `/ct log` before reloading. In
 **Cause:** the string holds a backslash before a letter with no escape meaning, such as `"Interface\Icons\X"`. The game reads it as the letter and drops the backslash, so the path is probably wrong in game too.
 
 **Fix:** write `\\` (or `/`) where you meant a path separator. The file still loads offline, with the string the game makes.
+
+## The run stops because Blizzard's UI code is not set up
+
+**Symptom:** `ct test`, `ct offline`, `ct check-plan` or `ct verify-addon` stops with `offline level 10 runs Blizzard's own UI code, and the code for era is not set up`.
+
+**Cause:** `ct test` runs level 10, which always uses Blizzard's own UI code. CheckThat cannot ship that code.
+
+**Fix:** run `ct setup --ui-source` once. Run it again after a toolkit upgrade with a new game version. To test without the code, put `level = 9` in the test or set `CT_TEST_LEVEL=9`. When the message says that a copy is modified or has the wrong commit, delete that folder and run the setup again.
 
 ## A test passes or fails differently at the newest level
 

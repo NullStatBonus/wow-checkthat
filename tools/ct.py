@@ -3,7 +3,7 @@
 
 Needs PyYAML and jsonschema (see requirements.txt). Run via .venv/bin/python tools/ct.py.
 """
-import argparse, base64, collections, contextlib, copy, glob, hashlib, importlib.util, io, json, math, operator, os, re, shlex, shutil, subprocess, sys, tempfile, textwrap, time, zlib
+import argparse, base64, collections, contextlib, copy, glob, hashlib, importlib.util, io, json, math, operator, os, re, shlex, shutil, subprocess, sys, tempfile, textwrap, threading, time, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:  # python -I leaves out the script's own folder
@@ -1861,6 +1861,20 @@ def ui_source_lines(env=None):
         lines.append("  %s: %s%s" % (var, path, "" if root else " (no Blizzard_SharedXMLBase folder in it: the %s fake client ignores it)" % client))
     return lines
 
+def level10_lines():
+    """Whether offline level 10 can run: the pinned Blizzard UI code of each client, or the command that sets it up."""
+    try:
+        import ui_source
+    except ImportError as e:
+        return ["  offline level 10: cannot check Blizzard's UI code (%s)" % e]
+    lines = []
+    for client in CLIENT_ALIAS:
+        try:
+            lines.append("  offline level 10, %s: Blizzard's UI code at %s" % (client, ui_source.ready([client])[client]))
+        except (ValueError, OSError):
+            lines.append("  offline level 10, %s: Blizzard's UI code is not set up. ct test needs it. Run: ct setup --ui-source %s" % (client, client))
+    return lines
+
 def tools_lines(which=shutil.which, find_spec=importlib.util.find_spec, platform=None, cwd=None):
     """The tools section of ct doctor: the tools version, the Python in use and its packages, and LuaJIT, each miss with its fix."""
     lines = ["tools: CheckThat %s at %s" % (tools_build(), ROOT), "  python: %s" % sys.executable]
@@ -1871,7 +1885,7 @@ def tools_lines(which=shutil.which, find_spec=importlib.util.find_spec, platform
         lines.append("  Python packages: PyYAML and jsonschema found")
     lj = which("luajit")
     lines.append("  luajit: %s" % lj if lj else "  luajit: not found. replay, replay-flow, offline, drift, test and coverage --harness need it. Install it with: %s" % luajit_hint(platform, which))
-    lines += ui_source_lines()
+    lines += ui_source_lines() + level10_lines()
     lines += ["  warning: " + w for w in stamp_warnings(cwd)]
     return lines
 
@@ -2343,7 +2357,7 @@ def nil_read_report(interface, names, manifests, build=None):
 
 
 OFFLINE_LEVEL_WARNING = ("warning: the offline block has no level, so it runs at level 1 (interface 11507, issecurevariable false). "
-                         "Add level: 9 for the newer answers: the client's real build and secure names, its own functions and "
+                         "Add level: 10 for the newer answers: the client's real build and secure names, its own functions and "
                          "frame methods, the game's load order (saved variables, login events, reload), its event list, "
                          "timers on a virtual clock (wait steps), the taint of game globals, frames that answer as the "
                          "game's do (getters, OnUpdate, combat events, addon metadata), the addon's dependencies and XML "
@@ -2400,7 +2414,7 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
         with open(path, "w", encoding="utf-8") as f:
             f.write(json.dumps(spec))
         cmd = [os.path.join(ROOT, "tools", "entry_runner.lua"), path]
-        env = None
+        env = pin = None
         if target:
             selected = target["interface"]
             cmd.extend([str(selected), target["addon"]])
@@ -2413,20 +2427,27 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
         if pin_ui_source:
             import ui_source
             if (block.get("level") or 1) < 9:
-                raise ValueError("--ui-source requires an offline block at level 9")
+                raise ValueError("--ui-source requires an offline block at level 9 or 10")
             track = toc_client(selected)
             if not track or (client and track != client):
                 raise ValueError(f"{toc_name} has no interface for {client or 'Era or Forever'}")
             pin = ui_source.verified_pins([track])[track]
             key = "CT_UI_SOURCE_" + track.upper()
             env = {**os.environ, key: os.path.realpath(os.environ[key])}
+        elif (block.get("level") or 1) >= 10:   # level 10 always runs Blizzard's own UI code
+            import ui_source
+            track = client or toc_client(target["interface"] if target else next(iter(toc_interfaces(toc)), 0))
+            if not track:
+                raise ValueError("%s has no interface for Era or Forever, and offline level 10 needs one" % toc_name)
+            env = {**os.environ, "CT_UI_SOURCE_" + track.upper(): ui_source.ready([track])[track]}
+            pin = ui_source.PINS[track][1]
         r = run_luajit(cmd, ROOT, env=env)
     try:
         res = json.loads(r.stdout)
     except ValueError:
         raise RuntimeError((r.stderr or r.stdout).strip() or "the runner printed nothing")
     if info is not None:
-        if pin_ui_source:
+        if pin:
             info["uiSourcePin"] = pin
         if target:
             info["absenceEvidence"] = res.get("absenceEvidence") or {}
@@ -2751,6 +2772,19 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         except ValueError:
             return p
     clients = [cl for cl in CLIENT_ALIAS if cl in tocs]
+    # Level 10 always runs Blizzard's own UI code. Tests that name level 9 or lower need none, so a run without the code stops only when one needs it.
+    pinned, pinned_lock = {}, threading.Lock()
+    def pinned_source(cl):
+        import ui_source
+        with pinned_lock:
+            if cl not in pinned:
+                pinned[cl] = ui_source.ready([cl])[cl]
+            return pinned[cl]
+    if int(level or newest_level()) >= 10:
+        try:
+            by_client(clients, pinned_source)
+        except ValueError:
+            pass
     tasks = [(cl, path) for cl in clients for path in files]
     workers = 1 if fail_fast else test_workers(jobs, tasks, clients)
     rules = absence_rules(check_scenarios)
@@ -2785,6 +2819,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             if cl in pins:
                 payload["uiHelpers"] = ui_helpers
                 payload["uiSource"] = os.path.realpath(os.environ["CT_UI_SOURCE_" + cl.upper()])
+            if cl in pinned:
+                payload["pinnedSource"] = pinned[cl]
             if static_snapshot:
                 payload["staticSnapshot"] = static_snapshot
             elif cl in snapshots:
@@ -2815,6 +2851,9 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             except (OSError, ValueError):
                 why = "ran longer than %d seconds, so it was stopped" % TEST_TIMEOUT if r is None else "the runner wrote no result"
                 res = {"error": why, "tests": []}
+            if res.get("needsUiSource"):
+                pinned_source(cl)   # raises with the setup command when there is none
+                return run_one(idx, cl, path)
             if visual:
                 visual.collect(idx, payload["visual"])
             return cl, path, res, printed

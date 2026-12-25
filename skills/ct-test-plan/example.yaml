@@ -105,7 +105,7 @@ sections:
       label: No Lua errors recorded during the run
 offline:
   toc: ClosestVendor/ClosestVendor_Vanilla.toc
-  level: 9
+  level: 10
   steps:
   - label: Distance helper returns zero for matching coordinates
     call:
