@@ -333,7 +333,6 @@ def main(archives, *, ui_source=False, plans=False):
             shutil.copyfile(report, out / report.name)
         if code:
             return code
-        check_level_10(root, tmp, pins)
         data = json.loads(report.read_text(encoding="utf-8")) if report.is_file() else {}
         clients = data.get("clients", {})
         if (data.get("offlinePassed") is not True or set(clients) != {"era", "forever"}
@@ -349,6 +348,7 @@ def main(archives, *, ui_source=False, plans=False):
             sys.exit("Import digest differs from the report")
         check_pilot(data, decoded, pins=pins)
         check_guide(guide.read_text(encoding="utf-8"), data, decoded)
+        check_level_10(root, tmp, pins)
         behavior = subprocess.check_output([sys.executable, "-Es", "tools/ct.py", "test", "tools/ctprobe/CTProbe",
                                             "--tests", "tools/ctprobe/behavior", "--format", "json"], cwd=root, env=packaged_env())
         check_widgets(json.loads(behavior)["outputs"], {cl: r["builds"]["census"] for cl, r in clients.items()})
