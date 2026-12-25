@@ -4754,6 +4754,10 @@ class OfflineBlock(unittest.TestCase):
             self.assertNotIn("offline.0", [i["step"] for i in items if i["result"] == "fail"])
             self.assertGreater(info["uiSourceProviders"], 0)
             self.assertEqual(len(info["uiSourcePin"]), 40)
+            import ui_source
+            with unittest.mock.patch.object(ui_source, "ready", return_value={"era": os.path.join(ROOT, "tests", "fixtures", "UISource")}), \
+                    self.assertRaisesRegex(ValueError, "changed during the run"):   # the folder no longer holds the checked code
+                ct.offline_plan(p, os.path.join(ROOT, "tests", "fixtures"))
             with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA=""), self.assertRaisesRegex(ValueError, "ct setup --ui-source"):
                 ct.offline_plan(p, os.path.join(ROOT, "tests", "fixtures"))
             p["offline"]["tocs"] = {"forever": p["offline"]["toc"]}   # an Era TOC under the wrong client

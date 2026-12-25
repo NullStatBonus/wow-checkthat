@@ -2444,7 +2444,7 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
             env = {**os.environ, "CT_UI_SOURCE_" + track.upper(): ui_source.ready([track])[track]}
             pin = ui_source.PINS[track][1]
         r = run_luajit(cmd, ROOT, env=env)
-        if pin:
+        if (block.get("level") or 1) >= 10:
             ui_source.unchanged(track, env["CT_UI_SOURCE_" + track.upper()])
     try:
         res = json.loads(r.stdout)
