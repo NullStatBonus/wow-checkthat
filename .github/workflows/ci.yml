@@ -83,8 +83,27 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+      # The trial of make test-affected (#1087): does it pick the tests that failed? affected.yml makes the record.
+      - name: Record of which test calls which function
+        if: needs.suites.result != 'success'
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: build/affected.json
+          key: affected-none
+          restore-keys: affected-
+      - name: Last green main
+        if: needs.suites.result != 'success'
+        continue-on-error: true
+        run: |
+          python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt -r requirements-tui.txt
+          base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
+          echo "AFFECTED_BASE=$base" >> "$GITHUB_ENV"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Report a red or green main
-        run: python3 tools/main_report.py
+        run: if [ -x .venv/bin/python ]; then .venv/bin/python tools/main_report.py; else python3 tools/main_report.py; fi
         env:
           GH_TOKEN: ${{ github.token }}
 

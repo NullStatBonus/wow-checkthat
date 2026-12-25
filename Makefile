@@ -39,6 +39,14 @@ test-fast:
 	@test -n "$(strip $(FOCUS))" && test -f "tests/$(FOCUS)" || { echo "Use make test-fast FOCUS=test_plan.lua" >&2; exit 2; }
 	@luajit tests/run.lua "$(FOCUS)"
 
+# The tests that the change since BASE (default: the merge base with origin/main) can affect, with the reason for each one (#1087).
+# LIST=1 only prints them. make test-affected-record runs the suite once (about 15 minutes) and saves which test calls which function.
+.PHONY: test-affected test-affected-record
+test-affected: $(if $(LIST),,build)
+	@$(PY) tools/affected.py $(if $(BASE),--base $(BASE)) $(if $(LIST),,--run) $(if $(JOBS),-j $(JOBS))
+test-affected-record:
+	@$(PY) tools/affected.py record $(if $(JOBS),-j $(JOBS))
+
 .PHONY: ci integration test-full mutation-check
 ci: build check build-toolkit
 	@conftest verify --no-color --policy policy

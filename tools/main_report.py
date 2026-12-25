@@ -58,6 +58,21 @@ def report_text(what, sha, url, broken):
     return "\n".join(lines + ["", "This issue closes by itself when `main` passes again."])
 
 
+def affected_text(base, broken):
+    """What make test-affected would have missed (#1087, a trial until 2027-01-21). A fault here must not stop the report."""
+    try:
+        import affected  # it needs the Python tools, which only a red run installs
+        results = {name: affected.missed(base, found) for name, found in broken}
+    except (Exception, SystemExit) as err:
+        return f"`make test-affected` was not compared: {type(err).__name__}."
+    if None in results.values():
+        return "`make test-affected` was not compared: no record."
+    names = ", ".join(f"`{t}`" for missed, _ in results.values() for t in missed)
+    text = f"Compared with {base}, `make test-affected` " + (f"would have missed: {names}." if names else "missed no failed test that the logs name.")
+    unread = [name for name, (_, named) in results.items() if not named]
+    return text + (f" No test name found, so not compared: {', '.join(unread)}." if unread else "")
+
+
 def main(env=os.environ, call=gh):
     repo, run, sha = env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], env["GITHUB_SHA"]
     attempt = env.get("GITHUB_RUN_ATTEMPT", "1")
@@ -76,6 +91,8 @@ def main(env=os.environ, call=gh):
     number = next((str(i["number"]) for i in mine if i["title"] == title and "pull_request" not in i), None)
     if broken:
         text = report_text(what, sha, url, broken)
+        if env.get("AFFECTED_BASE"):
+            text += "\n\n" + affected_text(env["AFFECTED_BASE"], broken)
         if number:
             call("issue", "comment", number, "-R", repo, "--body-file", "-", body=text)
         else:
