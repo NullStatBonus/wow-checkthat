@@ -64,7 +64,7 @@ local function isNonAddon(path)
     local base = path:match("[^/]+$") or path
     return base:find("^test_ctprobe") ~= nil
         or base:find("^test_level8") ~= nil
-        or base:find("^test_level9_") ~= nil
+        or base:find("^test_level9_") ~= nil or base:find("^test_level10_") ~= nil
         or base:find("^test_fake_") ~= nil
         or base == "test_entries.lua"
         or base == "test_runner.lua"
@@ -156,7 +156,7 @@ local function shq(s) return "'" .. s:gsub("'", "'\\''") .. "'" end
 assert(tmp ~= "", "missing temporary directory")
 local calibrationFiles, level9Files = 0, 0
 for _, file in ipairs(files) do
-    if file:match("/test_level9_") then level9Files = level9Files + 1 end
+    if (file:match("/test_level9_") or file:match("/test_level10_")) then level9Files = level9Files + 1 end
     if pathOf(file):match("_calibration%.lua$") then calibrationFiles = calibrationFiles + 1 end
 end
 -- A single wave can read the source concurrently without waiting for preparation.
@@ -193,7 +193,7 @@ if [ "$CT_UI_SOURCE_ALLOW_TESTS" != 1 ]; then
     unset CT_UI_SOURCE_ERA CT_UI_SOURCE_FOREVER
 fi
 case "$f:$4" in
-    */test_level9_*.lua:true)
+    */test_level9_*.lua:true|*/test_level10_*.lua:true)
         export CT_TEST_SURFACES="$2"
         set -- -e 'dofile("tests/surface_data.lua").install(os.getenv("CT_TEST_SURFACES"))' ;;
     *) set -- ;;

@@ -263,7 +263,7 @@ A new build takes the credit away until the game is read again. To see what one 
 
 `tests/test_level9_golden.lua` compares level 9 with `tests/fixtures/Level9Golden/`, on both clients: names, globals, table fields, widget methods, events, CVars, templates and the answers of the gap scenarios. It cannot see new behavior of a function without a scenario. `make test` checks the lists without Blizzard's code and `make test-uisource` the lists with it. A change for a higher level must not change them. After an intended level 9 change, such as a new measurement, write both lists again with the two commands at the top of that test and check the difference before you commit.
 
-Repository tests that name no level run at level 9: `tools/run_py_tests.py` sets `CT_TEST_LEVEL=9`. A test of level 10 names it and needs Blizzard's code, so it runs only when the code is present.
+Repository tests that name no level run at level 9: `tools/run_py_tests.py` sets `CT_TEST_LEVEL=9`. A test of level 10 goes in a `tests/test_level10_*.lua` file and needs Blizzard's code. `make test-uisource` plays it on each client whose code is configured, and the daily run needs both. In `make test` it checks only that level 10 stops without the code.
 
 To reproduce the pinned UI job in CI, run these commands from the repository root.
 
