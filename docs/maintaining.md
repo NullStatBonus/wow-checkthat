@@ -232,6 +232,8 @@ The same check rebuilds the [window inventory](stock-windows.html) in memory and
 
 After an intentional change, export both verified source paths from `build/ui-source.env` or prepare each pin with `tools/ui_source.py --prepare` and export its printed variable. From the checkout run `.venv/bin/python tools/window_report.py --write`, inspect the changed rows in `docs/stock-windows.html`, then rerun `make ui-source`. Edit `tools/window_report.html` for page changes. The browser workflow also checks filtering, keyboard use and offline export.
 
+`make ui-source` also runs `tools/level_gaps.py`. It runs one scenario from `tools/level_gaps.lua` for each copied function that 3 or more addon families use, with and without Blizzard's code, and compares the result with [What level 9 cannot test](level-9-gaps.md). A missing scenario, a failed one or an answer from the wrong provider fails. A new difference needs a sentence in `DIFFERENCES`. After you check the change, run `.venv/bin/python tools/level_gaps.py --write` with both source paths exported.
+
 To reproduce the pinned UI job in CI, run these commands from the repository root.
 
 ```sh
