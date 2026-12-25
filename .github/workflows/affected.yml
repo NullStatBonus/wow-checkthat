@@ -1,0 +1,30 @@
+name: Record affected tests
+
+# Which test calls which Lua function (#1087). The report job of ci.yml uses it to check what make test-affected would have missed.
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install LuaJIT and Python
+        run: sudo apt-get update && sudo apt-get install -y luajit python3 python3-venv
+      - name: Python tools
+        run: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-tui.txt
+      - name: Record
+        run: make test-affected-record
+      - uses: actions/cache/save@v4
+        with:
+          path: build/affected.json
+          key: affected-${{ github.run_id }}
