@@ -225,6 +225,13 @@ end
 -- The path of an error's text in the game's form: no path of this machine goes into a report.
 local function reportPath(src)
     local p = gamePath(src)
+    if p:sub(1, 3) == "..." then -- the host cut a long path
+        for _, name in pairs(H.addonRoots) do
+            local _, stop = p:find("/" .. name .. "/", 1, true)
+            if stop then return "Interface/AddOns/" .. name .. p:sub(stop) end
+        end
+        return p:match("[^/\\]*$")
+    end
     if p:find("^[/\\]") or p:find("^%a:[/\\]") then return p:match("[^/\\]*$") end
     return p
 end
@@ -2371,6 +2378,7 @@ function H.taint(st)
             end
             return unpack(r, 1, r.n)
         end
+        if st.hookWrappers then st.hookWrappers[wrapper] = true end
         rawset(tbl, name, wrapper)
         if tbl == _G and st.secureValue and st.secureValue[name] ~= nil then st.secureValue[name] = wrapper end
         if tbl ~= _G and st.secureTables and st.secureTables[tbl] and st.secureTables[tbl][name] ~= nil then
@@ -2756,7 +2764,7 @@ function H.level7(st, opts)
     local popup = frames.l9 and assert(loadfile(here .. "/fake_popup.lua"))(st, shown, dialogs)
     if popup then
         st.popupTextTypes = popup
-        frames.popupShown = {}
+        frames.popupShown = frames.popupShown or {}
     end
     -- StaticPopup_CollapseTable checks IsShown, so a hidden ancestor does not
     -- remove a dialog from the pool's shown list. Update membership with the
@@ -6849,12 +6857,33 @@ function H.level8(st, env)
     if st.level9 then
         local fn = loadfile(here .. "/fake_answers.lua")
         if fn then fn()(st, env.client) end
+        local needs = not (st.uiSource and not st.uiSource.error) and H.level10Needs(env.client)
+        fn = needs and loadfile(here .. "/fake_level10.lua")
+        if fn then fn()(st, needs, here) end
     end
     if st.installFallbacks then
         st.installFallbacks(installed)
         st.installFallbacks = nil
     end
     return installed
+end
+
+-- What level 9 is proven to answer differently without Blizzard's UI code: name -> sentence (tools/clients/level10-needs.json), read once.
+function H.level10Needs(client)
+    local data = package.loaded["checkthat.level10Needs"]
+    if data == nil then
+        data = false
+        local f = io.open(here .. "/../tools/clients/level10-needs.json", "r")
+        local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
+        if f and chunk then
+            local jns = {}
+            chunk("CheckThat", jns, "snapshot")
+            data = jns.Json.Decode(f:read("*a")) or false
+        end
+        if f then f:close() end
+        package.loaded["checkthat.level10Needs"] = data
+    end
+    return data and data[client] or nil
 end
 
 -- Level 9: the measured return values of one client (tools/clients/measured-values.json, written by ct.py values), read once. A test sets

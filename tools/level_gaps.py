@@ -19,6 +19,7 @@ from window_report import HOSTS
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "docs/level-9-gaps.md"
+NEEDS = ROOT / "tools/clients/level10-needs.json"  # the same differences for the level 9 reports (tests/fake_level10.lua)
 FAMILIES = 2  # names that at least this many addon families use
 ANSWERED = ("modeled", "measured")
 STOCK = "Blizzard UI Lua"  # the inventory's name for Blizzard's code
@@ -180,10 +181,12 @@ def verify(pins, *, write=False):
     page = render(data)
     for client, r in data.items():
         print(f"{client}: {len(r['used'])} copied functions and the windows compared, {len(r['changed'])} differ: {', '.join(r['changed'])}")
+    needs = json.dumps({client: {name: DIFFERENCES[name] for name in sorted(r["changed"])} for client, r in data.items()}, indent=1) + "\n"
     if write:
         PAGE.write_text(page, encoding="utf-8")
-    elif not PAGE.exists() or PAGE.read_text(encoding="utf-8") != page:
-        raise ValueError("docs/level-9-gaps.md is out of date. Check the change, then run python tools/level_gaps.py --write.")
+        NEEDS.write_text(needs, encoding="utf-8")
+    elif any(not path.exists() or path.read_text(encoding="utf-8") != text for path, text in ((PAGE, page), (NEEDS, needs))):
+        raise ValueError("docs/level-9-gaps.md or tools/clients/level10-needs.json is out of date. Check the change, then run python tools/level_gaps.py --write.")
 
 
 if __name__ == "__main__":

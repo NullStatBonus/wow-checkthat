@@ -3769,6 +3769,32 @@ end)
             self.assertEqual(got, 0, out + err)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_a_level_9_run_says_what_it_cannot_check(self):
+        d = self.folder({"tests/test_pool.lua": 'local ct = ...\nct.test("pool", { level = 9 }, function() CreateFramePool("Frame") end)\n'}, bare=True)
+        with unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA="", CT_UI_SOURCE_FOREVER=""):
+            code, out, _ = self.run_test(d, "--confidence")
+            data = json.loads(self.run_test(d, "--format", "json")[1])
+        self.assertEqual(code, 0, out)
+        for client in ("era", "forever"):
+            self.assertIn(client + ": not checked: needs level 10", out)
+        self.assertEqual(out.count("  CreateFramePool: The pool has no `DoesObjectBelongToPool`."), 2)
+        self.assertEqual(data["needsLevel10"], {"era": ["CreateFramePool"], "forever": ["CreateFramePool"]})
+        # An offline block says it too, for each client.
+        toc = {cl: os.path.join(os.path.basename(d), os.path.basename(t["toc"])) for cl, t in ct.addon_tocs(d).items()}
+        plan = os.path.join(d, "plan.yaml")
+        with open(os.path.join(d, "hooks.lua"), "w", encoding="utf-8") as f:
+            f.write('return { pool = function() CreateFramePool("Frame") end }\n')
+        with open(plan, "w", encoding="utf-8") as f:
+            step = {"id": "a", "title": "A", "action": {"kind": "manual", "text": "t"}, "expect": "e", "verify": ["player"]}
+            json.dump({"ct": 1, "addon": os.path.basename(d), "title": "t", "sections": [{"id": "s", "title": "S", "steps": [step]}],
+                       "offline": {"toc": toc["era"], "tocs": toc, "level": 9, "hooks": os.path.join(os.path.basename(d), "hooks.lua"), "steps": [{"hook": "pool"}]}}, f)
+        done = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "ct.py"), "offline", plan, "--addons", os.path.dirname(d), "--client", "both"],
+                              env=dict(os.environ, CT_ENV="", CT_UI_SOURCE_ERA="", CT_UI_SOURCE_FOREVER=""), text=True, capture_output=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        for client in ("era", "forever"):
+            self.assertIn(client + ": not checked: needs level 10", done.stderr)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_restart_that_fails_never_reuses_the_first_answer(self):
         d = self.folder({"tests/test_retry.lua": 'local ct = ...\nlocal f = io.open("seen"); if f then os.exit(1) end\n'
                          'f = io.open("seen", "w"); f:write("1"); f:close()\nct.test("ten", { level = 10 }, function() end)\n'}, bare=True)
@@ -3786,7 +3812,9 @@ end)
                 code, out, _ = self.run_test(d, "--client", "era", "--format", "json")
                 self.assertEqual(code, 0 if passes else 1, out)
                 errors = json.loads(out)["handledErrors"]["era"]
-                self.assertEqual([bool(e.get("failedTest")) for e in errors], [not passes], out)
+                self.assertEqual([bool(e.get("failedTest")) for e in errors], [] if "false" in option else [not passes], out)
+                self.assertNotIn(d, out)
+                self.assertNotIn("...", " ".join(e["message"] for e in errors))
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_named_level_10_test_starts_again_when_the_shared_level_is_older(self):
