@@ -35,6 +35,7 @@ For a working example, [verify a behavior, test a deliberate defect and hand off
 | Find slash commands, settings, or spec requirements no plan or unit test covers | `ct coverage` | No (optional `--evidence`) | Only with `--harness` |
 | Capture real WoW API return values to replay as offline mocks | `/ctp record` + `ct recordings` | Yes (once to record) | No |
 | Run every handoff step for a plan, with one verdict at the end | `ct check ADDON PLAN` | No | Yes |
+| Run the same steps in CI, and fail on a gap that the plain check only names | `ct check ADDON PLAN --strict` | No | Yes |
 | Share one page with the offline, browser and game results | `ct check ADDON PLAN --report FILE` | No (reads collected runs) | Yes |
 | Start the tests of an addon that has none | `ct init ADDON` | No | Yes |
 | Check an [instrumented plan and its route](verification.md#check-a-plan-before-handoff) before handoff | `ct check-plan` | No | Yes |

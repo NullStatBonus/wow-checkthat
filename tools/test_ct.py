@@ -6966,6 +6966,38 @@ class ToolSetup(unittest.TestCase):
         self.assertIn(hint, msg)
         self.assertIn("ct doctor", msg)
 
+    def test_two_builds_of_one_version_name_their_source_commit(self):
+        import bundle
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t.invalid", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t.invalid",
+                   BUNDLE="tool.txt", BUNDLE_DIR="", GIT_CONFIG_GLOBAL=os.devnull)
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d) / "repo"
+            (repo / "CheckThat").mkdir(parents=True)
+            (repo / "CheckThat" / "CheckThat_Vanilla.toc").write_text("## Version: 1.5.0\n")
+            git = lambda *args: subprocess.run(["git", *args], cwd=repo, env=env, check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
+            def build(name):
+                dest = Path(d) / name
+                subprocess.run([sys.executable, os.path.join(ROOT, "tools", "bundle.py"), str(dest)], cwd=repo, env=env, check=True)
+                self.assertEqual((dest / "VERSION").read_bytes(), b"1.5.0\n")
+                with unittest.mock.patch.object(ct, "ROOT", str(dest)):
+                    return ct.tools_build()
+            (repo / "tool.txt").write_text("one")
+            self.assertEqual(build("no-git"), "1.5.0 (source commit unknown)")
+            git("init", "-q"); git("add", "."); git("commit", "-q", "-m", "one")
+            first = git("rev-parse", "HEAD")
+            self.assertEqual(build("first"), "1.5.0+" + first[:12])
+            self.assertEqual((Path(d) / "first" / bundle.COMMIT).read_text(), first + "\n")
+            (repo / "tool.txt").write_text("two")
+            self.assertEqual(build("changed"), "1.5.0+" + first[:12] + ".modified")
+            git("commit", "-q", "-a", "-m", "two")
+            self.assertEqual(build("second"), "1.5.0+" + git("rev-parse", "HEAD")[:12])
+            (repo / "extra").mkdir(); (repo / "extra" / "new.txt").write_text("new")
+            self.assertEqual(build("beside"), "1.5.0+" + git("rev-parse", "HEAD")[:12])  # a file that is not packed
+            env["BUNDLE_DIR"] = "extra"
+            self.assertEqual(build("untracked"), "1.5.0+" + git("rev-parse", "HEAD")[:12] + ".modified")
+            (repo / "inner").mkdir()
+            self.assertIsNone(bundle.source_commit(repo / "inner"))  # not this repository's own root
+
     def test_doctor_tools_section_reports_each_miss_with_its_fix(self):
         lines = "\n".join(ct.tools_lines(which=lambda n: None, find_spec=lambda m: None, platform="darwin"))
         self.assertIn("tools: CheckThat %s" % ct.tools_version(), lines)
@@ -7555,6 +7587,55 @@ class SkillFlags(unittest.TestCase):
                     continue
                 for flag in re.findall(r"(--[a-z][\w-]*)", rest):
                     self.assertIn(flag, real[cmd], "%s: ct %s names %s" % (path, cmd, flag))
+
+
+class RunButtonWarning(unittest.TestCase):
+    def why(self, action, **extra):
+        plan = {"sections": [{"steps": [dict({"id": "a.1", "action": action}, **extra)]}], "macros": [{"id": "m", "text": "\n".join(["/ct version"] * 5)}]}
+        return [why for _, why in ct.run_button_warnings(plan)]
+
+    def manual(self, *commands, **extra):
+        return self.why({"kind": "manual", "text": "Press Run.", "commands": list(commands)}, **extra)
+
+    def test_the_limits_are_those_of_the_card(self):
+        with open(os.path.join(ct.ROOT, "CheckThat", "Model", "App.lua"), encoding="utf-8") as f:
+            self.assertIn("App.MAX_COPY = %d\n" % ct.RUN_LINES, f.read())
+        with open(os.path.join(ct.ROOT, "CheckThat", "UI", "Card.lua"), encoding="utf-8") as f:
+            self.assertIn("MACRO_CHARS = %d " % ct.RUN_CHARS, f.read())
+
+    def test_four_command_lines_fit_and_five_do_not(self):
+        self.assertEqual(self.manual(*["/ct version"] * 4), [])
+        self.assertIn("5 command lines", self.manual(*["/ct version"] * 5)[0])
+        self.assertIn("5 command lines", self.manual("/ct version\n/ct version", *["/ct version"] * 3)[0])
+        self.assertIn("5 command lines", self.why({"kind": "secure-macro", "macro": "m"})[0])
+
+    def test_the_kind_of_the_action_decides_what_the_button_runs(self):
+        extra = ["/ct version"] * 5
+        self.assertEqual(self.why({"kind": "copy-slash", "text": "/reload", "commands": extra}), [])
+        self.assertEqual(self.why({"kind": "reload", "commands": extra}), [])
+        self.assertIn("5 command lines", self.why({"kind": "secure-macro", "macro": "m", "commands": ["/ct version"]})[0])
+
+    def test_the_joined_length_counts_the_line_breaks(self):
+        self.assertEqual(self.manual("/ct " + "a" * 123, "/ct " + "b" * 123), [])
+        self.assertIn("256 characters", self.manual("/ct " + "a" * 123, "/ct " + "b" * 124)[0])
+
+    def test_an_automatic_step_warns_and_a_copy_only_step_does_not(self):
+        self.assertEqual(self.manual(*["/ct version"] * 5, notes="Copy only: the player pastes each line."), [])
+        self.assertEqual(len(self.manual(*["/ct version"] * 5, auto=True)), 1)
+
+    def test_strict_validation_fails_and_names_the_step(self):
+        plan = ct.load_yaml(os.path.join(ct.ROOT, "examples", "HelloCT", "plans", "hello.yaml"))
+        step = plan["sections"][0]["steps"][-1]
+        step["action"] = {"kind": "manual", "text": "Press Run.", "commands": ["/reload"] * 5}
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "p.yaml")
+            for code in (1, 0):
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(plan, f)  # JSON is YAML
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(ct.main(["validate", path, "--strict"]), code, out.getvalue())
+                self.assertEqual("%s: no Run button: 5 command lines" % step["id"] in out.getvalue(), code == 1)
+                step["action"]["text"] = "Copy each line, as there is no Run button."
 
 
 class CardMoveWarning(unittest.TestCase):
@@ -10033,14 +10114,104 @@ class AuthorCli(unittest.TestCase):
         self.assertIn("plans/NAME.yaml", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_check_strict_without_a_plan_tests_both_clients_once_and_reports_them(self):
+        folder = self.work()
+        for tests in ([], ["--tests", "elsewhere"]):
+            with self.subTest(tests=tests), unittest.mock.patch.object(ct, "addon_tests", wraps=ct.addon_tests) as runs:
+                if tests:
+                    shutil.move(os.path.join(folder, "tests"), "elsewhere")
+                code, out = self.ct("check", "HelloCT", "--strict", "--report", "r.md", *tests)
+                self.assertEqual(code, 0, out)
+                self.assertRegex(out, r"(?m)^test +ok(?s:.*)^plan stages +n/a +there is no plan")
+                self.assertEqual(runs.call_count, 1)
+                with open("r.md") as f:
+                    self.assertRegex(f.read(), r"(?m)^\| Offline \| (\d+) of \1 tests passed, confidence \w+ \| (\d+) of \2 tests passed, confidence")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_check_strict_fails_where_the_plain_check_lets_a_gap_pass(self):
+        self.work()
+        done = lambda argv: (0, "2 lines: 1 not found" if argv[0] == "lines" else "")
+        with open(os.path.join("HelloCT", "tests", "scenarios.json")) as f:
+            required = json.load(f)
+        def check(*more):
+            with unittest.mock.patch.object(ct, "run_stage", side_effect=done) as ran:
+                code, out = self.ct("check", "HelloCT", "HelloCT/plans/hello.yaml", *more)
+            return code, out, [c.args[0] for c in ran.call_args_list]
+        os.makedirs("build")
+        with open("build/review.json", "w") as f:
+            json.dump({"routes": {"era": 1, "forever": 1}}, f)
+        code, out, ran = check("--strict")
+        self.assertEqual(code, 0, out)
+        self.assertIn(["lines", "HelloCT/plans/hello.yaml", "--addon-src", "HelloCT", "--strict"], ran)
+        with open(os.path.join("HelloCT", "tests", "scenarios.json"), "w") as f:
+            json.dump({"era": required["era"]}, f)
+        code, out, _ = check()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"(?m)^verify-addon +skipped")
+        code, out, _ = check("--strict")
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"(?m)^verify-addon +failed +it needs scenarios for both clients")
+        self.assertTrue(out.rstrip().endswith("ct check HelloCT HelloCT/plans/hello.yaml --strict"), out)
+        os.remove(os.path.join("HelloCT", "HelloCT_Camelot.toc"))  # one client: nothing to verify on the other
+        code, out, _ = check("--strict")
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"(?m)^verify-addon +n/a")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_check_runs_each_stage_once_and_ends_with_a_verdict(self):
         self.work()
-        code, out = self.ct("check", "HelloCT", "HelloCT/plans/hello.yaml")
+        with unittest.mock.patch.object(ct, "addon_tests", wraps=ct.addon_tests) as runs:
+            code, out = self.ct("check", "HelloCT", "HelloCT/plans/hello.yaml", "--strict", "--report", "r.md")
         self.assertEqual(code, 0, out)
+        # check-plan and verify-addon test the addon itself once each. The report adds no run.
+        self.assertEqual(sum(os.path.realpath(c.args[0]) == os.path.realpath("HelloCT") for c in runs.call_args_list), 2)
+        with open("r.md") as f:
+            self.assertRegex(f.read(), r"(?m)^\| Offline \| (\d+) of \1 tests passed, confidence HIGH \|")
         self.assertRegex(out, r"(?s)validate +ok.*compile +ok.*lines +ok.*test +skipped.*check-plan +ok.*verify-addon +ok")
         self.assertIn("CHECK PASSED. 2 cards still need a live run.", out)
         self.assertIn("ct collect", out)
         self.assertTrue(os.path.isfile(os.path.join("build", "hello.ct")))
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_the_command_itself_reports_the_tests_that_check_plan_ran(self):
+        self.work()
+        done = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "ct.py"), "check", "HelloCT", "HelloCT/plans/hello.yaml", "--report", "r.md"],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.assertEqual(done.returncode, 0, done.stdout)
+        with open("r.md") as f:
+            self.assertRegex(f.read(), r"(?m)^\| Offline \| (\d+) of \1 tests passed")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_strict_check_uses_the_scenarios_beside_the_tests_and_wants_a_test_for_each_client(self):
+        self.work()
+        shutil.move(os.path.join("HelloCT", "tests"), "outside")
+        code, out = self.ct("check", "HelloCT", "--strict", "--tests", "outside")
+        self.assertEqual(code, 0, out)
+        with open("outside/scenarios.json") as f:
+            required = json.load(f)
+        required["era"]["nobody-tests-this"] = ["a check"]
+        with open("outside/scenarios.json", "w") as f:
+            json.dump(required, f)
+        code, out = self.ct("check", "HelloCT", "--strict", "--tests", "outside")
+        self.assertEqual(code, 1, out)
+        self.assertIn("nobody-tests-this", out)
+        shutil.rmtree("outside"); os.mkdir("outside")
+        with open("outside/test_era.lua", "w") as f:
+            f.write('local ct = ...\nct.test("loads", { clients = { "era" } }, function() end)\n')
+        self.assertEqual(self.ct("check", "HelloCT", "--tests", "outside")[0], 0)
+        code, out = self.ct("check", "HelloCT", "--strict", "--tests", "outside")
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"(?m)^test +failed +no test ran for forever")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_a_folder_of_tests_is_run_with_a_plan_too(self):
+        self.work()
+        os.mkdir("outside")
+        with open("outside/test_bad.lua", "w") as f:
+            f.write('local ct = ...\nct.test("fails", function(ctx) ctx.eq(1, 2) end)\n')
+        code, out = self.ct("check", "HelloCT", "HelloCT/plans/hello.yaml", "--tests", "outside")
+        self.assertEqual(code, 1, out)
+        self.assertIn("CHECK FAILED at test.", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_check_runs_the_tests_of_a_client_the_plan_leaves_out(self):
