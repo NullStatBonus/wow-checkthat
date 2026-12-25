@@ -130,6 +130,15 @@ class SavedVariablesFile(unittest.TestCase):
         self.assertEqual(code, 1, text)
         self.assertIn("savedVariablesFile:", text)
 
+    @unittest.skipIf(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, "needs file permissions")
+    def test_an_unreadable_file_is_an_error_beside_a_copy(self):
+        self.put("tests/locked.lua", OLD)
+        self.put("tests/locked.lua.bak", OLD)
+        os.chmod(os.path.join(self.addon, "tests", "locked.lua"), 0)
+        code, text = self.run_tests("local ct = ...\nct.test('x', { savedVariablesFile = 'locked.lua' }, function() end)\n")
+        self.assertEqual(code, 1, text)
+        self.assertIn("Permission denied", text)
+
     def test_a_damaged_file_loads_nothing(self):
         """Measured on both clients (#1060, #1086): the addon starts as if it had no file."""
         self.put("tests/old.lua", OLD[:-10])

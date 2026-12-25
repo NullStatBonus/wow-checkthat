@@ -4808,8 +4808,17 @@ local function menuActions(defs, Desc, newDesc, inserters, era, st)
             local own = rawget(frame, script)
             if own then own(frame, self) end
             if self[key] then self[key](frame, self) end
+            if script == "OnLeave" then
+                local tip = self:GetTooltipFrame()
+                if tip:GetOwner() == frame then
+                    tip:Hide()
+                    tip:SetWindow(nil)
+                end
+            end
         end
     end
+    function Desc:SetTooltipFrame(tip) (self.root or self).tooltipFrame = tip end
+    function Desc:GetTooltipFrame() return (self.root or self).tooltipFrame or g.GetAppropriateTooltip() end
     function Desc:SetSelectionIgnored() self.isSelectionIgnored = true end
     function Desc:IsSelectionIgnored() return self.isSelectionIgnored == true end
     function Desc:SetMinimumWidth(width) self.minimumWidth = width end
@@ -4888,16 +4897,27 @@ local function menuActions(defs, Desc, newDesc, inserters, era, st)
         if desc:HasResponder() then
             row:SetScript("OnClick", function(_, button) desc:Pick(g.MenuInputContext.MouseButton, button) end)
         end
-        if desc.onEnter then row.OnEnter = function() desc.onEnter(desc.data) end end
-        for _, script in ipairs({ "OnEnter", "OnLeave" }) do
-            row:SetScript(script, function() desc["Handle" .. script](desc, row) end)
-        end
         local width, height
         for _, fn in ipairs(desc.initializers) do
             local w, h = fn(row, desc, menu)
             if w and h then width, height = w, h end
         end
         if width then row:SetSize(width, height) end
+        -- After the initializers, so none of them can replace these two.
+        for _, script in ipairs({ "OnEnter", "OnLeave" }) do
+            row:SetScript(script, function() desc["Handle" .. script](desc, row) end)
+        end
+    end
+    -- Closing a menu hides its entries, so the entry under the mouse gets its OnLeave.
+    local function leaveRow(menu)
+        local row = st and st.hovered
+        local parent = row
+        while parent and parent ~= menu do parent = parent:GetParent() end
+        if not parent then return end
+        st.hovered = nil
+        local fn = row:GetScript("OnLeave")
+        if fn then fn(row) end
+        for _, hook in ipairs((rawget(row, "hooks") or {}).OnLeave or {}) do hook(row) end
     end
     if st then st.menuRows = { attach = attach, initialize = initialize, description = Desc } end
     function manager:GetOpenMenu() return active end
@@ -4911,6 +4931,7 @@ local function menuActions(defs, Desc, newDesc, inserters, era, st)
             menu:Hide()
             if menu.closedCallback then menu.closedCallback(menu, nil)
             elseif dropdown and type(dropdown.OnMenuClosed)=="function" then dropdown:OnMenuClosed(menu,nil) end
+            leaveRow(menu)
         end
     end
     function manager:CloseMenus() self:CloseMenu(active) end
@@ -11140,6 +11161,11 @@ return function(env)
         local function newDesc(kind, text, fields)
             local d = setmetatable({ kind = kind, text = text, elements = {}, initializers = {} }, Desc)
             for k, v in pairs(fields or {}) do d[k] = v end
+            local enter = d.onEnter
+            if enter then
+                d.onEnter = nil
+                d:SetOnEnter(function() enter(fields.data) end)
+            end
             return d
         end
         function Desc:Insert(child) self.elements[#self.elements + 1] = child; return child end

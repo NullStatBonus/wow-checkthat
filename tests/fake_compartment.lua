@@ -13,7 +13,7 @@ function M:RegisterAddon(entry)
     self.registeredAddons[#self.registeredAddons+1]=entry
     self:UpdateDisplay()
 end
--- An entry that a TOC names calls a global function of the addon, by name, with the addon's name first.
+-- An entry that a TOC names calls a global function of the addon, by name, with the addon's name first and as insecure code.
 function M:RegisterAddons()
     local player=UnitGUID("player")
     for i=1,C_AddOns.GetNumAddOns() do
@@ -23,6 +23,7 @@ function M:RegisterAddons()
         local function caller(global,convert)
             return global and function(...)
                 if onDemand and not C_AddOns.IsAddOnLoaded(name) then C_AddOns.LoadAddOn(name) end
+                if select(6,C_AddOns.GetAddOnInfo(name))~="SECURE" then forceinsecure() end
                 _G[global](name,convert(...))
             end or nil
         end
@@ -61,6 +62,20 @@ frame:SetupMenu(function(_,root)
     table.sort(frame.registeredAddons,function(a,b) return strcmputf8i(C_StringUtil.StripHyperlinks(a.text),C_StringUtil.StripHyperlinks(b.text))<0 end)
     for _,entry in ipairs(frame.registeredAddons) do
         local button=root:CreateButton(entry.text,entry.func)
+        button:AddInitializer(function(row)
+            row:RegisterForClicks("AnyUp")
+            local icon,text=row:AttachTexture(),row.fontString
+            icon:SetPoint(entry.icon and "RIGHT" or "LEFT")
+            if entry.icon then
+                icon:SetSize(16,16)
+                if C_Texture.GetAtlasInfo(entry.icon) then icon:SetAtlas(entry.icon) else icon:SetTexture(entry.icon) end
+            end
+            icon:SetShown(entry.icon~=nil)
+            text:ClearAllPoints()
+            text:SetPoint("LEFT")
+            text:SetTextToFit(entry.text)
+            text:SetWidth(text:GetWidth()+(entry.icon and 16 or 0))
+        end)
         button:SetOnEnter(entry.funcOnEnter)
         button:SetOnLeave(entry.funcOnLeave)
     end

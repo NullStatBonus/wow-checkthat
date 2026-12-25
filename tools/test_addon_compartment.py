@@ -28,8 +28,32 @@ ct.test("the TOC functions", function(ctx)
     ctx.eq(row.fontString:GetText(), "Comp")
     ctx.hover(row)
     ctx.leave(row)
-    ctx.click(row, "LeftButton")
-    ctx.eq(table.concat(Seen, "|"), "enter Comp table|leave Comp table|click Comp LeftButton")
+    ctx.click(row, "RightButton")
+    ctx.eq(table.concat(Seen, "|"), "enter Comp table|leave Comp table|click Comp RightButton")
+end)
+ct.test("the TOC functions run as insecure code", function(ctx)
+    Comp_Click = function() Secure = issecure() end
+    AddonCompartmentFrame:OpenMenu()
+    AddonCompartmentFrame.menu.rows[1]:Click("LeftButton")
+    ctx.eq(Secure, false)
+end)
+ct.test("closing the menu leaves the entry under the mouse, once", function(ctx)
+    ctx.click("AddonCompartmentFrame")
+    local row = AddonCompartmentFrame.menu.rows[1]
+    ctx.hover(row)
+    ctx.click(row)
+    ctx.eq(AddonCompartmentFrame:IsMenuOpen(), false)
+    ctx.eq(table.concat(Seen, "|"), "enter Comp table|click Comp LeftButton|leave Comp table")
+end)
+ct.test("SetOnEnter replaces the callback of a highlight button", function(ctx)
+    local seen, entry = {}, nil
+    MenuUtil.CreateContextMenu(UIParent, function(_, root)
+        entry = root:CreateHighlightButton("x", function() end, "data", function(data) seen[#seen + 1] = data end)
+    end)
+    ctx.hover(entry.menu.rows[1])
+    entry:SetOnEnter(function() seen[#seen + 1] = "second" end)
+    ctx.hover(entry.menu.rows[1])
+    ctx.eq(table.concat(seen, " "), "data second")
 end)
 """
 
@@ -47,7 +71,7 @@ class AddonCompartment(unittest.TestCase):
             got = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "ct.py"), "test", addon],
                                  capture_output=True, text=True, encoding="utf-8", env=env)
         self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
-        self.assertIn("1 passed, 0 failed", got.stdout)
+        self.assertIn("4 passed, 0 failed", got.stdout)
 
 
 if __name__ == "__main__":

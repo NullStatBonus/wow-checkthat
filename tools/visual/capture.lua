@@ -124,7 +124,7 @@ local function shadowOf(W, s, font, named, z, kind)
         elseif not color then return
         else offset = {1,-1} end
     end
-    color = color or fontColor or {0,0,0,1}
+    color = color or fontColor or made and numbers(made.shadowColor) or {0,0,0,1}
     local x, y, alpha = offset[1], offset[2] or 0, color[4] or 1
     if x == 0 and y == 0 or alpha == 0 then return false end
     return {x*z, -y*z, color[1], color[2] or 0, color[3] or 0, alpha}
