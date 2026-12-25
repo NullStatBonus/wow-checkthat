@@ -31,9 +31,11 @@ Prove each outcome once, at the first stage that can. Move on only with what is 
 | Plan check: `ct check-plan` | Whether the plan, its steps and its tests agree | Once, before you send the plan. |
 | In game: `/ct` | Client rendering, real servers, other players, feel, open measurements | Only for the steps the plan check leaves open. |
 
-`ct check ADDON PLAN --report report.md` also writes one page to share: offline, browser and game results for each client, and the open points. Add `--dest EVIDENCE` with the folder of `ct collect`. Only a game run of the same plan and addon version counts. The tests run once more for it. The page has no character names. Without the game's fonts, add `--visual-profile synthetic`.
+`ct check ADDON PLAN --report report.md` also writes one page to share: offline, browser and game results for each client, and the open points. Add `--dest EVIDENCE` with the folder of `ct collect`. Only a game run of the same plan and addon version counts. The page uses the results of the check itself, so the tests do not run again. The page has no character names. Without the game's fonts, add `--visual-profile synthetic`.
 
 `ct check ADDON PLAN` runs `validate`, `compile`, `lines`, `ct test`, `check-plan` and `verify-addon --offline-only` in order. It stops at the first failure. It skips `ct test` when `check-plan` runs the tests. It skips `verify-addon` when the addon lacks a TOC or scenarios for one client.
+
+In CI, add `--strict`. A log line or fact key that the source lacks, a missing required scenario and a skipped stage then fail the check. A stage that does not apply to the addon shows `n/a` and passes: the plan stages without a plan, and `verify-addon` for an addon with a TOC for one client only. Without a plan, `--tests DIR` names a tests folder outside the addon.
 
 `check-plan` and `verify-addon` end with one line, such as `PLAN CHECK PASSED. 2 cards still need a live run.` or `OFFLINE FAILED:` and the first cause.
 

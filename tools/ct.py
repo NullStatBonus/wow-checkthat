@@ -2639,6 +2639,8 @@ def absence_rules(required):
                  for key, probes in cases.items()} for cl, cases in rules.items() if cases}
 
 
+KEPT = None  # ct check puts a list here: (folder, result) of each whole test run, so that its report needs no run of its own
+
 def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False, ui_helpers=(), gap_trace=None, checkpoints=None, surfaces=None, visual=None):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
     its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
@@ -2874,7 +2876,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             if cl in warned:
                 warned[cl].extend(restriction_warnings(chosen.get(cl, ()), (e["name"] for e in empty[cl])))
     explain_missing_libraries(folder, results)
-    return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "skippedScenarios": skipped_scenarios, "filteredScenarios": filtered_scenarios, "clients": clients,
+    got = {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "skippedScenarios": skipped_scenarios, "filteredScenarios": filtered_scenarios, "clients": clients,
             **({"gapTrace": traces} if gap_trace is not None else {}),
             "measuredCalls": measured, "mockAnswers": mocks, "touched": {cl: sorted(v) for cl, v in touched.items()},
             "freshSavedReads": {cl: sorted(names - unexplained[cl] - expected[cl]) for cl, names in names_by_client.items()},
@@ -2883,6 +2885,9 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             "emptyCalls": empty, "warnings": warned, "uiSourceProviders": providers, "uiSourcePins": pins, "builds": builds, "handledErrors": handled,
             "chosenDefaults": {cl: sorted(v) for cl, v in chosen.items()},
             "guessedKeys": {cl: sorted(v) for cl, v in guessed_by_client.items()}}
+    if KEPT is not None and not name:
+        KEPT.append((folder, got))
+    return got
 
 
 def known_scenario_event(item, known):
@@ -7391,7 +7396,12 @@ def cmd_check(a):
     def written():
         return os.stat(review).st_mtime_ns if os.path.isfile(review) else None
     before = written()
-    code = run_check(a)
+    global KEPT
+    KEPT = []
+    try:
+        code = run_check(a)
+    finally:
+        kept, KEPT = KEPT, None
     ran = getattr(a, "ran", {})  # stage: exit code
     try:
         tocs, plans = addon_tocs(a.addon), []
@@ -7399,12 +7409,13 @@ def cmd_check(a):
             for path in a.plans:
                 plan = load_yaml(path)
                 plans.append((plan, encode(merge_sections(plan)).split("!")[2]))
-        tests = None
-        if "test" in ran or "check-plan" in ran:  # those stages keep no confidence, so the tests run once more
-            with tempfile.TemporaryDirectory() as folder:
-                results = os.path.join(folder, "tests.json")
-                run_stage(["test", a.addon, "--confidence", "--format", "json", "-o", results])
-                tests = check_report.read(results)
+        tests = {"clients": [], "confidence": {}}
+        for folder, got in kept:  # a stage tests changed copies of the addon too. The first run of a client is the plain one.
+            if folder == os.path.realpath(a.addon):
+                for client, row in confidence_report(got).items():
+                    if client not in tests["confidence"]:
+                        tests["clients"].append(client)
+                        tests["confidence"][client] = row
         fresh = "check-plan" in ran and written() != before  # not the review of an earlier check
         text = check_report.page(a.addon, plans, tocs, tests, check_report.read(review) if fresh else None, latest_runs(a.dest), getattr(a, "stopped", None))
         write_out(a.report, text)
@@ -7415,16 +7426,25 @@ def cmd_check(a):
     return code
 
 def run_check(a):
-    """Run the handoff commands in order and stop at the first that fails."""
+    """Run the handoff commands in order and stop at the first that fails. With --strict a missing line or a stage that cannot run fails too."""
     addon, plans = a.addon, a.plans
+    scenarios = os.path.join(addon, "tests", "scenarios.json")
+    test = ["test", addon] + (["--tests", a.tests] if a.tests else [])
     a.visual = a.visual or bool(a.visual_profile)
     a.ran = {}
     visual = (["--visual"] if a.visual else []) + (["--visual-profile", a.visual_profile] if a.visual_profile else [])
-    again = ["ct", "check", addon, *plans] + visual
+    again = ["ct", "check", addon, *plans] + visual + (["--tests", a.tests] if a.tests else []) + (["--strict"] if a.strict else [])
 
-    def stage(name, *commands, skip=None, note=None):
+    def stage(name, *commands, skip=None, note=None, need=False):
+        """need: with --strict a skip fails (True) or says that the stage does not apply (None)."""
+        if skip and need and a.strict:
+            print("%-13s failed   %s" % (name, skip), flush=True)
+            a.ran[name], a.stopped = 1, name
+            print("CHECK FAILED at %s. --strict lets no stage be skipped that applies to this addon." % name)
+            print("Next: fix the first error above, then run: " + shlex.join(again))
+            return 1
         if skip:
-            print("%-13s skipped  %s" % (name, skip), flush=True)
+            print("%-13s %-7s  %s" % (name, "n/a" if need is None and a.strict else "skipped", skip), flush=True)
             return 0
         start, outputs = time.monotonic(), []
         for argv in commands:
@@ -7445,9 +7465,11 @@ def run_check(a):
         return code
 
     if not plans:
-        code = stage("test", ["test", addon])
+        code = stage("test", test + (["--require-scenarios", scenarios] if a.strict and os.path.isfile(scenarios) else []))
         if code:
             return code
+        if a.strict:
+            print("%-13s n/a      there is no plan" % "plan stages")
         print("CHECK PASSED. There is no plan yet, so nothing was checked for the game.")
         print("Next: write plans/NAME.yaml (docs/authoring-plans.md), then run: " + shlex.join(["ct", "check", addon, "plans/NAME.yaml"]))
         return 0
@@ -7463,14 +7485,13 @@ def run_check(a):
     def missing(outputs):
         n = sum(int(m) for out in outputs for m in re.findall(r"(\d+) not found", out))
         return "%d log or fact lines not found in the source (see ct lines)" % n if n else ""
-    code = stage("lines", *(["lines", p, "--addon-src", addon] for p in plans), note=missing)
+    code = stage("lines", *(["lines", p, "--addon-src", addon] + (["--strict"] if a.strict else []) for p in plans), note=missing)
     if code:
         return code
-    scenarios = os.path.join(addon, "tests", "scenarios.json")
     loaded = [load_yaml(p) for p in plans]
     runs_tests = (os.path.isfile(scenarios) and all(os.path.isfile(os.path.splitext(p)[0] + ".review.json") for p in plans)
                   and (a.visual or all(p.get("ct") != 2 for p in loaded)))
-    code = stage("test", ["test", addon], skip="check-plan runs the tests" if runs_tests else None)
+    code = stage("test", test, skip="check-plan runs the tests" if runs_tests else None)
     if code:
         return code
     code = stage("check-plan", ["check-plan", addon, *plans, "--out", os.path.join("build", "review.json")] + visual)
@@ -7480,12 +7501,13 @@ def run_check(a):
         with open(os.path.join("build", "review.json"), encoding="utf-8") as fh:
             covered = json.load(fh)["routes"]
         if set(addon_tocs(addon)) - set(covered):  # the plans leave out a client that the addon supports
-            code = stage("test", ["test", addon])
+            code = stage("test", test)
             if code:
                 return code
-    why = None
+    why, need = None, True
     try:
         tocs = addon_tocs(addon)
+        need = set(tocs) == set(CLIENT_ALIAS) or None  # an addon for one client has nothing to verify on the other
         if set(tocs) != set(CLIENT_ALIAS):
             why = "it needs a TOC for both clients"
         elif set(scenario_requirements(scenarios)) != set(CLIENT_ALIAS):
@@ -7499,7 +7521,7 @@ def run_check(a):
         for p, b in zip(plans, builds):
             commands.append(["verify-addon", addon, p, "--expect-version", version, "--offline-only",
                              "--out", os.path.splitext(b)[0] + ".verify.json"] + (["--faults", faults] if os.path.isfile(faults) else []))
-    code = stage("verify-addon", *commands, skip=why)
+    code = stage("verify-addon", *commands, skip=why, need=need)
     if code:
         return code
     cards = sum(len(s["steps"]) for p in loaded for s in expand_cases(p)["sections"])  # one card for each case
@@ -7638,7 +7660,7 @@ def main(argv=None):
     ap_visual.add_argument("--name")
     ap_visual.add_argument("--baselines")
     p = sub.add_parser("init", help="write a starter test, tests/test_smoke.lua, for an addon with no ct test, and run it. It never overwrites a file"); p.add_argument("addon", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)")
-    p = sub.add_parser("check", help="run the handoff steps in order and stop at the first failure: validate, compile, lines, test, check-plan, verify-addon. It runs the addon's Lua: use addons you trust"); p.add_argument("addon", help="the addon's folder, the one with its TOC files"); p.add_argument("plans", nargs="*", help="YAML plans in handoff order. Without a plan, only the tests run"); p.add_argument("--visual", action="store_true", help="pass --visual to check-plan (ct: 2 plans need it)"); p.add_argument("--visual-profile", choices=("local", "synthetic"), help="pass --visual and this profile to check-plan: synthetic works without the game's fonts"); p.add_argument("--report", metavar="FILE", help="also write one Markdown page with the offline, browser and game results for each client"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"), help="the evidence folder for --report (see ct collect)")
+    p = sub.add_parser("check", help="run the handoff steps in order and stop at the first failure: validate, compile, lines, test, check-plan, verify-addon. It runs the addon's Lua: use addons you trust"); p.add_argument("addon", help="the addon's folder, the one with its TOC files"); p.add_argument("plans", nargs="*", help="YAML plans in handoff order. Without a plan, only the tests run"); p.add_argument("--visual", action="store_true", help="pass --visual to check-plan (ct: 2 plans need it)"); p.add_argument("--visual-profile", choices=("local", "synthetic"), help="pass --visual and this profile to check-plan: synthetic works without the game's fonts"); p.add_argument("--strict", action="store_true", help="for CI: also fail on a log line or fact key that the source lacks, a missing required scenario, and a skipped stage that applies to the addon"); p.add_argument("--tests", metavar="DIR", help="folder of the ct tests when it is not ADDON/tests. check-plan and verify-addon read only ADDON/tests"); p.add_argument("--report", metavar="FILE", help="also write one Markdown page with the offline, browser and game results for each client"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"), help="the evidence folder for --report (see ct collect)")
     ap.format_help = lambda: grouped_help(sub)
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv and not argv[0].startswith("-") and argv[0] not in sub.choices:

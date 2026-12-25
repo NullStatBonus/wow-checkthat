@@ -10033,10 +10033,59 @@ class AuthorCli(unittest.TestCase):
         self.assertIn("plans/NAME.yaml", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_check_strict_without_a_plan_tests_both_clients_once_and_reports_them(self):
+        folder = self.work()
+        for tests in ([], ["--tests", "elsewhere"]):
+            with self.subTest(tests=tests), unittest.mock.patch.object(ct, "addon_tests", wraps=ct.addon_tests) as runs:
+                if tests:
+                    shutil.move(os.path.join(folder, "tests"), "elsewhere")
+                code, out = self.ct("check", "HelloCT", "--strict", "--report", "r.md", *tests)
+                self.assertEqual(code, 0, out)
+                self.assertRegex(out, r"(?m)^test +ok(?s:.*)^plan stages +n/a +there is no plan")
+                self.assertEqual(runs.call_count, 1)
+                with open("r.md") as f:
+                    self.assertRegex(f.read(), r"(?m)^\| Offline \| (\d+) of \1 tests passed, confidence \w+ \| (\d+) of \2 tests passed, confidence")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_check_strict_fails_where_the_plain_check_lets_a_gap_pass(self):
+        self.work()
+        done = lambda argv: (0, "2 lines: 1 not found" if argv[0] == "lines" else "")
+        with open(os.path.join("HelloCT", "tests", "scenarios.json")) as f:
+            required = json.load(f)
+        def check(*more):
+            with unittest.mock.patch.object(ct, "run_stage", side_effect=done) as ran:
+                code, out = self.ct("check", "HelloCT", "HelloCT/plans/hello.yaml", *more)
+            return code, out, [c.args[0] for c in ran.call_args_list]
+        os.makedirs("build")
+        with open("build/review.json", "w") as f:
+            json.dump({"routes": {"era": 1, "forever": 1}}, f)
+        code, out, ran = check("--strict")
+        self.assertEqual(code, 0, out)
+        self.assertIn(["lines", "HelloCT/plans/hello.yaml", "--addon-src", "HelloCT", "--strict"], ran)
+        with open(os.path.join("HelloCT", "tests", "scenarios.json"), "w") as f:
+            json.dump({"era": required["era"]}, f)
+        code, out, _ = check()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"(?m)^verify-addon +skipped")
+        code, out, _ = check("--strict")
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"(?m)^verify-addon +failed +it needs scenarios for both clients")
+        self.assertTrue(out.rstrip().endswith("ct check HelloCT HelloCT/plans/hello.yaml --strict"), out)
+        os.remove(os.path.join("HelloCT", "HelloCT_Camelot.toc"))  # one client: nothing to verify on the other
+        code, out, _ = check("--strict")
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"(?m)^verify-addon +n/a")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_check_runs_each_stage_once_and_ends_with_a_verdict(self):
         self.work()
-        code, out = self.ct("check", "HelloCT", "HelloCT/plans/hello.yaml")
+        with unittest.mock.patch.object(ct, "addon_tests", wraps=ct.addon_tests) as runs:
+            code, out = self.ct("check", "HelloCT", "HelloCT/plans/hello.yaml", "--strict", "--report", "r.md")
         self.assertEqual(code, 0, out)
+        # check-plan and verify-addon test the addon itself once each. The report adds no run.
+        self.assertEqual(sum(os.path.realpath(c.args[0]) == os.path.realpath("HelloCT") for c in runs.call_args_list), 2)
+        with open("r.md") as f:
+            self.assertRegex(f.read(), r"(?m)^\| Offline \| (\d+) of \1 tests passed, confidence HIGH \|")
         self.assertRegex(out, r"(?s)validate +ok.*compile +ok.*lines +ok.*test +skipped.*check-plan +ok.*verify-addon +ok")
         self.assertIn("CHECK PASSED. 2 cards still need a live run.", out)
         self.assertIn("ct collect", out)
