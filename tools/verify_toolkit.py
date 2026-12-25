@@ -278,6 +278,26 @@ def check_plans(root, tmp):
                            ids.split(), controls.split(), cost, live)
 
 
+def check_level_10(root, tmp, pins=None):
+    """An author's tests run at level 10. The package must run them with the pinned code on both clients, and stop without it."""
+    command = [sys.executable, "-Es", "tools/ct.py", "test", "examples/HelloCT", "--format", "json", "--confidence"]
+    env = dict(pinned_env()[0] if pins else packaged_env(), CT_TEST_LEVEL="", CT_UI_CACHE=os.path.join(tmp, "no-code"))
+    result = subprocess.run(command, cwd=root, env=env, text=True, encoding="utf-8", capture_output=True)
+    if not pins:
+        if result.returncode != 2 or "ct setup --ui-source" not in result.stderr:
+            sys.exit(f"Level 10 did not stop without Blizzard's UI code (exit {result.returncode}): {result.stderr}")
+        return
+    if result.returncode:
+        sys.exit(f"The packaged level 10 tests failed: {result.stdout}{result.stderr}")
+    clients = json.loads(result.stdout)["confidence"]
+    for client, pin in pins.items():
+        row = clients.get(client, {})
+        if (row.get("uiSourcePin") != pin or not ct._pos(row.get("uiSourceProviders")) or not ct._pos(row.get("passed"))
+                or row.get("failed") or row.get("withoutUiSource")):
+            sys.exit(f"{client}: no packaged level 10 test ran with the pinned UI code")
+    print("Level 10 ran in the package on " + ", ".join(pins), file=sys.stderr)
+
+
 def main(archives, *, ui_source=False, plans=False):
     out = Path.cwd() / "build" / ("row-pinned" if ui_source else "row-offline")
     # Never pair a failed run with an earlier guide or report.
@@ -313,6 +333,7 @@ def main(archives, *, ui_source=False, plans=False):
             shutil.copyfile(report, out / report.name)
         if code:
             return code
+        check_level_10(root, tmp, pins)
         data = json.loads(report.read_text(encoding="utf-8")) if report.is_file() else {}
         clients = data.get("clients", {})
         if (data.get("offlinePassed") is not True or set(clients) != {"era", "forever"}

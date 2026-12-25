@@ -1,6 +1,6 @@
 name: Tests with Blizzard UI code
 
-# The level 9 tests and the source checks with Blizzard's own UI code loaded (#1083), each day that main has changed since the last
+# The level 9 tests, the packaged level 10 tests and the source checks with Blizzard's own UI code loaded (#1083), each day that main has changed since the last
 # clean run. Each job downloads the pinned sources. Never cache or upload them: they are Blizzard's code.
 on:
   schedule:
@@ -74,8 +74,11 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y luajit python3 python3-venv
       - name: Python tools
         run: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-      - name: Source checks
-        run: make ui-source
+      - name: Build the toolkit archive
+        run: make build-toolkit
+      # Also runs an author's level 10 tests from the package on both clients, and fails when none ran.
+      - name: Source checks and the packaged toolkit
+        run: .venv/bin/python tools/ui_source.py --toolkit build/CheckThat-toolkit-*.zip
 
   report:
     if: ${{ !cancelled() && github.event_name == 'schedule' && needs.changed.outputs.run != 'false' }}
