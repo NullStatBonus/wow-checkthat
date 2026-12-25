@@ -340,7 +340,7 @@ The Forever censuses for 71309 and 71346 agree on 262 optional methods. The pinn
 | Gradient over an image (gap W23) | The colors tint the image, also when the gradient is set first. Transparent colors fade it out. |
 | Shadows of game fonts (gap W7) | Black, 1 right and 1 down: `GameFontNormal`, `GameFontHighlight` (each with Small and Large), `GameFontNormalHuge`, `GameFontDisable`, `GameFontRed`, `GameFontGreen`, `ChatFontNormal`, `SystemFont_Shadow_Med1`. `QuestTitleFont` has the same offset in brown (0.49, 0.35, 0.05). No shadow: `GameFontBlack`, `GameTooltipText`, `GameTooltipHeaderText`, `NumberFontNormal`, `NumberFontNormalSmall`, `QuestFont`, `SystemFont_Small`. |
 
-Level 9 follows the combat order, the repeated checkbox sound and the damaged file. It answers these font shadows, and the browser preview draws them. The text region of an edit box follows one frame later (#1074). In a hidden box it waits until the box is shown (chosen). `ct test` loads the `.bak` copy of a missing file on Forever only.
+Level 9 follows the combat order, the repeated checkbox sound and the damaged file. It answers these font shadows, and the browser preview draws them. The text region of an edit box follows one frame later (#1074). In a hidden box it waits until the box is shown (chosen, gap W23). `ct test` loads the `.bak` copy of a missing file on Forever only.
 
 ### Event probe argument types
 

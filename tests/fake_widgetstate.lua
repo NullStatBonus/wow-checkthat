@@ -1354,7 +1354,7 @@ function H.takeChangedText(frames, visible)
     return due
 end
 -- Measured on both clients (CTProbe session of 2026-12-24, #1074): the text region of an edit box gets the text of SetText in the next
--- frame, and never in a box without a size. A hidden box waits until it is shown (chosen).
+-- frame, and never in a box without a size. A hidden box waits until it is shown (chosen, gap W23).
 function H.drawBoxText(boxes, visible)
     for _, box in ipairs(boxes) do
         local label, text = W[box].editBoxLabel, rawget(box, "text")
