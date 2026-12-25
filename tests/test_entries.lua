@@ -484,7 +484,7 @@ test("reload matches captured login state and payloads on both clients", functio
         "PLAYER_ENTERING_WORLD(false,true)=true SPELLS_CHANGED()=true PLAYER_LEAVING_WORLD()=true " ..
         "ADDONS_UNLOADING(false)=true PLAYER_LOGOUT()=true"
     for _, interface in ipairs({ 11509, 16001 }) do
-        local r = Runner.run({ toc = "tests/fixtures/MockAddon/Order.toc", level = Runner.LEVEL, steps = {
+        local r = Runner.run({ toc = "tests/fixtures/MockAddon/Order.toc", level = 9, steps = {
             { reload = true }, { reload = true },
             { call = { addon = "MockAddon", entry = "previous" }, returns = { expected } },
         } }, { interface = interface })
@@ -739,7 +739,7 @@ test("ctx.same tracks cyclic pairs by identity before crediting scenario checks"
         second.value = 1
         ctx.same(actual, first, "equivalent")
     end
-    local r = Runner.run({ toc = HOOK_TOC, level = Runner.LEVEL, steps = { hk("compare") } },
+    local r = Runner.run({ toc = HOOK_TOC, level = 9, steps = { hk("compare") } },
         { hooks = { compare = compare }, checks = checks })
     T.ok(r.ok, r.steps[1].detail)
     T.same(checks, { "equivalent" })
@@ -968,7 +968,7 @@ end)
 -- ct test (#273): tools/addon_test.lua hands a test function in as opts.hooks; ctx.reload, ctx.ok and ctx.raises serve tests and hooks.
 local TESTED = "tests/fixtures/TestedAddon/TestedAddon_Vanilla.toc"
 local function tested(fn, extra)
-    local spec = { toc = TESTED, level = Runner.LEVEL, steps = { { hook = "t" } } }
+    local spec = { toc = TESTED, level = 9, steps = { { hook = "t" } } }
     for k, v in pairs(extra or {}) do spec[k] = v end
     return (Runner.run(spec, { hooks = { t = fn }, hooksFile = "tests/fixtures/TestedAddon/tests/test_core.lua" }))
 end
@@ -1148,9 +1148,9 @@ test("ctx.mock raises for a name off the allow list, one the client lacks, and a
 end)
 
 test("a hooks table from ct test needs the named function, and a plan block still needs its hooks file", function()
-    local r = Runner.run({ toc = TESTED, level = Runner.LEVEL, steps = { { hook = "nope" } } }, { hooks = { t = function() end }, hooksFile = "x/test_a.lua" })
+    local r = Runner.run({ toc = TESTED, level = 9, steps = { { hook = "nope" } } }, { hooks = { t = function() end }, hooksFile = "x/test_a.lua" })
     T.eq(r.ok, false); T.ok(r.steps[1].detail:find("hook nope is not in x/test_a.lua", 1, true), r.steps[1].detail)
-    local p = run({ toc = TESTED, level = Runner.LEVEL, steps = { { hook = "t" } } })
+    local p = run({ toc = TESTED, level = 9, steps = { { hook = "t" } } })
     T.eq(p.ok, false); T.ok(p.steps[1].detail:find("a hook step needs a hooks file", 1, true), p.steps[1].detail)
 end)
 
@@ -1187,7 +1187,7 @@ end)
 
 test("ct test's interface and addon name win over the TOC's first number and the folder", function()
     local seen = {}
-    local r = Runner.run({ toc = "tests/fixtures/TestedAddon/TestedAddon.toc", level = Runner.LEVEL, steps = { { hook = "t" } } },
+    local r = Runner.run({ toc = "tests/fixtures/TestedAddon/TestedAddon.toc", level = 9, steps = { { hook = "t" } } },
         { hooks = { t = function(ctx) seen.client = ctx.client; seen.build = select(4, GetBuildInfo()) end }, interface = 16001, addonName = "Named" })
     T.ok(r.ok, tostring(r.steps[1] and r.steps[1].detail))
     same(seen, { client = "forever", build = 16001 })
@@ -1203,7 +1203,7 @@ end)
 
 -- #285: ct test gets CheckThat's own API (opts.checkThat); offline blocks keep the older fake.
 local function withCT(fn, order, extra)
-    local spec = { toc = TESTED, level = Runner.LEVEL, steps = { { hook = "t" } } }
+    local spec = { toc = TESTED, level = 9, steps = { { hook = "t" } } }
     for k, v in pairs(extra or {}) do spec[k] = v end
     return (Runner.run(spec, { hooks = { t = fn }, hooksFile = "tests/fixtures/TestedAddon/tests/test_core.lua", checkThat = order or "early" }))
 end
@@ -1285,13 +1285,13 @@ test("late: CheckThat's global comes after the addon's ADDON_LOADED, with its ow
         ev:RegisterEvent("ADDON_LOADED"); ev:RegisterEvent("VARIABLES_LOADED")
         ev:SetScript("OnEvent", function(_, e, a, b) order[#order + 1] = ("%s:%s:%s:%s"):format(e, tostring(a), tostring(b), tostring(CheckThat ~= nil)) end)
     end
-    local r = Runner.run({ toc = TESTED, level = Runner.LEVEL, steps = { { hook = "t" } } },
+    local r = Runner.run({ toc = TESTED, level = 9, steps = { { hook = "t" } } },
         { hooks = { t = function(ctx) order.api = ctx.ns.ct.api end }, hooksFile = "x/t.lua", checkThat = "late", prepare = probe })
     passes(r)
     -- CheckThat sets its global in its own ADDON_LOADED handler; a frame from before it gets that event first and sees no global yet.
     -- The second value: CheckThat has Bindings.xml.
     same(order, { "ADDON_LOADED:TestedAddon:false:false", "ADDON_LOADED:CheckThat:true:false", "VARIABLES_LOADED:nil:nil:true", api = 5 })
-    local m = Runner.run({ toc = TESTED, level = Runner.LEVEL, steps = { { hook = "t" } } },
+    local m = Runner.run({ toc = TESTED, level = 9, steps = { { hook = "t" } } },
         { hooks = { t = function(ctx) order.missing = { ctx.ns.ct.api, CheckThat } end }, hooksFile = "x/t.lua", checkThat = "missing" })
     passes(m)
     same(order.missing, { "none" })

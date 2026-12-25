@@ -301,7 +301,7 @@ for index, t in ipairs(tests) do
         end
     end
     if forClient and named then
-        local spec = { toc = job.toc, uiHelpers = job.uiHelpers, level = t.options.level or Runner.LEVEL, mocks = t.options.mocks, savedVariables = t.options.savedVariables, savedFiles = t.savedFiles,
+        local spec = { toc = job.toc, uiHelpers = job.uiHelpers, level = t.options.level or job.level or Runner.LEVEL, mocks = t.options.mocks, savedVariables = t.options.savedVariables, savedFiles = t.savedFiles,
             uncachedItems = t.options.uncachedItems, state = t.options.state, character = t.options.character, perCharacter = t.options.perCharacter,
             delayedServer = t.options.delayedServer, recordings = job.recordings, steps = { { hook = "test" } } }
         local foe = t.options.failOnError

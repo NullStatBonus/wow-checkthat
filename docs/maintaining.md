@@ -259,6 +259,12 @@ A new build takes the credit away until the game is read again. To see what one 
 
 `make ui-source` rebuilds the list with Blizzard's code and fails when a row is missing or out of date. `tools/test_evidence.py` rebuilds it without that code and keeps the two columns that need it (`answer` and `rests`). Never edit those columns by hand: only a run with both sources can check them. After you check a change, run `.venv/bin/python tools/evidence.py --write` with both source paths exported.
 
+#### Level 9 stays as it is
+
+`tests/test_level9_golden.lua` compares the names, globals and answers of level 9 with `tests/fixtures/Level9Golden/`, on both clients. `make test` checks the lists without Blizzard's code and `make test-uisource` the lists with it. A change for a higher level must not change them. After an intended level 9 change, such as a new measurement, write both lists again with the two commands at the top of that test and check the difference before you commit.
+
+Repository tests that name no level run at level 9: `tools/run_py_tests.py` sets `CT_TEST_LEVEL=9`. A test of the newest level names it.
+
 To reproduce the pinned UI job in CI, run these commands from the repository root.
 
 ```sh

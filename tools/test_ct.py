@@ -3674,6 +3674,24 @@ end)
         self.assertIn("ok    era      tests/test_level.lua  newest", out)
         self.assertIn("level is a whole number from 7 to 9", out)
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_ct_test_level_is_for_the_tests_that_name_no_level(self):
+        d = self.folder({"tests/test_level.lua": 'local ct = ...\n'
+                         'ct.test("own", { level = 9 }, function(ctx) ctx.eq(ctx.level, 9, "level") end)\n'
+                         'ct.test("shared", function(ctx) ctx.eq(ctx.level, 8, "level") end)\n'}, bare=True)
+        with unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL="8"):
+            code, out, _ = self.run_test(d, "--client", "era")
+        self.assertEqual(code, 0, out)
+        with unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL="99"):
+            code, out, _ = self.run_test(d, "--client", "era", "--name", "shared")
+        self.assertEqual(code, 1, out)
+        self.assertIn("offline level 99 is not supported", out)
+        for bad in ("6", "nine"):
+            with unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL=bad):
+                code, _, err = self.run_test(d, "--client", "era")
+            self.assertEqual(code, 2)
+            self.assertIn("CT_TEST_LEVEL must be an offline level from 7", err)
+
     def test_the_toc_for_each_client_comes_from_its_interface_and_a_suffix_wins(self):
         self.assertEqual(self.tocs({"MyAddon.toc": "## Interface: 11507, 16001", "MyAddon_Camelot.toc": "## Interface: 16001", "Other.txt": "## Interface: 11507"}),
                          {"era": ("MyAddon.toc", 11507, "MyAddon"), "forever": ("MyAddon_Camelot.toc", 16001, "MyAddon")},
