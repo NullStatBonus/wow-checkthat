@@ -3729,6 +3729,7 @@ end
         end
         if st.gameData and st.installPopupCallbacks then st.installPopupCallbacks() end
         st.frames.fonts = surface.fonts -- the measured font of each named font object (#369)
+        st.frames.fontShadows = H.fontShadows
     end
     if opts.taint then H.taint(st) end
     st.secure = {}

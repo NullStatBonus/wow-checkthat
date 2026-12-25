@@ -102,8 +102,8 @@ local function gradientOf(f, s, base)
     return out
 end
 
--- The shadow of a text in scene units: { right, down, r, g, b, a }, false for none, nil when the game font's own shadow is not known.
-local function shadowOf(s, font, named, z, kind)
+-- The shadow of a text in scene units: { right, down, r, g, b, a }, false for none, nil when the game font's own shadow was not read.
+local function shadowOf(W, s, font, named, z, kind)
     -- Classic Era never draws the shadow of a text that has only SetFont and no font object, although its getters answer (measured, gap W7).
     if not named and kind ~= "EditBox" and M.frames.surface.client == "era" then return false end
     local function numbers(value) return value and type(value[1]) == "number" and value or nil end
@@ -111,13 +111,20 @@ local function shadowOf(s, font, named, z, kind)
     local made = type(font) == "table" and rawget(font,"shadowOffset") and font
     local stock = made and rawget(made,"stockShadow")
     if made and stock == nil then stock = (M.frames.fonts or {})[rawget(made,"fontName") or ""] ~= nil end
+    -- A game font has the shadow that the addon gave it, else the measured one.
+    local widget = type(font) == "table" and W[font]
+    local name = type(named) == "string" and named or made and rawget(made,"fontName") or widget and harness.widgetName(font)
+    local measured = (made and not stock or not name) and {} or (M.frames.fontShadows or {})[name] or {}
+    local fontOffset = widget and numbers((widget.s9 or {}).ShadowOffset) or measured[1] and measured
+    local fontColor = widget and numbers((widget.s9 or {}).ShadowColor) or measured[3] and {measured[3],measured[4],measured[5],measured[6]}
     if not offset then
         if made and not stock then offset, color = made.shadowOffset, color or made.shadowColor
+        elseif fontOffset then offset, color = fontOffset, color or fontColor
         elseif not (made or named) then return false
         elseif not color then return
         else offset = {1,-1} end
     end
-    color = color or {0,0,0,1}
+    color = color or fontColor or {0,0,0,1}
     local x, y, alpha = offset[1], offset[2] or 0, color[4] or 1
     if x == 0 and y == 0 or alpha == 0 then return false end
     return {x*z, -y*z, color[1], color[2] or 0, color[3] or 0, alpha}
@@ -350,7 +357,7 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
                     if obj==from.initialFont then obj=nil end
                     local named=obj or template or label and rawget(w.buttonLabel,"template")
                     if type(named)=="string" then named=rawget(_G,named) or named end
-                    n.shadow=shadowOf(from,named,named,scale(f),kind)
+                    n.shadow=shadowOf(W,from,named,named,scale(f),kind)
                     n.wrap=recorded.wordWrap
                     if kind=="EditBox" then n.wrap=slot(s,"MultiLine",false) end
                     if n.wrap==nil then n.wrap=slot(s,"WordWrap",kind=="FontString" and slot(s,"MaxLines")~=1) end

@@ -136,7 +136,28 @@ DEFAULT9.GetFillStyle, DEFAULT9.GetRenderMode = D(0), D(0)
 DEFAULT9.GetRadialProgressBarPercent = D(1)
 DEFAULT9.GetScaleAnimationMode = D(0)
 DEFAULT9.GetAlphaGradient = byKind({ fontstring = { -1, 0 } })
-DEFAULT9.GetShadowColor = byKind({ fontstring = { 0, 0, 0, 1 } }, { 0, 0, 0, 0 })
+-- The shadow of the game's fonts, the same on both clients (gap W7, CTProbe session of 2026-12-24): { x, y, r, g, b, a }.
+-- A game font that is not listed was not read.
+local black, brown, none = { 1, -1, 0, 0, 0, 1 }, { 1, -1, 125 / 255, 89 / 255, 13 / 255, 1 }, { 0, 0, 0, 0, 0, 0 }
+H.fontShadows = { QuestTitleFont = brown }
+for name in ("GameFontNormal GameFontNormalSmall GameFontNormalLarge GameFontNormalHuge GameFontHighlight GameFontHighlightSmall "
+    .. "GameFontHighlightLarge GameFontDisable GameFontRed GameFontGreen ChatFontNormal SystemFont_Shadow_Med1"):gmatch("%S+") do
+    H.fontShadows[name] = black
+end
+for name in ("GameFontBlack GameTooltipText GameTooltipHeaderText NumberFontNormal NumberFontNormalSmall QuestFont SystemFont_Small"):gmatch("%S+") do
+    H.fontShadows[name] = none
+end
+local function fontShadow(self) return kindOf(self) == "font" and H.fontShadows[H.widgetName(self) or ""] end
+local otherShadowColor = byKind({ fontstring = { 0, 0, 0, 1 } }, { 0, 0, 0, 0 })
+DEFAULT9.GetShadowColor = function(self)
+    local shadow = fontShadow(self)
+    if shadow then return unpack(shadow, 3, 6) end
+    return otherShadowColor(self)
+end
+DEFAULT9.GetShadowOffset = function(self)
+    local shadow = fontShadow(self) or none
+    return shadow[1], shadow[2]
+end
 DEFAULT9.GetTexelSnappingBias, DEFAULT9.IsSnappingToPixelGrid = D(0.30000001192093), D(true)
 
 -- The values a typed default gives for the documented returns of a method.
@@ -194,6 +215,8 @@ local function setter(frames, k, role, slot, defaults)
                     if not font and measured and rawget(_G, "CreateFont") then
                         font = _G.CreateFont(name)
                         font:SetFont(unpack(measured))
+                        local shadow = H.fontShadows[name]
+                        if shadow then font:SetShadowOffset(shadow[1], shadow[2]); font:SetShadowColor(unpack(shadow, 3, 6)) end
                     end
                     v[1] = font or name
                 end
