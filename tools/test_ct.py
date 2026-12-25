@@ -977,6 +977,14 @@ class EmptyCalls(unittest.TestCase):
             self.assertIn("UI source", ct.confidence_text(confidence))
             self.assertIn("UI source", ct.strict_test_failures(got, [])[0])
 
+    def test_a_ui_failure_names_its_place_and_files_that_did_not_load_are_listed(self):
+        failed = {"name": "GetExample", "count": 1, "uiSourceError": True, "at": "Interface/AddOns/Blizzard_A/B.lua:2"}
+        calls = ct.merge_empty_calls([{"name": "GetExample", "count": 1}], [failed])
+        self.assertEqual(calls[0]["at"], failed["at"])
+        self.assertIn("at Interface/AddOns/Blizzard_A/B.lua:2", ct.empty_call_report(calls))
+        got = {"clients": ["era"], "results": [{"client": "era", "ok": True}], "uiSourceNotLoaded": {"era": ["Blizzard_A/C.lua"]}}
+        self.assertIn("did not load: Blizzard_A/C.lua", ct.confidence_text(ct.confidence_report(got)))
+
     def test_call_text_writes_lua_literals_or_marks_unknown_arguments(self):
         self.assertEqual(ct.call_text({"name": "GetCVar", "args": ["minimapZoom"]}), 'GetCVar("minimapZoom")')
         self.assertEqual(ct.call_text({"name": "C_Map.GetMapInfo", "args": [1415, True, 2.5]}), "C_Map.GetMapInfo(1415, true, 2.5)")
@@ -1474,7 +1482,8 @@ end)
         data = json.loads(out)
         self.assertNotIn("private argument", out)
         for cl in ("era", "forever"):
-            self.assertEqual(data["emptyCalls"][cl], [dict(name="AddonList_IsAddOnLoadOnDemand", count=2, uiSourceError=True)])
+            self.assertEqual(data["emptyCalls"][cl], [dict(name="AddonList_IsAddOnLoadOnDemand", count=2, uiSourceError=True,
+                                                              at="Interface/AddOns/Blizzard_Channels/Panel.lua:1")])
             self.assertEqual(data["confidence"][cl]["uiSourceErrors"], ["AddonList_IsAddOnLoadOnDemand"])
             self.assertEqual(data["confidence"][cl]["unmodeledStubs"], [])
 
@@ -3793,6 +3802,19 @@ end)
             got, out, _ = self.run_test(d, "--client", "era")
         self.assertEqual(got, 1, out)
         self.assertIn("the runner wrote no result", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_an_addon_error_the_handler_gets_fails_a_level_10_test_unless_it_opts_out(self):
+        body = 'pcall(securecallfunction, function() error("ADDON-BUG") end)'
+        for level, option, passes in ((10, "", False), (10, ", failOnError = false", True), (9, "", True), (9, ", failOnError = true", False)):
+            d = self.folder({"tests/test_bug.lua": 'local ct = ...\nct.test("bug", { level = %d%s }, function() %s end)\n' % (level, option, body)}, bare=True)
+            with self.subTest(level=level, option=option), self.blizzard_code():
+                code, out, _ = self.run_test(d, "--client", "era", "--format", "json")
+                self.assertEqual(code, 0 if passes else 1, out)
+                errors = json.loads(out)["handledErrors"]["era"]
+                self.assertEqual([bool(e.get("failedTest")) for e in errors], [] if "false" in option else [not passes], out)
+                self.assertNotIn(d, out)
+                self.assertNotIn("...", " ".join(e["message"] for e in errors))
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_named_level_10_test_starts_again_when_the_shared_level_is_older(self):

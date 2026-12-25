@@ -14,6 +14,8 @@ local function mix(o, ...)
 end
 local function fromMixins(...) return mix({}, ...) end
 local function noop() end
+-- Keeps where an error started until the error handler gets it (H.noteError, #1154).
+local noteError = function(e) return e end
 -- A call that fails the way the game reports it: through the error handler, without stopping the caller (assertsafe).
 local function soft(msg)
     local get = _G.geterrorhandler
@@ -6060,6 +6062,7 @@ local function characterPanels(defs, env, era)
 end
 
 return function(env)
+    noteError = env.noteError or noteError
     local era = env.client == "era"
     local defs = {}
 
@@ -6248,7 +6251,7 @@ return function(env)
                         if fn then
                             local ok, err
                             if observe then observe(boundCallbacks[fn] or fn) end
-                            if kind == 1 then ok, err = pcall(fn, ...) else ok, err = pcall(fn, owner, ...) end
+                            if kind == 1 then ok, err = xpcall(fn, noteError, ...) else ok, err = xpcall(fn, noteError, owner, ...) end
                             if not ok then soft(err) end
                         end
                     end
@@ -6273,7 +6276,7 @@ return function(env)
                 local all, c = { entry.owner }, 1
                 for i = 1, entry.bound.n do c = c + 1; all[c] = entry.bound[i] end
                 for i = 1, n do c = c + 1; all[c] = args[i] end
-                local ok, err = pcall(entry.func, unpack(all, 1, c))
+                local ok, err = xpcall(entry.func, noteError, unpack(all, 1, c))
                 if not ok then soft(err) end
             end
         end
@@ -7307,12 +7310,16 @@ return function(env)
         for i = #list, 1, -1 do fn(list[i], map[list[i]]) end
     end
     function View:FlushFrames()
-        local reset = self.elementResetter or self.frameFactoryResetter
         local list, map = self.frames or {}, self.dataByFrame or {}
-        for _, f in ipairs(list) do
+        -- The order of ScrollBoxListViewMixin:Flush and Release. The frame pool calls its resetter with (pool, frame).
+        for i = #list, 1, -1 do
+            local f = list[i]
+            if type(self.elementResetter) == "function" then self.elementResetter(f, map[f]) end
             if self.layoutOwner then self.layoutOwner:TriggerEvent("OnReleasedFrame", f, map[f]) end
-            if type(reset) == "function" then pcall(reset, f, map[f]) end
-            if type(f.Hide) == "function" then pcall(f.Hide, f) end
+            list[i] = nil
+            if type(self.frameFactoryResetter) == "function" then self.frameFactoryResetter(self.rowPool, f) end
+            if type(f.Hide) == "function" then _G.securecallfunction(f.Hide, f) end
+            f.GetElementData, f.GetOrderIndex = nil, nil
         end
         self.frames, self.frameByData, self.dataByFrame, self.indexByFrame = {}, {}, {}, {}
     end
@@ -7345,52 +7352,54 @@ return function(env)
         local parent = (type(scrollBox) == "table" and scrollBox.ScrollTarget) or scrollBox
         local horiz = type(scrollBox) == "table" and type(scrollBox.IsHorizontal) == "function" and scrollBox:IsHorizontal()
         local limit = math.min(size, 200)
+        local resetter = type(self.frameFactoryResetter) == "function" and self.frameFactoryResetter
+        if resetter and not self.rowPool and _G.CreateFramePool then self.rowPool = _G.CreateFramePool("Frame", parent) end
+        local function make(template)
+            local row = create(rowType(template), nil, parent, template)
+            if row and resetter then resetter(self.rowPool, row, true) end
+            return row
+        end
+        local rows = {}
         for i = 1, limit do
             local elem
             if type(dp.Find) == "function" then
                 if tree then elem = dp:Find(i, true) else elem = dp:Find(i) end
             end
-            local frame
+            local frame, initializer
             if type(self.elementFactory) == "function" then
-                local ok = pcall(self.elementFactory, function(template, init)
-                    local cok, cf = pcall(create, rowType(template), nil, parent, template)
-                    if cok and cf then
-                        frame = cf
-                        if type(init) == "function" then pcall(init, cf, elem) end
-                    end
-                    return frame
+                self.elementFactory(function(template, init)
+                    frame, initializer = make(template), init -- returns nothing, as Blizzard's factory
                 end, elem)
-                if not ok then frame = nil end
+                assert(frame, "ScrollBox: A frame was not returned from the element initializer or factory. Verify the factory object was called with a valid template.")
             else
-                local cok, cf = pcall(create, rowType(self.template), nil, parent, self.template)
-                if cok and cf then
-                    frame = cf
-                    if type(self.initializer) == "function" then pcall(self.initializer, cf, elem) end
-                end
+                frame, initializer = make(self.template), self.initializer
             end
             if frame then
                 local ext = self.elementExtent
                 if type(self.elementExtentCalculator) == "function" then
-                    local eok, val = pcall(self.elementExtentCalculator, i, elem)
-                    if eok and tonumber(val) then ext = tonumber(val) end
+                    ext = tonumber(self.elementExtentCalculator(i, elem)) or ext
                 end
                 if tonumber(ext) then
-                    if horiz and type(frame.SetWidth) == "function" then pcall(frame.SetWidth, frame, tonumber(ext))
-                    elseif not horiz and type(frame.SetHeight) == "function" then pcall(frame.SetHeight, frame, tonumber(ext)) end
+                    local size = horiz and frame.SetWidth or not horiz and frame.SetHeight
+                    if type(size) == "function" then _G.securecallfunction(size, frame, tonumber(ext)) end
                 end
-                if type(frame.Show) == "function" then pcall(frame.Show, frame) end
                 if rawget(frame, "GetElementData") == nil then rawset(frame, "GetElementData", function() return elem end) end
                 if rawget(frame, "GetOrderIndex") == nil then rawset(frame, "GetOrderIndex", function() return i end) end
                 self.frames[#self.frames + 1] = frame
                 if elem ~= nil then self.frameByData[elem] = frame end
                 self.dataByFrame[frame] = elem
                 self.indexByFrame[frame] = i
-                if self.layoutOwner then
-                    self.layoutOwner:TriggerEvent("OnAcquiredFrame", frame, elem, true)
-                    self.layoutOwner:TriggerEvent("OnInitializedFrame", frame, elem)
-                end
+                if type(frame.Show) == "function" then _G.securecallfunction(frame.Show, frame) end
+                if self.layoutOwner then self.layoutOwner:TriggerEvent("OnAcquiredFrame", frame, elem, true) end
+                rows[#rows + 1] = { frame, elem, type(initializer) == "function" and initializer }
             end
         end
+        -- As in Blizzard's ScrollBoxListView.lua, the initializers run once every row is there, through secureexecuterange: an error
+        -- goes to the error handler, and the other rows still run.
+        _G.secureexecuterange(rows, function(_, row)
+            if row[3] then row[3](row[1], row[2]) end
+            if self.layoutOwner then self.layoutOwner:TriggerEvent("OnInitializedFrame", row[1], row[2]) end
+        end)
         if self.layoutOwner then self.layoutOwner:TriggerEvent("OnDataRangeChanged", false) end
     end
     defs.CreateScrollBoxListLinearView = function(top, bottom, left, right, spacing)
@@ -11200,13 +11209,13 @@ return function(env)
         end
         local modifiers, generated = {}, {} -- Menu.ModifyMenu callbacks and latest descriptions by tag
         local function populate(generator, owner, description, ...)
-            local ok, err = pcall(generator, owner, description, ...)
+            local ok, err = xpcall(generator, noteError, owner, description, ...)
             if not ok then soft(err) end
             local tag = description.tag
             if tag then generated[tag] = { owner, description } end
             if tag and modifiers[tag] then
                 for _, callback in ipairs(modifiers[tag]) do
-                    local cok, cerr = pcall(callback, owner, description, description.contextData)
+                    local cok, cerr = xpcall(callback, noteError, owner, description, description.contextData)
                     if not cok then soft(cerr) end
                 end
             end

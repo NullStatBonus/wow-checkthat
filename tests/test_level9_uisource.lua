@@ -6631,8 +6631,8 @@ assert(select("#", ChannelRosterButtonMixin:GetMemberID()) == 0)
             end } })
         T.ok(r.ok, tostring(r.steps[#r.steps].detail))
         T.same(r.emptyCalls, {
-            { name = "AddonList_IsAddOnLoadOnDemand", count = 2, uiSourceError = true },
-            { name = "ChannelRosterButtonMixin.GetMemberID", count = 2, uiSourceError = true },
+            { name = "AddonList_IsAddOnLoadOnDemand", count = 2, uiSourceError = true, at = "Interface/AddOns/Blizzard_Channels/Panel.lua:6" },
+            { name = "ChannelRosterButtonMixin.GetMemberID", count = 2, uiSourceError = true, at = "Interface/AddOns/Blizzard_Channels/Panel.lua:2" },
         })
     end)
 end
@@ -15595,8 +15595,10 @@ for _,client in ipairs({"era","forever"}) do
         function parent:SelectClub(id,force) self.selected,self.force=id,force end
         function parent:UpdateClubSelection() self.updated=true end
         function parent:GetSelectedClubId() return self.selected end
+        parent:Hide() -- the rows read parent.CommunitiesList, which the game's XML sets before the list is shown
         local list=CreateFrame("Frame",nil,parent,"CommunitiesListFrameTemplate")
         parent.CommunitiesList=list
+        parent:Show()
         list:OnShow()
         return list,parent,social
     end
