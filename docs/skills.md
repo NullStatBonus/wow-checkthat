@@ -66,9 +66,9 @@ Replace `my-agent` with your command. It can cost money and it runs with your pe
 - It replaces `{prompt}`, `{prompt_file}` and `{workdir}` in the arguments. It also sets `CT_EVAL_PROMPT_FILE`, `CT_EVAL_WORKDIR` and `CT_EVAL_CT`.
 - `--workdir DIR` keeps the files in an empty folder of your choice. `--timeout SECONDS` stops a slow command (default 1800).
 - The JSON result has `passed`, `agent` (exit code, time, log file) and `score`.
-- Exit 0 means pass, 1 means fail, 2 means the run could not start or score.
+- Exit 0 means pass, 1 means fail, 2 means the run could not start or score. A run without LuaJIT, or a plan without a replay, is `incomplete` and exits 2.
 
-For `ct-write-tests`, the tests must pass on the addon on both clients. Then they run on broken copies of the addon. Each broken copy must make a test fail. The scenario also fails if the agent changes the addon.
+For `ct-write-tests`, the tests must pass on the addon on both clients. Then they run on broken copies of the addon. The prompt asks the agent to start each test name with the behavior it checks, such as `reset:`. A broken copy counts as caught only when a test of the broken behavior fails on both clients and passed on the good addon. The result gives the reason (`why`) for each fault that was not caught. The scenario also fails if the agent changes the addon.
 
 For `ct-test-plan`, the script scores each new or changed plan file with `evals/ct-test-plan/score.py` and checks the `expect` block of the scenario.
 
@@ -80,6 +80,8 @@ Results of 22 December 2026, one run for each scenario and model:
 | --- | --- | --- | --- |
 | `ct-write-tests` | 3 of 3, 9 of 9 seeded faults caught | 3 of 3, 9 of 9 seeded faults caught | 1 to 2 minutes |
 | `ct-test-plan` | 4 of 4 | not run | 40 seconds to 2.5 minutes |
+
+These results are from before the runner checked which test caught a fault. Any failed test counted then.
 
 The first Sonnet run of `kill-counter` failed. The sample addon said that it counted kills, but it counted every experience gain, and the agent wrote a failing test for that. The sample is corrected and the table shows the run after it.
 

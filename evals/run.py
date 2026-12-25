@@ -23,6 +23,7 @@ EVALS = Path(__file__).resolve().parent
 ROOT = EVALS.parent
 CT = ROOT / "tools" / "ct.py"
 PLAN, TESTS = "ct-test-plan", "ct-write-tests"
+CLIENTS = ("era", "forever")
 
 
 class EvalError(Exception):
@@ -77,8 +78,11 @@ def prepare(suite, scenario, work):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(EVALS / suite / scenario[extra], target)
     shutil.copytree(ROOT / "skills" / suite, work / "skills" / suite, ignore=ignore)
-    prompt = "%s\n\nUse the skill in skills/%s/SKILL.md. Work only in this folder.\nThe ct command is: %s %s\n" % (
-        scenario["prompt"].strip(), suite, sys.executable, CT)
+    names = "".join("- `%s: ...` for %s\n" % pair for pair in scenario.get("labels", {}).items())
+    if names:
+        names = "\n\nStart the name of each test with the behavior it checks:\n" + names.rstrip()
+    prompt = "%s%s\n\nUse the skill in skills/%s/SKILL.md. Work only in this folder.\nThe ct command is: %s %s\n" % (
+        scenario["prompt"].strip(), names, suite, sys.executable, CT)
     (work / "PROMPT.md").write_text(prompt, encoding="utf-8")
     return addon
 
@@ -113,17 +117,30 @@ def run_agent(command, work, timeout):
 
 
 def ct_test(addon, report):
-    """(exit code, clients that passed a test) of one ct test run."""
+    """(exit code, {(client, test name): passed}) of one ct test run."""
     try:
         done = subprocess.run([sys.executable, str(CT), "test", str(addon), "--format", "json", "-o", str(report)],
                               capture_output=True, text=True, timeout=600)
     except subprocess.TimeoutExpired:  # an endless test is a failed answer, not a broken run
-        return 124, set()
-    clients = set()
-    if done.returncode == 0:
-        data = json.loads(report.read_text(encoding="utf-8"))
-        clients = {r["client"] for r in data["tests"] if r["ok"]}
-    return done.returncode, clients
+        return 124, {}
+    rows = {}
+    if done.returncode in (0, 1) and report.is_file():
+        for r in json.loads(report.read_text(encoding="utf-8"))["tests"]:
+            key = (r["client"], r["name"])
+            rows[key] = rows.get(key, True) and r["ok"]
+    return done.returncode, rows
+
+
+def right_reason(fault, good, broken):
+    """Why a fault does not count as caught, or None. On each client a test of the broken behavior must fail that passes on the good addon."""
+    failed = {key for key, ok in broken.items() if not ok and good.get(key)}
+    for client in CLIENTS:
+        names = [name for c, name in failed if c == client]
+        if not names:
+            return "no test fails on %s" % client
+        if not any(name and name.split(":")[0].strip().lower() in fault["labels"] for name in names):
+            return "on %s only other tests fail: %s" % (client, ", ".join(sorted(names)))
+    return None
 
 
 def score_tests(scenario, work, addon):
@@ -141,8 +158,8 @@ def score_tests(scenario, work, addon):
             shutil.copytree(addon / "tests", folder / "tests")
             return folder
 
-        code, clients = ct_test(copy("good"), Path(tmp) / "good.json")
-        result["good_exit"], result["clients"] = code, sorted(clients)
+        code, good = ct_test(copy("good"), Path(tmp) / "good.json")
+        result["good_exit"], result["clients"] = code, sorted({client for client, _ in good})
         if code != 0:
             return False, result
         for fault in scenario["faults"]:
@@ -152,10 +169,11 @@ def score_tests(scenario, work, addon):
             if text.count(fault["old"]) != 1:
                 raise EvalError("fault %s no longer matches %s once" % (fault["id"], fault["file"]))
             path.write_text(text.replace(fault["old"], fault["new"]), encoding="utf-8")
-            code, _ = ct_test(folder, Path(tmp) / (fault["id"] + ".json"))
-            result["faults"].append({"id": fault["id"], "exit": code, "caught": code == 1})
+            code, broken = ct_test(folder, Path(tmp) / (fault["id"] + ".json"))
+            why = right_reason(fault, good, broken) if code == 1 else "ct test ended with exit code %d" % code
+            result["faults"].append({"id": fault["id"], "exit": code, "caught": why is None, **({"why": why} if why else {})})
     result["faults_caught"] = sum(f["caught"] for f in result["faults"])
-    passed = (not result["addon_changed"] and result["clients"] == ["era", "forever"]
+    passed = (not result["addon_changed"] and result["clients"] == list(CLIENTS)
               and result["faults_caught"] == result["faults_total"])
     return passed, result
 
@@ -198,6 +216,8 @@ def score_plans(scenario, work, addon, before):
         result["score_error"] = (done.stderr or done.stdout)[-2000:]
         return False, result
     expect = scenario.get("expect", {})
+    if any(row["replay_ok"] is None and not row["errors"] for row in rows):
+        raise EvalError("incomplete: a plan was not replayed, so this run proves nothing")
     for name, row in zip(plans, rows):
         checks = {"no_errors": not row["errors"], "replay": row["replay_ok"] is not False,
                   "lines": not row["lines_misses"]}
@@ -224,6 +244,8 @@ def score_plans(scenario, work, addon, before):
 
 def run(name, command, work=None, timeout=1800):
     suite, scenario = find(name)
+    if not shutil.which("luajit"):  # before the agent runs: its answer could not be scored
+        raise EvalError("incomplete: LuaJIT is not installed, so no test and no replay can run (ct doctor --tools)")
     if work:
         work = Path(work).resolve()
         if work == ROOT or ROOT in work.parents:

@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -63,6 +64,38 @@ class EvalRunner(unittest.TestCase):
         code, result = self.evaluate("ct-write-tests/kill-counter", [sys.executable, "-c", write])
         self.assertEqual((code, result["score"]["good_exit"], result["score"]["faults_caught"]), (1, 0, 0), result)
 
+    def test_a_fault_that_breaks_only_another_test_is_not_caught(self):
+        test = """local ct = ...
+ct.test("count: kills and reset", function(ctx)
+    ctx.fire("PLAYER_XP_UPDATE", "player")
+    ctx.slash("/tally reset")
+    ctx.eq(KillTallyDB.total, 0, "total")
+end)
+"""
+        write = "import os, sys; os.makedirs('KillTally/tests'); open('KillTally/tests/test_a.lua', 'w').write(sys.argv[1])"
+        code, result = self.evaluate("ct-write-tests/kill-counter", [sys.executable, "-c", write, test])
+        [fault] = [f for f in result["score"]["faults"] if f["id"] == "reset-keeps-total"]
+        self.assertEqual((code, fault["exit"], fault["caught"]), (1, 1, False), result)
+        self.assertEqual(fault["why"], "on era only other tests fail: count: kills and reset")
+
+    def test_a_fault_must_fail_a_matching_test_on_both_clients(self):
+        good = {(c, n): True for c in ("era", "forever") for n in ("reset: a", "count: b")}
+        fault = {"labels": ["reset"]}
+        self.assertIsNone(runner.right_reason(fault, good, {**good, ("era", "reset: a"): False, ("forever", "reset: a"): False}))
+        self.assertEqual(runner.right_reason(fault, good, {**good, ("era", "reset: a"): False}), "no test fails on forever")
+        self.assertEqual(runner.right_reason(fault, {}, {("era", "reset: a"): False}), "no test fails on era")  # it did not pass before
+
+    def test_a_run_without_luajit_or_without_a_replay_is_incomplete(self):
+        with unittest.mock.patch.object(runner.shutil, "which", return_value=None), unittest.mock.patch.object(runner, "run_agent") as agent:
+            code, _, err = self.run_main("ct-test-plan/foundation-gate", "--", *NOTHING)
+        self.assertEqual((code, agent.called), (2, False))
+        self.assertIn("incomplete: LuaJIT is not installed", err)
+        row = json.dumps([{"replay_ok": None, "errors": []}])
+        with tempfile.TemporaryDirectory() as d, self.assertRaisesRegex(runner.EvalError, "incomplete: a plan was not replayed"), \
+                unittest.mock.patch.object(runner.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, row, "")):
+            (Path(d) / "new.yaml").write_text("x")
+            runner.score_plans({}, Path(d), Path(d), {})
+
     def test_changing_the_addon_fails_the_scenario(self):
         edit = COPY + "; open(sys.argv[2] + '/KillTally/Core.lua', 'a').write('-- changed')"
         command = answer("kill-counter")
@@ -86,6 +119,7 @@ class EvalRunner(unittest.TestCase):
             with open(os.path.join(work, "agent.log"), encoding="utf-8") as f:
                 log = f.read()
         self.assertIn("PanelLater", log)
+        self.assertIn("- `combat: ...` for /panel in combat", log)
         self.assertIn("True", log)
 
     def test_bad_input_exits_2(self):
