@@ -6991,6 +6991,10 @@ class ToolSetup(unittest.TestCase):
             self.assertEqual(build("changed"), "1.5.0+" + first[:12] + ".modified")
             git("commit", "-q", "-a", "-m", "two")
             self.assertEqual(build("second"), "1.5.0+" + git("rev-parse", "HEAD")[:12])
+            (repo / "extra").mkdir(); (repo / "extra" / "new.txt").write_text("new")
+            self.assertEqual(build("beside"), "1.5.0+" + git("rev-parse", "HEAD")[:12])  # a file that is not packed
+            env["BUNDLE_DIR"] = "extra"
+            self.assertEqual(build("untracked"), "1.5.0+" + git("rev-parse", "HEAD")[:12] + ".modified")
             (repo / "inner").mkdir()
             self.assertIsNone(bundle.source_commit(repo / "inner"))  # not this repository's own root
 

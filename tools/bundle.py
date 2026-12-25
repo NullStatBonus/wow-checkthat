@@ -24,8 +24,9 @@ def layout(root, names):
     return files
 
 
-def source_commit(root):
-    """"<full commit>", or "<full commit> modified" when a tracked file differs from it. None when root is not a Git checkout."""
+def source_commit(root, packed=()):
+    """"<full commit>", or "<full commit> modified" when a tracked file differs from it or a packed file is not in Git.
+    None when root is not a Git checkout."""
     def git(*args):
         done = subprocess.run(["git", *args], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         return done.stdout.decode("utf-8", "replace").strip() if done.returncode == 0 else None
@@ -34,6 +35,9 @@ def source_commit(root):
         if not top or os.path.realpath(top) != os.path.realpath(root):  # a copy without Git inside another repository
             return None
         commit, changed = git("rev-parse", "HEAD"), git("status", "--porcelain", "--untracked-files=no")
+        tracked = set((git("ls-files", "-z") or "").split("\0")) if packed else set()
+        if changed == "" and any(Path(p).relative_to(root).as_posix() not in tracked for p in packed):
+            changed = "a packed file is not in Git"
     except OSError:
         return None
     return commit and commit + (" modified" if changed or changed is None else "")
@@ -42,7 +46,8 @@ def source_commit(root):
 if __name__ == "__main__":
     dest = Path(sys.argv[1])
     inputs = os.environ["BUNDLE"].split() + os.environ["BUNDLE_DIR"].split()
-    for name, src in layout(Path.cwd(), inputs).items():
+    files = layout(Path.cwd(), inputs)
+    for name, src in files.items():
         (dest / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(src, dest / name)
     toc = Path("CheckThat/CheckThat_Vanilla.toc").read_text(encoding="utf-8")
@@ -50,6 +55,6 @@ if __name__ == "__main__":
     if not version:
         sys.exit("Missing addon version")
     (dest / "VERSION").write_bytes((version + "\n").encode())
-    commit = source_commit(Path.cwd())
+    commit = source_commit(Path.cwd(), files.values())
     if commit:  # VERSION stays the addon version: downloads and version checks read it
         (dest / COMMIT).write_bytes((commit + "\n").encode())

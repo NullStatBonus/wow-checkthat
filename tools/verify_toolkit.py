@@ -219,7 +219,7 @@ def check_bundle(root, *, installed=False):
     version = Path("VERSION")
     expected.add(version)
     made = {version: ct.tools_version()}
-    commit, source_file = bundle.source_commit(source), Path(bundle.COMMIT)
+    commit, source_file = bundle.source_commit(source, files.values()), Path(bundle.COMMIT)
     if installed:  # the same files can come from another commit, or from a toolkit without this file
         packed.discard(source_file)
     elif commit:
