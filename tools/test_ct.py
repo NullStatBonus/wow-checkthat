@@ -6966,6 +6966,38 @@ class ToolSetup(unittest.TestCase):
         self.assertIn(hint, msg)
         self.assertIn("ct doctor", msg)
 
+    def test_two_builds_of_one_version_name_their_source_commit(self):
+        import bundle
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t.invalid", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t.invalid",
+                   BUNDLE="tool.txt", BUNDLE_DIR="", GIT_CONFIG_GLOBAL=os.devnull)
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d) / "repo"
+            (repo / "CheckThat").mkdir(parents=True)
+            (repo / "CheckThat" / "CheckThat_Vanilla.toc").write_text("## Version: 1.5.0\n")
+            git = lambda *args: subprocess.run(["git", *args], cwd=repo, env=env, check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
+            def build(name):
+                dest = Path(d) / name
+                subprocess.run([sys.executable, os.path.join(ROOT, "tools", "bundle.py"), str(dest)], cwd=repo, env=env, check=True)
+                self.assertEqual((dest / "VERSION").read_bytes(), b"1.5.0\n")
+                with unittest.mock.patch.object(ct, "ROOT", str(dest)):
+                    return ct.tools_build()
+            (repo / "tool.txt").write_text("one")
+            self.assertEqual(build("no-git"), "1.5.0 (source commit unknown)")
+            git("init", "-q"); git("add", "."); git("commit", "-q", "-m", "one")
+            first = git("rev-parse", "HEAD")
+            self.assertEqual(build("first"), "1.5.0+" + first[:12])
+            self.assertEqual((Path(d) / "first" / bundle.COMMIT).read_text(), first + "\n")
+            (repo / "tool.txt").write_text("two")
+            self.assertEqual(build("changed"), "1.5.0+" + first[:12] + ".modified")
+            git("commit", "-q", "-a", "-m", "two")
+            self.assertEqual(build("second"), "1.5.0+" + git("rev-parse", "HEAD")[:12])
+            (repo / "extra").mkdir(); (repo / "extra" / "new.txt").write_text("new")
+            self.assertEqual(build("beside"), "1.5.0+" + git("rev-parse", "HEAD")[:12])  # a file that is not packed
+            env["BUNDLE_DIR"] = "extra"
+            self.assertEqual(build("untracked"), "1.5.0+" + git("rev-parse", "HEAD")[:12] + ".modified")
+            (repo / "inner").mkdir()
+            self.assertIsNone(bundle.source_commit(repo / "inner"))  # not this repository's own root
+
     def test_doctor_tools_section_reports_each_miss_with_its_fix(self):
         lines = "\n".join(ct.tools_lines(which=lambda n: None, find_spec=lambda m: None, platform="darwin"))
         self.assertIn("tools: CheckThat %s" % ct.tools_version(), lines)
@@ -7555,6 +7587,55 @@ class SkillFlags(unittest.TestCase):
                     continue
                 for flag in re.findall(r"(--[a-z][\w-]*)", rest):
                     self.assertIn(flag, real[cmd], "%s: ct %s names %s" % (path, cmd, flag))
+
+
+class RunButtonWarning(unittest.TestCase):
+    def why(self, action, **extra):
+        plan = {"sections": [{"steps": [dict({"id": "a.1", "action": action}, **extra)]}], "macros": [{"id": "m", "text": "\n".join(["/ct version"] * 5)}]}
+        return [why for _, why in ct.run_button_warnings(plan)]
+
+    def manual(self, *commands, **extra):
+        return self.why({"kind": "manual", "text": "Press Run.", "commands": list(commands)}, **extra)
+
+    def test_the_limits_are_those_of_the_card(self):
+        with open(os.path.join(ct.ROOT, "CheckThat", "Model", "App.lua"), encoding="utf-8") as f:
+            self.assertIn("App.MAX_COPY = %d\n" % ct.RUN_LINES, f.read())
+        with open(os.path.join(ct.ROOT, "CheckThat", "UI", "Card.lua"), encoding="utf-8") as f:
+            self.assertIn("MACRO_CHARS = %d " % ct.RUN_CHARS, f.read())
+
+    def test_four_command_lines_fit_and_five_do_not(self):
+        self.assertEqual(self.manual(*["/ct version"] * 4), [])
+        self.assertIn("5 command lines", self.manual(*["/ct version"] * 5)[0])
+        self.assertIn("5 command lines", self.manual("/ct version\n/ct version", *["/ct version"] * 3)[0])
+        self.assertIn("5 command lines", self.why({"kind": "secure-macro", "macro": "m"})[0])
+
+    def test_the_kind_of_the_action_decides_what_the_button_runs(self):
+        extra = ["/ct version"] * 5
+        self.assertEqual(self.why({"kind": "copy-slash", "text": "/reload", "commands": extra}), [])
+        self.assertEqual(self.why({"kind": "reload", "commands": extra}), [])
+        self.assertIn("5 command lines", self.why({"kind": "secure-macro", "macro": "m", "commands": ["/ct version"]})[0])
+
+    def test_the_joined_length_counts_the_line_breaks(self):
+        self.assertEqual(self.manual("/ct " + "a" * 123, "/ct " + "b" * 123), [])
+        self.assertIn("256 characters", self.manual("/ct " + "a" * 123, "/ct " + "b" * 124)[0])
+
+    def test_an_automatic_step_warns_and_a_copy_only_step_does_not(self):
+        self.assertEqual(self.manual(*["/ct version"] * 5, notes="Copy only: the player pastes each line."), [])
+        self.assertEqual(len(self.manual(*["/ct version"] * 5, auto=True)), 1)
+
+    def test_strict_validation_fails_and_names_the_step(self):
+        plan = ct.load_yaml(os.path.join(ct.ROOT, "examples", "HelloCT", "plans", "hello.yaml"))
+        step = plan["sections"][0]["steps"][-1]
+        step["action"] = {"kind": "manual", "text": "Press Run.", "commands": ["/reload"] * 5}
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "p.yaml")
+            for code in (1, 0):
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(plan, f)  # JSON is YAML
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(ct.main(["validate", path, "--strict"]), code, out.getvalue())
+                self.assertEqual("%s: no Run button: 5 command lines" % step["id"] in out.getvalue(), code == 1)
+                step["action"]["text"] = "Copy each line, as there is no Run button."
 
 
 class CardMoveWarning(unittest.TestCase):

@@ -273,6 +273,7 @@ commands: [/my, /myaddon]
 - Each prefix is one word after `/`, up to 8 prefixes. Listing `/my` allows `/my` and any subcommand like `/my debug on`.
 - `ct validate` and in-game import always reject `/run`, `/script`, `/dump`, `/console` (except `scriptErrors 0|1`), game debug tools (`/fstack`, `/etrace`, `/tinspect`, `/api`), `/macro`, `/logout`, `/quit`, and `/camp`. Plans for other addons also cannot list or use slash commands reserved for CheckThat or its built-in addon profiles. Any step command whose prefix is not listed fails `ct validate` with `list its prefix in commands`.
 - In game, CheckThat offers a listed prefix as a **Run** button or in the `CT` macro only when WoW confirms your addon registered that `SLASH_<NAME>1` global, or when your addon declares its prefixes with `CheckThat.Commands("MyAddon", { "/my", "/myaddon" })` ([Make your addon testable](debug-logging.md#declare-slash-commands)). Commands owned by another addon or by Blizzard are never offered as buttons, though the tester can still type them.
+- A **Run** button holds up to four command lines and 255 characters with the line breaks. `ct validate` warns about a step with more. Split the step, or write `copy only` in its `notes` when the player copies the commands.
 - The start screen lists which commands are offered and which are not, and `/ct log` prints `plan commands offered: ...; not offered: ...`.
 - `commands:` requires plan revision 2; `ct compile` writes `needs: 2` automatically.
 

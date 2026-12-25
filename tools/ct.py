@@ -947,6 +947,33 @@ def card_move_warnings(plan):
                     out.append((st["id"], l.strip()))
     return out
 
+RUN_LINES, RUN_CHARS = 4, 255  # App.MAX_COPY in CheckThat/Model/App.lua, and the game's limit for a macro
+
+def run_button_warnings(plan):
+    """[(step id, why)] for a step whose commands together make no macro, so its card shows no working Run button. A step whose notes
+    say "copy only", or whose text says that there is no Run button, is left out."""
+    out = []
+    macros = {m.get("id"): m.get("text") or "" for m in plan.get("macros") or []}
+    for sec in expand_cases(plan)["sections"]:
+        for st in sec["steps"]:
+            act = st.get("action") or {}
+            kind = act.get("kind")  # the same order as App.MacroText
+            if kind == "secure-macro":
+                text = macros.get(act.get("macro"), "")
+            elif kind == "copy-slash":
+                text = act.get("text") or ""
+            else:
+                text = "" if kind == "reload" else "\n".join(act.get("commands") or [])
+            said = act.get("text") if isinstance(act.get("text"), str) else "\n".join(act.get("text") or [])
+            if "copy only" in (st.get("notes") or "").lower() or "no run button" in said.lower():
+                continue
+            lines, size = sum(1 for l in text.split("\n") if l), len(text.encode("utf-8"))
+            if lines > RUN_LINES:
+                out.append((st["id"], "%d command lines, and a Run button holds %d" % (lines, RUN_LINES)))
+            elif size > RUN_CHARS:
+                out.append((st["id"], "%d characters of commands with their line breaks, and a Run button holds %d" % (size, RUN_CHARS)))
+    return out
+
 def cleanup_warnings(plan):
     """A step cleanup with Markdown: the card shows cleanup since #247, and the game does not render Markdown."""
     return ["%s: markdown in cleanup: use native color codes (|cffffd100text|r), not backticks or **" % st.get("id")
@@ -960,6 +987,8 @@ def print_warnings(plan, toc=None):
         print("warning: " + w); n += 1
     for sid, cmd in card_move_warnings(plan):
         print("warning: %s: the Run button sends %s, which moves the card or records a result. Say so in notes (on purpose) or take it out of commands" % (sid, cmd)); n += 1
+    for sid, why in run_button_warnings(plan):
+        print("warning: %s: no Run button: %s. Split the step, or write copy only in notes when the player copies the commands" % (sid, why)); n += 1
     for sid, cmd in warnings(plan):
         print("warning: %s: command named in text but not in commands: %s" % (sid, cmd)); n += 1
     w = version_warning(plan)
@@ -1739,6 +1768,21 @@ def tools_version():
     return None
 
 
+def tools_build():
+    """The version with the source commit, such as 1.5.0+36e86780ed2e: two toolkits of one version can differ. A build from changed files
+    ends in .modified. A bundle from before SOURCE_COMMIT, or one built without Git, says that the commit is unknown."""
+    version = tools_version() or "(unknown version)"
+    try:
+        with open(os.path.join(ROOT, "SOURCE_COMMIT"), encoding="utf-8") as f:
+            commit = f.read().strip()
+    except OSError:
+        commit = None
+        if not os.path.isfile(os.path.join(ROOT, "VERSION")):  # a checkout
+            from bundle import source_commit
+            commit = source_commit(ROOT)
+    m = re.fullmatch(r"([0-9a-f]{12})[0-9a-f]{28}( modified)?", commit or "")
+    return version + ("+" + m[1] + (".modified" if m[2] else "") if m else " (source commit unknown)")
+
 def base_python():
     """The interpreter a new environment is built from. Inside a venv (the launcher runs the per-user one) that is the base
     Python, never the venv's own, which ct setup is about to replace."""
@@ -1819,7 +1863,7 @@ def ui_source_lines(env=None):
 
 def tools_lines(which=shutil.which, find_spec=importlib.util.find_spec, platform=None, cwd=None):
     """The tools section of ct doctor: the tools version, the Python in use and its packages, and LuaJIT, each miss with its fix."""
-    lines = ["tools: CheckThat %s at %s" % (tools_version() or "(unknown version)", ROOT), "  python: %s" % sys.executable]
+    lines = ["tools: CheckThat %s at %s" % (tools_build(), ROOT), "  python: %s" % sys.executable]
     missing = [pkg for mod, pkg in (("yaml", "PyYAML"), ("jsonschema", "jsonschema")) if find_spec(mod) is None]
     if missing:
         lines.append("  missing Python packages: %s. Run ct setup: it creates %s, which the launcher and the skills use" % (", ".join(missing), user_venv(platform=platform)))
