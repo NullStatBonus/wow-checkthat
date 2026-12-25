@@ -243,9 +243,11 @@ An answer counts as verified in two cases only:
 - A test compares it with a reading of the pinned build, and the reading holds more than an empty, zero or false value.
 - Blizzard's own code gives it, and every answer of ours below that code is verified. A call that the tool cannot follow blocks the credit.
 
+A window or frame is verified by neither yet. `W13` in its row shows only that the probe saw the frame. A window that a test opens stays `blizzard-open`.
+
 A new build therefore takes the credit away until the game is read again. To see what one situation can still give, run `.venv/bin/python tools/evidence.py --need vendor`. The situations and the name patterns that choose them are in `tools/clients/situations.json`. Correct a pattern there when a name lands in the wrong place.
 
-`make ui-source` rebuilds the list with Blizzard's code and fails when a row is missing or out of date. `tools/test_evidence.py` rebuilds it without that code and keeps the two columns that need it (`answer` and `rests`). After you check a change, run `.venv/bin/python tools/evidence.py --write` with both source paths exported.
+`make ui-source` rebuilds the list with Blizzard's code and fails when a row is missing or out of date. `tools/test_evidence.py` rebuilds it without that code and keeps the two columns that need it (`answer` and `rests`). Never edit those columns by hand: only a run with both sources can check them. After you check a change, run `.venv/bin/python tools/evidence.py --write` with both source paths exported.
 
 To reproduce the pinned UI job in CI, run these commands from the repository root.
 

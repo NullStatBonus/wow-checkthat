@@ -1,0 +1,9 @@
+{
+ "note": "Widget getters of the W23 readings that tests/test_level9_widget_contract_calibration.lua does not compare. The evidence list gives them no credit. A name is Type.Method, * is every type, and era or forever limits it to one client.",
+ "uncompared": [
+  "*.GetSourceLocation",
+  "*.GetDebugName",
+  "Frame.GetEffectiveScale",
+  "era:SimpleHTML.GetContentHeight"
+ ]
+}

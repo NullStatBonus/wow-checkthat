@@ -13,15 +13,20 @@ The check rebuilds the list. The columns that only Blizzard's code can tell (ans
 
 States. Only the first two count as verified:
   blizzard  Blizzard's own code answers, and every answer of ours below it matches the game
-  match     a test compares our answer with a reading of this build
-  blizzard-open  Blizzard's own code answers, but it rests on answers of ours that nobody verified (column rests). For a window, a
-            test opens Blizzard's window and no reading from the game backs it
+  match     a test compares our answer with a reading of this build that holds more than an empty, zero or false value
+  blizzard-open  Blizzard's own code answers, but something below it is not verified. For a window, a test opens Blizzard's window and
+            no reading from the game backs it
   lua       Lua's own function
-  absent    this client does not have it, and the game census shows that
+  absent    this client does not have it
   idle      only empty, zero or false readings of this build
   read      a reading of this build that no test compares with our answer
-  old       only readings of an older build
-  none      no game example
+  old       only readings of an older build, or of an unknown one
+  none      no reading of what it does. A frame can still name W13 as evidence: the probe saw that the frame exists
+
+Columns. families is the larger of the call count and the hook count. A name that one family calls and one family hooks also has a row: the
+data does not tell whether they are the same family. evidence names the CTProbe reading. rests names every answer of ours below
+Blizzard's code: "Frame.Name" is a widget method and "?Name" a call that the tool cannot follow. Game strings that the code
+reads have no entry: the client census supplies them.
 """
 import argparse
 from collections import Counter
@@ -54,89 +59,108 @@ def load(path):
 
 def used(usage):
     """{(kind, name): families} for each function, event and frame that enough addon families use."""
-    out = {}
+    out, hooks = {}, {}
+    for name, row in usage["hooks"].items():
+        hooks["cApi" if name.startswith("C_") else "tableMethods" if "." in name else "api", name] = row[0]
     for kind, group in (("api", "api"), ("cApi", "cApi"), ("widgetMethods", "widgetMethods"), ("tableMethods", "tableCalls"),
                         ("events", "events"), ("frames", "frames")):
-        out.update({(kind, name): row[0] for name, row in usage[group].items() if row[0] >= FAMILIES})
-    for name, row in usage["hooks"].items():  # names that addons only hook
-        kind = "cApi" if name.startswith("C_") else "tableMethods" if "." in name else "api"
-        if row[0] >= FAMILIES and (kind, name) not in out:
-            out[kind, name] = row[0]
-    return out
+        out.update({(kind, name): (row[0], hooks.pop((kind, name), 0)) for name, row in usage[group].items()})
+    out.update({key: (0, count) for key, count in hooks.items()})
+    return {key: max(counts) for key, counts in out.items() if sum(counts) >= FAMILIES}
 
 
 def empty(value):
-    if isinstance(value, dict):  # a measured value: {"1": first return, ...}, or a marker such as {"isNil": true}
-        return all(empty(v) for k, v in value.items() if k != "isNil")
-    return value in EMPTY
+    """Whether an answer holds only nil, false, 0 and empty values. Its return count and markers do not count."""
+    if isinstance(value, dict):
+        return all(empty(v) for k, v in value.items() if k not in ("n", "isNil"))
+    if isinstance(value, list):
+        return all(map(empty, value))
+    return value in ("nil", "false") or value in EMPTY
 
 
-class Readings:
-    """What the game answered: name -> {build: {source: whether a reading holds more than an empty answer}}."""
-
-    def __init__(self):
-        self.rows = {}
-
-    def add(self, name, build, source, full):
-        found = self.rows.setdefault(name, {}).setdefault(str(build), {})
-        found[source] = found.get(source, False) or bool(full)
+def widget_readings(client, gaps):
+    """(build, method, before, answer, whether the calibration test compares it) for each widget call that the probe made (W23)."""
+    skip = set(load("tests/fixtures/CTProbe/uncompared-getters.json")["uncompared"])
+    for profile in gaps.get("W23", {}).values():
+        for kind, row in profile.get("v", {}).get("types", {}).items():
+            for name, value in (row.get("getters") or {}).items():
+                if not (isinstance(value, dict) and "err" in value):
+                    tested = skip.isdisjoint((f"*.{name}", f"{kind}.{name}", f"{client}:{kind}.{name}"))
+                    yield profile["sourceBuild"], name, None, value, tested
+            for name, reading in (row.get("setters") or {}).items():
+                if not reading.get("err"):
+                    yield profile["sourceBuild"], name, reading["before"], reading["after"], True
 
 
 def readings(client):
-    out = Readings()
+    """What the game answered: {name: {build: {source: whether a reading holds more than an empty answer}}}. Only layouts that name the call
+    count. A probe entry that shows that a name exists, or that an event registered, is not an answer."""
+    out = {}
+
+    def add(name, build, source, full):
+        found = out.setdefault(name, {}).setdefault(build, {})
+        found[source] = found.get(source, False) or bool(full)
+
     for name, templates in load("tools/clients/measured-values.json")["clients"][client]["functions"].items():
         for row in templates.values():
-            out.add(name, row["build"], "values", not empty(row["v"]))
+            add(name, row["build"], "values", not empty(row["v"]))
     recording = load(f"tools/recordings/{client}.json")
     for call in recording["calls"].values():
         if not call.get("source"):  # a source names what someone wrote, not what the game returned
-            out.add(call["api"], recording["build"], "recording", not empty(call.get("returns")))
+            add(call["api"], recording["build"], "recording", not empty(call.get("returns")))
     for name, row in load("tools/clients/measured-shapes.json")["clients"][client].items():
         if isinstance(row, dict):  # types only, and the file names no build
-            out.add(name, "unknown", "shapes", any(t not in ("nil", "false") for t in row.get("types") or []))
-    known = re.compile(r"^((?:C_\w+\.)?[A-Za-z_]\w+)(?:\(.*\))?$")
-    for gap, profiles in load("tools/clients/measured-gaps.json")["clients"][client]["gaps"].items():
-        for profile in profiles.values():
-            build = profile["sourceBuild"]
+            add(name, "unknown", "shapes", not empty(row.get("types") or []))
+    inventory = load(f"tests/fixtures/CTProbe/{client}-inventory.json")
+    for group in ("match", "value", "type"):
+        for name, value in inventory.get(group, {}).items():
+            add(name, inventory["build"], "inventory", not empty(value))
+    gaps = load("tools/clients/measured-gaps.json")["clients"][client]["gaps"]
+    for gap in ("M15", "W19"):  # {"Name(arguments)": {n, v}}
+        for profile in gaps.get(gap, {}).values():
+            for call, row in profile.get("v", {}).items():
+                if isinstance(row, dict) and "n" in row and "v" in row:
+                    add(call.split("(")[0], profile["sourceBuild"], gap, not empty(row["v"]))
+    for profile in gaps.get("P9", {}).values():  # how often each event fired
+        for name, row in profile.get("v", {}).get("events", {}).items():
+            if row["count"]:
+                add(name, profile["sourceBuild"], "P9", True)
+    for build, name, before, value, _ in widget_readings(client, gaps):
+        add("Frame." + name, build, "W23", not empty(value) or before not in (None, value))
+    return out
 
-            def walk(value):
-                for key, item in value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ():
-                    name = known.match(key) if isinstance(key, str) else known.match(item) if isinstance(item, str) else None
-                    if name:
-                        out.add(name.group(1), build, gap, isinstance(key, str) and not empty(item))
-                    walk(item)
-            walk(profile.get("v"))
-    return out.rows
+
+def seen_frames(client):
+    """{frame name: builds} of the frames that the probe found in the game (W13)."""
+    out = {}
+    for profile in load("tools/clients/measured-gaps.json")["clients"][client]["gaps"].get("W13", {}).values():
+        for name in profile.get("v", {}).get("frames", {}):
+            out.setdefault(name, set()).add(profile["sourceBuild"])
+    return out
 
 
 def compared(client, build):
-    """Names whose answer an existing test compares with the game on this build: {name: whether the reading holds more than empty}."""
-    out = {}
+    """Names whose answer a test compares with a full reading of this build. The inventory hides texts and tables behind their type, and a
+    type alone gives no credit. The idle calls test (M15) gives none: it puts the game's numbers into the client and reads them back."""
+    types = {"nil", "string", "secret", "table", "function", "thread", "userdata", "number", "missing", "error"}
     fixture = load(f"tests/fixtures/CTProbe/{client}-inventory.json")
-    if fixture["build"] == build:
-        for name, value in fixture["match"].items():
-            out[name] = out.get(name, False) or not empty(value)
-    # Widget getters and setters: tests/test_level9_widget_contract_calibration.lua. The idle calls test (M15) gives no credit here: it
-    # puts most of the game's numbers into the client and reads the same numbers back.
-    for profile in load("tools/clients/measured-gaps.json")["clients"][client]["gaps"].get("W23", {}).values():
-        if profile["sourceBuild"] != build or "v" not in profile:
-            continue
-        for kind in profile["v"]["types"].values():
-            for name, value in kind.get("getters", {}).items():
-                if not (isinstance(value, dict) and "err" in value):
-                    out["Frame." + name] = out.get("Frame." + name, False) or not empty(value)
-            for name, row in kind.get("setters", {}).items():
-                if not row.get("err"):
-                    out["Frame." + name] = out.get("Frame." + name, False) or row["before"] != row["after"]
+    out = set()
+    if fixture["build"] == build:  # tools/test_inventory_probe.py
+        out = {name for name, values in fixture["match"].items()
+               if isinstance(values, list) and any(v not in types and not empty(v) for v in values)}
+    gaps = load("tools/clients/measured-gaps.json")["clients"][client]["gaps"]
+    for read, name, before, value, tested in widget_readings(client, gaps):  # tests/test_level9_widget_contract_calibration.lua
+        if tested and read == build and (not empty(value) if before is None else before != value):
+            out.add("Frame." + name)
     return out
 
 
 def judge(answer, found, checked, build):
-    """The state of one answer of ours, from the readings of the game and from what a test compares."""
+    """The state of one answer of ours, from the readings of the game and whether a test compares it with a full one."""
     if answer in ("lua", "absent"):
         return answer
-    if checked is not None:
-        return "match" if checked else "idle"
+    if checked:
+        return "match"
     if build in found:
         return "read" if any(found[build].values()) else "idle"
     return "old" if found else "none"
@@ -173,7 +197,7 @@ def answers(client, names):
 
 
 def windows(client):
-    """Frame name -> (window, status, whether it is the window itself) from the reviewed window inventory."""
+    """Frame name -> (window, status, whether it is the window itself). A control can have several windows: one that the client uses wins."""
     out = {}
     for line in (ROOT / "docs/stock-windows.html").read_text(encoding="utf-8").splitlines():
         if not line.startswith('{"addon":'):
@@ -181,11 +205,12 @@ def windows(client):
         row = json.loads(line.rstrip(","))
         if row["client"] != client:
             continue
-        for name in (*row["controls"], *row.get("control_aliases", {})):
-            out.setdefault(name, (row["name"], row["status"], False))
-        for name in (row["name"], *row.get("aliases", [])):
-            out[name] = (row["name"], row["status"], True)
-    return out
+        rank = 0 if row["status"] in NO_WINDOW else 1
+        for own, names in ((False, (*row["controls"], *row.get("control_aliases", {}))), (True, (row["name"], *row.get("aliases", [])))):
+            for name in names:
+                if name not in out or (rank, own) > out[name][:2]:
+                    out[name] = (rank, own, row["name"], row["status"])
+    return {name: (window, status, own) for name, (_, own, window, status) in out.items()}
 
 
 def situation(rules, kind, name):
@@ -215,38 +240,38 @@ def reviewed_reads():
 
 
 def build_rows(client, who):
-    surface = load(f"tools/clients/{client}.json")
-    build = surface["build"]
+    build = load(f"tools/clients/{client}.json")["build"]
     rules = [(place, re.compile(pattern)) for place, pattern in load("tools/clients/situations.json")["rules"]]
-    found, checked, frames, reviewed = readings(client), compared(client, build), windows(client), reviewed_reads()
+    found, checked, frames, reviewed, seen = readings(client), compared(client, build), windows(client), reviewed_reads(), seen_frames(client)
     names = used(load("tools/clients/usage.json")["usage"][client])
 
-    def state(name):
-        return judge("ours", found.get(name, {}), checked.get(name), build)
+    def state(name, answer="ours"):
+        return judge(answer, found.get(name, {}), name in checked, build)
 
     rows = []
     for (kind, name), families in sorted(names.items()):
         key = "Frame." + name if kind == "widgetMethods" else name
-        rests, note = [], ""
+        rests, sources = "", found.get(key, {})
+        evidence, builds = sorted({s for by in sources.values() for s in by}), sorted(sources)
         if kind == "frames":
             window, status, own = frames.get(name, (name, "", True))
-            answer = "absent" if status in NO_WINDOW else "window" if status else "frame"
-            current = "absent" if answer == "absent" else "blizzard-open" if status in STOCK_WINDOW and own else "none"
-            note = "" if own else "in " + window
+            answer = "window" if status else "frame"
+            current = "blizzard-open" if status in STOCK_WINDOW and own else "none"
+            if status in NO_WINDOW and name not in seen:
+                answer = current = "absent"
+            evidence, builds = ["W13"] if name in seen else [], sorted(seen.get(name, ()))
+            rests = "" if own else "in " + window
         elif kind == "events":
             answer, current = "event", state(name)
+        elif (kind, name) not in who:
+            raise ValueError(f"{client}: {name} has no row. Run python tools/evidence.py --write with both Blizzard sources.")
         else:
-            if (kind, name) not in who:
-                raise ValueError(f"{client}: {name} has no row. Run python tools/evidence.py --write with both Blizzard sources.")
-            answer, rests = who[kind, name]
-            current = judge(answer, found.get(key, {}), checked.get(key), build)
+            answer, below = who[kind, name]
+            current, rests = state(key, answer), " ".join(below)
             if answer == "blizzard":
-                rests = [r for r in rests if state(r) != "match"]
-                current = "blizzard-open" if rests else "blizzard"
-        sources = found.get(key, {})
-        rows.append((client, kind, name, str(families), answer, current,
-                     " ".join(sorted({s for by in sources.values() for s in by})), " ".join(sorted(sources)),
-                     situation(rules, kind, name), how(kind, name, answer, reviewed), note or " ".join(rests)))
+                current = "blizzard" if all(state(r) == "match" for r in below) else "blizzard-open"
+        rows.append((client, kind, name, str(families), answer, current, " ".join(evidence), " ".join(builds),
+                     situation(rules, kind, name), how(kind, name, answer, reviewed), rests))
     return rows
 
 
@@ -254,13 +279,13 @@ def read_list():
     if not LIST.exists():
         return []
     lines = LIST.read_text(encoding="utf-8").splitlines()
-    return [tuple(line.split("\t")) for line in lines if line and not line.startswith("#")][1:]
+    return [tuple("" if cell == "-" else cell for cell in line.split("\t")) for line in lines if not line.startswith("#")][1:]
 
 
 def render(rows):
     builds = ", ".join(f"{c} {load(f'tools/clients/{c}.json')['build']}" for c in ("era", "forever"))
     return "\n".join([f"# Written by tools/evidence.py for {builds}. States and columns are explained there.",
-                      "\t".join(COLUMNS), *("\t".join(row) for row in rows)]) + "\n"
+                      "\t".join(COLUMNS), *("\t".join(cell or "-" for cell in row) for row in rows)]) + "\n"
 
 
 def saved_answers(rows, client):
@@ -296,15 +321,15 @@ def summary(rows):
     return "\n".join(out)
 
 
-def verify(pins=None, *, write=False, source=True):
+def verify(_pins=None, *, write=False, source=True):
+    """_pins: tools/ui_source.py gives every report its pins. This one takes the builds from tools/clients."""
     rows = collect(source)
     page = render(rows)
     if write:
         LIST.write_text(page, encoding="utf-8")
-    elif render(read_list()) != page:
-        old, new = set(read_list()), set(rows)
-        names = sorted({f"{r[0]} {r[2]}" for r in old ^ new})
-        raise ValueError(f"tools/clients/evidence.tsv is out of date: {len(names)} rows ({', '.join(names[:8])}). "
+    elif not LIST.exists() or LIST.read_text(encoding="utf-8") != page:
+        names = sorted({f"{r[0]} {r[2]}" for r in set(read_list()) ^ set(rows)})
+        raise ValueError(f"tools/clients/evidence.tsv is out of date: {len(names)} rows ({', '.join(names[:8]) or 'only the header'}). "
                          "Check the change, then run python tools/evidence.py --write with both Blizzard sources.")
     print(summary(rows))
     return rows

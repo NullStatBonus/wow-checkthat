@@ -39,7 +39,7 @@
  "rules": [
   [
    "empty",
-   "PetBattle|PET_BATTLE|Azerite|Artifact|ArtifactPower|Garrison|C_Housing|^House|HouseEditor|HOUSING|TrackedHouse|C_ChallengeMode|CHALLENGE_MODE|C_MythicPlus|MythicPlus|Keystone|^EJ_|EncounterJournal|Archaeology|Covenant|Soulbind|Torghast|Delves|Plunderstorm|WoWLabs|PlayerChoice|PLAYER_CHOICE|WeeklyRewards|MajorFaction|Paragon|Transmog|ToyBox|PlayerHasToy|C_MountJournal|C_PetJournal|Heirloom|Wardrobe|Eclipse|Glyph|NEUTRAL_FACTION|Timerunning|PerksProgram|(?<!Current)Calendar|BonusRoll|WarGame|Scenario|WorldQuest|VoidStorage|Achievement|Criteria|TrackedAchievement|C_Engraving|Engraving|RUNE_|^GetRune|ExtraAction|EXTRA_ACTION|GLIDING|GLIDE|Empower|HasOverrideActionBar|BLACK_MARKET|Totem|MultiCast|MULTI_CAST"
+   "PetBattle|PET_BATTLE|Azerite|Artifact|ArtifactPower|Garrison|C_Housing|^House|HouseEditor|HOUSING|TrackedHouse|C_ChallengeMode|CHALLENGE_MODE|C_MythicPlus|MythicPlus|Keystone|^EJ_|EncounterJournal|Archaeology|Covenant|Soulbind|Torghast|Delves|Plunderstorm|WoWLabs|PlayerChoice|PLAYER_CHOICE|WeeklyRewards|MajorFaction|Paragon|Transmog|ToyBox|PlayerHasToy|C_MountJournal|C_PetJournal|Heirloom|Wardrobe|Eclipse|Glyph|NEUTRAL_FACTION|Timerunning|PerksProgram|(?<!Current)Calendar|BonusRoll|WarGame|Scenario|WorldQuest|VoidStorage|Achievement|Criteria|TrackedAchievement|^RUNE_(POWER|TYPE)|^GetRune|ExtraAction|EXTRA_ACTION|GLIDING|GLIDE|Empower|HasOverrideActionBar|BLACK_MARKET|MultiCast|MULTI_CAST"
   ],
   [
    "login",
@@ -59,7 +59,7 @@
   ],
   [
    "bank",
-   "^Bank|BANKFRAME|BANK_|PLAYERBANK|C_Bank|BankFrame"
+   "^(?!Guild|GUILD).*(?:^Bank|BANKFRAME|BANK_|PLAYERBANK|C_Bank|BankFrame)"
   ],
   [
    "mail",
@@ -119,11 +119,11 @@
   ],
   [
    "chat",
-   "Chat|CHAT|Channel(?!Info)|CHANNEL_UI|DoEmote|SendAddon|Language|FCF|VoiceTranscription|Voice|AutoComplete|Whisper|TextToSpeech|TalkingHead"
+   "Chat|CHAT|(?<!Spellcast)Channel(?!Info)|CHANNEL_UI|DoEmote|SendAddon|Language|FCF|VoiceTranscription|Voice|AutoComplete|Whisper|TextToSpeech|TalkingHead"
   ],
   [
    "instance",
-   "Encounter|ENCOUNTER|BOSS|Boss|Instance|INSTANCE|Dungeon|DUNGEON|DIFFICULTY|DifficultyID|SavedInstance|SCENARIO|DAMAGE_METER|C_DamageMeter|DamageMeter"
+   "Encounter|ENCOUNTER|BOSS|Boss|(?<!Aura)(?<!Pool)Instance|INSTANCE|Dungeon|DUNGEON|DIFFICULTY|DifficultyID|SavedInstance|SCENARIO|DAMAGE_METER|C_DamageMeter|DamageMeter"
   ],
   [
    "auras",
@@ -131,7 +131,7 @@
   ],
   [
    "spells",
-   "Spell|SPELL|Cast(?!le)|Cooldown|COOLDOWN|ActionBar|ACTIONBAR|ActionButton|^Get.*Action|^Has.*Action|^Is.*Action|ACTION_|PickupAction|PlaceAction|Flyout|AUTOREPEAT|C_AssistedCombat|AssistedCombat|OverrideBar|OverrideAction|BONUS_ACTIONBAR|POSSESS|Macro|MACRO|MainMenuBar(?!Vehicle)|MultiBar|StanceBar|UseAction|UI_ERROR_MESSAGE"
+   "Spell|SPELL|Cast(?!le)|Cooldown|COOLDOWN|ActionBar|ACTIONBAR|ActionButton|^Get.*Action|^Has.*Action|^Is.*Action|(?<!INTER)ACTION_|PickupAction|PlaceAction|Flyout|AUTOREPEAT|C_AssistedCombat|AssistedCombat|OverrideBar|OverrideAction|BONUS_ACTIONBAR|POSSESS|Macro|MACRO|MainMenuBar(?!Vehicle)|MultiBar|StanceBar|UseAction|UI_ERROR_MESSAGE|Totem"
   ],
   [
    "combat",
@@ -143,15 +143,15 @@
   ],
   [
    "character",
-   "Equipment|EQUIPMENT|Inventory(Item|Slot|Alert)|UNIT_INVENTORY|PaperDoll|CharacterFrame|CharacterMicro|CharacterModel|Faction(?!Group)|FACTION|Reputation|XP|EXHAUSTION|LEVEL|UnitStat|UNIT_STATS|UNIT_RES|UNIT_DEF|UNIT_DAMAGE|UNIT_RANGED|RATING|Rating|Crit|Dodge|Parry|Block(Chance)?$|Haste|HASTE|ItemLevel|AVG_ITEM|ArmorEffect|UnitArmor|UnitResistance|UnitDefense|DAMAGE_DONE_MODS|SOCKET|ItemSocket|DressUp|Durability|ManaRegen|PowerRegen|HitModifier|Mastery|Currency|CURRENCY|Title|Expertise|SheatheState|PlayedTime|C_PlayerInfo|UnitAttackSpeed|UnitAttackPower|UnitRanged|UnitDamage|ArmorPenetration|Avoidance|Lifesteal|Versatility|^GetSpeed$|MaxPlayerLevel|WeaponSlot|InventoryAlerts"
+   "Equipment|EQUIPMENT|Inventory(Item|Slot|Alert)|UNIT_INVENTORY|PaperDoll|CharacterFrame|CharacterMicro|CharacterModel|Faction(?!Group)|FACTION|Reputation|XP(?!L)|EXHAUSTION|LEVEL|UnitStat|UNIT_STATS|UNIT_RES|UNIT_DEF|UNIT_DAMAGE|UNIT_RANGED|RATING|Rating|Crit|Dodge|Parry|Block(Chance)?$|Haste|HASTE|ItemLevel|AVG_ITEM|ArmorEffect|UnitArmor|UnitResistance|UnitDefense|DAMAGE_DONE_MODS|SOCKET|ItemSocket|DressUp|Durability|ManaRegen|PowerRegen|HitModifier|Mastery|Currency|CURRENCY|(?<!_Set)Title|Expertise|SheatheState|PlayedTime|C_PlayerInfo|UnitAttackSpeed|UnitAttackPower|UnitRanged|UnitDamage|ArmorPenetration|Avoidance|Lifesteal|Versatility|^GetSpeed$|MaxPlayerLevel|WeaponSlot|InventoryAlerts|Engraving|RUNE_UPDATED"
   ],
   [
    "bags",
-   "Container|BAG_|Bag(?!pipe)|Backpack|KeyRing|KEYRING|Cursor|CURSOR|ITEM_|C_Item|^GetItem|^IsItem|ItemInfo|ItemGem|^UseItem|^Pickup|NewItems|ItemLocation|PLAYER_MONEY|GetMoney$|ItemButton|EquipItem|ITEM_LOCK|ItemRef|C_NewItems|AccountMoney|INVENTORY_SEARCH"
+   "Container|BAG_|Bag(?!pipe)|Backpack|KeyRing|KEYRING|Cursor(?!Position)|CURSOR|ITEM_|C_Item|^GetItem|^IsItem|ItemInfo|ItemGem|^UseItem|^Pickup|NewItems|ItemLocation|PLAYER_MONEY|GetMoney$|ItemButton|EquipItem|ITEM_LOCK|ItemRef|C_NewItems|AccountMoney|INVENTORY_SEARCH"
   ],
   [
    "units",
-   "^Unit|UNIT_|Target|TARGET|FOCUS|(?<!Board)(?<!Box_Clear)Focus(?!ed)|MOUSEOVER|Inspect|INSPECT|NamePlate|NAME_PLATE|SOFT_ENEMY|C_NamePlate|CheckInteract|Portrait|PORTRAIT|PlayerFrame|AssistUnit|FollowUnit|ClassPower|CompactUnit|PlayerIsPVP|C_Secrets|RestrictedActions|GetUnitName|PlayerInfoByGUID|ModifiedMaxHealth"
+   "^Unit|UNIT_|Target|TARGET|FOCUS|(?<!Board)(?<!Box_Clear)Focus(?!ed)|MOUSEOVER|Inspect|INSPECT|NamePlate|NAME_PLATE|SOFT_ENEMY|C_NamePlate|CheckInteract|(?<!Hide)Portrait|PORTRAIT|PlayerFrame|AssistUnit|FollowUnit|ClassPower|CompactUnit|PlayerIsPVP|C_Secrets|RestrictedActions|GetUnitName|PlayerInfoByGUID|ModifiedMaxHealth"
   ],
   [
    "map",

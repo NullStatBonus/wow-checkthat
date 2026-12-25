@@ -26,7 +26,9 @@ local function compare(actual, expected, path)
 end
 
 -- Locations, generated names and scale depend on the host. Era HTML height still needs matching context (#899).
-local contextual = { GetSourceLocation = true, GetDebugName = true }
+-- tools/evidence.py reads the same list and gives these getters no credit.
+local uncompared = {}
+for _, name in ipairs(W.decode("tests/fixtures/CTProbe/uncompared-getters.json").uncompared) do uncompared[name] = true end
 
 W.both("bare Lua font strings reject text only at level 9", function()
     local label = UIParent:CreateFontString()
@@ -141,8 +143,7 @@ for _, client in ipairs(W.BOTH) do
                     verified = verified + 1
                 end
                 for name, value in pairs(row.getters) do
-                    if not contextual[name] and not (kind == "Frame" and name == "GetEffectiveScale")
-                            and not (client[1] == "era" and kind == "SimpleHTML" and name == "GetContentHeight") then
+                    if not (uncompared["*." .. name] or uncompared[kind .. "." .. name] or uncompared[client[1] .. ":" .. kind .. "." .. name]) then
                         compare(actual[name], value, kind .. "." .. name)
                         checks = checks + 1
                     end
