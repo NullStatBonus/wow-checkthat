@@ -2311,6 +2311,7 @@ function H.taint(st)
             end
             return unpack(r, 1, r.n)
         end
+        if st.hookWrappers then st.hookWrappers[wrapper] = true end
         rawset(tbl, name, wrapper)
         if tbl == _G and st.secureValue and st.secureValue[name] ~= nil then st.secureValue[name] = wrapper end
         if tbl ~= _G and st.secureTables and st.secureTables[tbl] and st.secureTables[tbl][name] ~= nil then
@@ -2696,7 +2697,7 @@ function H.level7(st, opts)
     local popup = frames.l9 and assert(loadfile(here .. "/fake_popup.lua"))(st, shown, dialogs)
     if popup then
         st.popupTextTypes = popup
-        frames.popupShown = {}
+        frames.popupShown = frames.popupShown or {}
     end
     -- StaticPopup_CollapseTable checks IsShown, so a hidden ancestor does not
     -- remove a dialog from the pool's shown list. Update membership with the
@@ -6777,7 +6778,7 @@ function H.level8(st, env)
         if fn then fn()(st, env.client) end
         local needs = not (st.uiSource and not st.uiSource.error) and H.level10Needs(env.client)
         fn = needs and loadfile(here .. "/fake_level10.lua")
-        if fn then fn()(st, needs) end
+        if fn then fn()(st, needs, here) end
     end
     if st.installFallbacks then
         st.installFallbacks(installed)
