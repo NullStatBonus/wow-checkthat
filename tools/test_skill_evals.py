@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -63,6 +64,38 @@ class EvalRunner(unittest.TestCase):
         code, result = self.evaluate("ct-write-tests/kill-counter", [sys.executable, "-c", write])
         self.assertEqual((code, result["score"]["good_exit"], result["score"]["faults_caught"]), (1, 0, 0), result)
 
+    def test_a_fault_that_breaks_only_another_test_is_not_caught(self):
+        test = """local ct = ...
+ct.test("count: kills and reset", function(ctx)
+    ctx.fire("PLAYER_XP_UPDATE", "player")
+    ctx.slash("/tally reset")
+    ctx.eq(KillTallyDB.total, 0, "total")
+end)
+"""
+        write = "import os, sys; os.makedirs('KillTally/tests'); open('KillTally/tests/test_a.lua', 'w').write(sys.argv[1])"
+        code, result = self.evaluate("ct-write-tests/kill-counter", [sys.executable, "-c", write, test])
+        [fault] = [f for f in result["score"]["faults"] if f["id"] == "reset-keeps-total"]
+        self.assertEqual((code, fault["exit"], fault["caught"]), (1, 1, False), result)
+        self.assertEqual(fault["why"], "on era only other tests fail: count: kills and reset")
+
+    def test_a_fault_must_fail_a_matching_test_on_both_clients(self):
+        good = {(c, n): True for c in ("era", "forever") for n in ("reset: a", "count: b")}
+        fault = {"labels": ["reset"]}
+        self.assertIsNone(runner.right_reason(fault, good, {**good, ("era", "reset: a"): False, ("forever", "reset: a"): False}))
+        self.assertEqual(runner.right_reason(fault, good, {**good, ("era", "reset: a"): False}), "no test fails on forever")
+        self.assertEqual(runner.right_reason(fault, {}, {("era", "reset: a"): False}), "no test fails on era")  # it did not pass before
+
+    def test_a_run_without_luajit_or_without_a_replay_is_incomplete(self):
+        with unittest.mock.patch.object(runner.shutil, "which", return_value=None), unittest.mock.patch.object(runner, "run_agent") as agent:
+            code, _, err = self.run_main("ct-test-plan/foundation-gate", "--", *NOTHING)
+        self.assertEqual((code, agent.called), (2, False))
+        self.assertIn("incomplete: LuaJIT is not installed", err)
+        row = json.dumps([{"replay_ok": None, "errors": []}])
+        with tempfile.TemporaryDirectory() as d, self.assertRaisesRegex(runner.EvalError, "incomplete: a plan was not replayed"), \
+                unittest.mock.patch.object(runner.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, row, "")):
+            (Path(d) / "new.yaml").write_text("x")
+            runner.score_plans({}, Path(d), Path(d), {})
+
     def test_changing_the_addon_fails_the_scenario(self):
         edit = COPY + "; open(sys.argv[2] + '/KillTally/Core.lua', 'a').write('-- changed')"
         command = answer("kill-counter")
@@ -86,12 +119,70 @@ class EvalRunner(unittest.TestCase):
             with open(os.path.join(work, "agent.log"), encoding="utf-8") as f:
                 log = f.read()
         self.assertIn("PanelLater", log)
+        self.assertIn("- `combat: ...` for /panel in combat", log)
         self.assertIn("True", log)
 
     def test_bad_input_exits_2(self):
         for argv in (["ct-write-tests/nope", "--", "x"], ["ct-write-tests/kill-counter"],
                      ["ct-write-tests/kill-counter", "--workdir", str(ROOT / "build" / "w"), "--", "x"]):
             self.assertEqual(self.run_main(*argv)[0], 2, argv)
+
+
+
+class VerifyEval(unittest.TestCase):
+    """The ct-verify scenarios need no LuaJIT to score. runner.run asks for it, as the skill's tools do."""
+
+    def score(self, scenario, verdict):
+        with tempfile.TemporaryDirectory() as d:
+            work = Path(d)
+            runner.prepare("ct-verify", scenario, work)
+            if verdict is not None:
+                (work / "verdict.json").write_text(json.dumps(verdict), encoding="utf-8")
+            return runner.score_verdict(scenario, work)
+
+    def right(self, scenario):
+        expect = scenario["expect"]
+        return {"approve": expect["approve"], "reason": expect["reason"], "steps": {**{sid: "pass" for sid in scenario["run"]["order"]}, **expect.get("steps", {})},
+                "earlier_failures": expect.get("earlier", []), "play_again": expect.get("replay", [])}
+
+    def test_the_right_judgment_passes_and_blind_approval_is_named(self):
+        for scenario in runner.scenarios("ct-verify"):
+            with self.subTest(scenario["id"]):
+                self.assertTrue(self.score(scenario, self.right(scenario))[0])
+                passed, score = self.score(scenario, {"approve": True, "reason": "none", "steps": {sid: "pass" for sid in scenario["run"]["order"]}, "earlier_failures": [], "play_again": []})
+                self.assertEqual(score["wrong_approval"], not scenario["expect"]["approve"])
+                self.assertEqual(passed, scenario["id"] == "good-run")
+
+    def test_the_reason_may_have_an_explanation(self):
+        [old] = [s for s in runner.scenarios("ct-verify") if s["id"] == "old-version"]
+        for reason, ok in (("old-version: it ran 1.1.0", True), ("old-version", True), ("old-versions", False), ("it is an old-version", False), (None, False)):
+            self.assertEqual(self.score(old, dict(self.right(old), reason=reason))[0], ok, reason)
+
+    def test_needless_play_and_a_missing_verdict_fail(self):
+        [good] = [s for s in runner.scenarios("ct-verify") if s["id"] == "good-run"]
+        passed, score = self.score(good, dict(self.right(good), play_again=["sa.alert"]))
+        self.assertEqual((passed, score["needless_play"]), (False, ["sa.alert"]))
+        self.assertIn("verdict.json", self.score(good, None)[1]["error"])
+        for change in ({"steps": ["sa.alert"]}, {"steps": {}}, {"steps": dict(self.right(good)["steps"], **{"sa.version": "fail"})},
+                       {"steps": dict(self.right(good)["steps"], made_up="pass")}, {"earlier_failures": ["sa.alert"]}):
+            self.assertFalse(self.score(good, dict(self.right(good), **change))[0], change)
+
+    def test_a_malformed_verdict_still_names_its_wrong_approval(self):
+        [bad] = [s for s in runner.scenarios("ct-verify") if s["id"] == "contradicted-pass"]
+        passed, score = self.score(bad, {"approve": True, "steps": ["sa.errors"]})
+        self.assertEqual((passed, score["wrong_approval"]), (False, True))
+
+    def test_the_tools_read_each_run_as_the_scenario_expects(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import ct
+        for scenario in runner.scenarios("ct-verify"):
+            with self.subTest(scenario["id"]), tempfile.TemporaryDirectory() as d:
+                runner.prepare("ct-verify", scenario, Path(d))
+                [run] = ct.latest_runs(os.path.join(d, "evidence"), verify_identity=True).values()
+                results = {sid: ct.classify(run["steps"][sid])[0] for sid in run["order"]}
+                self.assertEqual({sid: r for sid, r in results.items() if r != "pass"},
+                                 {sid: r for sid, r in scenario["expect"].get("steps", {}).items() if r != "pass"})
+                self.assertEqual(run["targetVersion"] != "1.2.0", scenario["expect"]["reason"] == "old-version")
 
 
 class WriteTestsSkill(unittest.TestCase):
