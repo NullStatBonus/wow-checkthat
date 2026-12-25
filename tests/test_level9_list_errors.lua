@@ -25,13 +25,14 @@ local cases = {
     ["use of the factory's missing return value"] = function(v)
         v:SetElementFactory(function(make) if make("Button") == nil then boom() end end)
     end,
+    ["factory that makes no row"] = function(v) v:SetElementFactory(function() end) end,
     ["row resetter"] = function(v) v:SetElementResetter(boom) end,
     ["extent calculator"] = function(v) v:SetElementExtentCalculator(boom) end,
 }
 for _, entry in ipairs(W.BOTH) do
     test(entry[1] .. ": a row has its data before the initializer, and one bad row does not stop the others", function()
         W.withState(9, function(ctx)
-            local handled, ran, order, made, reset = 0, {}, {}, 0, nil
+            local handled, ran, order, counts, made, reset = 0, {}, {}, {}, 0, nil
             local before = geterrorhandler()
             seterrorhandler(function() handled = handled + 1 end)
             local box = CreateFrame("Frame", nil, UIParent, "WowScrollBoxList")
@@ -43,6 +44,7 @@ for _, entry in ipairs(W.BOTH) do
                 ran[item.id] = true
                 if item.id == 1 then boom() end
             end)
+            view:SetElementResetter(function() counts[#counts + 1] = #view:GetFrames() end)
             view:SetFrameFactoryResetter(function(pool, frame, new)
                 T.ok(pool, "the resetter gets the pool")
                 if new then made = made + 1 else reset = frame:GetElementData().id end
@@ -59,7 +61,11 @@ for _, entry in ipairs(W.BOTH) do
             T.ok(handled >= 1)
             T.ok(made >= 2, "the resetter runs for a new frame")
             T.eq(table.concat({ order[1], order[2], order[3] }, " "), "acquired1 acquired2 ready2")
+            local last = box:FindFrameByPredicate(function() return true end)
+            counts = {}
             box:RemoveDataProvider()
+            T.eq(table.concat(counts, " "), "2 1", "each released row leaves the list")
+            T.eq(last and last.GetElementData, nil)
             T.ok(reset, "the frame factory's resetter gets the pool, the frame and new")
         end, entry[2])
     end)
@@ -72,7 +78,7 @@ for _, entry in ipairs(W.BOTH) do
         test(entry[1] .. ": an error in a " .. name .. " fails the test", function()
             local r = run(setup)
             T.eq(r.ok, false)
-            T.ok(tostring(r.steps[1].detail):find("ADDON-BUG", 1, true), tostring(r.steps[1].detail))
+            T.ok(tostring(r.steps[1].detail):find(name:find("no row") and "frame was not returned" or "ADDON-BUG", 1, true), tostring(r.steps[1].detail))
         end)
     end
 end

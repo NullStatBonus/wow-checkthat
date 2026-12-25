@@ -7313,8 +7313,10 @@ return function(env)
             local f = list[i]
             if type(self.elementResetter) == "function" then self.elementResetter(f, map[f]) end
             if self.layoutOwner then self.layoutOwner:TriggerEvent("OnReleasedFrame", f, map[f]) end
+            list[i] = nil
             if type(self.frameFactoryResetter) == "function" then self.frameFactoryResetter(self.rowPool, f) end
             if type(f.Hide) == "function" then _G.securecallfunction(f.Hide, f) end
+            f.GetElementData, f.GetOrderIndex = nil, nil
         end
         self.frames, self.frameByData, self.dataByFrame, self.indexByFrame = {}, {}, {}, {}
     end
@@ -7365,6 +7367,7 @@ return function(env)
                 self.elementFactory(function(template, init)
                     frame, initializer = make(template), init -- returns nothing, as Blizzard's factory
                 end, elem)
+                assert(frame, "ScrollBox: A frame was not returned from the element initializer or factory. Verify the factory object was called with a valid template.")
             else
                 frame, initializer = make(self.template), self.initializer
             end
