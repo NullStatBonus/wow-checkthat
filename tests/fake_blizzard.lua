@@ -4795,6 +4795,21 @@ local function menuActions(defs, Desc, newDesc, inserters, era, st)
         self.responseCallbacks = self.responseCallbacks or {}
         table.insert(self.responseCallbacks, fn)
     end
+    -- Menu.lua runs the row's own handler first, then the one of the description, with the row and the description.
+    for _, script in ipairs({ "OnEnter", "OnLeave" }) do
+        local key = "hover" .. script
+        Desc["Set" .. script] = function(self, fn) self[key] = fn end
+        Desc["Get" .. script] = function(self) return self[key] end
+        Desc["Hook" .. script] = function(self, fn)
+            local before = self[key]
+            self[key] = before and function(...) before(...); fn(...) end or fn
+        end
+        Desc["Handle" .. script] = function(self, frame)
+            local own = rawget(frame, script)
+            if own then own(frame, self) end
+            if self[key] then self[key](frame, self) end
+        end
+    end
     function Desc:SetSelectionIgnored() self.isSelectionIgnored = true end
     function Desc:IsSelectionIgnored() return self.isSelectionIgnored == true end
     function Desc:SetMinimumWidth(width) self.minimumWidth = width end
@@ -4874,6 +4889,9 @@ local function menuActions(defs, Desc, newDesc, inserters, era, st)
             row:SetScript("OnClick", function(_, button) desc:Pick(g.MenuInputContext.MouseButton, button) end)
         end
         if desc.onEnter then row.OnEnter = function() desc.onEnter(desc.data) end end
+        for _, script in ipairs({ "OnEnter", "OnLeave" }) do
+            row:SetScript(script, function() desc["Handle" .. script](desc, row) end)
+        end
         local width, height
         for _, fn in ipairs(desc.initializers) do
             local w, h = fn(row, desc, menu)
