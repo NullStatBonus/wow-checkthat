@@ -28,7 +28,7 @@ for _, entry in ipairs(W.BOTH) do
         bar:SetPoint("TOPLEFT", box, "TOPRIGHT"); bar:SetPoint("BOTTOMLEFT", box, "BOTTOMRIGHT")
         local view = CreateScrollBoxListLinearView()
         view:SetElementExtent(20)
-        view:SetElementInitializer("Button", function(row, item) made[#made + 1] = { row = row, id = item.id, own = row:GetElementData() } end)
+        view:SetElementInitializer("Button", function(row, item) made[#made + 1] = { id = item.id, own = row:GetElementData(), data = row:GetData(), order = row:GetOrderIndex() } end)
         ScrollUtil.InitScrollBoxListWithScrollBar(box, bar, view)
         box:SetDataProvider(data); ctx.advance(0.1)
         return box, bar, view, data, made
@@ -36,7 +36,8 @@ for _, entry in ipairs(W.BOTH) do
     with("a scroll list makes only the rows in view, and scrolling moves them", function(ctx)
         local box, bar, _, _, made = list(ctx)
         T.ok(ctx.uiSourceInstalled("CreateScrollBoxListLinearView"), "Blizzard's code answers")
-        T.eq(made[1].own.id, made[1].id, "a row knows its data while its initializer runs")
+        for _, m in ipairs(made) do T.same({ m.own.id, m.data.id, m.order }, { m.id, m.id, m.id }, "a row knows its data while its initializer runs") end
+        T.ok(#made <= 7, #made .. " rows made")
         local shown = #box:GetFrames()
         T.ok(shown >= 5 and shown <= 7, shown .. " rows")
         T.eq(box:FindFrameByPredicate(function(_, item) return item.id == 30 end), nil, "row 30 is out of view")
@@ -45,7 +46,8 @@ for _, entry in ipairs(W.BOTH) do
         T.eq(bar:HasScrollableExtent(), true)
         bar:SetScrollPercentage(1); ctx.advance(1)
         T.eq(box:GetScrollPercentage(), 1, "the list follows the bar")
-        T.ok(box:FindFrameByPredicate(function(_, item) return item.id == 50 end), "row 50 is in view")
+        local last = box:FindFrameByPredicate(function(_, item) return item.id == 50 end)
+        T.eq(math.floor(last:GetBottom() - box:GetBottom() + 0.5), 0, "row 50 at the bottom")
         T.eq(box:FindFrameByPredicate(function(_, item) return item.id == 1 end), nil, "row 1 is gone")
         box:SetScrollPercentage(0); ctx.advance(1)
         T.eq(bar:GetScrollPercentage(), 0, "the bar follows the list")
@@ -72,15 +74,15 @@ for _, entry in ipairs(W.BOTH) do
     with("the game menu has its size and places its buttons", function(ctx)
         ShowUIPanel(GameMenuFrame); ctx.advance(0.1)
         T.eq(GameMenuFrame:IsShown(), true)
-        T.ok(GameMenuFrame:GetHeight() > 200, "height " .. GameMenuFrame:GetHeight())
-        local tops = {}
+        T.eq(math.floor(GameMenuFrame:GetHeight() + 0.5), client == "era" and 267 or 394, "height") -- what Blizzard's layout gives; not read in the game
+        local tops, count = {}, 0
         for _, b in ipairs({ GameMenuFrame:GetChildren() }) do
             if b:GetObjectType() == "Button" and b:IsShown() and b:GetTop() then
                 T.ok(b:GetTop() <= GameMenuFrame:GetTop() and b:GetBottom() >= GameMenuFrame:GetBottom(), "a button inside the menu")
-                T.eq(tops[b:GetTop()], nil, "one button on each line"); tops[b:GetTop()] = true
+                T.eq(tops[b:GetTop()], nil, "one button on each line"); tops[b:GetTop()], count = true, count + 1
             end
         end
-        T.ok(next(tops), "buttons with a place")
+        T.eq(count, 7, "buttons with a place")
         HideUIPanel(GameMenuFrame)
         T.eq(GameMenuFrame:IsShown(), false)
     end)
