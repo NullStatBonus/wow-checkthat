@@ -13,13 +13,17 @@ local function bind(name,methods)
     end
 end
 
+-- As in fake_quickkeys.lua: the measured GetBindingName has no row for most commands.
+local function commandName(command) return GetBindingName(command) or _G["BINDING_NAME_"..command] or command end
 local list,button,header,panel,rows,search={},{},{},{},{},{}
 local selection
 local template="SettingsCategoryListButtonTemplate"
+-- The full view reuses, scrolls and hides rows as the game does. CreateScrollBoxListLinearView gives a simpler one offline.
+local function listView(...) return CreateAndInitFromMixin(ScrollBoxListLinearViewMixin,...) end
 function list:OnLoad()
     CallbackRegistryMixin.OnLoad(self)
     self.groups,self.allCategories,self.categorySet={},{},1
-    local view=CreateScrollBoxListLinearView(0,0,50,0,2)
+    local view=listView(0,0,50,0,2)
     view:SetElementFactory(function(factory,data)
         data:Factory(factory,function(frame,item)
             item:InitFrame(frame)
@@ -151,6 +155,44 @@ end
 function list:RefreshNewFeatures()
     self.ScrollBox:ForEachFrame(function(frame) if frame.RefreshNewFeature then frame:RefreshNewFeature() end end)
 end
+-- Blizzard_SettingsPanel.lua. The panel's XML scripts run this once, from fake_settingspanel.lua.
+function panel:OnLoad()
+    self.settings,self.categoryLayouts,self.modified={},{},{}
+    self.NineSlice.Text:SetText(SETTINGS_TITLE)
+    self.tabsGroup=CreateRadioButtonGroup()
+    self.tabsGroup:AddButtons({self.GameTab,self.AddOnsTab})
+    self.tabsGroup:SelectAtIndex(1)
+    self.tabsGroup:RegisterCallback(ButtonGroupBaseMixin.Event.Selected,self.OnTabSelected,self)
+    self:SetParent(GetAppropriateTopLevelParent())
+    local function close() self:Close() end
+    self.onCloseCallback=close
+    local l,categories=self:GetSettingsList(),self:GetCategoryList()
+    for b,info in pairs({[self.CloseButton]={SETTINGS_CLOSE,close},[self.ApplyButton]={SETTINGS_APPLY,function() self:Commit() end},
+            [l.Header.DefaultsButton]={SETTINGS_DEFAULTS,function() StaticPopup_Show("GAME_SETTINGS_APPLY_DEFAULTS") end}}) do
+        b.Text:SetText(info[1])
+        b:SetScript("OnClick",info[2])
+    end
+    self.SearchBox:HookScript("OnTextChanged",function() self:OnSearchTextChanged() end)
+    categories:RegisterCallback("OnCategorySelected",self.SelectCategory,self)
+    -- CategoriesUpdated and SettingsUpdated only serve the gamepad. Blizzard's own code has them.
+    if not era then categories:RegisterCallback("OnCategoryActivated",self.ActivateCategory,self) end
+    l.ScrollBox:SetScript("OnMouseWheel",function(box,delta)
+        if not KeybindListener:OnForwardMouseWheel(delta) then ScrollControllerMixin.OnMouseWheel(box,delta) end
+    end)
+    self.Container.SettingsCanvas:SetScript("OnMouseWheel",nop)
+    for event,method in pairs({StoppedListening="OnKeybindStoppedListening",StartedListening="OnKeybindStartedListening",
+            UnbindFailed="OnKeybindUnbindFailed",RebindFailed="OnKeybindRebindFailed",RebindSuccess="OnKeybindRebindSuccess"}) do
+        EventRegistry:RegisterCallback("KeybindListener."..event,self[method],self)
+    end
+    CVarCallbackRegistry:RegisterCallbackForAllCVarUpdates(self.OnCVarChanged,self)
+    self:RegisterEvent("SETTINGS_PANEL_OPEN")
+    self:RegisterEvent("UPDATE_BINDINGS")
+    if not era then self:RegisterTransitions() end
+end
+-- The focus group serves the gamepad. Without Blizzard's own code there is only a placeholder, and nothing to call.
+local function gamepad(self,method)
+    if self[method]~=st.generated["SettingsPanelMixin."..method] then self[method](self) end
+end
 function panel:SelectFirstCategory(force)
     local cat=self:GetAllCategories()[1]
     if cat then self:SelectCategory(cat,force) end
@@ -166,7 +208,7 @@ function panel:OpenToCategory(id,name)
 end
 function panel:ActivateCategory(cat,force)
     self:SelectCategory(cat,force)
-    self:FocusContainer()
+    gamepad(self,"FocusContainer")
 end
 function panel:SelectCategory(cat,force)
     if not force and self:GetCurrentCategory()==cat then return end
@@ -176,7 +218,7 @@ function panel:SelectCategory(cat,force)
     self:ClearCurrentCategoryCanvas()
     self:SetCurrentCategory(cat)
     self:DisplayCategory(cat)
-    if not era then self:UnfocusContainer() end
+    if not era then gamepad(self,"UnfocusContainer") end
     EventRegistry:TriggerEvent("Settings.CategoryChanged",cat)
 end
 function panel:ClearActiveCategoryTutorial()
@@ -219,6 +261,39 @@ function panel:OnSearchTextChanged()
     h.DefaultsButton:Hide()
     h.TutorialButton:Hide()
     self:ClearActiveCategoryTutorial()
+end
+function rows:OnLoad()
+    if not era then CallbackRegistryMixin.OnLoad(self) end
+    local view=listView(10,10,25,0,9)
+    view:SetElementFactory(function(factory,item)
+        securecallfunction(item.Factory,item,factory,function(frame,data) securecallfunction(data.InitFrame,data,frame) end)
+    end)
+    view:SetElementResetter(function(frame,item) securecallfunction(item.Resetter,item,frame) end)
+    view:SetElementExtentCalculator(function(_,item)
+        return securecallfunction(item.GetExtent,item) or view:GetTemplateExtent(securecallfunction(item.GetTemplate,item))
+    end)
+    ScrollUtil.InitScrollBoxListWithScrollBar(self.ScrollBox,self.ScrollBar,view)
+    local anchors={CreateAnchor("TOPLEFT",self.Header,"BOTTOMLEFT",-15,-2),CreateAnchor("BOTTOMRIGHT",-20,-2)}
+    ScrollUtil.AddManagedScrollBarVisibilityBehavior(self.ScrollBox,self.ScrollBar,anchors,anchors)
+    ScrollUtil.AddResizableChildrenBehavior(self.ScrollBox)
+end
+function rows:Display(items)
+    local provider=CreateDataProvider()
+    for _,item in ipairs(items) do if item:ShouldShow() then provider:Insert(item) end end
+    securecallfunction(self.ScrollBox.SetDataProvider,self.ScrollBox,provider)
+    if not era then self:TriggerEvent("OnSettingsUpdated") end
+end
+function rows:RepairDisplay(layout)
+    local order,shown,provider={},{},self.ScrollBox:GetDataProvider()
+    for i,item in layout:EnumerateInitializers() do order[item]=i end
+    for i,item in provider:ReverseEnumerate() do
+        if item:ShouldShow() then shown[item]=true else provider:RemoveIndex(i) end
+    end
+    for _,item in ipairs(layout:GetInitializers()) do
+        if not shown[item] and item:ShouldShow() then provider:Insert(item) end
+    end
+    provider:SetSortComparator(function(a,b) return order[a]<order[b] end)
+    provider:ClearSortComparator()
 end
 function rows:ScrollToElementByName(name)
     self.ScrollBox:ScrollToElementDataByPredicate(function(item)
@@ -305,7 +380,7 @@ function panel:OnKeybindStartedListening(action)
     self.InputBlocker:SetFrameStrata("DIALOG")
     local l=self:GetSettingsList()
     l:SetInputBlockerShown(true)
-    self:SetOutputText(SETTINGS_BIND_KEY_TO_COMMAND_OR_CANCEL:format(GetBindingName(action),GetBindingText("ESCAPE")))
+    self:SetOutputText(SETTINGS_BIND_KEY_TO_COMMAND_OR_CANCEL:format(commandName(action),GetBindingText("ESCAPE")))
     EventRegistry:TriggerEvent("Settings.ReparentBindingsToInputBlocker",l:GetInputBlocker())
 end
 function panel:OnKeybindStoppedListening()
@@ -318,7 +393,7 @@ function panel:OnKeybindStoppedListening()
 end
 function panel:OnKeybindUnbindFailed(_,action,index)
     local fmt=index==1 and PRIMARY_KEY_UNBOUND_ERROR or KEY_UNBOUND_ERROR
-    self:SetOutputText(fmt:format(GetBindingName(action)))
+    self:SetOutputText(fmt:format(commandName(action)))
 end
 function panel:OnKeybindRebindFailed() self:SetOutputText(KEYBINDINGFRAME_MOUSEWHEEL_ERROR) end
 function panel:OnKeybindRebindSuccess() self:SetOutputText(KEY_BOUND) end

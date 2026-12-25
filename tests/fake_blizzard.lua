@@ -2018,7 +2018,8 @@ local function bagPanels(defs, era)
     end
     -- Blizzard_SharedXML/Mainline/InputUtil.lua
     defs["InputUtil.IsGamepadUIEnabled"] = function()
-        return g.C_InputInterfaceStyle.GetCurrentStyle() == g.Enum.InputDeviceInterfaceType.Gamepad
+        local style = g.C_InputInterfaceStyle -- an Era client after a Forever one can still see this function
+        return style ~= nil and style.GetCurrentStyle() == g.Enum.InputDeviceInterfaceType.Gamepad
     end
     defs["ContainerFrameSettingsManager.SetUsingCombinedBags"] = function(self, value) self.isUsingCombinedBags = value end
     defs["ContainerFrameSettingsManager.IsUsingCombinedBags"] = function(self, id)
@@ -8659,7 +8660,12 @@ return function(env)
         end
 
         -- MainMenuBarMicroButtons. Classic reflects panel state directly.
-        -- Mainline delegates updates to individual button mixins.
+        -- Mainline delegates updates to individual button mixins. rawget: a census button without the method has nothing to update.
+        local function updateMicro(name)
+            local b = _G[name .. "MicroButton"]
+            local fn = type(b) == "table" and rawget(b, "UpdateMicroButton")
+            if type(fn) == "function" then fn(b) end
+        end
         if era then
             defs.MainMenuMicroButton_SetNormal = function() _G.MainMenuMicroButton:SetButtonState("NORMAL") end
             defs.MicroButtonAlert_SetText = function(self, text) self.Text:SetText(text or "") end
@@ -8682,8 +8688,7 @@ return function(env)
                     end
                     push(b, shown)
                 end
-                call(_G.SocialsMicroButton, "UpdateMicroButton")
-                call(_G.GuildMicroButton, "UpdateMicroButton")
+                updateMicro("Socials"); updateMicro("Guild")
                 push(_G.MainMenuMicroButton, call(_G.GameMenuFrame, "IsShown") or call(_G.KeyBindingFrame, "IsShown") or call(_G.MacroFrame, "IsShown"))
             end
             -- Vanilla/Blizzard_WorldMap.lua. The lock starts on and belongs to the title menu.
@@ -8721,12 +8726,12 @@ return function(env)
             end
         else
             defs.UpdateMicroButtons = function()
-                call(_G.StoreMicroButton, "UpdateMicroButton")
-                if call(_G.MainMenuMicroButton, "IsEnabled") then call(_G.MainMenuMicroButton, "UpdateMicroButton") end
+                updateMicro("Store")
+                if call(_G.MainMenuMicroButton, "IsEnabled") then updateMicro("MainMenu") end
                 if _G.MICRO_BUTTONS_DISABLED then return end
                 for _, name in ipairs({ "Character", "Profession", "PlayerSpells", "Spellbook", "Talent", "QuestLog", "Housing",
                     "Guild", "LFD", "Achievement", "Legacy", "EJ", "Collections" }) do
-                    call(_G[name .. "MicroButton"], "UpdateMicroButton")
+                    updateMicro(name)
                 end
             end
         end
@@ -10354,7 +10359,12 @@ return function(env)
         end
         defs["ScrollUtil.InitScrollFrameWithScrollBar"] = function(scrollFrame, scrollBar) scrollFrame.scrollBar = scrollBar end
         defs["ScrollUtil.InitScrollingMessageFrameWithScrollBar"] = function(messageFrame, scrollBar) messageFrame.scrollBar = scrollBar end
-        defs["ScrollUtil.AddManagedScrollBarVisibilityBehavior"] = function() return behavior() end
+        defs["ScrollUtil.AddManagedScrollBarVisibilityBehavior"] = function(box, bar, withBar, withoutBar)
+            local mixin = _G.ManagedScrollBarVisibilityBehaviorMixin
+            -- The simple list view does not report its layout, so its bar would never follow the rows.
+            if not (mixin and box.view and listView(box.view)) then return behavior() end
+            return _G.CreateAndInitFromMixin(mixin, box, bar, withBar, withoutBar)
+        end
         defs["ScrollUtil.AddResizableChildrenBehavior"] = function(box)
             local function resize() box:FullUpdate(false) end
             local function subscribe(frame)
@@ -12228,6 +12238,8 @@ return function(env)
         end
         function MSM:Release()
             call(self.Slider, "Release")
+            call(self.Slider, "SetScript", "OnValueChanged", nil) -- MinimalSlider.lua
+            self.ctScript = nil
             for _, label in ipairs(self.Labels or {}) do label:Hide() end
         end
         if not era then
@@ -12256,20 +12268,30 @@ return function(env)
             call(self.Forward, canFwd and "Enable" or "Disable")
         end
         function MSM:Init(value, minValue, maxValue, steps, formatters)
+            local before = self.value
             self.minValue, self.maxValue, self.valueStep, self.value = minValue, maxValue, (maxValue - minValue) / steps, value
             self.formatters = formatters
             call(self.Slider, "SetMinMaxValues", minValue, maxValue)
             call(self.Slider, "SetValueStep", self.valueStep)
+            -- An earlier Init left its script on the slider, so a new value is reported.
+            local report = self.ctScript and value ~= before
+            self.ctSetting = true
             call(self.Slider, "SetValue", value)
+            self.ctSetting = nil
             self:FormatValue(value)
             self:UpdateStepperStates()
+            if report then self:TriggerEvent("OnValueChanged", value) end
+            -- A drag moves the slider itself. SetValue below already reports its own change.
+            self.ctScript = function(_, v) if not self.ctSetting then self:SetValue(v) end end
+            call(self.Slider, "SetScript", "OnValueChanged", self.ctScript)
         end
         function MSM:SetValue(value)
             if self.minValue ~= nil and value < self.minValue then value = self.minValue end
             if self.maxValue ~= nil and value > self.maxValue then value = self.maxValue end
             if value == self.value then return end
-            self.value = value
+            self.value, self.ctSetting = value, true
             call(self.Slider, "SetValue", value)
+            self.ctSetting = nil
             self:FormatValue(value)
             self:UpdateStepperStates()
             self:TriggerEvent("OnValueChanged", value)

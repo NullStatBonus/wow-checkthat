@@ -495,7 +495,9 @@ function guild:UpdateMicroButton()
     self.factionGroup=UnitFactionGroup("player")=="Neutral" and "Neutral" or nil
     self:UpdateTabard()
     local classic=era and C_CVar.GetCVarBool("useClassicGuildUI")
-    local open=(CommunitiesFrame and CommunitiesFrame:IsShown()) or (GuildFrame and GuildFrame:IsShown())
+    -- rawget: a window that was never read is closed, and reading it would build it
+    local communities,guildFrame=rawget(_G,"CommunitiesFrame"),rawget(_G,"GuildFrame")
+    local open=(communities and communities:IsShown()) or (guildFrame and guildFrame:IsShown())
     if Kiosk.IsEnabled() then
         self:Disable()
         SetKioskTooltip(self)

@@ -6717,6 +6717,8 @@ function H.level8(st, env)
             end
         end
         if env.templates9 and st.frames.templates8 then st.frames.templates8 = setmetatable(env.templates9, { __index = st.frames.templates8 }) end
+        -- After the inherited methods and the templates: the panel's frames copy their mixins here, and its list makes rows.
+        if not env.inspectUISource then assert(loadfile(here .. "/fake_settingspanel.lua"))(st, installed, env.client == "era") end
     end
     -- Level 9 (#385): documented functions nothing above answers get their typed default (tests/fake_typed.lua).
     if st.level9 then

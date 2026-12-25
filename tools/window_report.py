@@ -70,7 +70,7 @@ COMMON = {
                               "tests/test_level9_compartment.lua checks the count and the entry callbacks. The place at the minimap and the artwork have no proof."),
     "ContainerFrame1": ("ToggleBackpack()", "Bag data is simulated. Stock button layout has no proof."),
     "CharacterFrame": ("ToggleCharacter(\"PaperDollFrame\")", "A visible placeholder has zero bounds."),
-    "SettingsPanel": ("Settings.OpenToCategory(id)", "Opening a category does not display a usable stock panel."),
+    "SettingsPanel": ("Settings.OpenToCategory(id)", "tests/test_level9_settingspanel.lua checks opening by ID, the category list, the rows, a changed value, the tabs, close and reopen. The artwork, the search box and gamepad focus have no proof. Without Blizzard's UI code, Close does not open the game menu."),
     "FriendsFrame": ("ToggleFriendsFrame()", "The simulated frame opens with zero bounds."),
     "LFGParentFrame": ("LFGParentFrame:Show()", "Direct display of the placeholder has zero bounds."),
     "TradeSkillFrame": ("ctx.character({tradeskill={open=true,recipes={}}})", "Skill data does not establish stock recipe controls."),

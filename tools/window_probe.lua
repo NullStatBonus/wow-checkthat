@@ -62,7 +62,11 @@ local boundaries = {
         function() AddonCompartmentFrame:CloseMenu() end},
     {"ContainerFrame1", function() ToggleBackpack() end, function() CloseBackpack() end},
     {"CharacterFrame", function() ToggleCharacter("PaperDollFrame") end},
-    {"SettingsPanel", function() Settings.OpenToCategory(Settings.SOCIAL_CATEGORY_ID or 1) end},
+    {"SettingsPanel", function()
+        local category = Settings.RegisterVerticalLayoutCategory("Probe")
+        Settings.RegisterAddOnCategory(category)
+        Settings.OpenToCategory(category:GetID())
+    end},
     {"FriendsFrame", function() ToggleFriendsFrame() end},
     {"LFGParentFrame", function() LFGParentFrame:Show() end},
     {"TradeSkillFrame", function(ctx) ctx.character({tradeskill={open=true,recipes={}}}) end},

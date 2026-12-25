@@ -973,6 +973,7 @@ return function(env)
                 c.group = group or "AddOns"
                 c.categorySet = addon and 2 or 1 -- Settings.CategorySet = EnumUtil.MakeEnum("Game", "AddOns")
             end
+            if st.settingsModel.list then st.settingsModel.list:AddCategory(c, group, addon) end
         end
         d["Settings.RegisterCategory"] = function(c, group) register(c, group, false) end
         d["Settings.RegisterAddOnCategory"] = function(c) register(c, nil, true) end
@@ -1214,7 +1215,6 @@ return function(env)
             end
             return registry:RegisterCallbackWithHandle(variable, callback, owner)
         end
-        d["SettingsListMixin.OnLoad"] = function() end
         d["ProxySettingMixin.Init"] = function(self, name, variable, variableType, defaultValue, getValue, setValue)
             if type(self) == "table" then
                 self.name, self.variable, self.variableType, self.defaultValue = name, variable, variableType, defaultValue
@@ -2011,7 +2011,7 @@ return function(env)
             "GetCategoryList", "GetStatisticsCategoryList",
             "C_Texture.GetAtlasElements", "C_Item.IsCosmeticItem",
             "C_QuestLog.ReadyForTurnIn",
-            "SettingsListMixin.OnLoad", "GameTooltipUnitHealthBarMixin.OnLoad",
+            "GameTooltipUnitHealthBarMixin.OnLoad",
             "SharedTooltip_OnLoad", "table.freeze",
             "ChatFrameEditBoxMixin.OnEditFocusGained", "ChatFrameEditBoxMixin.OnEditFocusLost",
             "ChatFrameEditBoxMixin.OnTextChanged", "ChatFrameEditBoxMixin.OnTextSet",
