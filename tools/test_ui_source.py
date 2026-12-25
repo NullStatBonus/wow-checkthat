@@ -595,7 +595,8 @@ class UISourceTest(unittest.TestCase):
         shards = jobs["tests"]["strategy"]["matrix"]["shard"]
         self.assertEqual(shards, [f"{i + 1}/{len(shards)}" for i in range(len(shards))])
         self.assertIn("make test-uisource REQUIRED=1 SHARD=${{ matrix.shard }}", [s.get("run") for s in jobs["tests"]["steps"]])
-        self.assertIn("make ui-source", [s.get("run") for s in jobs["inventory"]["steps"]])
+        inventory = [s.get("run") for s in jobs["inventory"]["steps"]]
+        self.assertLess(inventory.index("make build-toolkit"), inventory.index(".venv/bin/python tools/ui_source.py --toolkit build/CheckThat-toolkit-*.zip"))
         report = jobs["report"]
         self.assertEqual(report["steps"][-1]["env"]["REPORT_JOBS"].split(), ["tests", "inventory"])
         self.assertCountEqual(report["needs"], ["changed", "tests", "inventory"])

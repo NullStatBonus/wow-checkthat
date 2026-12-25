@@ -210,7 +210,6 @@ if #tests == 0 then out.error = "the test file registers no test (ct.test)"; fin
 -- The level is set when the test registers. Level 10 reads only the folder that tools/ct.py checked, never a variable.
 local function pinnedSource(t)
     if t.level < 10 then return job.uiSource end
-    out.pinnedCode = true
     return job.pinnedSource or false
 end
 local function selected(t)
@@ -234,7 +233,7 @@ local HEAP_KB = 200 * 1024
 local seen, failed, empty, warned, seenHandled, seenGuessed = {}, false, {}, {}, {}, {}
 local expected = {}
 local Fork = dofile(here .. "/tools/fork_tests.lua")
-local CARRIED = { "ok", "steps", "interface", "build", "uiSourceProviders", "nilReads", "freshSavedReads", "absenceEvidence", "emptyCalls",
+local CARRIED = { "ok", "level", "steps", "interface", "build", "uiSourceProviders", "nilReads", "freshSavedReads", "absenceEvidence", "emptyCalls",
     "handledErrors", "guessedKeys", "interactions", "warnings" }
 local shared, carries, roots = {}, false, {}
 for i, t in ipairs(tests) do roots[2 * i - 1], roots[2 * i] = t.fn, t.options end
@@ -385,6 +384,7 @@ for index, t in ipairs(tests) do
         else
             out.interface = out.interface or r.interface
             out.build = out.build or r.build
+            if r.level >= 10 then out.pinnedCode = true end -- the level that ran, not the one the test asked for
             if (job.uiSource or (job.sourceScenarios and job.sourceScenarios[t.options.scenario])) and not r.uiSourceProviders then
                 out.uiSourceProviders = 0
             elseif not r.uiSourceProviders then

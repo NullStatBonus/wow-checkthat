@@ -8260,6 +8260,24 @@ class ReleaseWorkflow(unittest.TestCase):
             if path.is_file() and path.name != omit:
                 archive.write(path, Path("ct-test-plan/ct/examples/RowCheck") / path.relative_to(pilot))
 
+    def test_the_package_must_run_level_10_on_both_clients_or_stop_without_the_code(self):
+        import verify_toolkit
+        pins = {"era": "a" * 40, "forever": "b" * 40}
+        def answer(code, err="", **change):
+            rows = {cl: dict({"uiSourcePin": pin, "uiSourceProviders": 5, "passed": 1, "failed": 0}, **(change if cl == "forever" else {})) for cl, pin in pins.items()}
+            return subprocess.CompletedProcess([], code, json.dumps({"confidence": rows}), err)
+        def check(result, given):
+            with unittest.mock.patch.object(verify_toolkit, "pinned_env", return_value=({}, pins)), contextlib.redirect_stderr(io.StringIO()), \
+                    unittest.mock.patch.object(subprocess, "run", return_value=result) as run:
+                verify_toolkit.check_level_10(".", ".", given)
+            self.assertEqual(run.call_args.kwargs["env"]["CT_TEST_LEVEL"], "")
+        check(answer(2, "Run once: ct setup --ui-source era"), None)
+        check(answer(0), pins)
+        for result, given in ((answer(0), None), (answer(2, "other"), None), (answer(1), pins), (answer(0, passed=0), pins), (answer(0, uiSourceProviders=0), pins),
+                              (answer(0, uiSourcePin="c"), pins), (answer(0, withoutUiSource=True), pins)):
+            with self.assertRaises(SystemExit):
+                check(result, given)
+
     def test_packaged_pilot_cannot_drop_a_required_check(self):
         import verify_toolkit
         with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(Path, "cwd", return_value=Path(d)):
