@@ -445,8 +445,10 @@ bind(nil,{
 
 -- Blizzard_GameMenu/Shared/GameMenuFrame.xml. The census creates this frame lazily.
 function st.setupGameMenuFrame(f)
-    Mixin(f,CallbackRegistrantMixin,MainMenuFrameMixin,GameMenuFrameMixin)
-    f.MarkDirty=LayoutMixin.MarkDirty
+    Mixin(f,LayoutMixin,VerticalLayoutMixin,CallbackRegistrantMixin,MainMenuFrameMixin,GameMenuFrameMixin)
+    -- MainMenuFrameTemplates.xml
+    f.topPadding,f.bottomPadding=era and 32 or 48,era and 28 or 34
+    f.leftPadding,f.rightPadding,f.spacing=28,28,0
     f.dialogHeaderFont="GameFontNormalMed1"
     f.buttonTemplate=era and "MainMenuFrameButtonTemplate" or "GameMenuFrameButtonTemplate"
     for _,script in ipairs({"OnShow","OnHide","OnEvent"}) do f:SetScript(script,f[script]) end

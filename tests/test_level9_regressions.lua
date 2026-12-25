@@ -894,11 +894,12 @@ test("fix/offline-installed-addon-gaps: SetAtlas(nil), synthesized item link/ico
     T.eq(outFor.ok, true, outFor.steps[1] and outFor.steps[1].detail)
     T.eq(outFor.steps[1].detail, "returned [nil||Item 987654|true|134400|Tester|Realm|0|42|true|0|true|false|7|1|true|true]")
     local mixinSource = H.uiSourceDir("forever") and "blizzard-ui" or "fake_defaults.lua"
+    local listSource = H.uiSourceDir("forever") and "blizzard-ui" or "fake_settingsnavigation.lua"
     T.eq(withState(9, function(_, st)
         return J(st.installedFrom["Settings.GetValue"], st.installedFrom["ProxySettingMixin.Init"],
             st.installedFrom["SettingsListMixin.OnLoad"], st.installedFrom["GameTooltip_OnLoad"],
             st.installedFrom["GameTooltipUnitHealthBarMixin.OnLoad"])
-    end, FOREVER), "returned [fake_defaults.lua (behavior)|fake_settingsmodel.lua|" .. mixinSource .. "|fake_defaults.lua (behavior)|" .. mixinSource .. "]")
+    end, FOREVER), "returned [fake_defaults.lua (behavior)|fake_settingsmodel.lua|" .. listSource .. "|fake_defaults.lua (behavior)|" .. mixinSource .. "]")
 
     -- Era UnitName("player") returns nil realm; Era synthesized ItemMixin:GetItemLink uses |cffffffff format and calls onDefault
     local outEra = Runner.run({ toc = ERA, level = 9, uncachedItems = { 987654 }, steps = { { hook = "era" } } }, {
