@@ -222,6 +222,7 @@ local function gamePath(src)
     local rest = path:match("[/\\]AddOns[/\\](.*)$")
     return rest and ("Interface/AddOns/" .. rest) or path
 end
+local POSITION = "^(%a?:?[^:\n\"]+):(%d+): (.*)$"
 -- The path of an error's text in the game's form: no path of this machine goes into a report.
 local function reportPath(src)
     local p = gamePath(src)
@@ -236,10 +237,12 @@ local function reportPath(src)
     return p
 end
 function H.errorText(e)
-    local text = tostring(e)
-    local path, rest = text:match("^(.-)(:%d+: .*)$")
-    if not path or path:find("[\n\"]") then return text end
-    return reportPath("@" .. path) .. rest
+    local out, rest = "", tostring(e)
+    while true do -- an error that a coroutine passes on names both places
+        local path, line, more = rest:match(POSITION)
+        if not path then return out .. rest end
+        out, rest = out .. reportPath("@" .. path) .. ":" .. line .. ": ", more
+    end
 end
 local modelSource = "@" .. here .. "/"
 -- Whether a chunk name or an error's path is the addon's or the test's. The host cuts a long path in an error to "...<its end>".
@@ -253,8 +256,8 @@ local function addonPath(path, st)
 end
 -- Where the error e started (#1154): true when the addon or the test raised it, then its place. Call it from an xpcall message handler,
 -- while the stack is there. It is the addon's when the innermost Lua frame is, when e's own position names its code (error(text, 2), a
--- coroutine), or when the fake client rejects the addon's own call without a position. st.addonError keeps the origin for a rethrow by
--- the fake client.
+-- coroutine), or when the fake client rejects the addon's own call without a position. st.lastError keeps the origin of the last error for
+-- the fake client's own rethrow, after the stack is gone.
 function H.errorSite(e, st)
     local first, named, caller
     local text = type(e) == "string" and e or ""
@@ -270,18 +273,21 @@ function H.errorSite(e, st)
         end
     end
     local model = not first or first.source:sub(1, #modelSource) == modelSource
-    local noted = st.addonError
-    if model and noted and rawequal(e, noted.value) then return true, noted.at end
+    local noted = st.lastError
+    if model and noted and rawequal(e, noted.value) then return noted.addon, noted.at end
     local origin = named or first
-    local path, line = text:match("^(.-):(%d+): ")
-    local addon = path and addonPath(path, st) or first and addonPath(first.source:sub(2), st) or false
+    local path, line, rest = text:match(POSITION)
+    local place, addon
+    local at, on, more = path, line, rest
+    while at do -- a coroutine's error names both places
+        if addonPath(at, st) then addon, place = true, reportPath("@" .. at) .. ":" .. on; break end
+        at, on, more = more:match(POSITION)
+    end
+    addon = addon or first and addonPath(first.source:sub(2), st) or false
     if not addon and model and not path and caller and addonPath(caller.source:sub(2), st) then addon, origin = true, caller end
     if addon and first and not named and addonPath(first.source:sub(2), st) then origin = first end
-    local place
-    if addon and path and addonPath(path, st) then place = reportPath("@" .. path) .. ":" .. line
-    elseif origin then place = ("%s:%d"):format(reportPath(origin.source), origin.currentline)
-    else place = "?" end
-    if addon then st.addonError = { value = e, at = place } end
+    if not place then place = origin and ("%s:%d"):format(reportPath(origin.source), origin.currentline) or "?" end
+    st.lastError = { value = e, at = place, addon = addon }
     return addon, place
 end
 -- For a call whose error goes to the error handler after the stack is gone: notes the origin and passes the error on.
@@ -3689,7 +3695,7 @@ end
     -- again, so a test still sees it; an addon's own handler (seterrorhandler) gets it and the caller goes on.
     local function secureDone(ok, ...)
         if ok then return ... end
-        st.errors[#st.errors + 1] = tostring((...))
+        st.errors[#st.errors + 1] = H.errorText((...))
         local handled, err = st.pathCall(pcall, handler, (...))
         if not handled then error(err, 0) end
     end
@@ -3707,7 +3713,7 @@ end
     _G.secureexecuterange = function(t, fn, ...)
         -- Pinned GlobalCallbackRegistry's frame calls TriggerEvent, which enumerates
         -- each callback table here. Exclude manual and nested registry notifications.
-        local observe, base, listener
+        local observe, base, listener, first
         if st.observeListener and st.uiSource and st.eventListener then
             base = "@" .. st.uiSource.folder .. "/Interface/AddOns/Blizzard_SharedXMLBase/"
             local frame = debug.getinfo(3, "Sf")
@@ -3726,8 +3732,11 @@ end
                 observe(callback)
                 st.eventListener = listener -- the second callback table still belongs to the same frame
             end
-            secureRun(fn, k, v, ...)
+            -- The default handler raises the error again. The other pairs still run first, as in the game.
+            local ok, err = pcall(secureRun, fn, k, v, ...)
+            if not ok and not first then first = { err } end
         end
+        if first then error(first[1], 0) end
     end
     _G.print = function(...) st.said[#st.said + 1] = table.concat({ ... }, " ") end
     local helpers = opts.widgets and HELPERS or LEVEL6_HELPERS -- level 7 has the game's own strsplit and wipe
@@ -5322,6 +5331,8 @@ local function runOnLoads(onLoads, onError, childrenFirst, site)
             if site then addon, at = site(e) end
             return e
         end, fr)
+        -- Endless recursion can end before the handler finds a place. It counts like an addon error, as in the error handler.
+        if not ok and site and type(err) == "string" and err:find("stack overflow", 1, true) then addon, at = true, at or "?" end
         if not ok then onError(err, addon, at) end
     end
 end

@@ -2879,10 +2879,10 @@ local function run(spec, opts)
     for _, c in ipairs(l9 and madeClients or {}) do -- level 9 only, matching warnings below
         for _, e in ipairs(c.handled or {}) do
             local key = e.message .. "\0" .. e.stack
-            local entry = { message = e.message, stack = e.stack }
+            local entry = seenHandled[key] or { message = e.message, stack = e.stack }
             if e.addon then addonErrors[#addonErrors + 1] = entry end
             if not seenHandled[key] then
-                seenHandled[key] = true
+                seenHandled[key] = entry
                 handledErrors[#handledErrors + 1] = entry
             end
         end

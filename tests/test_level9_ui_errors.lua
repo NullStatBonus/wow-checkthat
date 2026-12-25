@@ -21,6 +21,7 @@ function ZzNil() error() end
 function ZzTable() error({}) end
 function ZzRecurse() return 1 + ZzRecurse() end
 function ZzCoroutine() coroutine.wrap(ZzBoom)() end
+function ZzSame() error("SAME", 0) end
 function ZzRejected() seterrorhandler(5) end
 ]],
             ["Zz/Zz.xml"] = '<Ui><Frame name="ZzTemplate" virtual="true" mixin="ZzMixin"><Scripts><OnLoad method="OnLoad"/></Scripts></Frame></Ui>',
@@ -130,6 +131,39 @@ function ZzRejected() seterrorhandler(5) end
             T.ok(tostring(r.steps[#r.steps].detail):find("Interface/AddOns/Zz/Zz.lua:%d+: ADDON%-BUG"), text(r))
             T.eq(r.handledErrors[1].message, "Interface/AddOns/Blizzard_X/UI.lua:1: STOCK")
             T.eq(text(r):find("/private/me", 1, true), nil)
+        end)
+        test(client .. ": endless recursion in an addon template's OnLoad fails a level 10 test", function()
+            T.eq(run(10, source, function()
+                ZzMixin.OnLoad = function(self) return 1 + ZzMixin.OnLoad(self) end
+                template()
+            end).ok, false)
+        end)
+        local function stockCode(text) return assert(loadstring("return function(f) " .. text .. " end", "@/private/me/Interface/AddOns/Blizzard_X/UI.lua"))() end
+        test(client .. ": an addon error that Blizzard's code passes on from a coroutine is the addon's", function()
+            local r = run(10, source, function() pcall(securecallfunction, stockCode("coroutine.wrap(f)()"), ZzBoom) end)
+            T.eq(r.ok, false)
+            T.eq(text(r):find("/private/me", 1, true), nil)
+        end)
+        test(client .. ": a stock error without a position is not the addon's", function()
+            local r = run(10, source, function() pcall(securecallfunction, stockCode("error('STOCK', 0)")) end)
+            T.eq(r.ok, true, text(r))
+        end)
+        test(client .. ": two errors with one text and place are one entry, marked as the failure", function()
+            local r = run(10, source, function()
+                for _, f in ipairs({ stockCode("error('SAME', 0)"), ZzSame }) do pcall(securecallfunction, f) end
+            end)
+            T.eq(r.ok, false)
+            local marked = 0
+            for _, e in ipairs(r.handledErrors) do if e.failedTest then marked = marked + 1 end end
+            T.eq(marked, 1)
+        end)
+        test(client .. ": secureexecuterange runs the other pairs after an error, then the test sees it", function()
+            local ran = 0
+            local r = run(10, source, function()
+                secureexecuterange({ 1, 2, 3 }, function(_, v) ran = ran + 1; if v == 1 then ZzBoom() end end)
+            end)
+            T.eq(r.ok, false)
+            T.eq(ran, 3)
         end)
         for name, body in pairs(cases) do
             for _, raiser in ipairs({ "ZzBoom", "ZzAssert" }) do
