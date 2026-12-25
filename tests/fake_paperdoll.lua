@@ -382,8 +382,8 @@ local function classDescription(i,value)
         local ap = g.GetAttackPowerForStat(i,value)
         if ap then return text:format(ap,math.floor(value/20)) end
     elseif i==g.LE_UNIT_STAT_STAMINA then
-        local base = math.min(g.STAMINA_BREAK,value)
-        return text:format(tostring(base+(value-base)*g.UnitHPPerStamina("player")))
+        local base,per = math.min(g.STAMINA_BREAK,value),g.UnitHPPerStamina("player")
+        if per then return text:format(tostring(base+(value-base)*per)) end
     elseif i==g.LE_UNIT_STAT_INTELLECT then
         local crit = g.GetSpellCritChanceFromStat(i,value)
         if not crit then return end
