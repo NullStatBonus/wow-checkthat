@@ -1353,6 +1353,16 @@ function H.takeChangedText(frames, visible)
     frames.textDirty = wait[1] and wait or nil
     return due
 end
+-- Measured on both clients (CTProbe session of 2026-12-24, #1074): the text region of an edit box gets the text of SetText in the next
+-- frame, and never in a box without a size. A hidden box waits until it is shown (chosen).
+function H.drawBoxText(boxes, visible)
+    for _, box in ipairs(boxes) do
+        local label, text = W[box].editBoxLabel, rawget(box, "text")
+        if text ~= nil and rawget(label, "text") ~= text and visible(box) and box:GetWidth() > 0 and box:GetHeight() > 0 then
+            rawset(label, "text", text)
+        end
+    end
+end
 function X.SetText(self, v)
     if W[self] and W[self].buttonLabel then return W[self].buttonLabel:SetText(v) end
     local kind = kindOf(self)

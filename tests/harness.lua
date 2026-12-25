@@ -2180,6 +2180,8 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
         -- regions (a frame's GetRegions lists them; Blizzard's InputBoxTemplate regions follow).
         if frames.l9 and type(kind) == "string" and kind:lower() == "editbox" then
             ws(made).editBoxLabel = H.makeRegion(frames, made, nil, "FontString", "ARTWORK")
+            frames.editBoxes9 = frames.editBoxes9 or {}
+            table.insert(frames.editBoxes9, made)
             H.makeRegion(frames, made, nil, "Texture", "OVERLAY")
         elseif frames.l9 and type(kind) == "string" and kind:lower() == "cooldown" then
             ws(made).countdown = stubFrame(frames, nil, nil, "FontString", made)
@@ -5049,6 +5051,7 @@ function H.clock(st, clock)
                 local ok, err = st.pathCall(H.budgeted, st.scriptBudget, H.reportSizes, st.frames)
                 if not ok and not firstErr then firstErr = tostring(err) end
             end
+            if st.frames.editBoxes9 then H.drawBoxText(st.frames.editBoxes9, visible) end
             if st.frames.textDirty then
                 for _, box in ipairs(H.takeChangedText(st.frames, visible)) do
                     local ok, err = st.pathCall(H.budgeted, st.scriptBudget, runScript, box, "OnTextChanged", H.textInserted(box))

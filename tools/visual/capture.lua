@@ -316,7 +316,7 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
                         end
                     end
                 end
-                if text and text ~= "" and not (W[parent] and W[parent].buttonLabel==f) then
+                if text and text ~= "" and not (W[parent] and (W[parent].buttonLabel==f or W[parent].editBoxLabel==f)) then
                     local label=W[w.buttonLabel]
                     local font=w.font or label and label.font
                     local obj=slot(s,"FontObject") or label and slot(label.s9 or {},"FontObject")
