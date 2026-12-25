@@ -2434,6 +2434,18 @@ class SeededTest(unittest.TestCase):
             Path(tmp, "era.bin").unlink()
             self.assertFalse(exercise()["results"][0]["ok"])
 
+    def test_the_controls_name_their_level_and_ignore_the_author_s(self):
+        from unittest.mock import patch
+        import ct
+        seen = []
+        def run(*args, **kwargs):
+            seen.append(kwargs["level"])
+            raise ValueError("stop")
+        with patch.dict(os.environ, CT_TEST_LEVEL="8"), patch.object(ct, "addon_tests", run), patch.object(ct, "prepare_surfaces", return_value=None), \
+                patch.object(cs, "control_snapshots", return_value=dict.fromkeys(cs.CLIENTS)), self.assertRaisesRegex(ValueError, "stop"):
+            cs.seeded_report(1)
+        self.assertEqual(set(seen), {9})
+
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_seeded_report_requires_providers_for_the_control_and_each_fault(self):
         import threading

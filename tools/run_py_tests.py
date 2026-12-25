@@ -251,6 +251,7 @@ def main():
     start = time.time()
     tmp = tempfile.mkdtemp()
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    env["CT_TEST_LEVEL"] = "9"  # the tests written for level 9 stay there when the newest level rises (#1129)
 
     def run(item):
         i, classes = item

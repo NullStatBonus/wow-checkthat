@@ -1,0 +1,2766 @@
+E A	131 11e4619c
+E B	69 8fdd6f06
+E C	272 4467e19a
+E D	27 e6f8518d
+E E	41 85d4b52a
+E F	14 170eddea
+E G	62 f4add1bb
+E H	90 42d6f374
+E I	50 392cf850
+E J	1 eec26e5c
+E K	9 29f2de1d
+E L	76 61d49f29
+E M	36 81f03a22
+E N	26 9f7d9d7e
+E O	14 cc3b0f95
+E P	162 0d0b5983
+E Q	31 6079f70b
+E R	48 38fd0a17
+E S	113 a4fdbdad
+E T	94 7d83e578
+E U	133 9925e8bb
+E V	66 ef8f4ccb
+E W	15 b45dc188
+E Z	3 628bc966
+G A	1551 e70d834c
+G B	1536 3f84ba09
+G C	3184 3ccd6579
+G D	1072 db46c4eb
+G E	2622 3564c140
+G F	615 a724580d
+G G	2327 a41c30e6
+G H	755 df2b3c62
+G I	1093 383bcfa2
+G J	34 1b9f1740
+G K	304 148d0e85
+G L	2302 69251275
+G M	848 25766bfb
+G N	504 b4e3b258
+G O	731 f1f80c53
+G P	1241 4542a92d
+G Q	305 841d79a8
+G R	844 b014457f
+G S	3625 d287c090
+G T	1211 c7651850
+G U	1016 2e8a062a
+G V	1369 bc15449a
+G W	307 1febeb8a
+G X	6 619ac5c3
+G Y	25 eeec148a
+G Z	19 acf992ce
+I addons C_AddOns	2 06f3a9ad
+I capi-state C_AccountServices	4 56dba7e8
+I capi-state C_AccountStore	11 2bd86fe1
+I capi-state C_AchievementTelemetry	3 800fc3e8
+I capi-state C_ActionBar	9 41577bd4
+I capi-state C_ArrowCalloutManager	2 6237040f
+I capi-state C_AutoComplete	1 330ca695
+I capi-state C_AzeriteEmpoweredItem	18 55a49584
+I capi-state C_AzeriteEssence	21 32b66fd8
+I capi-state C_AzeriteItem	10 ab1ea788
+I capi-state C_BarberShop	32 aead49fd
+I capi-state C_BattleNet	1 8eea478a
+I capi-state C_BehavioralMessaging	1 2199c9ed
+I capi-state C_BlackMarket	8 f3676333
+I capi-state C_CVar	3 8896c6fd
+I capi-state C_Calendar	90 e66e8f6b
+I capi-state C_CatalogShop	38 7d732e1a
+I capi-state C_ChallengeMode	19 fb31cc3a
+I capi-state C_CharacterServices	20 42a72ab6
+I capi-state C_CharacterServicesPublic	1 75dd697a
+I capi-state C_ChatInfo	8 65265361
+I capi-state C_Club	81 6d55e814
+I capi-state C_CombatAudioAlert	16 d5d3de55
+I capi-state C_CombatLog	15 e7c27370
+I capi-state C_Commentator	133 9bad20ba
+I capi-state C_ConsoleScriptCollection	4 3bc752aa
+I capi-state C_Container	13 a2770e0e
+I capi-state C_CooldownViewer	5 6c090652
+I capi-state C_Cursor	1 ba01313a
+I capi-state C_DateAndTime	5 1331881e
+I capi-state C_Debug	5 a591495d
+I capi-state C_DyeColor	8 0fb5fa0c
+I capi-state C_EditMode	11 333c5d5c
+I capi-state C_EncounterWarnings	10 a8ec953f
+I capi-state C_Engraving	26 bcb9caad
+I capi-state C_EquipmentSet	23 f236c034
+I capi-state C_EventToastManager	3 dd3fac53
+I capi-state C_FunctionContainers	1 ba1feb48
+I capi-state C_GameRules	21 ddf9e79e
+I capi-state C_GenericWidgetDisplay	2 b172e237
+I capi-state C_Glue	2 4dcfd837
+I capi-state C_GuildInfo	1 96d6ddf4
+I capi-state C_Heirloom	25 04a941e1
+I capi-state C_HouseEditor	9 1096d1ea
+I capi-state C_HouseExterior	23 68f07ad1
+I capi-state C_Housing	58 eb2127e4
+I capi-state C_HousingBasicMode	22 816a3077
+I capi-state C_HousingCatalog	37 0c6ee2a3
+I capi-state C_HousingCleanupMode	3 17b47654
+I capi-state C_HousingCustomizeMode	30 ca03ef27
+I capi-state C_HousingDecor	31 9bd6dd24
+I capi-state C_HousingExpertMode	18 7296d4bd
+I capi-state C_HousingInspectMode	5 0de0e3ab
+I capi-state C_HousingLayout	35 8208b6e1
+I capi-state C_HousingNeighborhood	30 a00940b5
+I capi-state C_ImmersiveInteraction	1 9e942fb5
+I capi-state C_IncomingSummon	1 13c60b31
+I capi-state C_InstanceEncounter	4 a4c5fa84
+I capi-state C_Item	50 05b03422
+I capi-state C_ItemSocketInfo	14 6140acb6
+I capi-state C_ItemUpgrade	9 00d65cfd
+I capi-state C_LFGInfo	13 b031f506
+I capi-state C_LootHistory	7 e5ed29d4
+I capi-state C_LossOfControl	5 d7fe2b31
+I capi-state C_Map	2 4d574c97
+I capi-state C_Minimap	4 aba6084e
+I capi-state C_ModelInfo	8 0e389504
+I capi-state C_MountJournal	42 9e704ffb
+I capi-state C_MythicPlus	22 43d16581
+I capi-state C_NeighborhoodInitiative	19 f6747e93
+I capi-state C_PaperDollInfo	1 d6998cf2
+I capi-state C_PartyInfo	2 319b9e50
+I capi-state C_PetBattles	56 41370218
+I capi-state C_PetInfo	1 87f26bdf
+I capi-state C_PetJournal	79 ca6297a9
+I capi-state C_PhotoSharing	11 e624437e
+I capi-state C_Ping	1 42391d33
+I capi-state C_PlayerInfo	2 7b615e83
+I capi-state C_ProductChoice	4 08b7c6ab
+I capi-state C_PvP	2 36dcccc8
+I capi-state C_QuestChoice	8 3c2d2229
+I capi-state C_QuestLog	2 d6d1518a
+I capi-state C_QuestSession	14 cd4b8ebe
+I capi-state C_RecentAllies	13 59df0fdb
+I capi-state C_RecruitAFriend	15 ca882941
+I capi-state C_Reforge	9 7447ccd6
+I capi-state C_Reincarnation	4 a8795236
+I capi-state C_ReportSystem	12 9ced993f
+I capi-state C_RestrictedActions	3 b09c4832
+I capi-state C_Scenario	9 ab79599f
+I capi-state C_ScenarioInfo	10 7948a4d2
+I capi-state C_ScriptedAnimations	1 4b03fd19
+I capi-state C_SettingsUtil	2 17b937c1
+I capi-state C_SharedCharacterServices	10 51e5e53b
+I capi-state C_SocialRestrictions	8 6f3c05dd
+I capi-state C_SpecializationInfo	4 52409267
+I capi-state C_SpellActivationOverlay	1 643b824e
+I capi-state C_SpellBook	1 8f5bbf2a
+I capi-state C_StableInfo	2 da621c2c
+I capi-state C_StorePublic	4 0e0b9ebc
+I capi-state C_TTSSettings	19 8b32730e
+I capi-state C_Texture	5 a38088a3
+I capi-state C_ToyBox	26 72931de7
+I capi-state C_ToyBoxInfo	2 dc5041c5
+I capi-state C_Transmog	6 292e9fb8
+I capi-state C_TransmogCollection	83 0a4c1967
+I capi-state C_TransmogOutfitInfo	65 726ea42e
+I capi-state C_TransmogSets	41 20a7cd09
+I capi-state C_UI	5 29a95b9e
+I capi-state C_UIWidgetManager	42 3adb94a1
+I capi-state C_UnitAuras	3 1f7ca689
+I capi-state C_UserFeedback	2 5e2f7af5
+I capi-state C_VideoOptions	6 2ae5fb8f
+I capi-state C_VoiceChat	78 a7b0ce04
+I capi-state C_WowSurvey	1 2e7ef5cc
+I capi-state C_WowTokenPublic	11 5eb52f31
+I capi-state C_WowTokenUI	1 f8284158
+I capi-state Kiosk	7 aa6877d3
+I capi-state _G	199 9913e746
+I census _G	5 5cdfb3f8
+I census-data C_CurrencyInfo	1 43d5c5af
+I census-data C_EventUtils	1 ffe16271
+I census-data C_Item	1 019354b4
+I census-data C_Seasons	1 878d758a
+I census-data C_SpecializationInfo	1 877d4216
+I census-data C_Spell	4 10543cd7
+I census-data C_StringUtil	3 3aa37810
+I census-data C_TableUtil	1 b5f35e47
+I census-data C_UIColor	1 49ab6efe
+I character-state C_AccountInfo	3 0936a788
+I character-state C_ActionBar	52 5bc3e3ad
+I character-state C_AddOnProfiler	10 d78ebf8c
+I character-state C_AreaPoiInfo	4 4db43cf5
+I character-state C_AssistedCombat	4 a719c179
+I character-state C_AutoComplete	3 e123cc9c
+I character-state C_BattleNet	16 f3427a1b
+I character-state C_ChatBubbles	1 908fda16
+I character-state C_ChatInfo	20 9faf0834
+I character-state C_ClassTrial	2 aeb38d78
+I character-state C_Club	2 ddd96ae9
+I character-state C_ClubFinder	55 7115a7f8
+I character-state C_CombatLog	1 a9979390
+I character-state C_CombatText	3 d6ada32d
+I character-state C_Commentator	1 34ca2f56
+I character-state C_Container	17 520520de
+I character-state C_CreatureInfo	7 bbcee4eb
+I character-state C_CurrencyInfo	8 b23b3c0b
+I character-state C_CurveUtil	1 a48cafaa
+I character-state C_DamageMeter	8 9ecb1e4a
+I character-state C_DeathInfo	5 92e39e9f
+I character-state C_DeathRecap	4 c153895d
+I character-state C_EncounterEvents	8 5bff2d08
+I character-state C_EncounterJournal	1 dd1dd59f
+I character-state C_EncounterTimeline	31 4165266e
+I character-state C_ExternalEventURL	3 3cf3e376
+I character-state C_FriendList	30 12caa2b7
+I character-state C_GamePad	23 6bca101c
+I character-state C_GossipInfo	18 8692e08e
+I character-state C_GuildBank	1 64e0c66c
+I character-state C_GuildInfo	33 79bead1d
+I character-state C_IncomingSummon	1 0ea0751b
+I character-state C_Item	7 c8579051
+I character-state C_KeyBindings	11 117d876d
+I character-state C_LFGInfo	4 1a00d334
+I character-state C_LFGList	78 9cb863ad
+I character-state C_LFGListRoles	3 c36e493f
+I character-state C_Loot	1 6d203438
+I character-state C_Macro	2 e223d7fa
+I character-state C_Mail	2 ad4c7825
+I character-state C_Map	17 f3c08f58
+I character-state C_MapExplorationInfo	1 9ebd44b2
+I character-state C_MerchantFrame	1 84cf4023
+I character-state C_Minimap	1 843fda01
+I character-state C_NamePlate	4 5d1a4831
+I character-state C_NamePlateManager	2 bd397290
+I character-state C_NewItems	3 bfbd1bdb
+I character-state C_PaperDollInfo	9 4dd4fd41
+I character-state C_PartyInfo	21 f5be5d74
+I character-state C_PetInfo	1 af537cb5
+I character-state C_PlayerInfo	18 1a65a722
+I character-state C_PlayerInteractionManager	7 a2f35c74
+I character-state C_PvP	36 cc1c28ba
+I character-state C_QuestInfoSystem	6 85586f31
+I character-state C_QuestLog	9 e03eb5ef
+I character-state C_RaidLocks	3 6a576294
+I character-state C_Reputation	7 35b76f2a
+I character-state C_ResearchInfo	1 67bf9913
+I character-state C_Seasons	1 df5411f6
+I character-state C_Secrets	26 c09f265b
+I character-state C_SpecializationInfo	3 5ef6c37b
+I character-state C_SpectatingUI	6 3cb74c84
+I character-state C_Spell	32 80eefe13
+I character-state C_SpellBook	3 a17da073
+I character-state C_StringUtil	2 3643ed64
+I character-state C_SummonInfo	7 a2e4f328
+I character-state C_TaskQuest	7 d28fb5b8
+I character-state C_TaxiMap	2 5a6fccc9
+I character-state C_TradeInfo	4 690c8906
+I character-state C_TradeSkillUI	4 e955a757
+I character-state C_Traits	48 2dead29e
+I character-state C_UnitAuras	24 c41cbebf
+I character-state C_WowSurvey	1 826484df
+I character-state _G	1703 5976dbb1
+I character-state table	2 a808a7ee
+I events-list C_EventUtils	1 0ef61da2
+I fake_accessibility.lua AccessibilityOverrides	2 5a58ed67
+I fake_accessibility.lua AccessibilitySettingsPreviewMixin	5 d85aaba4
+I fake_accessibility.lua SpinnerMixin	8 4081624f
+I fake_accessibility.lua SpinnerWithShadowMixin	1 0929a6f4
+I fake_accessibility.lua UIThemeContainerMixin	12 5cbea439
+I fake_accessibility.lua UserScaledElementMixin	10 c2230705
+I fake_accountsettings.lua EditModeAccountSettingsMixin	113 34ce5219
+I fake_accountsettings.lua EditModeCheckButtonMixin	10 fd50d16a
+I fake_accountsettings.lua EditModeManagerSettingCheckButtonMixin	1 72cf8ce2
+I fake_actionbuttons.lua ActionBarActionButtonDerivedMixin	61 00ebd694
+I fake_actionbuttons.lua ActionBarActionButtonMixin	50 88d0133f
+I fake_actionbuttons.lua ActionBarActionEventsFrameMixin	5 fe722a27
+I fake_actionbuttons.lua ActionBarButtonEventsDerivedFrameMixin	4 75a61d08
+I fake_actionbuttons.lua ActionBarButtonEventsFrameMixin	4 c34c4128
+I fake_actionbuttons.lua ActionBarButtonMixin	4 4a8afa9e
+I fake_actionbuttons.lua ActionBarButtonRangeCheckFrameMixin	4 b4b75c02
+I fake_actionbuttons.lua ActionBarButtonUpdateFrameMixin	4 e076f9cb
+I fake_actionbuttons.lua ActionBarButtonUsableWatcherFrameMixin	4 e31f8e4c
+I fake_actionbuttons.lua ActionButtonCastingAnimFrameMixin	3 4871e9aa
+I fake_actionbuttons.lua ActionButtonCastingAnimationFillMixin	1 381c9435
+I fake_actionbuttons.lua ActionButtonCastingFinishAnimMixin	1 b548dac8
+I fake_actionbuttons.lua ActionButtonCooldownFlashAnimMixin	1 7248e68b
+I fake_actionbuttons.lua ActionButtonCooldownFlashMixin	1 5dacabf6
+I fake_actionbuttons.lua ActionButtonInterruptAnimInMixin	1 9079526e
+I fake_actionbuttons.lua ActionButtonInterruptFrameMixin	2 48abc2bc
+I fake_actionbuttons.lua ActionButtonTargetReticleFrameMixin	1 80955a93
+I fake_actionbuttons.lua ActionButtonUtil	16 adec6b87
+I fake_actionbuttons.lua BaseActionButtonMixin	8 189ee61a
+I fake_actionbuttons.lua SecureActionButtonMixin	1 e069e2a7
+I fake_actionbuttons.lua SmallActionButtonMixin	3 8638210e
+I fake_actionbuttons.lua _G	3 efd92299
+I fake_addoncontrols.lua AddOnUtil	3 baab8e1a
+I fake_addoncontrols.lua AddonCategoryCollapseExpandMixin	4 07344d85
+I fake_addoncontrols.lua AddonListCategoryMixin	2 f9bcb7ee
+I fake_addoncontrols.lua AddonListEntryMixin	4 948063c9
+I fake_addoncontrols.lua AddonListMixin	9 b0b9af02
+I fake_addoncontrols.lua AddonListNodeMixin	2 38958a8e
+I fake_addoncontrols.lua _G	18 e72c030d
+I fake_alerts.lua AchievementAlertSystem	25 9f70a547
+I fake_alerts.lua AchievementAlertSystem.alertFramePool	2 bc7b43d4
+I fake_alerts.lua AlertContainerMixin	16 bdc9e33e
+I fake_alerts.lua AlertFrameMixin	6 58b734f1
+I fake_alerts.lua AlertFrameQueueMixin	23 86742c58
+I fake_alerts.lua ChallengeModeAlertFrameMixin	2 906f9d45
+I fake_alerts.lua ChallengeModeAlertSystem	24 12baf582
+I fake_alerts.lua ChallengeModeAlertSystem.alertFramePool	2 18b2f9d0
+I fake_alerts.lua CriteriaAlertSystem	24 954b660a
+I fake_alerts.lua CriteriaAlertSystem.alertFramePool	2 f60aab56
+I fake_alerts.lua DigsiteCompleteAlertSystem	24 ce8b9536
+I fake_alerts.lua DigsiteCompleteAlertSystem.alertFramePool	2 966d33b4
+I fake_alerts.lua DungeonCompletionAlertSystem	24 66a57e36
+I fake_alerts.lua DungeonCompletionAlertSystem.alertFramePool	2 5310cda4
+I fake_alerts.lua GarrisonBuildingAlertSystem	24 e7abe342
+I fake_alerts.lua GarrisonBuildingAlertSystem.alertFramePool	2 faba7fde
+I fake_alerts.lua GarrisonFollowerAlertSystem	24 b0617106
+I fake_alerts.lua GarrisonFollowerAlertSystem.alertFramePool	2 90f22d36
+I fake_alerts.lua GarrisonMissionAlertSystem	24 c13ea406
+I fake_alerts.lua GarrisonMissionAlertSystem.alertFramePool	2 03995490
+I fake_alerts.lua GarrisonRandomMissionAlertSystem	24 7321bbce
+I fake_alerts.lua GarrisonRandomMissionAlertSystem.alertFramePool	2 3c41ec54
+I fake_alerts.lua GarrisonShipFollowerAlertSystem	24 bb51b812
+I fake_alerts.lua GarrisonShipFollowerAlertSystem.alertFramePool	2 46b0b26a
+I fake_alerts.lua GarrisonShipMissionAlertSystem	24 a203eb92
+I fake_alerts.lua GarrisonShipMissionAlertSystem.alertFramePool	2 dc956dec
+I fake_alerts.lua GarrisonTalentAlertSystem	24 26409f56
+I fake_alerts.lua GarrisonTalentAlertSystem.alertFramePool	2 28e9be52
+I fake_alerts.lua GossipActiveQuestButtonMixin	7 cbe06c7a
+I fake_alerts.lua GossipAvailableQuestButtonMixin	7 3a3abf49
+I fake_alerts.lua GossipSharedActiveQuestButtonMixin	7 51f8b767
+I fake_alerts.lua GossipSharedAvailableQuestButtonMixin	7 beae9684
+I fake_alerts.lua GossipSharedQuestButtonMixin	5 8b873a95
+I fake_alerts.lua GossipSharedTitleButtonMixin	4 2ba13f28
+I fake_alerts.lua GuildChallengeAlertSystem	24 c6c13e92
+I fake_alerts.lua GuildChallengeAlertSystem.alertFramePool	2 8b74e2ec
+I fake_alerts.lua HonorAwardedAlertSystem	24 6b3cebd2
+I fake_alerts.lua HonorAwardedAlertSystem.alertFramePool	2 c9d14624
+I fake_alerts.lua InvasionAlertSystem	25 3ab7d519
+I fake_alerts.lua InvasionAlertSystem.alertFramePool	2 721c9c06
+I fake_alerts.lua ItemAlertFrameMixin	1 6c456615
+I fake_alerts.lua LegendaryItemAlertSystem	24 74f1c782
+I fake_alerts.lua LegendaryItemAlertSystem.alertFramePool	2 5ca3ffd4
+I fake_alerts.lua LootAlertSystem	24 43cd10d6
+I fake_alerts.lua LootAlertSystem.alertFramePool	2 b790d174
+I fake_alerts.lua LootUpgradeAlertSystem	24 2287253a
+I fake_alerts.lua LootUpgradeAlertSystem.alertFramePool	2 18ab35b0
+I fake_alerts.lua MoneyWonAlertSystem	24 39abc34a
+I fake_alerts.lua MoneyWonAlertSystem.alertFramePool	2 117268d8
+I fake_alerts.lua NewMountAlertFrameMixin	2 0670f9dd
+I fake_alerts.lua NewMountAlertSystem	24 0ec30706
+I fake_alerts.lua NewMountAlertSystem.alertFramePool	2 12ee4aee
+I fake_alerts.lua NewPetAlertFrameMixin	2 005ea56d
+I fake_alerts.lua NewPetAlertSystem	24 ec01fb16
+I fake_alerts.lua NewPetAlertSystem.alertFramePool	2 872414b6
+I fake_alerts.lua NewRecipeLearnedAlertSystem	24 4a77cebe
+I fake_alerts.lua NewRecipeLearnedAlertSystem.alertFramePool	2 4c509e02
+I fake_alerts.lua NewToyAlertFrameMixin	2 be3a1735
+I fake_alerts.lua NewToyAlertSystem	24 459de746
+I fake_alerts.lua NewToyAlertSystem.alertFramePool	2 1a0cf58c
+I fake_alerts.lua ScenarioAlertSystem	24 f9895416
+I fake_alerts.lua ScenarioAlertSystem.alertFramePool	2 567f7c94
+I fake_alerts.lua StorePurchaseAlertSystem	24 82cbf1da
+I fake_alerts.lua StorePurchaseAlertSystem.alertFramePool	2 ff983bc0
+I fake_alerts.lua WorldQuestCompleteAlertSystem	25 62b86063
+I fake_alerts.lua WorldQuestCompleteAlertSystem.alertFramePool	2 d3273492
+I fake_alerts.lua _G	64 af84aff8
+I fake_animatedbars.lua AnimatedHealthLossMixin	13 e2923046
+I fake_animatedbars.lua AnimatedStatusBarMixin	27 ff28c9c2
+I fake_animatedbars.lua GainFlareAnimationMixin	2 2de8d897
+I fake_animatedbars.lua GradualAnimatedStatusBarMixin	31 c3decbba
+I fake_animatedbars.lua LevelUpMaxAnimationMixin	2 e69235b1
+I fake_animatedbars.lua LevelUpRolloverAnimationMixin	2 4cc2c0b5
+I fake_animatedbars.lua StatusTrackingBarContainerAnimationMixin	1 71ed9c82
+I fake_animatedbars.lua StatusTrackingBarContainerMixin	13 36280b48
+I fake_animatedbars.lua StatusTrackingBarMixin	10 b1045e84
+I fake_animatedbars.lua StatusTrackingManagerMixin	8 3186f473
+I fake_animatedbars.lua _G	1 80387c30
+I fake_areapins.lua AreaPOIPinMixin	5 8edb9d20
+I fake_audioalerts.lua CombatAudioAlertManagerMixin	20 887431ff
+I fake_bagbar.lua BagSlotButtonMixin	9 4e97190a
+I fake_bagbar.lua BagsBarMixin	8 c83a1dfa
+I fake_bagbar.lua KeyringMixin	8 9e17c794
+I fake_bagbar.lua _G	16 fdb92a20
+I fake_bagcontrols.lua _G	9 fcf6ad40
+I fake_bagmanager.lua CallbackRegistrantMixin	13 2bac6d4e
+I fake_bagmanager.lua MainMenuBarBagManager	10 07088c07
+I fake_bagmanager.lua ScrollBoxSelectorMixin	15 7d534542
+I fake_bagmanager.lua SelectorButtonMixin	9 c1e4f75d
+I fake_bagmanager.lua SelectorMixin	17 f9239533
+I fake_bankbuttons.lua _G	10 f7ff0b04
+I fake_barcontrols.lua ActionBarMixin	9 92c63ae9
+I fake_barcontrols.lua EditModeActionBarMixin	9 0403b2a6
+I fake_barcontrols.lua MainActionBarDownButtonMixin	2 d3f56e2e
+I fake_barcontrols.lua MainActionBarMixin	13 63b70faf
+I fake_barcontrols.lua MainActionBarSwappableButtonMixin	2 3f032442
+I fake_barcontrols.lua MainActionBarUpButtonMixin	2 3b5c2990
+I fake_barcontrols.lua PossessActionBarMixin	5 9d524470
+I fake_barcontrols.lua PossessButtonMixin	5 16907635
+I fake_barcontrols.lua _G	4 5e4cb923
+I fake_blizzard.lua (nothing) _G	7 ff3e5f34
+I fake_blizzard.lua AccumulatorMixin	5 df61ea5b
+I fake_blizzard.lua ActionButtonBindingHighlightCallbackRegistry	18 2e18eebd
+I fake_blizzard.lua ActionButtonSpellAlertManager	3 64ceb905
+I fake_blizzard.lua ActionButtonSpellAlertMixin	3 0b557e9a
+I fake_blizzard.lua AnchorMixin	9 7729598a
+I fake_blizzard.lua AnchorUtil	17 750fe66f
+I fake_blizzard.lua AnimTransitionMixin	2 d4690937
+I fake_blizzard.lua AreaLabelDataProviderMixin	16 9cb43cf0
+I fake_blizzard.lua AreaPOIDataProviderMixin	14 dfb43698
+I fake_blizzard.lua AreaPOIPinMixin	49 a04fc27f
+I fake_blizzard.lua AuraUtil	24 dbc06814
+I fake_blizzard.lua BackdropTemplateMixin	11 40b40a7d
+I fake_blizzard.lua BannerDataProvider	17 6258fc1f
+I fake_blizzard.lua BaseMapPoiPinMixin	40 36418a14
+I fake_blizzard.lua BasePagedGridContentFrameMixin	18 a016844d
+I fake_blizzard.lua BasePagedListContentFrameMixin	18 6544e12d
+I fake_blizzard.lua BattlefieldFlagDataProviderMixin	14 04839d0a
+I fake_blizzard.lua BattlefieldFlagMixin	51 66072ae0
+I fake_blizzard.lua BonusObjectiveDataProviderMixin	17 630cb978
+I fake_blizzard.lua BonusObjectivePinMixin	49 af1438b6
+I fake_blizzard.lua ButtonGroupBaseMixin	40 9e91267b
+I fake_blizzard.lua ButtonGroupMixin	41 5e0b4e26
+I fake_blizzard.lua CVarAccessorMixin	1 cc4f7897
+I fake_blizzard.lua CVarMapCanvasDataProviderMixin	16 0dce174b
+I fake_blizzard.lua CVarSettingMixin	2 2facd246
+I fake_blizzard.lua C_ColorUtil	6 22d96d08
+I fake_blizzard.lua C_CurveUtil	2 c325ceb8
+I fake_blizzard.lua C_DurationUtil	3 76f7658b
+I fake_blizzard.lua C_Spell	1 07d707e8
+I fake_blizzard.lua C_StringUtil	1 bad9a029
+I fake_blizzard.lua CallbackHandleContainerMixin	5 31f563aa
+I fake_blizzard.lua CallbackRegistryMixin	18 e719114f
+I fake_blizzard.lua CharacterFrame	1 7ca24a17
+I fake_blizzard.lua ChatFrameEditBoxMixin	2 e71b4203
+I fake_blizzard.lua ChatFrameMixin	31 31d32104
+I fake_blizzard.lua ChatFrameUtil	1 c7971051
+I fake_blizzard.lua ClearButtonMixin	5 70ffa130
+I fake_blizzard.lua ClickToZoomDataProviderMixin	14 af03d56f
+I fake_blizzard.lua ColorManager	3 0349e023
+I fake_blizzard.lua CommunitiesFrameMixin	17 5200cbdb
+I fake_blizzard.lua ContinuableContainer	8 ee355266
+I fake_blizzard.lua ContributionCollectorDataProviderMixin	17 c882d3f1
+I fake_blizzard.lua ContributionCollectorPinMixin	49 e35bbbd9
+I fake_blizzard.lua CorpsePinMixin	49 2c3e7998
+I fake_blizzard.lua DataProviderMixin	53 8f9b047f
+I fake_blizzard.lua DeathMapDataProviderMixin	14 123f0f66
+I fake_blizzard.lua DeathReleasePinMixin	49 7f550247
+I fake_blizzard.lua DebugBarManager	7 5f27d3b6
+I fake_blizzard.lua DeselectableRadioButtonGroupMixin	42 49f2de2c
+I fake_blizzard.lua DigSiteBlobPinMixin	49 c8d6ecfe
+I fake_blizzard.lua DigSiteDataProviderMixin	14 53cf672c
+I fake_blizzard.lua DigSitePinMixin	49 d9e356f3
+I fake_blizzard.lua DropdownButtonMixin	20 4404fe18
+I fake_blizzard.lua DungeonEntranceDataProviderMixin	17 fd4ee198
+I fake_blizzard.lua DungeonEntrancePinMixin	48 0f4c05a9
+I fake_blizzard.lua EditModePresetLayoutManager	11 8f952111
+I fake_blizzard.lua EditModeSettingSliderMixin	17 80c7f76b
+I fake_blizzard.lua EditModeSystemUtil	1 9f6a1db1
+I fake_blizzard.lua EditModeUtil	3 818d2b52
+I fake_blizzard.lua EncounterJournalDataProviderMixin	14 8cea36fa
+I fake_blizzard.lua EncounterJournalPinMixin	48 1a00e605
+I fake_blizzard.lua EventRegistry	26 d7b05ae0
+I fake_blizzard.lua EventUtil	8 f507b3df
+I fake_blizzard.lua FlightPointDataProviderMixin	17 5eb01530
+I fake_blizzard.lua FlightPointPinMixin	49 c2c3a0e4
+I fake_blizzard.lua FloatingChatFrameMixin	29 172a212e
+I fake_blizzard.lua FogOfWarDataProviderMixin	16 18452dab
+I fake_blizzard.lua FogOfWarPinMixin	51 b57ff1b6
+I fake_blizzard.lua FrameUtil	20 93e6e715
+I fake_blizzard.lua FriendsFrame	1 23df456d
+I fake_blizzard.lua GameDialogDefsUtil	1 4f590774
+I fake_blizzard.lua GameRulesUtil	23 2ee3010d
+I fake_blizzard.lua GameTooltipMixin	2 5d849954
+I fake_blizzard.lua GarrisonPlotDataProviderMixin	17 17ddc9e8
+I fake_blizzard.lua GarrisonPlotPinMixin	49 7815234a
+I fake_blizzard.lua GossipDataProviderMixin	14 ca03fb16
+I fake_blizzard.lua GossipFrameMixin	1 321d0e58
+I fake_blizzard.lua GossipFrameSharedMixin	1 7d830bc5
+I fake_blizzard.lua GossipPinMixin	49 1acd3fb9
+I fake_blizzard.lua GridLayoutMixin	3 a0b0730a
+I fake_blizzard.lua GroupMembersDataProviderMixin	15 c5d8ba0e
+I fake_blizzard.lua GroupMembersPinMixin	49 c9d18984
+I fake_blizzard.lua HelpPlate	7 f44b68bf
+I fake_blizzard.lua HelpTip	16 5d9000e8
+I fake_blizzard.lua IndexRangeDataProviderMixin	28 a23025b9
+I fake_blizzard.lua InputUtil	2 4515e210
+I fake_blizzard.lua InvasionDataProviderMixin	14 d8736426
+I fake_blizzard.lua InvasionPinMixin	49 437e9b97
+I fake_blizzard.lua ItemButtonMixin	16 ccec82a5
+I fake_blizzard.lua ItemLocation	3 e2fb14e3
+I fake_blizzard.lua ItemLocationMixin	12 81c94c30
+I fake_blizzard.lua LinearizedTreeDataProviderMixin	48 83e0ff81
+I fake_blizzard.lua LinkUtil	10 e8df47e9
+I fake_blizzard.lua ManagedScrollBarVisibilityBehaviorMixin	18 fcabe4b7
+I fake_blizzard.lua MapCanvasDataProviderMixin	19 01af8e07
+I fake_blizzard.lua MapCanvasMixin	21 2462253d
+I fake_blizzard.lua MapCanvasPinFrameLevelsManagerMixin	10 1586a400
+I fake_blizzard.lua MapCanvasPinMixin	53 693425ef
+I fake_blizzard.lua MapCanvasScrollControllerMixin	1 63f0e8c7
+I fake_blizzard.lua MapExplorationDataProviderMixin	10 488d2417
+I fake_blizzard.lua MapExplorationPinMixin	50 db899fdf
+I fake_blizzard.lua MapHighlightDataProviderMixin	16 74b8104b
+I fake_blizzard.lua MapHighlightPinMixin	51 47c944da
+I fake_blizzard.lua MapLinkDataProviderMixin	17 a5896ca2
+I fake_blizzard.lua MapLinkPinMixin	48 c0803515
+I fake_blizzard.lua MapUtil	9 ab88d0f4
+I fake_blizzard.lua Menu	7 60cb0c45
+I fake_blizzard.lua MenuMixin	1 ea3b2b26
+I fake_blizzard.lua MenuTemplates	24 d57484cf
+I fake_blizzard.lua MenuUtil	27 af57b906
+I fake_blizzard.lua MenuVariants	13 b18118a8
+I fake_blizzard.lua MinimalSliderWithSteppersMixin	30 3bd11098
+I fake_blizzard.lua NineSlicePanelMixin	1 3463703d
+I fake_blizzard.lua NineSliceUtil	9 36d5ffb8
+I fake_blizzard.lua NumericInputBoxMixin	4 a12a4920
+I fake_blizzard.lua PagedCellSizeGridContentFrameMixin	18 2e5e6629
+I fake_blizzard.lua PagedCondensedVerticalGridContentFrameMixin	18 cd07158b
+I fake_blizzard.lua PagedContentFrameBaseMixin	18 98b0eabd
+I fake_blizzard.lua PagedHorizontalListContentFrameMixin	18 09a5c82b
+I fake_blizzard.lua PagedNaturalSizeGridContentFrameMixin	18 6e9f2153
+I fake_blizzard.lua PagedVerticalListContentFrameMixin	18 50876f73
+I fake_blizzard.lua PetTamerDataProviderMixin	14 fc897cfe
+I fake_blizzard.lua PetTamerPinMixin	49 5ad78812
+I fake_blizzard.lua PixelUtil	8 3c04fefd
+I fake_blizzard.lua PlayerMovementFrameFader	3 a4e48442
+I fake_blizzard.lua PlayerUtil	12 a7fd9c0d
+I fake_blizzard.lua PrimaryChatFrameMixin	29 e2164624
+I fake_blizzard.lua ProxyConvertableMixin	2 35c67882
+I fake_blizzard.lua ProxyUtil	5 49751bc8
+I fake_blizzard.lua QuestDataProviderMixin	13 b894d49b
+I fake_blizzard.lua QuestPinMixin	47 021899e7
+I fake_blizzard.lua RadioButtonGroupMixin	42 d3dc9192
+I fake_blizzard.lua RegionUtil	12 c4f62a88
+I fake_blizzard.lua ScrollBarMixin	20 dcde6609
+I fake_blizzard.lua ScrollBoxBaseMixin	72 54524039
+I fake_blizzard.lua ScrollBoxListMixin	99 556eb212
+I fake_blizzard.lua ScrollBoxMixin	63 19cb80a5
+I fake_blizzard.lua ScrollUtil	18 a32e1d6d
+I fake_blizzard.lua ScrollingEditBoxMixin	17 28e75889
+I fake_blizzard.lua SecondsFormatterConstants	3 f7af2b63
+I fake_blizzard.lua SecondsFormatterMixin	23 284715e3
+I fake_blizzard.lua SecureTypes	2 26b78221
+I fake_blizzard.lua SelectableButtonMixin	9 d1926b04
+I fake_blizzard.lua SelectableGraveyardDataProviderMixin	14 c1213ff8
+I fake_blizzard.lua SelectableGraveyardPinMixin	48 cd71c82b
+I fake_blizzard.lua Settings	28 ab6170b8
+I fake_blizzard.lua SettingsCallbackHandleContainerMixin	6 77ecc636
+I fake_blizzard.lua SettingsCallbackRegistry	18 5a1f2535
+I fake_blizzard.lua SettingsCategoryListMixin	18 2deb65a6
+I fake_blizzard.lua SettingsCheckboxMixin	17 b5f0a569
+I fake_blizzard.lua SettingsColorSwatchMixin	17 70c43163
+I fake_blizzard.lua SettingsPanel	4 1a2c5003
+I fake_blizzard.lua SettingsPanelMixin	4 136ed6bb
+I fake_blizzard.lua SpectatorDataProviderMixin	15 104a8263
+I fake_blizzard.lua SpectatorPinMixin	49 ac614585
+I fake_blizzard.lua Spell	1 d58f0cb4
+I fake_blizzard.lua SpellMixin	14 a15c2831
+I fake_blizzard.lua StorylineQuestDataProviderMixin	14 3c43bc96
+I fake_blizzard.lua StorylineQuestPinMixin	49 4e994b2b
+I fake_blizzard.lua TaggableObjectMixin	6 ac502c47
+I fake_blizzard.lua TextureLoadingGroupMixin	5 854fd0fd
+I fake_blizzard.lua TextureUtil	2 3df088e8
+I fake_blizzard.lua TreeDataProviderConstants	4 febf8d75
+I fake_blizzard.lua TreeDataProviderMixin	47 45373f14
+I fake_blizzard.lua Vector2DMixin	16 d8b3d559
+I fake_blizzard.lua Vector3DMixin	14 bd397305
+I fake_blizzard.lua VehicleDataProviderMixin	14 44cc781a
+I fake_blizzard.lua VehiclePinMixin	49 fd7b9364
+I fake_blizzard.lua VignetteDataProviderMixin	12 ca986b70
+I fake_blizzard.lua VignettePinMixin	48 4846e1be
+I fake_blizzard.lua WorldMapFrame	33 5303dde1
+I fake_blizzard.lua WorldMap_InvasionDataProviderMixin	15 386ae676
+I fake_blizzard.lua WorldMap_WorldQuestDataProviderMixin	11 8cfdbce9
+I fake_blizzard.lua WorldMap_WorldQuestPinMixin	47 e010ff6a
+I fake_blizzard.lua WorldQuestDataProviderMixin	12 5907c488
+I fake_blizzard.lua WorldQuestPinMixin	47 c5d3d49b
+I fake_blizzard.lua WorldQuestPingPinMixin	52 4c6dd820
+I fake_blizzard.lua WorldQuestSpellEffectPinMixin	52 d31bfd12
+I fake_blizzard.lua ZoneLabelDataProviderMixin	15 35121f1d
+I fake_blizzard.lua _G	585 4bc8c225
+I fake_bnetfriends.lua _G	15 b56c1ba8
+I fake_bookcontrols.lua CoreAbilitySpellMixin	6 10a1c4eb
+I fake_bookcontrols.lua SpellBookFrameMixin	13 5bff4ee5
+I fake_bookcontrols.lua SpellBookInfo.changed	1 7ecac32b
+I fake_bookcontrols.lua SpellBookInfo.core	1 25ba996e
+I fake_bookcontrols.lua SpellBookInfo.pet	1 e76cf374
+I fake_bookcontrols.lua SpellBookInfo.professions	1 d2c555a2
+I fake_bookcontrols.lua SpellBookInfo.spell	1 9de53c95
+I fake_bookcontrols.lua SpellButtonMixin	17 56adbe31
+I fake_bookcontrols.lua SpellFlyoutPopupButtonMixin	10 e90d60fc
+I fake_bookcontrols.lua _G	8 8d087c53
+I fake_buffframe.lua AuraButtonMixin	12 f310bd2c
+I fake_buffframe.lua AuraContainerMixin	3 415d5b40
+I fake_buffframe.lua AuraContainerWarningFaderMixin	2 b062f861
+I fake_buffframe.lua AuraFrameEditModeMixin	13 195800e3
+I fake_buffframe.lua AuraFrameEventListenerMixin	2 e722f725
+I fake_buffframe.lua AuraFrameMixin	9 02b44618
+I fake_buffframe.lua BaseAuraFrameMixin	3 aa7a2579
+I fake_buffframe.lua BuffFrameMixin	18 3a0d6729
+I fake_buffframe.lua CollapseAndExpandButtonMixin	4 d0bf499f
+I fake_buffframe.lua ConsolidatedBuffsMixin	7 0bad25ef
+I fake_buffframe.lua DebuffFrameMixin	6 0d9a2bc7
+I fake_canvascontrols.lua MapCanvasMixin	93 ad5b2dfb
+I fake_canvasdetail.lua MapCanvasDetailLayerMixin	11 fab257b5
+I fake_canvasdetail.lua MapCanvasMixin	10 978108dd
+I fake_capstonecontrols.lua TalentButtonArtMixin	21 fca97536
+I fake_capstonecontrols.lua TalentButtonCapstonePipMixin	37 5072237a
+I fake_capstonecontrols.lua TalentButtonCapstoneTooltipMixin	6 99c802eb
+I fake_capstonecontrols.lua TalentButtonCapstoneWithTrackMixin	29 855fa876
+I fake_capstonecontrols.lua TalentButtonSplitIconMixin	1 bd37693c
+I fake_capstonecontrols.lua TalentButtonSplitSelectMixin	1 3aaf90d5
+I fake_castbar.lua CastingBarMixin	57 4d5a9109
+I fake_castbar.lua NamePlateCastingBarMixin	58 1bde4e67
+I fake_castbar.lua TargetSpellBarMixin	56 bed4eb3d
+I fake_channelactions.lua _G	19 faa3f24f
+I fake_channelcontrols.lua ChannelFrameMixin	28 ad07a6e0
+I fake_channelcontrols.lua ChannelListMixin	31 0fdaa920
+I fake_channelcontrols.lua ChannelRosterButtonMixin	40 9d3031e0
+I fake_channelcontrols.lua ChannelRosterMixin	9 56092c1a
+I fake_channelcontrols.lua _G	2 fe16fe46
+I fake_channelframe.lua ChannelButtonCommunityMixin	6 cb16d0b1
+I fake_channelframe.lua ChannelButtonMixin	4 eb2c9ba3
+I fake_channelframe.lua ChannelButtonTextMixin	6 e46cfb30
+I fake_channelframe.lua ChannelButtonVoiceMixin	6 904010b6
+I fake_channelframe.lua ChannelFrameMixin	24 474c0c80
+I fake_channelframe.lua ChannelListMixin	2 ece93548
+I fake_channelframe.lua ChannelRosterMixin	12 6d1507d1
+I fake_chat.lua ChatFrameEditBoxBaseMixin	19 14aa4c5c
+I fake_chat.lua ChatFrameEditBoxMixin	43 33b61a46
+I fake_chat.lua ChatFrameUtil	97 66a5f8fb
+I fake_chat.lua PlayerLocation	9 1ba2cbf1
+I fake_chat.lua PlayerLocationMixin	29 9f53b200
+I fake_chat.lua _G	103 386aff5f
+I fake_chatconfig.lua CHAT_CONFIG_AVAILABLE_CHANNEL_LIST.#1	1 243b728d
+I fake_chatconfig.lua CHAT_CONFIG_AVAILABLE_CHANNEL_LIST.#2	1 a7f73cd2
+I fake_chatconfig.lua CHAT_CONFIG_AVAILABLE_CHANNEL_LIST.#3	1 5da790c3
+I fake_chatconfig.lua CHAT_CONFIG_AVAILABLE_CHANNEL_LIST.#4	1 68f84c58
+I fake_chatconfig.lua CHAT_CONFIG_AVAILABLE_CHANNEL_LIST.#5	1 c806c7e9
+I fake_chatconfig.lua CHAT_CONFIG_AVAILABLE_CHANNEL_LIST.#6	1 4884e98e
+I fake_chatconfig.lua CHAT_CONFIG_CHANNEL_LIST.#2	1 2181ec62
+I fake_chatconfig.lua CHAT_CONFIG_CHANNEL_LIST.#3	1 285ad8eb
+I fake_chatconfig.lua CHAT_CONFIG_CHANNEL_LIST.#4	1 9fc7145c
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_CREATURE_LEFT.#1	2 f2afde7a
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_CREATURE_LEFT.#2	2 9b6da12a
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_CREATURE_LEFT.#3	2 5f02442a
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_CREATURE_LEFT.#4	2 182823aa
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_CREATURE_LEFT.#5	2 3afd0c62
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_CREATURE_LEFT.#6	2 d5377a52
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_LEFT.#1	3 957a067e
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_LEFT.#10	3 be7c4424
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_LEFT.#11	3 8a7d5b6d
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_LEFT.#12	3 28f7812e
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_LEFT.#13	3 89fc524f
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_LEFT.#14	3 921611c0
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_LEFT.#15	3 2d14d499
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_LEFT.#2	3 701b4997
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_LEFT.#3	3 6fae32f0
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_LEFT.#4	3 40b68e11
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_LEFT.#5	3 64682922
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_LEFT.#6	3 41d5c4db
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_LEFT.#7	3 828b6834
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_LEFT.#8	3 8c9548e5
+I fake_chatconfig.lua CHAT_CONFIG_CHAT_LEFT.#9	3 6dfe2656
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_COMBAT.#1	2 cb1cffa2
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_COMBAT.#10	2 5b90e2ca
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_COMBAT.#2	2 0fc77eba
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_COMBAT.#3	2 c6672f46
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_COMBAT.#4	2 ccd03706
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_COMBAT.#5	2 331ba0ca
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_COMBAT.#6	2 cc930762
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_COMBAT.#7	2 cd1f7f96
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_COMBAT.#8	2 5475a856
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_COMBAT.#9	2 303818c2
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_PVP.#1	2 19fb98d6
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_PVP.#2	2 f9f1f9a4
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_PVP.#3	2 86b7f482
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_SYSTEM.#1	2 0fb3495a
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_SYSTEM.#2	2 f2c63ba2
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_SYSTEM.#3	2 df4ee6aa
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_SYSTEM.#4	2 ebed638a
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_SYSTEM.#5	2 0cb6c432
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_SYSTEM.#6	2 433624ba
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_SYSTEM.#7	2 8fdefc12
+I fake_chatconfig.lua CHAT_CONFIG_OTHER_SYSTEM.#8	2 5fcc2f02
+I fake_chatconfig.lua CHAT_CONFIG_TEXT_TO_SPEECH_CHANNEL_LIST.#2	1 8e21b14d
+I fake_chatconfig.lua CHAT_CONFIG_TEXT_TO_SPEECH_CHANNEL_LIST.#3	1 a4caea94
+I fake_chatconfig.lua CHAT_CONFIG_TEXT_TO_SPEECH_CHANNEL_LIST.#4	1 2ae44623
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGESOURCES_BY.#1	4 21e822a1
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGESOURCES_BY.#2	3 06d1c484
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGESOURCES_BY.#3	3 eb82b4c7
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGESOURCES_BY.#4	3 0a3fba36
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGESOURCES_BY.#5	3 23abdb19
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGESOURCES_BY.#6	3 a337a190
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGESOURCES_BY.#7	3 32747e8b
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGESOURCES_TO.#1	4 54417855
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGESOURCES_TO.#2	3 afba8b3c
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGESOURCES_TO.#3	3 3ab71ca3
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGESOURCES_TO.#4	3 b0407366
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGESOURCES_TO.#5	3 90d7d86d
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGESOURCES_TO.#6	3 ee0bd360
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGESOURCES_TO.#7	3 d78cea3f
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGETYPES_LEFT.#1	2 49f449e4
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGETYPES_LEFT.#2	2 5333681a
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGETYPES_LEFT.#3	2 1f188d1c
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGETYPES_LEFT.#4	2 f1686c86
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGETYPES_MISC.#1	2 365c2062
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGETYPES_MISC.#2	2 dd333b18
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGETYPES_MISC.#3	2 42d77cb2
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGETYPES_MISC.#4	2 8592323c
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGETYPES_MISC.#5	2 bc93fa0a
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGETYPES_RIGHT.#1	2 83dd3c62
+I fake_chatconfig.lua COMBAT_CONFIG_MESSAGETYPES_RIGHT.#2	2 c3eb4032
+I fake_chatconfig.lua _G	49 b42d5d25
+I fake_chatcontrols.lua _G	41 11b2d2e3
+I fake_chatdelivery.lua _G	16 9390a968
+I fake_chatdock.lua _G	47 d7ea30a6
+I fake_clientpanels.lua CatalogShopInboundInterface	12 18a1fa5c
+I fake_clientpanels.lua InterfaceOverrides	7 f2664f1e
+I fake_clientpanels.lua ScriptErrors	2 bc62ba41
+I fake_clientpanels.lua ScriptErrorsFrameMixin	15 5cec2c03
+I fake_clientpanels.lua ScriptErrorsMixin	2 3bfc180d
+I fake_clientpanels.lua _G	10 0c350878
+I fake_clublanguage.lua CommunitiesLanguageDropdownMixin	4 ad455a47
+I fake_clublanguage.lua LocaleUtil	2 dd9a4b5c
+I fake_clublanguage.lua _G	2 e2025221
+I fake_clubsettings.lua ClubFinderDropdownMixin	1 51c7af14
+I fake_clubsettings.lua ClubFocusDropdownMixin	1 03d3b737
+I fake_clubsettings.lua ClubLookingForDropdownMixin	7 3e2a9780
+I fake_clubsettings.lua CommunitiesAvatarButtonMixin	2 e0d86b7e
+I fake_clubsettings.lua CommunitiesAvatarPickerDialogMixin	10 78f38492
+I fake_clubsettings.lua CommunitiesSettingsCrossFactionToggleMixin	1 2f8235d7
+I fake_clubsettings.lua CommunitiesSettingsDialogMixin	23 b2e81219
+I fake_clubsettings.lua _G	14 c588e205
+I fake_clubtickets.lua ClubTicketUtil	4 1371ead8
+I fake_clubtickets.lua CommunitiesTicketEntryMixin	10 137f1996
+I fake_clubtickets.lua CommunitiesTicketManagerDialogMixin	29 2d29f733
+I fake_clubtickets.lua CommunitiesTicketManagerScrollFrameMixin	1 f3fdfb61
+I fake_clubtickets.lua _G	2 87cf0d66
+I fake_colorquality.lua ColorManager	2 1339fc40
+I fake_combataudio.lua CombatAudioAlertManagerMixin	57 e0307026
+I fake_combataudio.lua CombatAudioAlertUtil	34 79c18ae3
+I fake_combatlogutil.lua CombatLogUtil	11 536aefd2
+I fake_combatlogutil.lua SlashCmdList	1 a896d762
+I fake_combatlogutil.lua _G	33 49aa7919
+I fake_communitiesframe.lua CommunitiesChatTabMixin	4 3fdaac24
+I fake_communitiesframe.lua CommunitiesControlFrameMixin	3 1950d354
+I fake_communitiesframe.lua CommunitiesFrameMixin	71 088a7dc2
+I fake_communitiesframe.lua CommunitiesFrameTabMixin	4 1119a64e
+I fake_communitiesframe.lua _G	7 01bddc76
+I fake_communitychat.lua CalendarUtil	5 1c81dc14
+I fake_communitychat.lua CommunitiesAddToChatMixin	6 7d063645
+I fake_communitychat.lua CommunitiesChatMixin	25 5074f9c2
+I fake_communitychat.lua CommunitiesEditStreamDialogMixin	7 9aec71a6
+I fake_communitychat.lua CommunitiesNotificationSettingsDialogMixin	9 8dcef084
+I fake_communitychat.lua CommunitiesStreamDropdownMixin	4 f5ecf81f
+I fake_communitychat.lua _G	8 8a3799f4
+I fake_communitylist.lua CommunitiesCalendarButtonMixin	5 ee066815
+I fake_communitylist.lua CommunitiesHyperlink	2 3bf168b6
+I fake_communitylist.lua CommunitiesInvitationFrameMixin	8 f6b38097
+I fake_communitylist.lua CommunitiesListDropdownMixin	7 e0da45e8
+I fake_communitylist.lua CommunitiesListMixin	29 a8f87476
+I fake_communitylist.lua CommunitiesTicketFrameMixin	6 fb1c4c3b
+I fake_communitylist.lua GuildMicroButtonMixin	12 58b1192c
+I fake_communitylist.lua _G	6 45d71a8e
+I fake_communitymembers.lua CommunitiesFrameMemberListDropdownMixin	4 5fa937e9
+I fake_communitymembers.lua CommunitiesMemberListEntryMixin	37 a6f490d5
+I fake_communitymembers.lua CommunitiesMemberListFactionButtonMixin	2 204ff9e4
+I fake_communitymembers.lua CommunitiesMemberListMixin	46 81a7ae2d
+I fake_communitymembers.lua CommunityMemberListDropdownMixin	9 08640453
+I fake_communitymembers.lua GuildMemberListDropdownMixin	9 f7ef7dab
+I fake_communitymembers.lua _G	2 e2aa9a57
+I fake_communityrows.lua ChannelButtonBaseMixin	38 7db11313
+I fake_communityrows.lua ChannelButtonCommunityMixin	33 d78df00d
+I fake_communityrows.lua ChannelButtonHeaderMixin	40 62f12655
+I fake_communityrows.lua ChannelButtonMixin	34 6d830673
+I fake_communityrows.lua ChannelButtonTextMixin	32 3be45774
+I fake_communityrows.lua ChannelButtonVoiceMixin	32 e5978684
+I fake_communityrows.lua ChannelListMixin	2 fac65093
+I fake_communityrows.lua CommunitiesListEntryMixin	18 0edcaa87
+I fake_communityrows.lua CommunitiesListMixin	4 dd00d861
+I fake_communityrows.lua CommunitiesUtil	24 5d14bcfc
+I fake_compact.lua CompactRaidFrameContainerMixin	26 d88942fe
+I fake_compact.lua _G	65 0c4e630e
+I fake_compactcontrols.lua DefaultCompactUnitFrameOptions	1 8c844ecd
+I fake_compactcontrols.lua _G	39 8682f01b
+I fake_compositor.lua CompositorMixin	11 c0f9c7a7
+I fake_compositor.lua WowStyle1ArrowDropdownMixin	1 cf5acc33
+I fake_compositor.lua WowStyle1DropdownMixin	4 adf1b646
+I fake_compositor.lua _G	4 506e8885
+I fake_consolecontrols.lua DeveloperConsoleMixin	19 4a92a877
+I fake_consolecontrols.lua SlashCmdList	1 81cf9629
+I fake_consolecontrols.lua _G	2 894693b8
+I fake_controls.lua BlackColorStyleMenuMixin	2 71b1715b
+I fake_controls.lua ButtonStateBehaviorMixin	13 39fc7bf2
+I fake_controls.lua CommunitiesNotificationSettingsStreamEntryMixin	4 79c461dc
+I fake_controls.lua CompactUnitFrameReadyCheckMixin	1 b25c90c1
+I fake_controls.lua DefaultTooltipMixin	7 20948bc8
+I fake_controls.lua DropDownMenuButtonMixin	3 7f8e0b97
+I fake_controls.lua ExtraAbilityContainerMixin	5 ac3f446d
+I fake_controls.lua FlyoutButtonMixin	33 874aa9bb
+I fake_controls.lua FlyoutPopupButtonMixin	4 1ac34786
+I fake_controls.lua FlyoutPopupMixin	11 2de7d295
+I fake_controls.lua HelpTipCloseButtonMixin	12 40112178
+I fake_controls.lua KeyBindingButtonMixin	6 f0ed6fcc
+I fake_controls.lua LargeDropDownMenuButtonMixin	3 21c45584
+I fake_controls.lua LineMixin	4 ee53c12e
+I fake_controls.lua MenuStyle1Mixin	3 f17cdc98
+I fake_controls.lua MenuStyle1ThinMixin	3 bb2d9b29
+I fake_controls.lua MenuStyle2Mixin	3 ee06c6af
+I fake_controls.lua MenuStyleMixin	3 dd99d527
+I fake_controls.lua MinimalScrollBarStepperScriptsMixin	11 365b0bca
+I fake_controls.lua MinimalScrollBarThumbScriptsMixin	11 f35c99c3
+I fake_controls.lua RandomColorStyleMenuMixin	2 2d45237b
+I fake_controls.lua ReportInfo	9 6a450da2
+I fake_controls.lua ReportInfoMixin	16 64a90cf3
+I fake_controls.lua ScrollBoxLinearViewMixin	1 3c392f05
+I fake_controls.lua ScrollBoxListBiaxalViewMixin	1 d0b56b71
+I fake_controls.lua ScrollBoxListGridViewMixin	1 d993fd76
+I fake_controls.lua ScrollBoxListSequenceViewMixin	1 5976f619
+I fake_controls.lua ScrollBoxListViewMixin	1 e396a8d2
+I fake_controls.lua ScrollBoxViewMixin	1 7416bade
+I fake_controls.lua SettingsCategoryListButtonMixin	11 1f2fa31d
+I fake_controls.lua SettingsCheckboxMixin	6 f7223be8
+I fake_controls.lua SettingsColorSwatchMixin	4 1f2929a9
+I fake_controls.lua SettingsListSectionHeaderMixin	6 146807c0
+I fake_controls.lua TalentButtonSelectExpandedButtonMixin	3 995f0cfc
+I fake_controls.lua TalentButtonSelectMixin	3 d9862361
+I fake_controls.lua TalentButtonSplitSelectMixin	3 729e0271
+I fake_controls.lua UIDropDownCustomMenuEntryMixin	9 b9ff5911
+I fake_controls.lua UnitPopupAddFriendMenuButtonMixin	1 ef707ba7
+I fake_controls.lua UnitPopupAttachFrameMixin	1 a168e435
+I fake_controls.lua UnitPopupButtonBaseMixin	1 9f8613ba
+I fake_controls.lua UnitPopupCheckboxButtonMixin	1 55e4e08e
+I fake_controls.lua UnitPopupCommunitiesRoleButtonMixin	1 1cb3ffb0
+I fake_controls.lua UnitPopupDungeonDifficultyButtonMixin	1 1ec8f4ba
+I fake_controls.lua UnitPopupEnterEditModeMixin	1 1a8cdd40
+I fake_controls.lua UnitPopupFriendsButtonMixin	1 6817235c
+I fake_controls.lua UnitPopupInstanceSubsectionTitle	1 7b8b1934
+I fake_controls.lua UnitPopupInteractSubsectionTitle	1 2e4a35d7
+I fake_controls.lua UnitPopupLegacyRaidSubsectionTitle	1 5b759090
+I fake_controls.lua UnitPopupLootMethodButtonMixin	1 995946d8
+I fake_controls.lua UnitPopupLootSubsectionTitle	1 6c427d2b
+I fake_controls.lua UnitPopupLootThresholdButtonMixin	1 84ccc9e8
+I fake_controls.lua UnitPopupOptOutLootTitleMixin	1 038e30c4
+I fake_controls.lua UnitPopupOtherSubsectionTitle	1 596daa79
+I fake_controls.lua UnitPopupPvpFlagButtonMixin	1 fa94fefb
+I fake_controls.lua UnitPopupPvpFlagChoiceMixin	1 af34aa9e
+I fake_controls.lua UnitPopupRadioButtonMixin	1 ef44518a
+I fake_controls.lua UnitPopupRaidDifficultyButtonMixin	1 bdbed44e
+I fake_controls.lua UnitPopupRaidTargetButtonMixin	1 d1024992
+I fake_controls.lua UnitPopupSelectLootSpecializationButtonMixin	1 6fc727c0
+I fake_controls.lua UnitPopupSelectRoleButtonMixin	1 0262967d
+I fake_controls.lua UnitPopupSelfHighlightSelectButtonMixin	1 c00d4ffd
+I fake_controls.lua UnitPopupSubsectionSeperatorMixin	1 629702f7
+I fake_controls.lua UnitPopupSubsectionTitleMixin	1 e4ab55f0
+I fake_controls.lua UnitPopupVoiceChatButtonMixin	1 2230cc3b
+I fake_controls.lua UnitPopupVoiceChatMicrophoneVolumeButtonMixin	1 e77c13cd
+I fake_controls.lua UnitPopupVoiceChatSpeakerVolumeButtonMixin	1 bcf20e58
+I fake_controls.lua UnitPopupVoiceChatUserVolumeButtonMixin	1 f1408e88
+I fake_controls.lua WowScrollBarThumbScriptsMixin	11 f127c33b
+I fake_controls.lua WowStyle1ArrowDropdownMixin	11 2b0fd041
+I fake_controls.lua WowStyle1DropdownMixin	9 ce48dc5d
+I fake_controls.lua WowStyle1FilterDropdownMixin	9 ef5d12bd
+I fake_controls.lua WowStyle2DropdownMixin	9 121234aa
+I fake_controls.lua WowStyle2IconButtonMixin	11 cd21fa2f
+I fake_controls.lua WowTrimScrollBarStepperMixin	11 96003a28
+I fake_controls.lua _G	81 06ec4b31
+I fake_defaults.lua (behavior) C_AddOns	27 849ee0e6
+I fake_defaults.lua (behavior) C_CVar	5 f16ffc39
+I fake_defaults.lua (behavior) C_ChatInfo	5 dfd62681
+I fake_defaults.lua (behavior) C_ClassColor	1 b56c7b15
+I fake_defaults.lua (behavior) C_Container	1 a8eb86fb
+I fake_defaults.lua (behavior) C_CreatureInfo	1 8ae1aa80
+I fake_defaults.lua (behavior) C_DateAndTime	2 8d3cd0fe
+I fake_defaults.lua (behavior) C_Item	1 93463139
+I fake_defaults.lua (behavior) C_Sound	3 8cccbacb
+I fake_defaults.lua (behavior) C_UIFileAsset	1 5af94bee
+I fake_defaults.lua (behavior) Settings	35 cb875d49
+I fake_defaults.lua (behavior) SettingsSliderOptionsMixin	1 019f7734
+I fake_defaults.lua (behavior) _G	32 35ecafce
+I fake_defaults.lua ScrollingFontMixin	3 9286a055
+I fake_defaults.lua _G	4 9f481ba0
+I fake_defaults.lua table	1 9f84ee24
+I fake_devconsole.lua CommandLineUtil	2 04bc32cf
+I fake_devconsole.lua DeveloperConsoleAutoCompleteMixin	27 aea498f5
+I fake_devconsole.lua DeveloperConsoleMixin	22 68d3db27
+I fake_devconsole.lua _G	2 a907d182
+I fake_dialogactions.lua StaticPopupDialogs.ABANDON_QUEST	1 7df15559
+I fake_dialogactions.lua StaticPopupDialogs.ABANDON_QUEST_WITH_ITEMS	1 741ff973
+I fake_dialogactions.lua StaticPopupDialogs.ACTION_WILL_BIND_ITEM	1 941ec128
+I fake_dialogactions.lua StaticPopupDialogs.ADD_FRIEND	6 180153c3
+I fake_dialogactions.lua StaticPopupDialogs.ADD_GUILDMEMBER	6 2fec934d
+I fake_dialogactions.lua StaticPopupDialogs.ADD_GUILDRANK	5 17e7ced6
+I fake_dialogactions.lua StaticPopupDialogs.ADD_IGNORE	6 f1a4b5e7
+I fake_dialogactions.lua StaticPopupDialogs.ADD_RAIDMEMBER	6 d1bfa0db
+I fake_dialogactions.lua StaticPopupDialogs.AREA_SPIRIT_HEAL	4 4183747e
+I fake_dialogactions.lua StaticPopupDialogs.ARENA_TEAM_INVITE	2 b63c1ea3
+I fake_dialogactions.lua StaticPopupDialogs.BIND_ENCHANT	1 65ba3a66
+I fake_dialogactions.lua StaticPopupDialogs.CHANNEL_INVITE	5 9023475b
+I fake_dialogactions.lua StaticPopupDialogs.CHANNEL_PASSWORD	4 47e8cdd2
+I fake_dialogactions.lua StaticPopupDialogs.CHAT_CHANNEL_INVITE	5 eb55b58b
+I fake_dialogactions.lua StaticPopupDialogs.CHAT_CHANNEL_PASSWORD	3 d41b9c24
+I fake_dialogactions.lua StaticPopupDialogs.CHAT_CONFIG_DISABLE_CHAT	1 c24a6b96
+I fake_dialogactions.lua StaticPopupDialogs.COD_CONFIRMATION	2 07709c54
+I fake_dialogactions.lua StaticPopupDialogs.COD_CONFIRMATION_AUTO_LOOT	2 bc8e2942
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_ACCEPT_PVP_QUEST	4 3272653e
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_ACCEPT_SOCKETS	1 45561f65
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_BINDER	3 8be9f577
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_BLOCK_INVITES	1 c7be4994
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_BUY_BANK_SLOT	2 e206c4d4
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_BUY_GUILDBANK_TAB	2 cbd07c20
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_COMBAT_FILTER_DEFAULTS	1 3c7a833c
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_COMBAT_FILTER_DELETE	1 d6f386ef
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_COMPLETE_EXPENSIVE_QUEST	3 711b92c7
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_DELETE_EQUIPMENT_SET	1 ef3e1fb7
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_DESTROY_COMMUNITY	6 828ae83d
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_DESTROY_COMMUNITY_STREAM	2 49692660
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_GUILD_CHARTER_PURCHASE	1 2682670b
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_GUILD_CHARTER_SIGNATURE	1 b72e0cd6
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_GUILD_DISBAND	1 91173fe5
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_GUILD_LEAVE	1 0330bc55
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_GUILD_PROMOTE	1 6aca7350
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_HIGH_COST_ITEM	2 769d363a
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_LEAVE_AND_DESTROY_COMMUNITY	2 66c4a230
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_LEAVE_COMMUNITY	2 3e6bfb8c
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_MAIL_ITEM_UNREFUNDABLE	2 3cac7227
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_MERCHANT_TRADE_TIMER_REMOVAL	3 5716287f
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_OVERWRITE_EQUIPMENT_SET	2 193bba75
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_PURCHASE_NONREFUNDABLE_ITEM	1 30cdec0b
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_PURCHASE_TOKEN_ITEM	1 7ee6e133
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_RANK_AUTHENTICATOR_REMOVE	1 46ef04a1
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_REDOCK_CHAT	1 dd8d6867
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_REFUND_MAX_ARENA_POINTS	3 20de4317
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_REFUND_MAX_HONOR	3 a3e5933a
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_REFUND_MAX_HONOR_AND_ARENA	3 66013bd0
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_REFUND_TOKEN_ITEM	4 21bdb9ce
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_REMOVE_BN_FRIEND	1 951af7ec
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_REMOVE_COMMUNITY_MEMBER	2 8ff128e8
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_REMOVE_WOW_FRIEND	1 cc02bd6b
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_REPORT_SPAM_MAIL	2 60427131
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_RESET_TEXTTOSPEECH_SETTINGS	1 4bacae60
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_RESET_TO_DEFAULT_KEYBINDINGS	1 b5c66939
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_SAVE_EQUIPMENT_SET	2 fea7d7e1
+I fake_dialogactions.lua StaticPopupDialogs.CONFIRM_TALENT_WIPE	3 a1cc2b33
+I fake_dialogactions.lua StaticPopupDialogs.COPY_COMBAT_FILTER	4 9aac504a
+I fake_dialogactions.lua StaticPopupDialogs.CREATE_COMBAT_FILTER	4 112274f4
+I fake_dialogactions.lua StaticPopupDialogs.DEATH	8 e46a1632
+I fake_dialogactions.lua StaticPopupDialogs.DELETE_MAIL	1 fc666770
+I fake_dialogactions.lua StaticPopupDialogs.DELETE_MONEY	2 c4a49a28
+I fake_dialogactions.lua StaticPopupDialogs.DUEL_REQUESTED	2 5b36a789
+I fake_dialogactions.lua StaticPopupDialogs.END_BOUND_TRADEABLE	1 3bcf75fc
+I fake_dialogactions.lua StaticPopupDialogs.EQUIP_BIND	3 0314496d
+I fake_dialogactions.lua StaticPopupDialogs.EQUIP_BIND_REFUNDABLE	3 1c4a25b4
+I fake_dialogactions.lua StaticPopupDialogs.EQUIP_BIND_TRADEABLE	3 bb89d584
+I fake_dialogactions.lua StaticPopupDialogs.GAME_SETTINGS_APPLY_DEFAULTS	2 5e142298
+I fake_dialogactions.lua StaticPopupDialogs.GAME_SETTINGS_CONFIRM_DISCARD	2 1c525f0e
+I fake_dialogactions.lua StaticPopupDialogs.GAME_SETTINGS_TIMED_CONFIRMATION	5 fa2e373b
+I fake_dialogactions.lua StaticPopupDialogs.GENERIC_CONFIRMATION	3 c99dc629
+I fake_dialogactions.lua StaticPopupDialogs.GOSSIP_ENTER_CODE	5 6ab7fc2b
+I fake_dialogactions.lua StaticPopupDialogs.GROUP_INVITE_CONFIRMATION	7 5af1f210
+I fake_dialogactions.lua StaticPopupDialogs.GUILDBANK_DEPOSIT	3 ec4c5d80
+I fake_dialogactions.lua StaticPopupDialogs.GUILDBANK_WITHDRAW	3 745340b0
+I fake_dialogactions.lua StaticPopupDialogs.GUILD_DEMOTE_CONFIRM	1 16015328
+I fake_dialogactions.lua StaticPopupDialogs.GUILD_IMPEACH	2 0954a36f
+I fake_dialogactions.lua StaticPopupDialogs.GUILD_INVITE	2 12859abd
+I fake_dialogactions.lua StaticPopupDialogs.GUILD_PROMOTE_CONFIRM	1 31378e14
+I fake_dialogactions.lua StaticPopupDialogs.INVITE_COMMUNITY_MEMBER	6 654d3f47
+I fake_dialogactions.lua StaticPopupDialogs.INVITE_COMMUNITY_MEMBER_WITH_INVITE_LINK	7 56a0a019
+I fake_dialogactions.lua StaticPopupDialogs.JOIN_CHANNEL	3 92e454ea
+I fake_dialogactions.lua StaticPopupDialogs.LOOT_BIND	1 7f3f92ad
+I fake_dialogactions.lua StaticPopupDialogs.NAME_CHAT	3 9ed3a060
+I fake_dialogactions.lua StaticPopupDialogs.PICKUP_MONEY	3 8aebc511
+I fake_dialogactions.lua StaticPopupDialogs.PREMADE_GROUP_LEADER_CHANGE_DELIST_WARNING	5 eef5181b
+I fake_dialogactions.lua StaticPopupDialogs.QUEST_ACCEPT	1 11aada28
+I fake_dialogactions.lua StaticPopupDialogs.QUEST_ACCEPT_LOG_FULL	2 cf53dc34
+I fake_dialogactions.lua StaticPopupDialogs.RECOVER_CORPSE	3 d99561f3
+I fake_dialogactions.lua StaticPopupDialogs.REFUNDABLE_SOCKET	1 03f4ded7
+I fake_dialogactions.lua StaticPopupDialogs.REGIONAL_CHAT_DISABLED	2 c2dcd952
+I fake_dialogactions.lua StaticPopupDialogs.REMOVE_GUILDMEMBER	2 52877228
+I fake_dialogactions.lua StaticPopupDialogs.RENAME_GUILD	4 c0df39ef
+I fake_dialogactions.lua StaticPopupDialogs.REPLACE_ENCHANT	1 63b158eb
+I fake_dialogactions.lua StaticPopupDialogs.RESET_CHAT	2 f9031c2b
+I fake_dialogactions.lua StaticPopupDialogs.RESURRECT	5 f9b6fe38
+I fake_dialogactions.lua StaticPopupDialogs.RESURRECT_NO_SICKNESS	5 dd6c4cfa
+I fake_dialogactions.lua StaticPopupDialogs.RESURRECT_NO_TIMER	3 78c8790b
+I fake_dialogactions.lua StaticPopupDialogs.SET_BNFRIENDNOTE	5 9b4938d6
+I fake_dialogactions.lua StaticPopupDialogs.SET_COMMUNITY_MEMBER_NOTE	5 256464c9
+I fake_dialogactions.lua StaticPopupDialogs.SET_FRIENDNOTE	5 7945aeda
+I fake_dialogactions.lua StaticPopupDialogs.SET_GUILDMOTD	5 2384b257
+I fake_dialogactions.lua StaticPopupDialogs.SET_GUILDOFFICERNOTE	5 db54a959
+I fake_dialogactions.lua StaticPopupDialogs.SET_GUILDPLAYERNOTE	5 5e5fee46
+I fake_dialogactions.lua StaticPopupDialogs.SET_GUILD_COMMUNITIY_NOTE	5 02ea247d
+I fake_dialogactions.lua StaticPopupDialogs.SET_RECENT_ALLY_NOTE	5 534c5751
+I fake_dialogactions.lua StaticPopupDialogs.SKINNED_REPOP	2 7fce8508
+I fake_dialogactions.lua StaticPopupDialogs.TRADE	2 8775fcc3
+I fake_dialogactions.lua StaticPopupDialogs.TRADE_POTENTIAL_BIND_ENCHANT	3 cca034db
+I fake_dialogactions.lua StaticPopupDialogs.TRADE_REPLACE_ENCHANT	1 5e40f008
+I fake_dialogactions.lua StaticPopupDialogs.TTS_CONFIRM_SAVE_SETTINGS	1 7f48ec1f
+I fake_dialogactions.lua StaticPopupDialogs.USE_BIND	1 e58837f0
+I fake_dialogactions.lua StaticPopupDialogs.USE_GUILDBANK_REPAIR	2 a19867a9
+I fake_dialogactions.lua StaticPopupDialogs.USE_NO_REFUND_CONFIRM	1 80cff746
+I fake_dialogactions.lua StaticPopupDialogs.VOTE_BOOT_PLAYER	3 31d91232
+I fake_dialogactions.lua StaticPopupDialogs.VOTE_BOOT_REASON_REQUIRED	4 ae1c2bad
+I fake_dialogactions.lua StaticPopupDialogs.XP_LOSS	3 87fc2264
+I fake_dialogactions.lua StaticPopupDialogs.XP_LOSS_NO_DURABILITY	3 c6d3049c
+I fake_dialogactions.lua StaticPopupDialogs.XP_LOSS_NO_SICKNESS	3 6e7fc526
+I fake_dialogactions.lua StaticPopupDialogs.XP_LOSS_NO_SICKNESS_NO_DURABILITY	2 692946a8
+I fake_diminishtray.lua C_SpellDiminish	4 9967f2aa
+I fake_dropdownbutton.lua DropdownButtonMixin	33 63d7fbef
+I fake_dropdownbutton.lua DropdownButtonProxyMixin	6 a493e43a
+I fake_dropdowncontrols.lua _G	30 ca936adf
+I fake_editdialogs.lua EditModeBaseDialogMixin	31 341d0e73
+I fake_editdialogs.lua EditModeImportLayoutDialogMixin	9 18714ebb
+I fake_editdialogs.lua EditModeLayoutDialogMixin	4 d7589a5a
+I fake_editdialogs.lua EditModeLayoutManagerUtil	3 f4db9aba
+I fake_editdialogs.lua EditModeManagerFrameMixin	8 30652692
+I fake_editdialogs.lua EditModeSettingCheckboxMixin	4 e0f586a6
+I fake_editdialogs.lua EditModeSettingDropdownMixin	4 9911be14
+I fake_editdialogs.lua EditModeSettingSliderMixin	5 9b3308ee
+I fake_editdialogs.lua EditModeSystemSettingsDialogMixin	16 f35ec33f
+I fake_editdialogs.lua EditModeUnsavedChangesDialogMixin	11 8cc83f7a
+I fake_editdialogs.lua MagnetismPreviewLineMixin	1 62ffe69a
+I fake_editdialogs.lua ResizeCheckButtonMixin	17 2321e63d
+I fake_editdialogs.lua _G	4 0f195245
+I fake_editframecontrols.lua EditModeAuraFrameSystemMixin	14 66c4f822
+I fake_editframecontrols.lua EditModeCastBarSystemMixin	12 32950ea3
+I fake_editframecontrols.lua EditModeChatFrameResizeButtonMixin	2 2e98e30e
+I fake_editframecontrols.lua EditModeChatFrameSystemMixin	9 11a6fe33
+I fake_editframecontrols.lua EditModeObjectiveTrackerSystemMixin	11 4c6d4382
+I fake_editsystem.lua ActionBarMixin	3 d591a321
+I fake_editsystem.lua EditModeActionBarSystemMixin	25 d5188026
+I fake_editsystem.lua EditModeCooldownViewerSystemMixin	88 9e371691
+I fake_editsystem.lua EditModeDamageMeterSystemMixin	89 343434ca
+I fake_editsystem.lua EditModeEncounterEventsSystemMixin	90 5eb729a7
+I fake_editsystem.lua EditModeManagerFrameMixin	120 a84c10f5
+I fake_editsystem.lua EditModeSettingDisplayInfoManager	3 d9927bd8
+I fake_editsystem.lua EditModeSystemMixin	95 e66a8fa9
+I fake_editsystem.lua EditModeSystemSelectionBaseMixin	16 c05dd47e
+I fake_editsystem.lua EditModeSystemSelectionDoubleLabelMixin	18 64ecbeec
+I fake_editsystem.lua EditModeSystemSelectionMixin	17 ef564822
+I fake_editsystem.lua EditModeSystemSettingsDialogMixin	3 375fb972
+I fake_editsystem.lua EditModeUnitFrameSystemMixin	30 da998916
+I fake_editsystem.lua EditModeUtil	4 8e1f680d
+I fake_editsystems.lua EditModeCooldownViewerSystemMixin	19 3a9294ec
+I fake_editsystems.lua EditModeDamageMeterSystemMixin	18 8529559b
+I fake_editsystems.lua EditModePersonalResourceDisplaySystemMixin	17 461c8f5f
+I fake_encoding.lua C_EncodingUtil	10 3f221482
+I fake_eventbutton.lua DropDownToggleButtonMixin	2 4a61fc81
+I fake_eventbutton.lua EventButtonMixin	7 d9ac9eb2
+I fake_eventedit.lua EventEditBoxMixin	25 b55b8f0a
+I fake_eventedit.lua ScrollingEditBoxMixin	35 3fd35aae
+I fake_eventframe.lua EventButtonMixin	18 1b00d325
+I fake_eventframe.lua EventEditBoxMixin	18 57f5411f
+I fake_eventframe.lua EventFrameMixin	22 7362fe3b
+I fake_eventframe.lua EventScrollFrameMixin	24 2871b16c
+I fake_eventframe.lua ScrollBarMixin	4 605c18ab
+I fake_final.lua BackdropTemplateMixin	4 48e3e66e
+I fake_final.lua C_AchievementInfo	6 5e7adfbc
+I fake_final.lua C_ActionBar	3 cd4e007b
+I fake_final.lua C_CVar	1 f90d7871
+I fake_final.lua C_ChallengeMode	1 5bace23a
+I fake_final.lua C_CombatLog	1 f3a8622e
+I fake_final.lua C_Container	1 7ecbfc7a
+I fake_final.lua C_CurveUtil	2 e7dcc988
+I fake_final.lua C_Debug	1 0c054451
+I fake_final.lua C_EncounterJournal	13 a375ea10
+I fake_final.lua C_EncounterTimeline	2 b7f3f3af
+I fake_final.lua C_InterfaceFileManifest	1 586be976
+I fake_final.lua C_Item	6 46e1b60c
+I fake_final.lua C_LimitedInput	1 fadcffe5
+I fake_final.lua C_Log	4 f405a87d
+I fake_final.lua C_Macro	2 16c6a8c9
+I fake_final.lua C_NamePlateManager	2 31ee8ed1
+I fake_final.lua C_Reputation	1 ae226faf
+I fake_final.lua C_Sound	2 4c3d6658
+I fake_final.lua C_Spell	2 85b53dec
+I fake_final.lua C_SpellBook	3 6567e749
+I fake_final.lua C_StringUtil	9 e66673a8
+I fake_final.lua C_System	1 59ad4d8b
+I fake_final.lua C_SystemVisibilityManager	1 4be00282
+I fake_final.lua C_Texture	5 db67cc64
+I fake_final.lua C_Traits	1 58b8709b
+I fake_final.lua C_UIFileAsset	2 d4639472
+I fake_final.lua C_UnitAuras	5 cb46c1d3
+I fake_final.lua C_Widget	2 b957cb05
+I fake_final.lua C_XMLUtil	2 15cb2fa2
+I fake_final.lua NineSlicePanelMixin	9 86468478
+I fake_final.lua NineSliceUtil	1 01b3464e
+I fake_final.lua TooltipBackdropTemplateMixin	6 3ea4e2c1
+I fake_final.lua _G	200 1305babc
+I fake_final.lua table	1 2d64ee59
+I fake_flowcontainer.lua _G	18 6fce69ff
+I fake_friendbuttons.lua ChannelFrameMixin	3 c5b49acd
+I fake_friendbuttons.lua _G	11 ac898710
+I fake_friendcontrols.lua _G	20 fd683b3e
+I fake_gamedialog.lua GameDialogBaseMixin	3 fd4332b4
+I fake_gamedialog.lua GameDialogCoverFrameMixin	2 56e0694f
+I fake_gamedialog.lua GameDialogDefsUtil	1 0c719faf
+I fake_gamedialog.lua GameDialogMixin	46 27bde312
+I fake_gamedialog.lua StaticPopupItemFrameMixin	8 99705328
+I fake_gamedialog.lua _G	1 dd006b64
+I fake_glowemitter.lua AutoCastOverlayManagerMixin	4 a2f5ec85
+I fake_glowemitter.lua AutoCastOverlayMixin	2 5177e7e6
+I fake_glowemitter.lua DirtiableMixin	2 d5496ef3
+I fake_glowemitter.lua EffectFactoryMixin	7 915fb056
+I fake_glowemitter.lua GlowEmitterFactory	7 390fb225
+I fake_glowemitter.lua GlowEmitterFactory.pool	2 401e7500
+I fake_glowemitter.lua GlowEmitterMixin	2 7cebdf3a
+I fake_glowemitter.lua _G	1 cb4131ed
+I fake_gossipcontrols.lua GossipFrameMixin	12 f3251981
+I fake_gossipcontrols.lua GossipFrameSharedMixin	9 f7dd58d7
+I fake_gossipcontrols.lua GossipGreetingTextMixin	1 dfbe5326
+I fake_gossipcontrols.lua GossipOptionButtonMixin	2 b71a0ef3
+I fake_gossipcontrols.lua _G	1 211a33dd
+I fake_grid.lua EditModeMagnetismManager	20 e83e2b52
+I fake_grid.lua GridLayoutManagerMixin	16 c9059b09
+I fake_grid.lua GridLayoutRegionEntryMixin	13 20b22df3
+I fake_grid.lua GridLayoutSectionGroupMixin	8 556528e1
+I fake_grid.lua GridLayoutSectionMixin	10 d4db73b7
+I fake_grid.lua GridLayoutUtil	7 efb0b54d
+I fake_grid.lua GridLayoutUtilCrossSectionStrategy	2 af92b6c4
+I fake_grid.lua GridLayoutUtilPrimaryPaddingStrategy	3 97bc191c
+I fake_grid.lua GridLayoutUtilSecondaryPaddingStrategy	3 5ad0df07
+I fake_grid.lua GridLayoutUtilSectionStrategy	6 6e0dcb7b
+I fake_groupmap.lua ClickToZoomDataProviderMixin	9 0607edb1
+I fake_groupmap.lua GroupMembersDataProviderMixin	8 6a583e7e
+I fake_groupmap.lua GroupMembersPinMixin	12 55f4556d
+I fake_groupmap.lua ZoneLabelDataProviderMixin	12 2a7a4c5a
+I fake_guildachievements.lua _G	17 cd172d78
+I fake_guildcontrol.lua _G	42 7006f05f
+I fake_guilddetails.lua CommunitiesGuildFactionBarMixin	7 2f82bbd6
+I fake_guilddetails.lua CommunitiesGuildMemberDetailMixin	8 ffd12337
+I fake_guilddetails.lua CommunitiesGuildPerksButtonMixin	1 19c7c955
+I fake_guilddetails.lua CommunitiesGuildRewardsButtonMixin	1 cd95cc14
+I fake_guilddetails.lua CommunitiesGuildRewardsFrameMixin	5 5f468aef
+I fake_guilddetails.lua GuildAchievementPointDisplayMixin	3 41d58cd2
+I fake_guilddetails.lua _G	11 4d7f35af
+I fake_guildnews.lua CommunitiesGuildNewsButtonMixin	1 66e02879
+I fake_guildnews.lua _G	24 6870943f
+I fake_guildrename.lua TimedCallbackMixin	4 c7e2d8ff
+I fake_guildstatus.lua GuildFrameMemberNoteMixin	3 25d056b8
+I fake_guildstatus.lua _G	20 7ba64d76
+I fake_guildutil.lua _G	8 ab42dc16
+I fake_headercontrols.lua _G	17 be81761f
+I fake_helptip.lua FrameWatcher	3 d5a63e36
+I fake_helptip.lua HelpTipCloseButtonMixin	2 5b1dd21c
+I fake_helptip.lua HelpTipTemplateMixin	23 2b50c376
+I fake_icons.lua IconDataProviderMixin	13 c2dd581c
+I fake_icons.lua _G	1 d5e61cc5
+I fake_iconselection.lua HelpFrameMixin	8 b76e67a7
+I fake_iconselection.lua IconSelectorEditBoxMixin	5 9b2ca9a3
+I fake_iconselection.lua IconSelectorPopupFrameTemplateMixin	18 2c72f99b
+I fake_iconselection.lua SelectedIconButtonMixin	6 4a598b47
+I fake_iconselection.lua _G	6 b0de9000
+I fake_interactionmanager.lua PlayerInteractionFrameManagerMixin	4 99ad4b16
+I fake_interfacecontrols.lua _G	3 c9cfc048
+I fake_itemcontrols.lua ItemButtonMixin	16 e9e7cccb
+I fake_itemdialogs.lua StaticPopupDialogs.BACKPACK_INCREASE_SIZE	2 290e2f6f
+I fake_itemdialogs.lua StaticPopupDialogs.CONFIM_BEFORE_USE	1 97e858df
+I fake_itemdialogs.lua StaticPopupDialogs.CONFIRM_AZERITE_EMPOWERED_BIND	1 9204da45
+I fake_itemdialogs.lua StaticPopupDialogs.CONFIRM_AZERITE_EMPOWERED_RESPEC	2 b98bb7de
+I fake_itemdialogs.lua StaticPopupDialogs.CONFIRM_AZERITE_EMPOWERED_SELECT_POWER	1 1905201e
+I fake_itemdialogs.lua StaticPopupDialogs.CONFIRM_UPGRADE_ITEM	2 d95cd649
+I fake_keycontrols.lua KeyBindingFrameBindingTemplateMixin	15 32d8ec1f
+I fake_keycontrols.lua KeyCommand	7 4ead242e
+I fake_keycontrols.lua KeybindingsOverrides	3 3fd46c2c
+I fake_keycontrols.lua _G	8 7de4fe34
+I fake_lfgbrowse.lua LFGBrowseActivityDropdownMixin	10 4cdd4434
+I fake_lfgbrowse.lua LFGBrowseCategoryDropdownMixin	5 ce8b18ec
+I fake_lfgbrowse.lua LFGBrowseMixin	12 3d1b40c5
+I fake_lfgbrowse.lua LFGBrowseOptionsButton	2 af6a5c6a
+I fake_lfgbrowse.lua _G	22 16d93395
+I fake_lfglisting.lua LFGListingMixin	32 7656b2b4
+I fake_lfglisting.lua LFGListingOptionsButton	2 db18f0da
+I fake_lfglisting.lua LFGParentFrameMixin	1 d1ae6da5
+I fake_lfglisting.lua _G	34 02fbc128
+I fake_listviewextent.lua ManagedScrollBarVisibilityBehaviorMixin	4 9c79e53e
+I fake_listviewextent.lua ScrollBoxListBiaxalViewMixin	3 509de3a4
+I fake_listviewextent.lua ScrollBoxListStrideMixin	3 a0720056
+I fake_listviewextent.lua ScrollBoxListViewMixin	10 40dda45a
+I fake_listviewextent.lua ScrollBoxViewMixin	1 a72ff214
+I fake_loadsystem.lua DropdownLoadSystemMixin	23 22b2a53e
+I fake_loadsystem.lua SavedSetsUtil	7 ad80057c
+I fake_loadsystem.lua _G	4 02f5b754
+I fake_lootcontrols.lua AutoLootDropdownControlMixin	18 2946721c
+I fake_lootcontrols.lua RTTSMixin	17 26e7cec4
+I fake_lootcontrols.lua SettingsButtonControlMixin	7 11d13312
+I fake_lootcontrols.lua SettingsCheckboxControlMixin	8 da131a3a
+I fake_lootcontrols.lua SettingsCheckboxDropdownControlMixin	5 a20c9122
+I fake_lootcontrols.lua SettingsCheckboxSliderControlMixin	6 43bed804
+I fake_lootcontrols.lua SettingsCheckboxWithButtonControlMixin	8 49b7301e
+I fake_lootcontrols.lua SettingsCheckboxWithColorSwatchControlMixin	8 6b06f882
+I fake_lootcontrols.lua SettingsColorSwatchControlMixin	8 597f4468
+I fake_lootcontrols.lua SettingsControlMixin	14 e512b68d
+I fake_lootcontrols.lua SettingsDropdownControlMixin	16 f3c77b01
+I fake_lootcontrols.lua SettingsListElementMixin	11 306e70cb
+I fake_lootcontrols.lua SettingsSliderControlMixin	8 e23f467e
+I fake_lootcontrols.lua _G	1 1f60c834
+I fake_lootframe.lua _G	8 df995804
+I fake_mail.lua OpenAllMailMixin	13 e5d7ea80
+I fake_mail.lua _G	8 f3bb0118
+I fake_mapfilters.lua DropdownButtonMixin	1 3c4d9add
+I fake_mapfilters.lua WorldMapTrackingOptionsButtonMixin	5 92d09bb8
+I fake_mapfilters.lua WowDropdownFilterBehaviorMixin	10 d1b93988
+I fake_mapfilters.lua WowFilterButtonMixin	8 28a68631
+I fake_mapfilters.lua WowStyle1FilterDropdownMixin	7 aadb6945
+I fake_mapfilters.lua WowStyle2DropdownMixin	6 6da6a16c
+I fake_mapquests.lua DigSiteBlobPinMixin	7 4886b11d
+I fake_mapquests.lua DigSiteDataProviderMixin	6 2471e3aa
+I fake_mapquests.lua DigSitePinMixin	1 661b2647
+I fake_mapquests.lua QuestDataProviderMixin	12 0b63d682
+I fake_mapquests.lua QuestPinMixin	4 5072c1df
+I fake_mapquests.lua SparseGridMixin	6 5e39bc1e
+I fake_mapquests.lua WorldQuestPinPingDriverAnimationMixin	1 aee7976c
+I fake_mapquests.lua WorldQuestPingPinMixin	5 24f16c22
+I fake_mapregions.lua AreaLabelDataProviderMixin	5 b1dc4ccd
+I fake_mapregions.lua AreaLabelFrameMixin	6 6ab2b7b8
+I fake_mapregions.lua FogOfWarDataProviderMixin	3 3c1b69d4
+I fake_mapregions.lua FogOfWarPinMixin	3 8c23e43b
+I fake_mapregions.lua MapExplorationDataProviderMixin	9 bda76fa8
+I fake_mapregions.lua MapExplorationPinMixin	8 d765e4a8
+I fake_mapregions.lua MapHighlightDataProviderMixin	3 a5d89c57
+I fake_mapregions.lua MapHighlightPinMixin	4 e2dba945
+I fake_mapscroll.lua MapCanvasScrollControllerMixin	73 93cfdad1
+I fake_mapscroll.lua RectangleMixin	28 fbfb91ac
+I fake_mapscroll.lua _G	1 39208656
+I fake_maptracking.lua AreaPOIDataProviderMixin	6 38eaf9bf
+I fake_maptracking.lua AreaPOIPinMixin	2 f4d73fff
+I fake_maptracking.lua BannerDataProvider	3 f40e4842
+I fake_maptracking.lua BaseMapPoiPinMixin	15 2382a85b
+I fake_maptracking.lua CVarMapCanvasDataProviderMixin	5 d24cf2c9
+I fake_maptracking.lua ContributionCollectorPinMixin	2 99db0203
+I fake_maptracking.lua DigSiteDataProviderMixin	2 6e2f645b
+I fake_maptracking.lua DigSitePinMixin	5 5f3570a4
+I fake_maptracking.lua DungeonEntrancePinMixin	4 d67daa1e
+I fake_maptracking.lua EncounterJournalDataProviderMixin	2 1c88fe57
+I fake_maptracking.lua FlightPointPinMixin	4 fa48346e
+I fake_maptracking.lua GarrisonPlotPinMixin	5 8756b981
+I fake_maptracking.lua GossipPinMixin	5 8973fe1c
+I fake_maptracking.lua InvasionPinMixin	2 ae79dec3
+I fake_maptracking.lua MapLinkPinMixin	4 60a8f326
+I fake_maptracking.lua PetTamerPinMixin	5 f1f31161
+I fake_maptracking.lua SelectableGraveyardPinMixin	1 3404e191
+I fake_mapunits.lua BattlefieldFlagDataProviderMixin	5 bd4912e8
+I fake_mapunits.lua BattlefieldFlagMixin	4 06eb3150
+I fake_mapunits.lua SpectatorDataProviderMixin	8 ee46b092
+I fake_mapunits.lua SpectatorPinMixin	11 12a4a1a8
+I fake_mapunits.lua VehicleDataProviderMixin	5 faee7388
+I fake_mapunits.lua VehiclePinMixin	7 d36c0289
+I fake_menucallbacks.lua BlackColorStyleMenuMixin	1 192d92bd
+I fake_menucallbacks.lua MenuMixin	14 0d78582e
+I fake_menucallbacks.lua MenuProxyMixin	9 50856a97
+I fake_menucallbacks.lua RandomColorStyleMenuMixin	1 37851b3f
+I fake_merchantcontrols.lua _G	25 69033eac
+I fake_messagehistory.lua CircularBufferMixin	18 e12bb425
+I fake_messagehistory.lua FontableFrameMixin	22 22a02090
+I fake_messagehistory.lua ScrollingMessageFrameMixin	101 a51f201f
+I fake_messagehistory.lua _G	2 babe541f
+I fake_micromenu.lua MainMenuBarMicroButtonMixin	1 b50483e5
+I fake_micromenu.lua MicroMenuContainerMixin	4 2da11194
+I fake_micromenu.lua MicroMenuMixin	18 5c802ec9
+I fake_micromenu.lua MicroMenuUtil	3 4a3bd8da
+I fake_micromenu.lua _G	7 cb0dcd6e
+I fake_modelpreview.lua ScriptAnimatedEffectControllerMixin	20 57622745
+I fake_modelpreview.lua ScriptAnimatedModelSceneActorMixin	7 6363b117
+I fake_modelpreview.lua ScriptAnimatedModelSceneMixin	22 7a826b75
+I fake_modelpreview.lua _G	19 95f01e15
+I fake_modelscene.lua ModelSceneActorMixin	16 9f3b556f
+I fake_modelscene.lua ModelSceneMixin	42 c7257e4a
+I fake_modelscene.lua NoCameraControlModelSceneMixin	42 08ca4750
+I fake_modelscene.lua NoZoomModelSceneMixin	42 b4587ad2
+I fake_modelscene.lua PanningModelSceneMixin	42 d0fddf50
+I fake_modelscene.lua _G	4 42d04fbb
+I fake_moneydisplay.lua GameTooltipMoneyFormat	18 320dd25b
+I fake_moneydisplay.lua MoneyDenominationDisplayMixin	14 210a561c
+I fake_moneydisplay.lua MoneyDisplayFrameMixin	9 1dd9193a
+I fake_moneydisplay.lua MoneyFormatterConfigMixin	18 16269c39
+I fake_moneydisplay.lua MoneyFormatterPresets.Compact	18 aec83225
+I fake_moneydisplay.lua MoneyFormatterPresets.CompactWithZero	18 377e9bd1
+I fake_moneydisplay.lua MoneyFormatterPresets.ShowAll	18 0c498697
+I fake_moneydisplay.lua MoneyFormatterPresets.ShowLowerWithZero	18 c5fb0a8f
+I fake_moneydisplay.lua MoneyFormatterUtil	11 70bacade
+I fake_moneydisplay.lua _G	13 dda081b6
+I fake_multicast.lua _G	7 fcc9b108
+I fake_nameplate.lua NamePlateUnitFrameMixin	41 d7f0e815
+I fake_navigationcontrols.lua BaseButtonTrayMixin	5 8d4f362b
+I fake_navigationcontrols.lua ButtonTrayUtil	4 08e49eec
+I fake_navigationcontrols.lua GridButtonTrayMixin	11 7930b510
+I fake_navigationcontrols.lua HorizontalButtonTrayMixin	2 a525ffae
+I fake_navigationcontrols.lua TabGroupMixin	9 3b0f6324
+I fake_navigationcontrols.lua WorldMapFloorNavigationFrameMixin	2 8e7aa352
+I fake_navigationcontrols.lua WorldMapNavBarButtonMixin	2 5b5711d3
+I fake_navigationcontrols.lua WorldMapNavBarMixin	3 b4c42391
+I fake_navigationcontrols.lua _G	14 59fc7772
+I fake_orbit.lua CameraBaseMixin	20 8afbcb6c
+I fake_orbit.lua CameraRegistry	3 786845a0
+I fake_orbit.lua CameraRegistry.cameraTypeToFactoryFunction	1 418da962
+I fake_orbit.lua CatmullRomSplineMixin	9 f2727cad
+I fake_orbit.lua OrbitCameraMixin	90 9cbe0219
+I fake_orbit.lua _G	6 d68c731d
+I fake_overridemenu.lua GameMenuFrameMixin	10 ec3b41c0
+I fake_overridemenu.lua MainMenuFrameMixin	6 f58a20a2
+I fake_overridemenu.lua OverrideActionBarButtonMixin	1 c8f65321
+I fake_overridemenu.lua OverrideActionBarMixin	14 21b43ec2
+I fake_overridemenu.lua _G	1 bf771df6
+I fake_pagedcontent.lua BaseLayoutMixin	1 cd98fb46
+I fake_pagedcontent.lua BasePagedGridContentFrameMixin	47 9b8dd57c
+I fake_pagedcontent.lua BasePagedListContentFrameMixin	47 f4b7a27c
+I fake_pagedcontent.lua LayoutMixin	1 e1e854f9
+I fake_pagedcontent.lua PagedCellSizeGridContentFrameMixin	48 6c53651e
+I fake_pagedcontent.lua PagedCondensedVerticalGridContentFrameMixin	47 e5d0da0a
+I fake_pagedcontent.lua PagedContentFrameBaseMixin	47 529f74be
+I fake_pagedcontent.lua PagedHorizontalListContentFrameMixin	47 d4ebf6e5
+I fake_pagedcontent.lua PagedNaturalSizeGridContentFrameMixin	48 229452c0
+I fake_pagedcontent.lua PagedVerticalListContentFrameMixin	47 1e197d8b
+I fake_pagedcontent.lua PagingControlsMixin	14 b6479dd7
+I fake_pagedcontent.lua ResizeLayoutMixin	1 f35df70d
+I fake_pagedcontent.lua StaticGridLayoutFrameMixin	1 625bd51e
+I fake_panelcontrols.lua AlphaHighlightButtonMixin	5 28d25e4c
+I fake_panelcontrols.lua ButtonControllerMixin	2 b235adf8
+I fake_panelcontrols.lua ClickToDragMixin	3 ef343014
+I fake_panelcontrols.lua PanelDragBarMixin	8 cd1c1ce6
+I fake_panelcontrols.lua PanelResizeButtonMixin	14 73923ad1
+I fake_panelcontrols.lua PanelTabButtonMixin	5 6a3aa55a
+I fake_panelcontrols.lua PanelTopTabButtonMixin	1 cc445b23
+I fake_panelcontrols.lua SliderAndEditControlMixin	4 f8190fd4
+I fake_panelcontrols.lua SliderControlFrameMixin	1 0e07547d
+I fake_panelhelpers.lua Vector4DMixin	13 cc955e7f
+I fake_panelhelpers.lua _G	19 7a7af6fd
+I fake_panelspells.lua ContentFrameMixin	1 874ebb33
+I fake_panelspells.lua ManagedLayoutFrameMixin	4 19182d3e
+I fake_panelspells.lua UIPanelSpellButtonFrameMixin	17 2efcd15d
+I fake_paneltransform.lua RotateControlArrowButtonMixin	14 6a47eb82
+I fake_paneltransform.lua RotateControlFrameMixin	7 0c5ea76d
+I fake_paneltransform.lua ScaleControlArrowButtonMixin	14 9e46d342
+I fake_paneltransform.lua ScaleControlFrameMixin	12 9964dbb4
+I fake_paperdoll.lua _G	23 4da9cbb4
+I fake_partyframes.lua PartyAuraFrameMixin	5 17d839fe
+I fake_partyframes.lua PartyFrameMixin	12 33c45a68
+I fake_partyframes.lua PartyMemberAuraMixin	3 efa628b0
+I fake_partyframes.lua PartyMemberBuffTooltipMixin	3 a0e49f0c
+I fake_partyframes.lua PartyMemberFrameMixin	24 5e434d0a
+I fake_partyframes.lua PartyMemberPetFrameMixin	9 044dd525
+I fake_partyframes.lua PetFrameMixin	3 bd87b61f
+I fake_partyframes.lua _G	1 8e204983
+I fake_petbar.lua PetActionBarMixin	14 4a591d0f
+I fake_petbar.lua PetActionButtonMixin	14 49e160a7
+I fake_plateauras.lua NamePlateAuraItemMixin	7 191b65a4
+I fake_plateauras.lua NamePlateAurasMixin	29 5957bda9
+I fake_platedriver.lua NamePlateAurasMixin	4 8605bb11
+I fake_platedriver.lua NamePlateBaseMixin	10 38d0d69a
+I fake_platedriver.lua NamePlateBorderTemplateMixin	4 884c3d6e
+I fake_platedriver.lua NamePlateCastingBarMixin	4 b50d2d89
+I fake_platedriver.lua NamePlateClassificationFrameMixin	19 c112e482
+I fake_platedriver.lua NamePlateComponentMixin	4 1492edab
+I fake_platedriver.lua NamePlateDriverMixin	39 1cc8c7b8
+I fake_platedriver.lua NamePlateHealthBarMixin	4 31d85233
+I fake_platedriver.lua NamePlateRaidTargetMixin	7 8bf9d3b7
+I fake_platedriver.lua NamePlateScriptBaseMixin	6 d81012ae
+I fake_platedriver.lua _G	1 3a575798
+I fake_platehealth.lua NamePlateHealthBarMixin	35 71425e9d
+I fake_platepreview.lua NamePlatePreviewMixin	14 c7c455ed
+I fake_playercontrols.lua _G	19 d35ee6f0
+I fake_popup.lua GameDialogDefsUtil	1 905940d8
+I fake_popup.lua StaticPopupDialogs.AREA_SPIRIT_HEAL	1 6e8e0220
+I fake_popup.lua StaticPopupDialogs.CAMP	1 265af1af
+I fake_popup.lua StaticPopupDialogs.CONFIRM_LEAVE_INSTANCE_PARTY	1 de395bf6
+I fake_popup.lua StaticPopupDialogs.CONFIRM_LOOT_DISTRIBUTION	1 a4628783
+I fake_popup.lua StaticPopupDialogs.CONFIRM_LOOT_ROLL	1 5ef3f448
+I fake_popup.lua StaticPopupDialogs.CONFIRM_SUMMON	5 b618db98
+I fake_popup.lua StaticPopupDialogs.CONFIRM_SUMMON_SCENARIO	5 b93ab5e9
+I fake_popup.lua StaticPopupDialogs.CONFIRM_SUMMON_STARTING_AREA	5 b7c11a1f
+I fake_popup.lua StaticPopupDialogs.CONVERT_TO_RAID	1 c0863f7b
+I fake_popup.lua StaticPopupDialogs.DEATH	1 18f882c4
+I fake_popup.lua StaticPopupDialogs.DELETE_GOOD_ITEM	8 ffb94cb6
+I fake_popup.lua StaticPopupDialogs.DELETE_GOOD_QUEST_ITEM	8 070323f8
+I fake_popup.lua StaticPopupDialogs.DELETE_ITEM	4 37918c2a
+I fake_popup.lua StaticPopupDialogs.DELETE_QUEST_ITEM	4 27d8fd3e
+I fake_popup.lua StaticPopupDialogs.DUEL_OUTOFBOUNDS	1 4dee80ab
+I fake_popup.lua StaticPopupDialogs.GARRISON_BOOT	2 66534223
+I fake_popup.lua StaticPopupDialogs.GENERIC_DROP_DOWN	2 afccad10
+I fake_popup.lua StaticPopupDialogs.GENERIC_INPUT_BOX	6 e818f981
+I fake_popup.lua StaticPopupDialogs.GOSSIP_CONFIRM	1 2acac37b
+I fake_popup.lua StaticPopupDialogs.INSTANCE_BOOT	2 561d22a7
+I fake_popup.lua StaticPopupDialogs.INSTANCE_LOCK	7 f4abaeac
+I fake_popup.lua StaticPopupDialogs.LFG_LIST_AUTO_ACCEPT_CONVERT_TO_RAID	1 ed8e7f53
+I fake_popup.lua StaticPopupDialogs.PARTY_INVITE	4 68e3a24a
+I fake_popup.lua StaticPopupDialogs.QUIT	1 0e2a0b41
+I fake_popup.lua StaticPopupDialogs.SPELL_CONFIRMATION_PROMPT	3 fcbdcb95
+I fake_popup.lua StaticPopupDialogs.SPELL_CONFIRMATION_WARNING	1 b36123c2
+I fake_popup.lua StaticPopupEditBoxMixin	9 db9acc05
+I fake_popup.lua StaticPopupElementMixin	4 8e8eb72d
+I fake_popup.lua _G	5 10cd3f6c
+I fake_popupdifficulty.lua DifficultyUtil	4 6ebffcbf
+I fake_popupdifficulty.lua UnitPopupDungeonDifficulty1ButtonMixin	6 ba38d0b2
+I fake_popupdifficulty.lua UnitPopupDungeonDifficulty2ButtonMixin	6 d7444568
+I fake_popupdifficulty.lua UnitPopupDungeonDifficulty3ButtonMixin	6 c10a40be
+I fake_popupdifficulty.lua UnitPopupDungeonDifficultyButtonMixin	3 fcbc7ef4
+I fake_popupdifficulty.lua UnitPopupLegacyRaidDifficulty1ButtonMixin	5 7d2bc768
+I fake_popupdifficulty.lua UnitPopupLegacyRaidDifficulty2ButtonMixin	5 691a888d
+I fake_popupdifficulty.lua UnitPopupPartyInstanceAbandonButtonMixin	4 a74b86a4
+I fake_popupdifficulty.lua UnitPopupPartyInstanceLeaveButtonMixin	1 0f0e893b
+I fake_popupdifficulty.lua UnitPopupRaidDifficulty1ButtonMixin	5 0b1f0561
+I fake_popupdifficulty.lua UnitPopupRaidDifficulty2ButtonMixin	5 f56f1298
+I fake_popupdifficulty.lua UnitPopupRaidDifficulty3ButtonMixin	5 367f94db
+I fake_popupdifficulty.lua UnitPopupRaidDifficultyButtonMixin	2 2d9565d6
+I fake_popupdifficulty.lua UnitPopupResetInstancesButtonMixin	1 cbc4f9fe
+I fake_popupdifficulty.lua _G	2 ec1ffd98
+I fake_popuploot.lua UnitPopupConvertToPartyButtonMixin	1 88d62d6f
+I fake_popuploot.lua UnitPopupConvertToRaidButtonMixin	1 b2583af1
+I fake_popuploot.lua UnitPopupGroupLootButtonMixin	4 0015645b
+I fake_popuploot.lua UnitPopupLootFreeForAllButtonMixin	4 dd7c24bf
+I fake_popuploot.lua UnitPopupLootMethodButtonMixin	5 321b8e70
+I fake_popuploot.lua UnitPopupLootPromoteButtonMixin	3 5f4ea44b
+I fake_popuploot.lua UnitPopupLootRoundRobinButtonMixin	4 77d70c4f
+I fake_popuploot.lua UnitPopupLootThresholdButtonMixin	1 740fc3a6
+I fake_popuploot.lua UnitPopupMasterLooterButtonMixin	4 6044de63
+I fake_popuploot.lua UnitPopupNeedBeforeGreedButtonMixin	4 96b2fd8b
+I fake_popuploot.lua UnitPopupOptOutLootDisableMixin	2 6086496f
+I fake_popuploot.lua UnitPopupOptOutLootEnableMixin	2 b976426f
+I fake_popuploot.lua UnitPopupOptOutLootTitleMixin	1 687fc7b4
+I fake_popuploot.lua UnitPopupPartyLeaveButtonMixin	1 604bba40
+I fake_popuploot.lua UnitPopupPromoteButtonMixin	1 5950d2cb
+I fake_popuploot.lua UnitPopupPromoteGuideButtonMixin	1 5eab3f45
+I fake_popuploot.lua UnitPopupSelectLootSpecializationButtonMixin	1 d962ce34
+I fake_popuploot.lua UnitPopupSetRaidAssistButtonMixin	1 7a8578b2
+I fake_popuploot.lua UnitPopupSetRaidDemoteButtonMixin	1 e5474653
+I fake_popuploot.lua UnitPopupSetRaidLeaderButtonMixin	1 f15f307c
+I fake_popuploot.lua UnitPopupSetRaidMainAssistButtonMixin	1 50128005
+I fake_popuploot.lua UnitPopupSetRaidMainTankButtonMixin	1 cac3f610
+I fake_popuploot.lua UnitPopupSetRaidRemoveButtonMixin	1 454bb2bf
+I fake_popuploot.lua UnitPopupUninviteButtonMixin	2 3c1765c7
+I fake_popuploot.lua UnitPopupVehicleLeaveButtonMixin	2 ab83bdab
+I fake_popuploot.lua UnitPopupVoteToKickButtonMixin	2 237f0445
+I fake_popuploot.lua _G	2 5f6bdead
+I fake_popupsocial.lua UnitPopupAddBtagFriendButtonMixin	2 14d2b3cf
+I fake_popupsocial.lua UnitPopupAddCharacterFriendButtonMixin	2 3ae3feb7
+I fake_popupsocial.lua UnitPopupAddFriendButtonMixin	2 020dedd1
+I fake_popupsocial.lua UnitPopupAddFriendMenuButtonMixin	1 4169455b
+I fake_popupsocial.lua UnitPopupAddRecentAllyBattleTagFriendButtonMixin	2 41b5de03
+I fake_popupsocial.lua UnitPopupBnetBlockButtonMixin	1 8f33ffc1
+I fake_popupsocial.lua UnitPopupBnetTargetButtonMixin	3 e72abc8f
+I fake_popupsocial.lua UnitPopupBnetUnblockButtonMixin	1 c119fc4e
+I fake_popupsocial.lua UnitPopupChatDemoteButtonMixin	1 bb3f6613
+I fake_popupsocial.lua UnitPopupChatOwnerButtonMixin	1 861e3e64
+I fake_popupsocial.lua UnitPopupChatPromoteButtonMixin	1 1cb2c259
+I fake_popupsocial.lua UnitPopupCopyCharacterNameButtonMixin	1 6e7857a2
+I fake_popupsocial.lua UnitPopupIgnoreButtonMixin	1 ec171733
+I fake_popupsocial.lua UnitPopupPopoutChatButtonMixin	2 ce7e3aeb
+I fake_popupsocial.lua UnitPopupPvpReportGroupMemberButtonMixin	1 60822ad6
+I fake_popupsocial.lua UnitPopupRecentAllyNoteButtonMixin	2 d6884cc3
+I fake_popupsocial.lua UnitPopupRecentAllyPinButtonMixin	3 c21f8323
+I fake_popupsocial.lua UnitPopupReportBattlePetButtonMixin	1 b32831cc
+I fake_popupsocial.lua UnitPopupReportButtonMixin	1 67d780af
+I fake_popupsocial.lua UnitPopupReportChatButtonMixin	1 1568d8d1
+I fake_popupsocial.lua UnitPopupReportClubMemberButtonMixin	1 ea80ef59
+I fake_popupsocial.lua UnitPopupReportFriendButtonMixin	1 1357ff77
+I fake_popupsocial.lua UnitPopupReportGroupMemberButtonMixin	1 748b108a
+I fake_popupsocial.lua UnitPopupReportInWorldButtonMixin	1 d363228e
+I fake_popupsocial.lua UnitPopupReportNeighborhoodRosterMixin	1 c84efdb2
+I fake_popupsocial.lua UnitPopupReportPetButtonMixin	1 c5e17a02
+I fake_popupsocial.lua UnitPopupReportPvpScoreboardButtonMixin	1 a4e77fb5
+I fake_popupsocial.lua UnitPopupReportRecentAllyButtonMixin	1 6a988e74
+I fake_popupsocial.lua UnitPopupSharedUtil	2 584a6da2
+I fake_popupsocial.lua UnitPopupToggleMuteMixin	4 55bc978a
+I fake_popupsocial.lua UnitPopupToggleUserMuteMixin	6 4d120070
+I fake_popupsocial.lua UnitPopupViewBnetFriendsButtonMixin	1 e5ea8f28
+I fake_popupsocial.lua UnitPopupVoiceChatMicrophoneVolumeButtonMixin	1 e4822a9d
+I fake_popupsocial.lua UnitPopupVoiceChatSettingsButtonMixin	1 08b7187c
+I fake_popupsocial.lua UnitPopupVoiceChatSpeakerVolumeButtonMixin	1 73366634
+I fake_popupsocial.lua UnitPopupVoiceChatUserVolumeButtonMixin	1 c3131784
+I fake_popupsocial.lua UnitPopupWhisperButtonMixin	2 04a792d9
+I fake_portraitframe.lua DefaultPanelMixin	6 04e34bae
+I fake_portraitframe.lua PortraitFrameFlatBaseMixin	1 7c56deeb
+I fake_portraitframe.lua PortraitFrameMixin	20 e368448d
+I fake_portraitframe.lua PortraitFrameTemplateMixin	4 6897da6f
+I fake_portraitframe.lua TitledPanelMixin	6 0c061434
+I fake_powerbar.lua _G	35 d1336f55
+I fake_privateaurasettings.lua BasePrivateAuraBehaviorMixin	10 276bb55d
+I fake_privateaurasettings.lua CompactUnitIndividualPrivateAuraAnchorMixin	10 18f22199
+I fake_privateaurasettings.lua ContainerPrivateAuraBehaviorMixin	10 d918e645
+I fake_privateaurasettings.lua PrivateAuraAnchorSettingsContainerMixin	10 8fc46c35
+I fake_questdetails.lua C_TaskQuest	4 cdc1a4a2
+I fake_questdetails.lua _G	15 d1158428
+I fake_questframe.lua _G	10 a8e83e4d
+I fake_questinfo.lua _G	20 9d69856c
+I fake_questlog.lua _G	3 bc646f86
+I fake_queuecontrols.lua C_LobbyMatchmakerInfo	1 2f6d0542
+I fake_queuecontrols.lua MaximizeMinimizeButtonFrameMixin	8 ebdd8b7d
+I fake_quickkeys.lua MainActionBarMixin	1 dd1202e3
+I fake_quickkeys.lua QuickKeybindButtonTemplateMixin	10 907b92b1
+I fake_quickkeys.lua QuickKeybindFrameMixin	15 51bdc194
+I fake_quickkeys.lua SettingsPanelMixin	4 7aef26c0
+I fake_quickkeys.lua _G	2 88f0e7da
+I fake_raidmanager.lua _G	28 8ec238c6
+I fake_recorded.lua C_Item	6 68bb714f
+I fake_recorded.lua C_SpecializationInfo	2 bf2c786a
+I fake_recorded.lua C_Spell	6 dd88fe66
+I fake_recorded.lua C_Texture	1 422c5557
+I fake_recorded.lua _G	19 8398e2f4
+I fake_reportframe.lua ReportButtonMixin	4 700d66f5
+I fake_reportframe.lua ReportFrameMixin	20 b5ef3780
+I fake_reportframe.lua ReportingFrameMinorCategoryButtonMixin	5 45b23de9
+I fake_reportframe.lua ScreenshotModeFrameMixin	3 7a36ffa2
+I fake_reportframe.lua SharedReportFrameMixin	20 b38ac13c
+I fake_reputationframe.lua _G	7 a6dff54f
+I fake_resizelayout.lua BaseLayoutMixin	27 6d0c554d
+I fake_resizelayout.lua LayoutMixin	26 4445fd51
+I fake_resizelayout.lua ResizeLayoutMixin	31 afc68618
+I fake_resizelayout.lua StaticGridLayoutFrameMixin	25 e8e70bdb
+I fake_resizelayout.lua _G	2 59ad4679
+I fake_rosterbuttons.lua RosterMemberMuteButtonMixin	13 1a99542c
+I fake_rosterbuttons.lua RosterSelfDeafenButtonMixin	10 7bbd8906
+I fake_rosterbuttons.lua RosterSelfMuteButtonMixin	11 6d550189
+I fake_rosterbuttons.lua RosterToggleButtonMixin	9 e23f0a42
+I fake_rosterbuttons.lua VoiceToggleButtonAlwaysVisibileMixin	1 5725a6b3
+I fake_rosterbuttons.lua VoiceToggleButtonOnlyVisibleWhenLoggedInMixin	1 fbde6192
+I fake_rosterbuttons.lua VoiceToggleDeafenMixin	1 f6d78f56
+I fake_rosterbuttons.lua VoiceToggleMuteMixin	3 f9949b0b
+I fake_rosterbuttons.lua _G	2 858d7acc
+I fake_scenecontrols.lua ModelSceneControlButtonMixin	7 3ea33dfe
+I fake_scenecontrols.lua ModelSceneControlFrameMixin	10 58f7a3e3
+I fake_scenecontrols.lua ModelSceneResetButtonMixin	8 12d83aa0
+I fake_scenecontrols.lua ModelSceneZoomButtonMixin	9 e72a1a24
+I fake_scenecontrols.lua ModelScenelRotateButtonMixin	10 04b67c3f
+I fake_scrollbar.lua MinimalScrollBarStepperScriptsMixin	3 06799df2
+I fake_scrollbar.lua MinimalScrollBarThumbScriptsMixin	4 a64eccd7
+I fake_scrollbar.lua ScrollBarMixin	56 14b28b24
+I fake_scrollbar.lua WowScrollBarThumbScriptsMixin	4 1980f637
+I fake_scrollbar.lua WowTrimScrollBarMixin	1 92594776
+I fake_scrollbar.lua WowTrimScrollBarStepperMixin	3 a855cada
+I fake_scrollcontroller.lua InterpolatorMixin	3 cf640754
+I fake_scrollcontroller.lua InterpolatorUtil	2 11e61ae4
+I fake_scrollcontroller.lua ScrollBoxBaseMixin	13 b805f7d4
+I fake_scrollcontroller.lua ScrollBoxLinearViewMixin	8 66d0b74c
+I fake_scrollcontroller.lua ScrollBoxListBiaxalViewMixin	8 15b2ce48
+I fake_scrollcontroller.lua ScrollBoxListGridViewMixin	8 18f4365a
+I fake_scrollcontroller.lua ScrollBoxListLinearViewMixin	8 ac0025f8
+I fake_scrollcontroller.lua ScrollBoxListSequenceViewMixin	8 bf9fceec
+I fake_scrollcontroller.lua ScrollBoxListTreeListViewMixin	8 9dd02eda
+I fake_scrollcontroller.lua ScrollBoxListViewMixin	8 0755d46e
+I fake_scrollcontroller.lua ScrollBoxMixin	13 4eb22d49
+I fake_scrollcontroller.lua ScrollBoxViewMixin	8 edfc771e
+I fake_scrollcontroller.lua ScrollControllerMixin	28 a6493527
+I fake_scrollcontroller.lua ScrollDirectionMixin	8 4b718b94
+I fake_scrollcontroller.lua ScrollDirectionUtil	6 0f8bf0a6
+I fake_scrollcontroller.lua _G	2 f7de4e4b
+I fake_scrolldrag.lua ScrollBoxDragBehavior	52 7caba9b4
+I fake_scrolldrag.lua ScrollUtil	4 9412a241
+I fake_scrolldrag.lua _G	1 f457646d
+I fake_scrolllist.lua ScrollBoxBaseMixin	21 94af6b07
+I fake_scrolllist.lua ScrollBoxLinearViewMixin	6 f84c209f
+I fake_scrolllist.lua ScrollBoxListMixin	50 4d9898c4
+I fake_scrolllist.lua ScrollBoxMixin	31 4d84d206
+I fake_scrolllist.lua _G	27 0a513845
+I fake_scrollselection.lua ScrollUtil	1 dde18193
+I fake_scrollselection.lua SelectionBehaviorMixin	47 9ea0c886
+I fake_scrollview.lua ScrollBoxLinearBaseViewMixin	8 df3c453b
+I fake_scrollview.lua ScrollBoxLinearViewMixin	25 bbe55f77
+I fake_scrollview.lua ScrollBoxListBiaxalViewMixin	131 2800f0c3
+I fake_scrollview.lua ScrollBoxListGridViewMixin	143 1263a71e
+I fake_scrollview.lua ScrollBoxListLinearViewMixin	138 e4609709
+I fake_scrollview.lua ScrollBoxListSequenceViewMixin	137 e3e4a7a7
+I fake_scrollview.lua ScrollBoxListStrideMixin	3 26968be1
+I fake_scrollview.lua ScrollBoxListTreeListViewMixin	139 d020db19
+I fake_scrollview.lua ScrollBoxListViewMixin	112 17af9beb
+I fake_scrollview.lua ScrollBoxViewMixin	20 49ed4968
+I fake_scrollview.lua ScrollBoxViewUtil	12 a173045b
+I fake_scrollview.lua TemplateInfoCacheMixin	5 d5ec34f9
+I fake_scrollview.lua _G	2 3e6dfac8
+I fake_searchboxlist.lua SearchBoxListElementMixin	2 da59d997
+I fake_searchboxlist.lua SearchBoxListMixin	22 a1e29918
+I fake_searchboxlist.lua _G	7 ef7c61bd
+I fake_settingsinputs.lua ColorSwatchMixin	6 97b7864a
+I fake_settingsinputs.lua SettingsButtonControlMixin	6 70536fd2
+I fake_settingsinputs.lua SettingsCheckboxControlMixin	7 bc39b5e1
+I fake_settingsinputs.lua SettingsCheckboxSliderControlMixin	7 6e8ca029
+I fake_settingsinputs.lua SettingsCheckboxWithButtonControlMixin	9 b94d786c
+I fake_settingsinputs.lua SettingsCheckboxWithColorSwatchControlMixin	8 10593aaa
+I fake_settingsinputs.lua SettingsColorSwatchControlMixin	7 191ab0f8
+I fake_settingsinputs.lua SettingsColorSwatchMixin	11 1a21f95c
+I fake_settingsinputs.lua SettingsListSectionHeaderMixin	2 cb4339de
+I fake_settingsinputs.lua SettingsSliderControlMixin	7 2bd32d9f
+I fake_settingsmodel.lua AddOnSettingMixin	28 4d6fcb82
+I fake_settingsmodel.lua CVarSettingMixin	27 730eb5f3
+I fake_settingsmodel.lua ModifiedClickSettingMixin	27 1f979664
+I fake_settingsmodel.lua ProxySettingMixin	28 1c74340e
+I fake_settingsmodel.lua ScrollBoxFactoryInitializerMixin	7 2d4f3061
+I fake_settingsmodel.lua SettingMixin	28 425f5a48
+I fake_settingsmodel.lua Settings.RaidSelfHighlightInitializer	38 801ce545
+I fake_settingsmodel.lua SettingsButtonControlMixin	2 8217f1ca
+I fake_settingsmodel.lua SettingsCategoryMixin	21 6ba406af
+I fake_settingsmodel.lua SettingsElementHierarchyMixin	9 8405f281
+I fake_settingsmodel.lua SettingsExpandableSectionInitializer	15 f1e2a157
+I fake_settingsmodel.lua SettingsInbound	18 24b3f14a
+I fake_settingsmodel.lua SettingsListElementInitializer	38 a524e051
+I fake_settingsmodel.lua SettingsListPanelInitializer	16 fc94e873
+I fake_settingsmodel.lua SettingsListSectionHeaderMixin	2 e41034c0
+I fake_settingsmodel.lua SettingsNewTagMixin	2 39694266
+I fake_settingsmodel.lua SettingsPanelMixin	46 f9f5d937
+I fake_settingsmodel.lua SettingsSearchableElementMixin	7 835d994d
+I fake_settingsmodel.lua _G	5 b794d0a7
+I fake_settingsnavigation.lua SettingsCategoryListButtonMixin	7 3f944730
+I fake_settingsnavigation.lua SettingsCategoryListHeaderMixin	1 43304e9e
+I fake_settingsnavigation.lua SettingsCategoryListMixin	13 3c59b976
+I fake_settingsnavigation.lua SettingsListMixin	6 63932204
+I fake_settingsnavigation.lua SettingsListSearchCategoryMixin	4 a8ab94b3
+I fake_settingsnavigation.lua SettingsPanelMixin	16 3b038e06
+I fake_settingspanel.lua MinimalSliderMixin	1 04caef61
+I fake_settingspanel.lua MinimalTabMixin	2 97eb3638
+I fake_settingspanel.lua NewFeatureLabelMixin	1 e2d7c54d
+I fake_settingsregistrar.lua KeyBindingButtonMixin	2 ae555101
+I fake_settingsregistrar.lua LanguageRestartNeededMixin	11 1b26bc20
+I fake_settingsregistrar.lua SettingsAdvancedCheckboxSliderMixin	7 1e0d1da9
+I fake_settingsregistrar.lua SettingsAdvancedDropdownMixin	7 8ccb655a
+I fake_settingsregistrar.lua SettingsAdvancedQualitySectionMixin	7 0edde8ca
+I fake_settingsregistrar.lua SettingsAdvancedSliderMixin	7 1a71a6ae
+I fake_settingsregistrar.lua SettingsAudioLocaleDropdownMixin	2 d72372fa
+I fake_settingsregistrar.lua SettingsCheckboxDropdownControlMixin	7 c8f0d7d7
+I fake_settingsregistrar.lua SettingsCheckboxMixin	4 1e61d1f2
+I fake_settingsregistrar.lua SettingsExpandableSectionMixin	3 405bb77b
+I fake_settingsregistrar.lua SettingsKeybindingPrefaceMixin	1 9d52486b
+I fake_settingsregistrar.lua SettingsKeybindingSectionMixin	6 75f60921
+I fake_settingsregistrar.lua SettingsLanguageDropdownControlMixin	1 5a0583c4
+I fake_settingsregistrar.lua SettingsLanguageDropdownMixin	1 deac6233
+I fake_settingsregistrar.lua SettingsRegistrar	2 3c854c64
+I fake_settingsregistrar.lua WowFilterButtonMixin	2 fdfc8c0e
+I fake_settingsregistrar.lua WowStyle1FilterDropdownMixin	2 b69a9622
+I fake_settingsregistrar.lua WowStyle2DropdownMixin	8 bfe27b03
+I fake_settingsregistrar.lua _G	1 76f5c3f8
+I fake_shared_utils.lua ActionStatusMixin	8 e1436aa4
+I fake_shared_utils.lua AnimateWhileShownMixin	2 521d361b
+I fake_shared_utils.lua AnimatedNumericFontStringMixin	5 212a0939
+I fake_shared_utils.lua CurrencyContainerUtil	2 0718835e
+I fake_shared_utils.lua DirtyFlagsMixin	15 17fa844a
+I fake_shared_utils.lua EasingUtil	17 850cf33a
+I fake_shared_utils.lua EnumUtil	3 31491e84
+I fake_shared_utils.lua ExportDataStreamMixin	3 5fa67a45
+I fake_shared_utils.lua ExportUtil	4 3e1d152b
+I fake_shared_utils.lua FlagsMixin	12 c447f835
+I fake_shared_utils.lua FlagsUtil	5 36131bee
+I fake_shared_utils.lua ImportDataStreamMixin	3 2fb591fb
+I fake_shared_utils.lua ItemButtonUtil	11 10f8981d
+I fake_shared_utils.lua ItemTransmogInfoMixin	6 ac67ffed
+I fake_shared_utils.lua ItemUtil	15 a5bedb6d
+I fake_shared_utils.lua PartyUtil	3 fa27365b
+I fake_shared_utils.lua PointsOffsetAnimationMixin	8 a5a86f2f
+I fake_shared_utils.lua ScriptAnimationUtil	9 970aacde
+I fake_shared_utils.lua SettingsLayoutMixin	3 372d5175
+I fake_shared_utils.lua SyncedAnimGroupMixin	3 b143a680
+I fake_shared_utils.lua TableUtil	15 fa791677
+I fake_shared_utils.lua TargetsVisibleWhilePlayingAnimGroupMixin	3 54c571e5
+I fake_shared_utils.lua VisibleWhilePlayingAnimGroupMixin	2 ba11f4bc
+I fake_shared_utils.lua _G	83 ba92c2ea
+I fake_slicebuttons.lua BaseNineSliceDialogMixin	4 43459255
+I fake_slicebuttons.lua BulletPointMixin	6 7b389515
+I fake_slicebuttons.lua BulletPointWithTextureMixin	7 ffb56652
+I fake_slicebuttons.lua DisabledTooltipButtonMixin	5 94362fbb
+I fake_slicebuttons.lua ThreeSliceButtonMixin	9 024a6e8d
+I fake_slicebuttons.lua _G	1 b3c37196
+I fake_socialcommands.lua SlashCmdList	58 09117cbc
+I fake_socialcommands.lua _G	3 84799850
+I fake_socialdialogs.lua _G	2 14cb1a65
+I fake_socialtoast.lua AlertContainerMixin	5 cefdbf6c
+I fake_socialtoast.lua AlertFrameAutoAnchoredMixin	6 3d7b0310
+I fake_socialtoast.lua AlertFrameExternallyAnchoredMixin	6 e1c49c6c
+I fake_socialtoast.lua BNToastMixin	18 d6ab4424
+I fake_socialtoast.lua BNetTimeAlertMixin	4 aa86d3d5
+I fake_socialtoast.lua ChatAlertFrameMixin	2 08c32f17
+I fake_socialtoast.lua ContainedAlertFrameMixin	7 01fc02c9
+I fake_socialtoast.lua ContainedAlertSubSystemMixin	4 e06a0565
+I fake_socialtoast.lua DefaultAnimOutMixin	1 c56070d7
+I fake_socialtoast.lua SocialToastCloseButtonMixin	3 8dcf08fc
+I fake_socialtoast.lua SocialToastMixin	2 3eac0380
+I fake_socialtoast.lua _G	9 c6b72a06
+I fake_speechcommands.lua CAACommands	15 d438dbb6
+I fake_speechcommands.lua TextToSpeechCommands	15 178f28db
+I fake_speechcommands.lua _G	12 76332fe4
+I fake_speechcontrols.lua SpeechToTextMixin	1 56a9ba95
+I fake_speechcontrols.lua TTSSettingsSliderMixin	2 6b795161
+I fake_speechcontrols.lua TextToSpeechButtonMixin	7 11971089
+I fake_speechcontrols.lua TextToSpeechCharacterSpecificButtonMixin	5 6ca92351
+I fake_speechcontrols.lua _G	43 5c99504b
+I fake_spellsearch.lua BaseSpellSearchFilterMixin	23 2317098f
+I fake_spellsearch.lua PvPTalentsSearchSourceMixin	4 ac1aeaff
+I fake_spellsearch.lua SpellBookItemSearchSourceMixin	4 c406a87d
+I fake_spellsearch.lua SpellSearchActionBarFilterMixin	24 3d134299
+I fake_spellsearch.lua SpellSearchAssistedCombatFilterMixin	23 3d8449bc
+I fake_spellsearch.lua SpellSearchBoxMixin	13 012f37c1
+I fake_spellsearch.lua SpellSearchControllerMixin	15 29d49bb9
+I fake_spellsearch.lua SpellSearchNameFilterMixin	25 c96ccddc
+I fake_spellsearch.lua SpellSearchPreviewContainerMixin	13 6477efbd
+I fake_spellsearch.lua SpellSearchPreviewResultMixin	9 dcb0ca20
+I fake_spellsearch.lua SpellSearchSourceMixin	4 16ce923d
+I fake_spellsearch.lua SpellSearchTextFilterMixin	26 38b4f8dd
+I fake_spellsearch.lua SpellSearchUtil	9 c5ae9fd8
+I fake_spellsearch.lua TraitSearchSourceMixin	6 0906c3e8
+I fake_spinnercontrols.lua LevelRangeFrameMixin	9 d6f03cca
+I fake_spinnercontrols.lua LoadingSpinnerMixin	2 a87a0c1a
+I fake_spinnercontrols.lua NumericInputSpinnerMixin	15 12d3fb63
+I fake_spinnercontrols.lua RingedFrameWithTooltipMixin	9 9e20d73c
+I fake_spinnercontrols.lua RingedMaskedButtonMixin	17 1da27998
+I fake_spinnercontrols.lua _G	1 7703f273
+I fake_status.lua SmoothStatusBarMixin	3 0ebf3f2c
+I fake_status.lua StatusBarOverlaySegmentMixin	5 fe93efb3
+I fake_status.lua TextStatusBarMixin	15 e70bc022
+I fake_status.lua TextStatusBarSparkMixin	6 e4a2303b
+I fake_stockindicators.lua DurabilityFrameMixin	6 859cdf1c
+I fake_stockindicators.lua EditModeDurabilityFrameSystemMixin	3 62225427
+I fake_stockindicators.lua SubtitlesFrameMixin	6 918d2415
+I fake_stockindicators.lua SubtitlesPreviewMixin	3 016e89e1
+I fake_stockindicators.lua UIExpandingButtonMixin	7 c0a791d3
+I fake_stockindicators.lua _G	1 251c3b44
+I fake_talentbutton.lua TalentButtonBaseMixin	47 282af94d
+I fake_talentbutton.lua TalentButtonCapstoneWithTrackMixin	47 ae59ceb1
+I fake_talentbutton.lua TalentButtonSelectExpandedButtonMixin	66 4d4b5d92
+I fake_talentbutton.lua TalentButtonSelectMixin	67 64a1f2a0
+I fake_talentbutton.lua TalentButtonSpendMixin	54 37f81a89
+I fake_talentbutton.lua TalentButtonSplitIconMixin	1 3c406705
+I fake_talentbutton.lua TalentButtonSplitSelectMixin	68 dbbbb359
+I fake_talentbutton.lua TalentButtonUtil	20 feb1a04b
+I fake_talentbutton.lua TalentDisplayMixin	47 47a9bcc6
+I fake_talentbutton.lua TalentSelectionChoiceArtMixin	30 2d1dbea8
+I fake_talentbutton.lua TalentSelectionChoiceFrameMixin	15 203438e6
+I fake_talentbutton.lua TalentSelectionChoiceMixin	28 8c0c2f31
+I fake_talentbutton.lua TalentUtil	9 df52b6b5
+I fake_talentdisplay.lua AutoCommitTraitFrameMixin	13 4956d450
+I fake_talentdisplay.lua AutoCommitTraitUtil	1 abe2da50
+I fake_talentdisplay.lua TalentButtonAnimUtil	1 29390a33
+I fake_talentdisplay.lua TalentDisplayAnimationMixin	8 67b9e3fd
+I fake_talentdisplay.lua TalentDisplayAnimationStateControllerMixin	8 c8846ca3
+I fake_talentdisplay.lua TalentDisplayMixin	8 b447423d
+I fake_talentdisplay.lua TalentFrameUtil	11 3a9403cb
+I fake_talentedges.lua TalentEdgeArrowMixin	7 8be98c02
+I fake_talentedges.lua TalentEdgeBaseMixin	5 e48fa804
+I fake_talentedges.lua TalentEdgeStraightMixin	3 0b9ca432
+I fake_talentedges.lua TalentFrameGateMixin	5 35a36fab
+I fake_talentframe.lua PredictedSettingBaseMixin	3 7809079f
+I fake_talentframe.lua PredictedSettingMixin	4 15bdc599
+I fake_talentframe.lua PredictedToggleMixin	5 4aa68c67
+I fake_talentframe.lua TalentFrameBaseButtonsParentMixin	10 a3cc7a68
+I fake_talentframe.lua TalentFrameBaseMixin	194 911044d2
+I fake_talentframe.lua TalentFrameDisplayOnlyMixin	2 53c84a7f
+I fake_talentframe.lua TalentFrameFixedPositionsMixin	5 eaeb051c
+I fake_talentframe.lua _G	7 8d79777e
+I fake_targetcontrols.lua TargetFrameMixin	11 9353a98f
+I fake_targetcontrols.lua TargetOfTargetMixin	4 038103b5
+I fake_targetcontrols.lua TargetSpellBarMixin	2 796a35fa
+I fake_textsize.lua TextSizeManager	23 72248ec8
+I fake_textsize.lua TextSizeManagerBase	22 e3620015
+I fake_textsize.lua _G	1 09035dde
+I fake_textspan.lua AutoScalingFontStringMixin	4 30c2fb0b
+I fake_textspan.lua DialogHeaderMixin	4 fcbe867c
+I fake_textspan.lua DropdownSelectionTextMixin	17 3b5737d0
+I fake_textspan.lua DropdownTextMixin	6 85e6f150
+I fake_textspan.lua DropdownWithSteppersAndLabelMixin	12 eceeb354
+I fake_textspan.lua DropdownWithSteppersMixin	11 5ce601c7
+I fake_textspan.lua IconButtonMixin	20 27a168b2
+I fake_textspan.lua SelectableButtonMixin	2 87020959
+I fake_textspan.lua ShrinkUntilTruncateFontStringMixin	4 3c5efad1
+I fake_textspan.lua SquareIconButtonMixin	20 924a9c06
+I fake_textspan.lua ThreeSliceButtonMixin	13 0eaebf47
+I fake_textspan.lua UIButtonMixin	14 c663889e
+I fake_textspan.lua UIMenuButtonStretchMixin	7 cd49995c
+I fake_textspan.lua WowStyle1DropdownMixin	16 2505a634
+I fake_textspan.lua WowStyle1FilterDropdownMixin	5 fb9faca8
+I fake_textspan.lua WowStyle2DropdownMixin	15 9ef74798
+I fake_textspan.lua _G	2 053d3ed6
+I fake_timecontrols.lua SlashCmdList	1 b927f1d3
+I fake_timecontrols.lua _G	52 387ce339
+I fake_tipcontrols.lua _G	28 ab6a9868
+I fake_trackingbars.lua ExhaustionTickMixin	5 b885ee9c
+I fake_trackingbars.lua ExpBarMixin	13 c5651afc
+I fake_trackingbars.lua ReputationStatusBarMixin	9 8d084d29
+I fake_trackingbars.lua StatusTrackingBarContainerFadeOutAnimationMixin	1 96e7991c
+I fake_trackingbars.lua StatusTrackingBarContainerMixin	8 f3a156b1
+I fake_tradeframe.lua TradeFrameTradeButtonMixin	2 446c5ea3
+I fake_tradeframe.lua TradeItemAlertTemplateMixin	2 a4814d12
+I fake_tradeframe.lua _G	20 4c42859c
+I fake_tutorials.lua DoublyLinkedListMixin	9 97477d91
+I fake_tutorials.lua _G	1 64ba7a0b
+I fake_typed.lua (nothing) _G	2 95b1512d
+I fake_uierrors.lua UIErrorsMixin	9 0b2166b0
+I fake_unit_popup.lua UnitPopupAchievementButtonMixin	20 f9742681
+I fake_unit_popup.lua UnitPopupAddBtagFriendButtonMixin	21 3d2272a6
+I fake_unit_popup.lua UnitPopupAddCharacterFriendButtonMixin	21 0c42ab6b
+I fake_unit_popup.lua UnitPopupAddFriendButtonMixin	21 294be598
+I fake_unit_popup.lua UnitPopupAddFriendMenuButtonMixin	21 355b7033
+I fake_unit_popup.lua UnitPopupAddGuildBtagFriendButtonMixin	20 d7fcf0b5
+I fake_unit_popup.lua UnitPopupAddRecentAllyBattleTagFriendButtonMixin	21 ca551fe5
+I fake_unit_popup.lua UnitPopupAttachFrameMixin	21 214ccfb1
+I fake_unit_popup.lua UnitPopupBnetBlockButtonMixin	20 88498353
+I fake_unit_popup.lua UnitPopupBnetInviteButtonMixin	20 1613b559
+I fake_unit_popup.lua UnitPopupBnetRequestInviteButtonMixin	20 adb9a4ab
+I fake_unit_popup.lua UnitPopupBnetSuggestInviteButtonMixin	20 0951ecbf
+I fake_unit_popup.lua UnitPopupBnetTargetButtonMixin	20 6e386a81
+I fake_unit_popup.lua UnitPopupBnetUnblockButtonMixin	20 c82b98fb
+I fake_unit_popup.lua UnitPopupButtonBaseMixin	22 6e9245cb
+I fake_unit_popup.lua UnitPopupChatDemoteButtonMixin	21 02743c6d
+I fake_unit_popup.lua UnitPopupChatOwnerButtonMixin	21 3a2cd436
+I fake_unit_popup.lua UnitPopupChatPromoteButtonMixin	21 46f55d39
+I fake_unit_popup.lua UnitPopupCheckboxButtonMixin	22 bba97b53
+I fake_unit_popup.lua UnitPopupClearCommunityNotificationButtonMixin	22 7afecde3
+I fake_unit_popup.lua UnitPopupClearFocusButtonMixin	22 504ffd0b
+I fake_unit_popup.lua UnitPopupCommunitiesBtagFriendButtonMixin	21 6021c204
+I fake_unit_popup.lua UnitPopupCommunitiesFavoriteButtonMixin	21 d12be870
+I fake_unit_popup.lua UnitPopupCommunitiesKickFriendButtonMixin	21 a7168918
+I fake_unit_popup.lua UnitPopupCommunitiesLeaveButtonMixin	21 fe6b1af3
+I fake_unit_popup.lua UnitPopupCommunitiesMemberNoteButtonMixin	21 f1b5d4d8
+I fake_unit_popup.lua UnitPopupCommunitiesRoleButtonMixin	21 c0159f6a
+I fake_unit_popup.lua UnitPopupCommunitiesRoleLeaderButtonMixin	20 41b7af6b
+I fake_unit_popup.lua UnitPopupCommunitiesRoleMemberButtonMixin	20 2d37ad1d
+I fake_unit_popup.lua UnitPopupCommunitiesRoleModeratorButtonMixin	20 d5ca5b0b
+I fake_unit_popup.lua UnitPopupCommunitiesRoleOwnerButtonMixin	20 7feb087b
+I fake_unit_popup.lua UnitPopupCommunitiesSettingButtonMixin	21 7089bc60
+I fake_unit_popup.lua UnitPopupCommunityInviteButtonMixin	21 0e8e87e3
+I fake_unit_popup.lua UnitPopupCommunityNotificationButtonMixin	22 0d5a936d
+I fake_unit_popup.lua UnitPopupConvertToPartyButtonMixin	20 acbff189
+I fake_unit_popup.lua UnitPopupConvertToRaidButtonMixin	21 eab4671d
+I fake_unit_popup.lua UnitPopupCopyCharacterNameButtonMixin	21 23ef20ec
+I fake_unit_popup.lua UnitPopupDeleteCommunityMessageButtonMixin	21 eca19bf8
+I fake_unit_popup.lua UnitPopupDuelButtonMixin	20 b5d7222d
+I fake_unit_popup.lua UnitPopupDuelToTheDeathButtonMixin	20 d975ae09
+I fake_unit_popup.lua UnitPopupDungeonDifficulty1ButtonMixin	20 0fbec02d
+I fake_unit_popup.lua UnitPopupDungeonDifficulty2ButtonMixin	20 50f3fe3d
+I fake_unit_popup.lua UnitPopupDungeonDifficulty3ButtonMixin	20 fd6897e1
+I fake_unit_popup.lua UnitPopupDungeonDifficultyButtonMixin	19 33f5f756
+I fake_unit_popup.lua UnitPopupEnterEditModeMixin	22 d094ec47
+I fake_unit_popup.lua UnitPopupFollowButtonMixin	20 98cf7679
+I fake_unit_popup.lua UnitPopupFriendsButtonMixin	21 7484be2e
+I fake_unit_popup.lua UnitPopupGarrisonVisitButtonMixin	20 af11c009
+I fake_unit_popup.lua UnitPopupGroupLootButtonMixin	20 7e09c1e9
+I fake_unit_popup.lua UnitPopupGuildGuilds	3 2c356a2f
+I fake_unit_popup.lua UnitPopupGuildGuildsLeaveButtonMixin	21 517f1c49
+I fake_unit_popup.lua UnitPopupGuildInviteButtonMixin	21 bb17cc6d
+I fake_unit_popup.lua UnitPopupGuildLeaveButtonMixin	21 9ab99f95
+I fake_unit_popup.lua UnitPopupGuildPromoteButtonMixin	21 7eb725aa
+I fake_unit_popup.lua UnitPopupGuildRecruitmentSettingButtonMixin	21 02e73596
+I fake_unit_popup.lua UnitPopupGuildSettingButtonMixin	21 ac9d9782
+I fake_unit_popup.lua UnitPopupIgnoreButtonMixin	20 d0746471
+I fake_unit_popup.lua UnitPopupInspectButtonMixin	20 1571f627
+I fake_unit_popup.lua UnitPopupInstanceSubsectionTitle	22 8b0c56d3
+I fake_unit_popup.lua UnitPopupInteractSubsectionTitle	22 0372cf73
+I fake_unit_popup.lua UnitPopupInviteButtonMixin	20 6af43565
+I fake_unit_popup.lua UnitPopupItemQuality2DescButtonMixin	20 42567269
+I fake_unit_popup.lua UnitPopupItemQuality3DescButtonMixin	20 b1d490b7
+I fake_unit_popup.lua UnitPopupItemQuality4DescButtonMixin	20 33400bad
+I fake_unit_popup.lua UnitPopupLegacyRaidDifficulty1ButtonMixin	19 d06a0361
+I fake_unit_popup.lua UnitPopupLegacyRaidDifficulty2ButtonMixin	19 806760f0
+I fake_unit_popup.lua UnitPopupLegacyRaidSubsectionTitle	22 40a8b5b7
+I fake_unit_popup.lua UnitPopupLootFreeForAllButtonMixin	20 22aad34f
+I fake_unit_popup.lua UnitPopupLootMethodButtonMixin	18 0ceb2d6e
+I fake_unit_popup.lua UnitPopupLootPromoteButtonMixin	20 0c0bfeb3
+I fake_unit_popup.lua UnitPopupLootRoundRobinButtonMixin	20 e9f169b7
+I fake_unit_popup.lua UnitPopupLootSpecialization1ButtonMixin	19 b4d0b403
+I fake_unit_popup.lua UnitPopupLootSpecialization2ButtonMixin	19 58c48714
+I fake_unit_popup.lua UnitPopupLootSpecialization3ButtonMixin	19 99655345
+I fake_unit_popup.lua UnitPopupLootSpecialization4ButtonMixin	19 1faa767e
+I fake_unit_popup.lua UnitPopupLootSpecializationDefaultButtonMixin	20 87df0c23
+I fake_unit_popup.lua UnitPopupLootSubsectionTitle	22 c1c003e3
+I fake_unit_popup.lua UnitPopupLootThresholdButtonMixin	18 b0a8cba8
+I fake_unit_popup.lua UnitPopupManager	2 470914b4
+I fake_unit_popup.lua UnitPopupMasterLooterButtonMixin	20 98959e0d
+I fake_unit_popup.lua UnitPopupMenuArenaEnemy	3 b12b0948
+I fake_unit_popup.lua UnitPopupMenuBattlePet	3 d837956e
+I fake_unit_popup.lua UnitPopupMenuBnFriend	3 14a0bd7f
+I fake_unit_popup.lua UnitPopupMenuBnFriendOffline	3 774c94c6
+I fake_unit_popup.lua UnitPopupMenuBoss	3 abb90f40
+I fake_unit_popup.lua UnitPopupMenuChatRoster	3 5a7f6fec
+I fake_unit_popup.lua UnitPopupMenuCommunitiesCommunity	3 50c747e1
+I fake_unit_popup.lua UnitPopupMenuCommunitiesGuildMember	3 a8709595
+I fake_unit_popup.lua UnitPopupMenuCommunitiesMember	3 c1124432
+I fake_unit_popup.lua UnitPopupMenuCommunitiesWowMember	3 01a73835
+I fake_unit_popup.lua UnitPopupMenuEnemyPlayer	3 32a99a1c
+I fake_unit_popup.lua UnitPopupMenuFocus	3 3edc0229
+I fake_unit_popup.lua UnitPopupMenuFriend	3 b958268b
+I fake_unit_popup.lua UnitPopupMenuFriendOffline	3 f359534e
+I fake_unit_popup.lua UnitPopupMenuFriendlyPlayer	3 19312865
+I fake_unit_popup.lua UnitPopupMenuFriendlyPlayerInteract	3 2482061b
+I fake_unit_popup.lua UnitPopupMenuFriendlyPlayerInviteOptions	3 d55ec706
+I fake_unit_popup.lua UnitPopupMenuGlueFriend	3 fc58bd84
+I fake_unit_popup.lua UnitPopupMenuGlueFriendOffline	3 66c08521
+I fake_unit_popup.lua UnitPopupMenuGluePartyMember	3 9873e510
+I fake_unit_popup.lua UnitPopupMenuGuild	3 04e5069a
+I fake_unit_popup.lua UnitPopupMenuGuildOffline	3 db427d95
+I fake_unit_popup.lua UnitPopupMenuNeighborhoodRoster	3 b505d6b6
+I fake_unit_popup.lua UnitPopupMenuOtherBattlePet	3 7171be64
+I fake_unit_popup.lua UnitPopupMenuOtherPet	3 5286ae6a
+I fake_unit_popup.lua UnitPopupMenuParty	3 38d2ab61
+I fake_unit_popup.lua UnitPopupMenuPet	3 55a1bf0c
+I fake_unit_popup.lua UnitPopupMenuPlayer	3 533b3e28
+I fake_unit_popup.lua UnitPopupMenuPvpScoreboard	3 0daeb9ad
+I fake_unit_popup.lua UnitPopupMenuRaid	3 e6496bef
+I fake_unit_popup.lua UnitPopupMenuRaidPlayer	3 7007db0c
+I fake_unit_popup.lua UnitPopupMenuRaidTargetIcon	3 9a3766c7
+I fake_unit_popup.lua UnitPopupMenuRecentAlly	3 ae359c80
+I fake_unit_popup.lua UnitPopupMenuRecentAllyOffline	3 fe6428ad
+I fake_unit_popup.lua UnitPopupMenuSelf	3 a9257b65
+I fake_unit_popup.lua UnitPopupMenuTarget	3 0bb9c248
+I fake_unit_popup.lua UnitPopupMenuVehicle	3 1a90daed
+I fake_unit_popup.lua UnitPopupMenuWorldStateScore	3 71bdfcfc
+I fake_unit_popup.lua UnitPopupMenus.ARENAENEMY	3 5ffc7ab7
+I fake_unit_popup.lua UnitPopupMenus.BATTLEPET	3 1f75079d
+I fake_unit_popup.lua UnitPopupMenus.BN_FRIEND	3 006f266f
+I fake_unit_popup.lua UnitPopupMenus.BN_FRIEND_OFFLINE	3 662a855b
+I fake_unit_popup.lua UnitPopupMenus.BOSS	3 67aa5d5f
+I fake_unit_popup.lua UnitPopupMenus.CHAT_ROSTER	3 30e70d4a
+I fake_unit_popup.lua UnitPopupMenus.COMMUNITIES_COMMUNITY	3 73834559
+I fake_unit_popup.lua UnitPopupMenus.COMMUNITIES_GUILD_MEMBER	3 bcd06eb4
+I fake_unit_popup.lua UnitPopupMenus.COMMUNITIES_MEMBER	3 54def074
+I fake_unit_popup.lua UnitPopupMenus.COMMUNITIES_WOW_MEMBER	3 b3b72920
+I fake_unit_popup.lua UnitPopupMenus.ENEMY_PLAYER	3 5012658c
+I fake_unit_popup.lua UnitPopupMenus.FOCUS	3 4261679e
+I fake_unit_popup.lua UnitPopupMenus.FRIEND	3 5a9498f8
+I fake_unit_popup.lua UnitPopupMenus.FRIEND_OFFLINE	3 29350030
+I fake_unit_popup.lua UnitPopupMenus.GLUE_FRIEND	3 06ce410c
+I fake_unit_popup.lua UnitPopupMenus.GLUE_FRIEND_OFFLINE	3 0e3d7988
+I fake_unit_popup.lua UnitPopupMenus.GLUE_PARTY_MEMBER	3 8856cf87
+I fake_unit_popup.lua UnitPopupMenus.GUILD	3 44d67071
+I fake_unit_popup.lua UnitPopupMenus.GUILDS_GUILD	3 cbcd387c
+I fake_unit_popup.lua UnitPopupMenus.GUILD_OFFLINE	3 a44833a5
+I fake_unit_popup.lua UnitPopupMenus.NEIGHBORHOOD_ROSTER	3 58dc4db8
+I fake_unit_popup.lua UnitPopupMenus.OTHERBATTLEPET	3 23567b1b
+I fake_unit_popup.lua UnitPopupMenus.OTHERPET	3 f1c8d789
+I fake_unit_popup.lua UnitPopupMenus.PARTY	3 7156570e
+I fake_unit_popup.lua UnitPopupMenus.PET	3 2da2b643
+I fake_unit_popup.lua UnitPopupMenus.PLAYER	3 4e8fc12f
+I fake_unit_popup.lua UnitPopupMenus.PVP_SCOREBOARD	3 ab878eb7
+I fake_unit_popup.lua UnitPopupMenus.RAID	3 49253334
+I fake_unit_popup.lua UnitPopupMenus.RAID_PLAYER	3 b36d45ca
+I fake_unit_popup.lua UnitPopupMenus.RAID_TARGET_ICON	3 a96c5094
+I fake_unit_popup.lua UnitPopupMenus.RECENT_ALLY	3 78423128
+I fake_unit_popup.lua UnitPopupMenus.RECENT_ALLY_OFFLINE	3 4a1f01b4
+I fake_unit_popup.lua UnitPopupMenus.SELF	3 a29dba92
+I fake_unit_popup.lua UnitPopupMenus.TARGET	3 fc0c1fd7
+I fake_unit_popup.lua UnitPopupMenus.VEHICLE	3 07dcb27a
+I fake_unit_popup.lua UnitPopupMenus.WORLD_STATE_SCORE	3 3da04b25
+I fake_unit_popup.lua UnitPopupNeedBeforeGreedButtonMixin	20 2574b57b
+I fake_unit_popup.lua UnitPopupNeighborhoodEvictButtonMixin	20 5e9d3851
+I fake_unit_popup.lua UnitPopupOptOutLootDisableMixin	21 34accbd6
+I fake_unit_popup.lua UnitPopupOptOutLootEnableMixin	21 f061ea41
+I fake_unit_popup.lua UnitPopupOptOutLootTitleMixin	21 60883498
+I fake_unit_popup.lua UnitPopupOtherSubsectionTitle	22 a9441edd
+I fake_unit_popup.lua UnitPopupPartyInstanceAbandonButtonMixin	19 3aff815a
+I fake_unit_popup.lua UnitPopupPartyInstanceLeaveButtonMixin	19 42312855
+I fake_unit_popup.lua UnitPopupPartyLeaveButtonMixin	20 d5ec3885
+I fake_unit_popup.lua UnitPopupPetAbandonButtonMixin	21 2c65c329
+I fake_unit_popup.lua UnitPopupPetBattleDuelButtonMixin	21 0d74a596
+I fake_unit_popup.lua UnitPopupPetDismissButtonMixin	21 57112700
+I fake_unit_popup.lua UnitPopupPetRenameButtonMixin	21 2205cac0
+I fake_unit_popup.lua UnitPopupPetShowInJournalButtonMixin	22 bf78e317
+I fake_unit_popup.lua UnitPopupPopoutChatButtonMixin	21 cee9dde0
+I fake_unit_popup.lua UnitPopupPromoteButtonMixin	20 90b6bec3
+I fake_unit_popup.lua UnitPopupPromoteDemoteNeighborhoodManagerButtonMixin	20 defddd6d
+I fake_unit_popup.lua UnitPopupPromoteGuideButtonMixin	20 358b3fe9
+I fake_unit_popup.lua UnitPopupPvpDisableButtonMixin	20 e829d76d
+I fake_unit_popup.lua UnitPopupPvpEnableButtonMixin	20 7f0d4921
+I fake_unit_popup.lua UnitPopupPvpFlagButtonMixin	22 0a713361
+I fake_unit_popup.lua UnitPopupPvpFlagChoiceMixin	22 4a231cef
+I fake_unit_popup.lua UnitPopupPvpReportAfkButtonMixin	21 75848beb
+I fake_unit_popup.lua UnitPopupPvpReportGroupMemberButtonMixin	21 f5ec6602
+I fake_unit_popup.lua UnitPopupRadioButtonMixin	22 d0ef2163
+I fake_unit_popup.lua UnitPopupRafGrantLevelButtonMixin	20 9a91dbdd
+I fake_unit_popup.lua UnitPopupRafSummonButtonMixin	19 5969bc77
+I fake_unit_popup.lua UnitPopupRaidDifficulty1ButtonMixin	19 049c07e0
+I fake_unit_popup.lua UnitPopupRaidDifficulty2ButtonMixin	20 a6c12239
+I fake_unit_popup.lua UnitPopupRaidDifficulty3ButtonMixin	20 00fe9941
+I fake_unit_popup.lua UnitPopupRaidDifficultyButtonMixin	20 2cc10238
+I fake_unit_popup.lua UnitPopupRaidTarget1ButtonMixin	19 07314cf5
+I fake_unit_popup.lua UnitPopupRaidTarget2ButtonMixin	19 63676ed2
+I fake_unit_popup.lua UnitPopupRaidTarget3ButtonMixin	19 db3b90ab
+I fake_unit_popup.lua UnitPopupRaidTarget4ButtonMixin	19 433a8c08
+I fake_unit_popup.lua UnitPopupRaidTarget5ButtonMixin	19 61865439
+I fake_unit_popup.lua UnitPopupRaidTarget6ButtonMixin	19 b7d9271e
+I fake_unit_popup.lua UnitPopupRaidTarget7ButtonMixin	19 6fb302af
+I fake_unit_popup.lua UnitPopupRaidTarget8ButtonMixin	19 8bd5a434
+I fake_unit_popup.lua UnitPopupRaidTargetBaseMixin	20 ac4ceecf
+I fake_unit_popup.lua UnitPopupRaidTargetButtonMixin	20 626bb981
+I fake_unit_popup.lua UnitPopupRaidTargetNoneButtonMixin	20 9d4dd7c5
+I fake_unit_popup.lua UnitPopupRecentAllyNoteButtonMixin	21 f72d257a
+I fake_unit_popup.lua UnitPopupRecentAllyPinButtonMixin	20 9fb52c49
+I fake_unit_popup.lua UnitPopupRemoveBnetFriendButtonMixin	21 0e77569a
+I fake_unit_popup.lua UnitPopupRemoveFriendButtonMixin	21 05380803
+I fake_unit_popup.lua UnitPopupReportBattlePetButtonMixin	22 46eda28f
+I fake_unit_popup.lua UnitPopupReportButtonMixin	21 97a64545
+I fake_unit_popup.lua UnitPopupReportChatButtonMixin	21 70b87897
+I fake_unit_popup.lua UnitPopupReportClubMemberButtonMixin	21 9c28d17f
+I fake_unit_popup.lua UnitPopupReportFriendButtonMixin	21 d2034cd5
+I fake_unit_popup.lua UnitPopupReportGroupMemberButtonMixin	21 7d884714
+I fake_unit_popup.lua UnitPopupReportInWorldButtonMixin	21 447fa9f4
+I fake_unit_popup.lua UnitPopupReportNeighborhoodRosterMixin	21 3006a742
+I fake_unit_popup.lua UnitPopupReportPetButtonMixin	22 207054c7
+I fake_unit_popup.lua UnitPopupReportPvpScoreboardButtonMixin	21 ce652649
+I fake_unit_popup.lua UnitPopupReportRecentAllyButtonMixin	21 89ccb158
+I fake_unit_popup.lua UnitPopupRequestInviteButtonMixin	20 12589247
+I fake_unit_popup.lua UnitPopupResetChallengeButtonMixin	21 28299b8f
+I fake_unit_popup.lua UnitPopupResetChallengeModeButtonMixin	20 1b44faa9
+I fake_unit_popup.lua UnitPopupResetInstancesButtonMixin	20 bdb48cc9
+I fake_unit_popup.lua UnitPopupSelectLootSpecializationButtonMixin	21 48e72d50
+I fake_unit_popup.lua UnitPopupSelectRoleButtonMixin	21 e8622d3b
+I fake_unit_popup.lua UnitPopupSelfHighlightCircleButtonMixin	21 fe5f52af
+I fake_unit_popup.lua UnitPopupSelfHighlightCommonMixin	21 f0be2426
+I fake_unit_popup.lua UnitPopupSelfHighlightIconButtonMixin	21 90fc3396
+I fake_unit_popup.lua UnitPopupSelfHighlightSelectButtonMixin	22 d1c9f1e1
+I fake_unit_popup.lua UnitPopupSetBNetNoteButtonMixin	21 4221d1ae
+I fake_unit_popup.lua UnitPopupSetFocusButtonMixin	22 49b47d7b
+I fake_unit_popup.lua UnitPopupSetNoteButtonMixin	21 0b5d3fd7
+I fake_unit_popup.lua UnitPopupSetRaidAssistButtonMixin	21 730aeee8
+I fake_unit_popup.lua UnitPopupSetRaidDemoteButtonMixin	21 2db3fe4f
+I fake_unit_popup.lua UnitPopupSetRaidLeaderButtonMixin	21 969d0c3e
+I fake_unit_popup.lua UnitPopupSetRaidMainAssistButtonMixin	21 7a772be5
+I fake_unit_popup.lua UnitPopupSetRaidMainTankButtonMixin	21 0128de3e
+I fake_unit_popup.lua UnitPopupSetRaidRemoveButtonMixin	21 b74e1c1b
+I fake_unit_popup.lua UnitPopupSetRoleDpsButton	19 bf18aa97
+I fake_unit_popup.lua UnitPopupSetRoleHealerButton	19 0f17cae7
+I fake_unit_popup.lua UnitPopupSetRoleNoneButton	21 b47f466a
+I fake_unit_popup.lua UnitPopupSetRoleTankButton	19 95832756
+I fake_unit_popup.lua UnitPopupSubsectionSeperatorMixin	22 39c51899
+I fake_unit_popup.lua UnitPopupSubsectionTitleMixin	22 29c54f5f
+I fake_unit_popup.lua UnitPopupSuggestInviteButtonMixin	20 e2c472ab
+I fake_unit_popup.lua UnitPopupTargetButtonMixin	21 6bf07cfa
+I fake_unit_popup.lua UnitPopupTopLevelMenuMixin	2 2ecd7f86
+I fake_unit_popup.lua UnitPopupTradeButtonMixin	20 2f319b4f
+I fake_unit_popup.lua UnitPopupTransferNeighborhoodOwnerButtonMixin	21 778ec3fd
+I fake_unit_popup.lua UnitPopupUninviteButtonMixin	20 e486c459
+I fake_unit_popup.lua UnitPopupVehicleLeaveButtonMixin	21 bce38fd8
+I fake_unit_popup.lua UnitPopupViewBnetFriendsButtonMixin	21 01cb006a
+I fake_unit_popup.lua UnitPopupViewHousesButtonMixin	22 909b6c47
+I fake_unit_popup.lua UnitPopupVoiceChatButtonMixin	21 c0b44227
+I fake_unit_popup.lua UnitPopupVoiceChatMicrophoneVolumeButtonMixin	20 e77199e5
+I fake_unit_popup.lua UnitPopupVoiceChatSettingsButtonMixin	21 143df376
+I fake_unit_popup.lua UnitPopupVoiceChatSpeakerVolumeButtonMixin	20 4d3d0549
+I fake_unit_popup.lua UnitPopupVoiceChatUserVolumeButtonMixin	20 98c47fdf
+I fake_unit_popup.lua UnitPopupVoteToKickButtonMixin	20 15613401
+I fake_unit_popup.lua UnitPopupWhisperButtonMixin	20 699e0a87
+I fake_unit_popup.lua _G	1 05b41f16
+I fake_unitactions.lua UnitPopupAddGuildBtagFriendButtonMixin	3 ea2d908b
+I fake_unitactions.lua UnitPopupBnetBlockButtonMixin	1 1b425118
+I fake_unitactions.lua UnitPopupBnetInviteButtonMixin	4 73c4b242
+I fake_unitactions.lua UnitPopupBnetRequestInviteButtonMixin	4 0ed44d5a
+I fake_unitactions.lua UnitPopupBnetSuggestInviteButtonMixin	4 f9498c42
+I fake_unitactions.lua UnitPopupBnetUnblockButtonMixin	1 7afdba6b
+I fake_unitactions.lua UnitPopupClearCommunityNotificationButtonMixin	1 d783f786
+I fake_unitactions.lua UnitPopupCommunitiesBtagFriendButtonMixin	2 b97cfd5d
+I fake_unitactions.lua UnitPopupCommunitiesFavoriteButtonMixin	2 ed7c610d
+I fake_unitactions.lua UnitPopupCommunitiesKickFriendButtonMixin	2 3f9d5ad1
+I fake_unitactions.lua UnitPopupCommunitiesLeaveButtonMixin	2 efc176a1
+I fake_unitactions.lua UnitPopupCommunitiesMemberNoteButtonMixin	2 5a3e529d
+I fake_unitactions.lua UnitPopupCommunitiesRoleButtonMixin	1 293484a4
+I fake_unitactions.lua UnitPopupCommunitiesRoleLeaderButtonMixin	4 9dbaabe7
+I fake_unitactions.lua UnitPopupCommunitiesRoleMemberButtonMixin	4 2d5f4da7
+I fake_unitactions.lua UnitPopupCommunitiesRoleModeratorButtonMixin	4 e93fff53
+I fake_unitactions.lua UnitPopupCommunitiesRoleOwnerButtonMixin	4 3f3ff533
+I fake_unitactions.lua UnitPopupCommunitiesSettingButtonMixin	2 c00297eb
+I fake_unitactions.lua UnitPopupCommunityInviteButtonMixin	2 228b3add
+I fake_unitactions.lua UnitPopupCommunityNotificationButtonMixin	1 92e24089
+I fake_unitactions.lua UnitPopupDeleteCommunityMessageButtonMixin	2 0ddd39d3
+I fake_unitactions.lua UnitPopupFriendsButtonMixin	1 c33f9470
+I fake_unitactions.lua UnitPopupGuildGuildsLeaveButtonMixin	2 70fbf9a5
+I fake_unitactions.lua UnitPopupGuildInviteButtonMixin	2 22eb3231
+I fake_unitactions.lua UnitPopupGuildLeaveButtonMixin	2 b21b1b5d
+I fake_unitactions.lua UnitPopupGuildPromoteButtonMixin	2 32544bb7
+I fake_unitactions.lua UnitPopupGuildSettingButtonMixin	2 61cc4fd7
+I fake_unitactions.lua UnitPopupInviteButtonMixin	4 f9c3b0fe
+I fake_unitactions.lua UnitPopupPvpReportGroupMemberButtonMixin	1 36b24613
+I fake_unitactions.lua UnitPopupRaidTarget1ButtonMixin	6 c4c35eb5
+I fake_unitactions.lua UnitPopupRaidTarget2ButtonMixin	6 0a7684c5
+I fake_unitactions.lua UnitPopupRaidTarget3ButtonMixin	6 d66d69f5
+I fake_unitactions.lua UnitPopupRaidTarget4ButtonMixin	6 59924f7d
+I fake_unitactions.lua UnitPopupRaidTarget5ButtonMixin	6 e4a749b5
+I fake_unitactions.lua UnitPopupRaidTarget6ButtonMixin	6 5dd224f5
+I fake_unitactions.lua UnitPopupRaidTarget7ButtonMixin	6 44b2a585
+I fake_unitactions.lua UnitPopupRaidTarget8ButtonMixin	6 75260f3d
+I fake_unitactions.lua UnitPopupRaidTargetBaseMixin	4 87cb7839
+I fake_unitactions.lua UnitPopupRaidTargetButtonMixin	2 c20f8ec1
+I fake_unitactions.lua UnitPopupRaidTargetNoneButtonMixin	5 a24e034e
+I fake_unitactions.lua UnitPopupRemoveBnetFriendButtonMixin	2 37b38bf3
+I fake_unitactions.lua UnitPopupRemoveFriendButtonMixin	2 241bc5b9
+I fake_unitactions.lua UnitPopupReportBattlePetButtonMixin	1 63bd371d
+I fake_unitactions.lua UnitPopupReportChatButtonMixin	1 755993e0
+I fake_unitactions.lua UnitPopupReportClubMemberButtonMixin	1 6bd52698
+I fake_unitactions.lua UnitPopupReportFriendButtonMixin	1 c97b20ba
+I fake_unitactions.lua UnitPopupReportGroupMemberButtonMixin	1 6e5f533f
+I fake_unitactions.lua UnitPopupReportInWorldButtonMixin	1 4059d29b
+I fake_unitactions.lua UnitPopupReportNeighborhoodRosterMixin	1 8c45edb7
+I fake_unitactions.lua UnitPopupReportPetButtonMixin	1 54e2db87
+I fake_unitactions.lua UnitPopupReportPvpScoreboardButtonMixin	1 6ee15fac
+I fake_unitactions.lua UnitPopupReportRecentAllyButtonMixin	1 adad99f5
+I fake_unitactions.lua UnitPopupRequestInviteButtonMixin	4 90cba4c2
+I fake_unitactions.lua UnitPopupSelectRoleButtonMixin	1 56f656f1
+I fake_unitactions.lua UnitPopupSetBNetNoteButtonMixin	2 686d4c99
+I fake_unitactions.lua UnitPopupSetNoteButtonMixin	2 3c9fcb5d
+I fake_unitactions.lua UnitPopupSetRoleDpsButton	5 483cf5bc
+I fake_unitactions.lua UnitPopupSetRoleHealerButton	5 0bd9eae2
+I fake_unitactions.lua UnitPopupSetRoleNoneButton	3 6d3d8b5d
+I fake_unitactions.lua UnitPopupSetRoleTankButton	5 0bbd20e7
+I fake_unitactions.lua UnitPopupSharedUtil	23 4ffcbeee
+I fake_unitactions.lua UnitPopupSuggestInviteButtonMixin	4 1fbd27a2
+I fake_unitactions.lua UnitPopupViewBnetFriendsButtonMixin	1 2db7b0dc
+I fake_unitactions.lua UnitPopupViewHousesButtonMixin	1 e21a8bdd
+I fake_unitactions.lua _G	1 eed8a5bb
+I fake_unitindicators.lua LowHealthFrameMixin	9 35ba42ae
+I fake_unitindicators.lua PetFrameMixin	6 93618e99
+I fake_unitindicators.lua StanceBarMixin	10 3ef3570b
+I fake_unitindicators.lua StanceButtonMixin	1 b7d463ea
+I fake_unitindicators.lua _G	1 1410b2dc
+I fake_unitpopupshared.lua UnitPopupBnetBlockButtonMixin	2 dbe643df
+I fake_unitpopupshared.lua UnitPopupBnetUnblockButtonMixin	2 e628be03
+I fake_unitpopupshared.lua UnitPopupChatDemoteButtonMixin	1 37d07ae7
+I fake_unitpopupshared.lua UnitPopupChatOwnerButtonMixin	1 a110fe18
+I fake_unitpopupshared.lua UnitPopupChatPromoteButtonMixin	1 130325ed
+I fake_unitpopupshared.lua UnitPopupConvertToPartyButtonMixin	2 5416270f
+I fake_unitpopupshared.lua UnitPopupConvertToRaidButtonMixin	1 dd94dbe5
+I fake_unitpopupshared.lua UnitPopupCopyCharacterNameButtonMixin	1 a2e4194e
+I fake_unitpopupshared.lua UnitPopupDuelButtonMixin	2 dd8e6363
+I fake_unitpopupshared.lua UnitPopupFollowButtonMixin	2 f5ad817d
+I fake_unitpopupshared.lua UnitPopupIgnoreButtonMixin	2 37914195
+I fake_unitpopupshared.lua UnitPopupInspectButtonMixin	2 bea83e2b
+I fake_unitpopupshared.lua UnitPopupItemQuality2DescButtonMixin	4 b3d61eb7
+I fake_unitpopupshared.lua UnitPopupItemQuality3DescButtonMixin	4 3ddbf0e1
+I fake_unitpopupshared.lua UnitPopupItemQuality4DescButtonMixin	4 a57b39c7
+I fake_unitpopupshared.lua UnitPopupLootSpecialization1ButtonMixin	6 e16cf15a
+I fake_unitpopupshared.lua UnitPopupLootSpecialization2ButtonMixin	6 db592b88
+I fake_unitpopupshared.lua UnitPopupLootSpecialization3ButtonMixin	6 95f01d42
+I fake_unitpopupshared.lua UnitPopupLootSpecialization4ButtonMixin	6 8bb4c2b4
+I fake_unitpopupshared.lua UnitPopupLootSpecializationDefaultButtonMixin	4 33e9f716
+I fake_unitpopupshared.lua UnitPopupLootThresholdButtonMixin	3 fc832b07
+I fake_unitpopupshared.lua UnitPopupPartyInstanceLeaveButtonMixin	3 ad4d8319
+I fake_unitpopupshared.lua UnitPopupPartyLeaveButtonMixin	2 e69479d5
+I fake_unitpopupshared.lua UnitPopupPetAbandonButtonMixin	1 cea0418b
+I fake_unitpopupshared.lua UnitPopupPetBattleDuelButtonMixin	1 fbc608a2
+I fake_unitpopupshared.lua UnitPopupPetDismissButtonMixin	1 58491ca0
+I fake_unitpopupshared.lua UnitPopupPetRenameButtonMixin	1 dcb38782
+I fake_unitpopupshared.lua UnitPopupPromoteButtonMixin	2 367802db
+I fake_unitpopupshared.lua UnitPopupPromoteGuideButtonMixin	2 70ccc957
+I fake_unitpopupshared.lua UnitPopupPvpDisableButtonMixin	2 2df55225
+I fake_unitpopupshared.lua UnitPopupPvpEnableButtonMixin	2 c73fdddd
+I fake_unitpopupshared.lua UnitPopupPvpReportGroupMemberButtonMixin	1 a6449ac2
+I fake_unitpopupshared.lua UnitPopupReportButtonMixin	1 6401ea03
+I fake_unitpopupshared.lua UnitPopupReportChatButtonMixin	1 dc15bb45
+I fake_unitpopupshared.lua UnitPopupReportClubMemberButtonMixin	1 e0d152ed
+I fake_unitpopupshared.lua UnitPopupReportFriendButtonMixin	1 e9aade2b
+I fake_unitpopupshared.lua UnitPopupReportGroupMemberButtonMixin	1 ea646016
+I fake_unitpopupshared.lua UnitPopupReportInWorldButtonMixin	1 2ad8b73a
+I fake_unitpopupshared.lua UnitPopupReportNeighborhoodRosterMixin	1 da04959e
+I fake_unitpopupshared.lua UnitPopupReportPvpScoreboardButtonMixin	1 88b38a69
+I fake_unitpopupshared.lua UnitPopupReportRecentAllyButtonMixin	1 2ea21568
+I fake_unitpopupshared.lua UnitPopupResetInstancesButtonMixin	2 4e0e4c61
+I fake_unitpopupshared.lua UnitPopupSelfHighlightCircleButtonMixin	3 553b8236
+I fake_unitpopupshared.lua UnitPopupSelfHighlightCommonMixin	3 d0dcb265
+I fake_unitpopupshared.lua UnitPopupSelfHighlightIconButtonMixin	3 dfd0de79
+I fake_unitpopupshared.lua UnitPopupSetRaidAssistButtonMixin	1 8c3b109e
+I fake_unitpopupshared.lua UnitPopupSetRaidDemoteButtonMixin	1 35a37727
+I fake_unitpopupshared.lua UnitPopupSetRaidLeaderButtonMixin	1 d1fd1910
+I fake_unitpopupshared.lua UnitPopupSetRaidMainAssistButtonMixin	1 66a97d39
+I fake_unitpopupshared.lua UnitPopupSetRaidMainTankButtonMixin	1 cee53604
+I fake_unitpopupshared.lua UnitPopupSetRaidRemoveButtonMixin	1 05706553
+I fake_unitpopupshared.lua UnitPopupTargetButtonMixin	1 540c59fe
+I fake_unitpopupshared.lua UnitPopupTradeButtonMixin	2 2e8fe79f
+I fake_unitpopupshared.lua UnitPopupUninviteButtonMixin	1 b524bd2b
+I fake_unitpopupshared.lua UnitPopupVoiceChatButtonMixin	1 f174684f
+I fake_unitpopupshared.lua UnitPopupVoiceChatMicrophoneVolumeButtonMixin	1 fa2dae01
+I fake_unitpopupshared.lua UnitPopupVoiceChatSettingsButtonMixin	1 e9550110
+I fake_unitpopupshared.lua UnitPopupVoiceChatSpeakerVolumeButtonMixin	1 f5d58dcc
+I fake_unitpopupshared.lua UnitPopupVoiceChatUserVolumeButtonMixin	1 ae16f4bc
+I fake_unitpopupshared.lua UnitPopupVoteToKickButtonMixin	1 b07798fc
+I fake_unitpopupshared.lua UnitPopupWhisperButtonMixin	1 129ca457
+I fake_unitposition.lua UnitPositionFrameMixin	27 ea20a675
+I fake_unitposition.lua _G	3 626d5a6b
+I fake_vignettepins.lua VignetteDataProviderMixin	11 323637a8
+I fake_vignettepins.lua VignettePinMixin	16 907540f2
+I fake_voiceactivity.lua VoiceActivityManagerMixin	29 3e690f34
+I fake_voiceactivity.lua VoiceActivityNotificationBaseMixin	11 4e497eb8
+I fake_voiceactivity.lua VoiceActivityNotificationMixin	16 f5bf6b89
+I fake_voiceactivity.lua VoiceActivityVolumeMixin	1 8dbc3a0f
+I fake_voicecontrols.lua PropertyBindingMixin	23 63cb2783
+I fake_voicecontrols.lua PropertyButtonMixin	16 c8d57cff
+I fake_voicecontrols.lua PropertyFontStringMixin	3 c9655f61
+I fake_voicecontrols.lua PropertySliderMixin	2 077e35d7
+I fake_voicecontrols.lua UnitPopupAttachableFrameMixin	3 7eddc9f5
+I fake_voicecontrols.lua UnitPopupToggleDeafenMixin	3 3befdd5f
+I fake_voicecontrols.lua UnitPopupVoiceLevelsMixin	10 38708d48
+I fake_voicecontrols.lua UnitPopupVoiceMemberInfoMixin	3 53fa6523
+I fake_voicecontrols.lua UnitPopupVoiceMicrophoneVolumeSliderMixin	1 2724c2f0
+I fake_voicecontrols.lua UnitPopupVoiceSpeakerVolumeSliderMixin	1 296e0667
+I fake_voicecontrols.lua UnitPopupVoiceToggleButtonMixin	4 63c41dbb
+I fake_voicecontrols.lua UnitPopupVoiceUserVolumeSliderMixin	1 31f34ea7
+I fake_voicecontrols.lua VoiceChatDotsMixin	3 b39b6043
+I fake_voicecontrols.lua VoiceChatHeadsetButtonMixin	32 127c11f8
+I fake_voicecontrols.lua VoiceChatHeadsetMixin	6 34601f78
+I fake_voicecontrols.lua VoiceChatTranscriptionButtonMixin	26 10571371
+I fake_voicecontrols.lua VoiceChatTranscriptionMixin	2 e50eea5c
+I fake_voicecontrols.lua VoiceToggleButtonMixin	1 a3a8ad59
+I fake_voicecontrols.lua _G	1 3de5ba54
+I fake_voicetest.lua CustomBindingButtonMixin	17 f5f17d92
+I fake_voicetest.lua CustomBindingHandler	1 2d5da7c7
+I fake_voicetest.lua CustomBindingHandlerMixin	6 74bf62d4
+I fake_voicetest.lua CustomBindingManager	16 77fe4b9e
+I fake_voicetest.lua MacMicrophoneAccessWarningMixin	1 0923f756
+I fake_voicetest.lua VoicePushToTalkMixin	11 70e3c8d9
+I fake_voicetest.lua VoiceTestMicrophoneMixin	18 9ca1b999
+I fake_voicetest.lua _G	5 d208def8
+I fake_widgetactions.lua UIWidgetBaseButtonTemplateMixin	12 ff37f069
+I fake_widgetactions.lua UIWidgetBaseSpellTemplateMixin	9 30af8601
+I fake_widgetactions.lua _G	1 35d27876
+I fake_widgetbars.lua FormattingUtil	1 7cec7955
+I fake_widgetbars.lua UIWidgetBaseCircularStatusBarTemplateMixin	8 c06dbfd2
+I fake_widgetbars.lua UIWidgetBaseControlZoneTemplateMixin	7 e4e5660c
+I fake_widgetbars.lua UIWidgetBaseCurrencyTemplateMixin	12 ba7ce419
+I fake_widgetbars.lua UIWidgetBaseEnabledFrameMixin	4 e1e86db4
+I fake_widgetbars.lua UIWidgetBaseIconTemplateMixin	6 649df4c0
+I fake_widgetbars.lua UIWidgetBaseItemTemplateMixin	6 57291454
+I fake_widgetbars.lua UIWidgetBaseResourceTemplateMixin	12 a45f1285
+I fake_widgetbars.lua UIWidgetBaseSpellTemplateMixin	10 eeac22db
+I fake_widgetbars.lua UIWidgetBaseStateIconTemplateMixin	8 fd54dc7a
+I fake_widgetbars.lua UIWidgetBaseStatusBarPartitionTemplateMixin	2 59191dce
+I fake_widgetbars.lua UIWidgetBaseStatusBarTemplateMixin	20 e3f69d18
+I fake_widgetbars.lua UIWidgetBaseTemplateMixin	23 ff5d3558
+I fake_widgetbars.lua UIWidgetBaseTextMixin	5 357f68fc
+I fake_widgetbars.lua UIWidgetBaseTextureAndTextTemplateMixin	7 c6d947f8
+I fake_widgetbars.lua UIWidgetFillUpFrameTemplateMixin	8 c296081a
+I fake_widgetbars.lua UIWidgetTemplateBulletTextListMixin	20 957deefc
+I fake_widgetbars.lua UIWidgetTemplateButtonHeaderMixin	21 d8f38f8a
+I fake_widgetbars.lua UIWidgetTemplateCaptureBarMixin	24 1dea4ba1
+I fake_widgetbars.lua UIWidgetTemplateCaptureZoneMixin	21 06fb77a3
+I fake_widgetbars.lua UIWidgetTemplateDiscreteProgressStepsMixin	20 04ebf6e0
+I fake_widgetbars.lua UIWidgetTemplateDoubleIconAndTextMixin	21 7c35abd5
+I fake_widgetbars.lua UIWidgetTemplateDoubleStateIconRowMixin	20 292065c4
+I fake_widgetbars.lua UIWidgetTemplateDoubleStatusBarMixin	21 e7753b14
+I fake_widgetbars.lua UIWidgetTemplateFillUpFramesMixin	20 17a00116
+I fake_widgetbars.lua UIWidgetTemplateHorizontalCurrenciesMixin	20 3f40fe00
+I fake_widgetbars.lua UIWidgetTemplateIconAndTextMixin	21 d90026c4
+I fake_widgetbars.lua UIWidgetTemplateIconTextAndBackgroundMixin	21 08bd068a
+I fake_widgetbars.lua UIWidgetTemplateIconTextAndCurrenciesMixin	20 6ba2fb72
+I fake_widgetbars.lua UIWidgetTemplateItemDisplayMixin	21 287c3b7b
+I fake_widgetbars.lua UIWidgetTemplateMapPinAnimationMixin	22 c76bae9f
+I fake_widgetbars.lua UIWidgetTemplatePreyHuntProgressMixin	19 75b57d39
+I fake_widgetbars.lua UIWidgetTemplateScenarioHeaderCurrenciesAndBackgroundMixin	20 c77b7f78
+I fake_widgetbars.lua UIWidgetTemplateScenarioHeaderDelvesMixin	19 aa64340b
+I fake_widgetbars.lua UIWidgetTemplateScenarioHeaderTimerMixin	21 41efbe9c
+I fake_widgetbars.lua UIWidgetTemplateSpacerMixin	22 cd861631
+I fake_widgetbars.lua UIWidgetTemplateSpellDisplayMixin	20 d732c6ea
+I fake_widgetbars.lua UIWidgetTemplateStackedResourceTrackerMixin	20 f72a0fa4
+I fake_widgetbars.lua UIWidgetTemplateStatusBarMixin	26 c84d206c
+I fake_widgetbars.lua UIWidgetTemplateTextColumnRowMixin	19 0d5f8459
+I fake_widgetbars.lua UIWidgetTemplateTextWithStateMixin	21 5758fad8
+I fake_widgetbars.lua UIWidgetTemplateTextWithSubtextMixin	21 34e46224
+I fake_widgetbars.lua UIWidgetTemplateTextureAndTextMixin	21 1115c29c
+I fake_widgetbars.lua UIWidgetTemplateTextureAndTextRowMixin	19 e1a0babc
+I fake_widgetbars.lua UIWidgetTemplateTextureWithAnimationMixin	22 8e87c679
+I fake_widgetbars.lua UIWidgetTemplateTooltipFrameMixin	9 27d05c78
+I fake_widgetbars.lua UIWidgetTemplateTugOfWarMixin	21 68133eaf
+I fake_widgetbars.lua UIWidgetTemplateUnitPowerBarMixin	32 5f8addb6
+I fake_widgetbars.lua UIWidgetTemplateZoneControlMixin	20 9b0b3e7c
+I fake_widgetbars.lua WidgetUtil	1 0b95d0c0
+I fake_widgetbars.lua _G	4 5c39cc78
+I fake_widgetcontainer.lua OverrideLayoutFrameOnUpdateMixin	5 41394eac
+I fake_widgetcontainer.lua UIWidgetContainerMixin	24 792706e5
+I fake_widgetcontainer.lua UIWidgetContainerResizeMixin	7 82e624c1
+I fake_widgetcontainer.lua UIWidgetHorizontalWidgetContainerMixin	3 fd0df897
+I fake_widgetcontainer.lua UIWidgetManagerMixin	7 96041316
+I fake_widgetcontainer.lua _G	1 6371429c
+I fake_widgetrows.lua UIWidgetBaseItemTemplateMixin	7 3aae8b3d
+I fake_widgetrows.lua UIWidgetBaseTextureAndTextTemplateMixin	2 d0757c65
+I fake_widgetrows.lua UIWidgetTemplateItemDisplayMixin	2 b1028bc0
+I fake_widgetrows.lua UIWidgetTemplateSpellDisplayMixin	7 a80be87f
+I fake_widgetrows.lua UIWidgetTemplateSpellDisplaySpellMixin	5 07062110
+I fake_widgetrows.lua UIWidgetTemplateTextureAndTextMixin	2 8e88c1df
+I fake_widgetrows.lua UIWidgetTemplateTextureAndTextRowMixin	7 acf42db0
+I fake_widgetrows.lua WidgetUtil	1 5ce3edb3
+I fake_windows.lua _G	30 a2f54273
+I fake_worldmapcontrols.lua WorldMapMixin	12 cca7eacf
+I fake_worldmapcontrols.lua WorldMap_InvasionDataProviderMixin	6 cfef62d7
+I fake_worldmapcontrols.lua WorldMap_WorldQuestDataProviderMixin	9 92d7fc42
+I fake_worldmapcontrols.lua WorldQuestDataProviderMixin	7 2331f44c
+I fake_worldpins.lua WorldMap_WorldQuestPinMixin	2 1591db24
+I fake_worldquest.lua WorldMap_WorldQuestDataProviderMixin	17 6552685d
+I fake_worldquest.lua WorldMap_WorldQuestPinMixin	5 fc764101
+I fake_worldquest.lua WorldQuestDataProviderMixin	18 ec15514b
+I fake_worldquest.lua WorldQuestPinMixin	7 78acde71
+I fake_worldquest.lua WorldQuestSpellEffectPinMixin	3 73992676
+I fake_worldquest.lua _G	4 fbf4cbc3
+I harvest C_Map	4 19c64293
+I harvest C_Spell	4 81ea94d5
+I harvest _G	2 b7d347d4
+I item-database C_Item	7 eb7a1ccf
+I item-database _G	1 f84d9c5d
+I measured-values C_CooldownViewer	1 e427b504
+I measured-values C_DateAndTime	1 5c7ead6c
+I measured-values C_EncounterTimeline	1 00734d52
+I measured-values C_GameRules	3 a3cb154c
+I measured-values C_Map	2 75e69461
+I measured-values C_MapExplorationInfo	1 705ef22b
+I measured-values SecondsFormatterMixin	1 32fb3486
+I measured-values _G	14 b92b936d
+M A	1458 3f6026b5
+M B	967 c19b70e9
+M C	6136 cde1366d
+M C_AccountInfo	3 4a769414
+M C_AccountServices	4 027e9206
+M C_AccountStore	11 3f6b404f
+M C_AchievementInfo	6 2e646fac
+M C_AchievementTelemetry	3 5bbd0b38
+M C_ActionBar	64 3b0f515c
+M C_AddOnProfiler	10 e5843dd2
+M C_AddOns	29 8c0a2ed0
+M C_AreaPoiInfo	4 e192792b
+M C_ArrowCalloutManager	2 fac16e97
+M C_AssistedCombat	4 14717127
+M C_AutoComplete	4 96731882
+M C_AzeriteEmpoweredItem	18 f02f53fe
+M C_AzeriteEssence	21 2e27ee76
+M C_AzeriteItem	10 48e1f37c
+M C_BarberShop	32 a98d888d
+M C_BattleNet	17 431c6f20
+M C_BehavioralMessaging	1 5329479f
+M C_BlackMarket	8 22ad4513
+M C_CVar	9 b537df21
+M C_Calendar	90 92735613
+M C_CatalogShop	38 787177d8
+M C_ChallengeMode	20 e4a06b05
+M C_CharacterServices	20 bc44f98e
+M C_CharacterServicesPublic	1 e4b62bf6
+M C_ChatBubbles	1 497d7562
+M C_ChatInfo	34 e4d99b81
+M C_ClassColor	1 864875ff
+M C_ClassTrial	2 99147b56
+M C_Club	83 0d5586d2
+M C_ClubFinder	55 ad546172
+M C_ColorUtil	7 ed25bcb5
+M C_CombatAudioAlert	16 ace985c5
+M C_CombatLog	17 4fe96060
+M C_CombatText	3 2a4943af
+M C_Commentator	134 abaab675
+M C_ConsoleScriptCollection	4 e65ad9ee
+M C_Container	32 288ed796
+M C_CooldownViewer	6 9fa95085
+M C_CreatureInfo	8 185ca634
+M C_CurrencyInfo	9 d3c56ca1
+M C_Cursor	1 b1c44ade
+M C_CurveUtil	5 1f284de8
+M C_DamageMeter	8 5df1f498
+M C_DateAndTime	8 9927c962
+M C_DeathInfo	5 9e35048b
+M C_DeathRecap	4 18d29657
+M C_Debug	8 ba6c3d5e
+M C_DurationUtil	3 171fbe65
+M C_DyeColor	8 c860898e
+M C_EditMode	11 04654cec
+M C_EncodingUtil	10 47c3d89e
+M C_EncounterEvents	8 ee6a8d26
+M C_EncounterJournal	14 54c0486e
+M C_EncounterTimeline	34 dd7ee577
+M C_EncounterWarnings	10 a8a21793
+M C_EndOfMatchUI	1 79db8da9
+M C_Engraving	26 1625a1bd
+M C_EquipmentSet	23 4fb5f516
+M C_EventToastManager	3 2d5aaecf
+M C_EventUtils	2 fb7b14e8
+M C_ExternalEventURL	3 ef95df6e
+M C_FriendList	30 5f887b99
+M C_FunctionContainers	1 b4222ca8
+M C_GamePad	23 d74ec46a
+M C_GameRules	24 9403410d
+M C_GenericWidgetDisplay	2 c22dad7d
+M C_Glue	2 bff1d14d
+M C_GossipInfo	18 7a822046
+M C_GuildBank	1 37864654
+M C_GuildInfo	34 98ff28b0
+M C_Heirloom	25 db65a50d
+M C_HouseEditor	9 e397bda6
+M C_HouseExterior	23 c5d0cebf
+M C_Housing	58 d195378c
+M C_HousingBasicMode	22 ef35644b
+M C_HousingCatalog	37 c6003651
+M C_HousingCleanupMode	3 6a1eb9d2
+M C_HousingCustomizeMode	30 bdd373b5
+M C_HousingDecor	31 7d73443a
+M C_HousingExpertMode	18 2d408277
+M C_HousingInspectMode	5 af531691
+M C_HousingLayout	35 c8cc5fc3
+M C_HousingNeighborhood	30 e3e7c991
+M C_ImmersiveInteraction	1 8380de8f
+M C_IncomingSummon	2 0d69e25f
+M C_InstanceEncounter	4 ff0c1b22
+M C_InterfaceFileManifest	1 2d42d7be
+M C_Item	80 c18cb093
+M C_ItemSocketInfo	14 af5b5c34
+M C_ItemUpgrade	9 6784e529
+M C_KeyBindings	11 11f23aff
+M C_LFGInfo	17 d1e504dd
+M C_LFGList	78 d02094c9
+M C_LFGListRoles	3 628d9ab9
+M C_LimitedInput	1 c679b6b3
+M C_LobbyMatchmakerInfo	1 d5cda02a
+M C_Log	4 fdb6064d
+M C_Loot	1 1c8a94f8
+M C_LootHistory	7 da0dbba4
+M C_LossOfControl	5 5094be7d
+M C_Macro	4 01eff7ec
+M C_Mail	2 045cd41b
+M C_Map	25 dbe10a16
+M C_MapExplorationInfo	2 4baeb280
+M C_MerchantFrame	1 054dfcb1
+M C_Minimap	5 f4c501b8
+M C_ModelInfo	8 6ae7c70a
+M C_MountJournal	42 eea12c6b
+M C_MythicPlus	22 8039fa55
+M C_NamePlate	4 2dcbd0c1
+M C_NamePlateManager	4 40a5c3fa
+M C_NeighborhoodInitiative	19 c950d6bb
+M C_NewItems	3 a1ca9253
+M C_PaperDollInfo	10 90e8c3ba
+M C_PartyInfo	23 fdaa8bad
+M C_PetBattles	56 870b5504
+M C_PetInfo	2 903a4203
+M C_PetJournal	79 35bc20a5
+M C_PhotoSharing	11 c4d1cfa4
+M C_Ping	1 f31e8e79
+M C_PlayerInfo	20 6a091170
+M C_PlayerInteractionManager	7 c1204914
+M C_ProductChoice	4 21e80a3b
+M C_PvP	38 4f396e39
+M C_QuestChoice	8 2f007b79
+M C_QuestInfoSystem	6 6ed261a9
+M C_QuestLog	11 02908d7c
+M C_QuestSession	14 0f6b92a6
+M C_RaidLocks	3 aca44d5c
+M C_RecentAllies	13 03f7c389
+M C_RecruitAFriend	15 78b63e1f
+M C_Reforge	9 a547445a
+M C_Reincarnation	4 97840b76
+M C_ReportSystem	12 886406d3
+M C_Reputation	8 4622e0c2
+M C_ResearchInfo	1 0b818fe1
+M C_RestrictedActions	3 0d8d6d14
+M C_Scenario	9 1d8be2b9
+M C_ScenarioInfo	10 641a2d0c
+M C_ScriptedAnimations	1 d325067f
+M C_Seasons	2 1b6568fb
+M C_Secrets	26 38069385
+M C_SettingsUtil	2 d867e65d
+M C_SharedCharacterServices	10 9ea2716b
+M C_SocialRestrictions	8 ac0fddd1
+M C_Sound	5 5f9ffb6c
+M C_SpecializationInfo	10 05726e57
+M C_SpectatingUI	6 9f65ca38
+M C_Spell	49 0bf56a18
+M C_SpellActivationOverlay	1 82053d82
+M C_SpellBook	7 b72a37a8
+M C_SpellDiminish	4 0c4a688e
+M C_StableInfo	2 da4efcb8
+M C_StorePublic	4 6402992a
+M C_StringUtil	15 5b1346b8
+M C_SummonInfo	7 c2634b1c
+M C_System	1 41ef92b5
+M C_SystemVisibilityManager	1 15f6dbb6
+M C_TTSSettings	19 7114ea02
+M C_TableUtil	1 3acff961
+M C_TaskQuest	11 f4b5a25d
+M C_TaxiMap	2 3a6d896d
+M C_Texture	11 1a90bb56
+M C_Timer	3 811cb4f3
+M C_ToyBox	26 4678e2ef
+M C_ToyBoxInfo	2 501b87d3
+M C_TradeInfo	4 1715df7a
+M C_TradeSkillUI	4 1ea938b7
+M C_Traits	49 fa2a4744
+M C_Transmog	6 96dd7eb4
+M C_TransmogCollection	83 ea40ff5d
+M C_TransmogOutfitInfo	65 5a466fc8
+M C_TransmogSets	41 958e4f27
+M C_UI	5 7d1d52ee
+M C_UIColor	1 e5638d82
+M C_UIFileAsset	3 29e748e1
+M C_UIWidgetManager	42 e41e1137
+M C_UnitAuras	32 c6eab36b
+M C_UserFeedback	2 6187fcc5
+M C_VideoOptions	6 bd2511f7
+M C_VoiceChat	78 a08c8274
+M C_Widget	3 73ad04a8
+M C_WowSurvey	2 e2c1a358
+M C_WowTokenPublic	11 769d49e5
+M C_WowTokenUI	1 0e71b73c
+M C_XMLUtil	2 be0b6232
+M Constants	112 ce952257
+M D	1489 93fe078d
+M E	2164 43d1acea
+M Enum	3170 961bd4c2
+M F	962 7a4b43a9
+M G	3015 3dcecd53
+M H	1101 bf8b3e91
+M I	1332 72205611
+M J	18 e5a9c649
+M K	95 d3f54b6c
+M L	925 242d6ed1
+M M	1895 4b825895
+M N	906 35bcf581
+M O	936 d2180d80
+M P	1471 6ffad9f5
+M Q	493 a98ff649
+M R	718 a35dd34f
+M S	6110 64e56ae9
+M T	1959 f62e098a
+M U	5714 83631283
+M V	529 68be8e94
+M W	752 4c46238a
+M Y	36 15f07f87
+M Z	27 50d95542
+R AnchorUtil.CreateAnchor	189ff881
+R ApproximatelyEqual	6158d994
+R AuraContainerInbound.GetDefaultAuraDurationFormatter	13f17199
+R AuraUtil.CreateFilterString	a8496691
+R AuraUtil.FindAura	4bfd9a34
+R AuraUtil.ForEachAura	47853b8e
+R AuraUtil.GetAuraBorderColor	13f17199
+R AuraUtil.SetAuraBorderAtlas	30fb21cc
+R AuraUtil.SetAuraBorderColor	30fb21cc
+R AuraUtil.UnpackAuraData	679cd73b
+R BNet_GetBNetAccountName	06003be2
+R BonusRollFrame_StartBonusRoll	49dfd2a0
+R BuildColoredListString	06261f8d
+R CalculateAngleBetween	7b1beb8c
+R CalculateDistance	928facd2
+R CalculateDistanceSq	c4714420
+R CallbackRegistryMixin.OnLoad	ce9bea9f
+R CinematicFrame_CancelCinematic	5ebc268b
+R ClampDegrees	0d9c765d
+R ClampMod	608c1b42
+R ClearActionButtonCooldowns	e34f3cef
+R ConfirmOrLeaveBattlefield	5790460c
+R ContainsIf	76e64b41
+R CooldownFrame_Clear	137a31b8
+R CooldownFrame_Set	9a207e53
+R CreateAnchor	189ff881
+R CreateAtlasMarkup	0a815a97
+R CreateColorFromHexString	885420d6
+R CreateColorFromRGBAHexString	2cce0c91
+R CreateDataProvider	8255a3de
+R CreateFramePool	ed6a299b
+R CreateIndexRangeDataProvider	4848d974
+R CreateMinimalSliderFormatter	2c25f895
+R CreateObjectPool	dce3069a
+R CreateScrollBoxLinearView	960549d4
+R CreateScrollBoxListLinearView	eb86bdc4
+R CreateTextureMarkup	0260cb1c
+R CreateTexturePool	ed6a299b
+R CreateTreeDataProvider	6f04ae2d
+R CreateUnsecuredObjectPool	dce3069a
+R CreateUnsecuredRegionPoolInstance	ed6a299b
+R CreateVector2D	adb1b494
+R CreateVector3D	6b650186
+R CursorOnUpdate	3dfe43dc
+R CursorUpdate	f9d1b47d
+R DeltaLerp	9558b45e
+R DevTools_Dump	892620b7
+R EditBox_ClearFocus	d67b1262
+R EditBox_ClearHighlight	38357706
+R EditBox_HighlightText	13fb9246
+R EventUtil.ContinueOnAddOnLoaded	1f08cfc7
+R EventUtil.RegisterOnceFrameEventAndCallback	59f3893c
+R ExecuteFrameScript	135ee736
+R ExportUtil.MakeExportDataStream	ad279f02
+R FCFTab_UpdateColors	d5fa36d6
+R FCF_SavePositionAndDimensions	6051fd7f
+R FCF_SetChatWindowFontSize	aef9e441
+R FCF_SetWindowName	0a816e0b
+R FauxScrollFrame_GetOffset	f1d74252
+R FauxScrollFrame_OnVerticalScroll	a70d8ef3
+R FauxScrollFrame_SetOffset	ffbb1c73
+R FauxScrollFrame_Update	8fbc6e95
+R FindInTableIf	fa341a7c
+R FloatingChatFrame_Update	31a03c3a
+R FlyoutButtonMixin.OnEnter	4db48e97
+R FlyoutButtonMixin.OnLeave	c5816f52
+R FormatLargeNumber	31e3595c
+R FrameDeltaLerp	40cb28b9
+R FrameUtil.RegisterFrameForEvents	8c3d2128
+R GameLimitedMode_IsActive	1f65ae40
+R GameTooltip_AddBlankLineToTooltip	78e4ed0a
+R GameTooltip_AddColoredDoubleLine	0652bed7
+R GameTooltip_AddColoredLine	2c1138e8
+R GameTooltip_AddErrorLine	38327e32
+R GameTooltip_AddHighlightLine	6bf05268
+R GameTooltip_AddInstructionLine	62df2a08
+R GameTooltip_AddNormalLine	d49ca291
+R GameTooltip_SetDefaultAnchor	d7d572aa
+R GameTooltip_SetTitle	a3bb893d
+R GameTooltip_ShowCompareItem	a9936a56
+R GamepadMode.AddGamepadIconToButton	13f17199
+R GetAppropriateTooltip	7d115c5d
+R GetBindingFromClick	6f29c62a
+R GetBindingName	505a7464
+R GetCVar	b94d6761
+R GetCVarBool	86b66fce
+R GetCVarDefault	7a4f543a
+R GetCVarNumberOrDefault	587f76a7
+R GetClassAtlas	ec153ce9
+R GetCreatureDifficultyColor	6b892da8
+R GetDifficultyColor	13f17199
+R GetMoneyString	c88db526
+R GetQuestDifficultyColor	6b892da8
+R GetQuestIDFromLogIndex	526302ae
+R GetRelativeDifficultyColor	6b892da8
+R GetTexCoordsByGrid	b83d1a7f
+R GetValueOrCallFunction	bd850d76
+R GetWeaponEnchantInfo	e5ce6d18
+R GridLayoutUtil.ApplyGridLayout	e57d093a
+R GridLayoutUtil.CreateStandardGridLayout	51f8d263
+R GroupLootContainer_RemoveFrame	c5c3658a
+R HybridScrollFrame_GetOffset	d981c416
+R IsBagOpen	05c2993f
+R IsSecureCmd	2d454c48
+R IsWatchingHonorAsXP	13f17199
+R LinkUtil.ExtractLink	e4d1907c
+R LinkUtil.RegisterLinkHandler	3546e723
+R MenuTemplates.AttachAutoHideCancelButton	8aa7516a
+R MenuTemplates.AttachAutoHideGearButton	0f44cb12
+R MenuVariants.CreateDivider	f2dade69
+R MenuVariants.CreateFontString	bd7fd231
+R MergeTable	27db798b
+R MinimapUtil.SetTrackingFilterByFilterIndex	13f17199
+R MoneyFrame_SetMaxDisplayWidth	3aa8aac5
+R NegateIf	8fff0e84
+R NineSliceUtil.ApplyLayout	b876b039
+R NineSliceUtil.ApplyLayoutByName	ab98f016
+R PVPReadyDialog_Display	038af1ea
+R PartyUtil.GetPhasedReasonString	c41d4cc4
+R PixelUtil.GetNearestPixelSize	6cc774e1
+R PixelUtil.GetPixelToUIUnitFactor	b88c55e0
+R PixelUtil.SetHeight	3da87a4c
+R PixelUtil.SetPoint	89854a9c
+R PixelUtil.SetSize	dad8e8ba
+R PixelUtil.SetWidth	3da87a4c
+R PlayerFrame_UpdateStatus	2ec65c40
+R PlayerMovementFrameFader.RemoveFrame	71c511f6
+R PlayerUtil.GetCurrentSpecID	ed4eb329
+R PutKeyInKeyRing	938a465e
+R QuestFrameGreetingPanel_OnShow	ca154b8d
+R QuestInfo_GetRewardButton	5f6cb00c
+R QuestLog_Update	af1ac1ad
+R RaidNotice_AddMessage	481cf8bd
+R RaidWarningUtil.AddMessage	13f17199
+R RandomFloatInRange	2e44fd07
+R RoundToSignificantDigits	7d20c28a
+R RunNextFrame	eed73d99
+R SafePack	996b188d
+R SafeUnpack	0fddc818
+R ScrollFrame_OnLoad	6e204631
+R ScrollUtil.AddAcquiredFrameCallback	afda9df7
+R ScrollUtil.AddManagedScrollBarVisibilityBehavior	e50ffa3d
+R ScrollUtil.InitScrollBoxListWithScrollBar	f5ac8df0
+R ScrollUtil.InitScrollBoxWithScrollBar	377dbbc9
+R ScrollUtil.RegisterScrollBoxWithScrollBar	377dbbc9
+R ScrollingEdit_OnCursorChanged	b60de391
+R ScrollingEdit_OnTextChanged	63ed9469
+R ScrollingEdit_OnUpdate	c111cc30
+R SearchBoxTemplate_OnTextChanged	289f045c
+R SecondsToClock	a090becb
+R SecondsToTime	0ed6888b
+R SecondsToTimeAbbrev	47ee1ad8
+R SelectGossipOption	9f8d60c3
+R SetCVar	98872251
+R SetClampedTextureRotation	ebd1889d
+R SetItemRef	442fdf61
+R SetUIPanelAttribute	303250ea
+R SharedTooltip_SetBackdropStyle	40af9c49
+R ShouldShowName	ee1ea835
+R Sign	ab8dacae
+R Square	2bb82b91
+R TaxiNodeOnButtonEnter	eef52156
+R TextureLoadingGroupMixin.AddTexture	3693884a
+R TextureLoadingGroupMixin.RemoveTexture	152b159e
+R ToggleAllBags	9992ea69
+R ToggleBag	ae09c383
+R ToggleCharacter	ae09c383
+R ToggleQuestLog	ae09c383
+R TooltipUtil.GetDisplayedItem	13f17199
+R UIDropDownMenu_JustifyText	f131a5a7
+R UIFrameFadeIn	4c9c53be
+R UIFrameFadeOut	4c9c53be
+R UIFrameFlash	56815292
+R UIFrameFlashStop	6ef25aab
+R UIParentLoadAddOn	9a2d961c
+R UiMapPoint.CreateFromCoordinates	13f17199
+R UnitFramePortrait_Update	257a007a
+R UnitFrameUtil.GetArenaOpponentSpecDisplayInfo	13f17199
+R UnitFrameUtil.UpdateArenaOpponentSpecDisplay	13f17199
+R UnitFrameUtil.UpdateUnitFrameRoleIcon	13f17199
+R UnitFrameUtil.UpdateUnitPvPIndicator	13f17199
+R UnitFrame_OnEnter	fe52b96f
+R UnitHasMana	e12a89e8
+R WithinRange	a4e90fe5
+R WithinRangeExclusive	4294ae46
+R Wrap	5a52748a
+R WrapTextInColorCode	d3a48b6d
+R tCompare	157c4913
+R window GameMenuFrame	6c25f91f
+R window SettingsPanel	1abce808
+T !	17 a03f57e4
+T A	79 37f326c2
+T B	94 f4ef460e
+T C	301 17a23764
+T D	89 6b48c7c9
+T E	106 fbef1735
+T F	75 bc74074e
+T G	270 80817fed
+T H	51 08866876
+T I	52 7f9e05c8
+T K	4 6ee44eca
+T L	75 eacd6dfb
+T M	114 6a2b7864
+T N	93 ca828749
+T O	51 d413b68d
+T P	156 4228df15
+T Q	99 c98f97a1
+T R	91 ca51ef77
+T S	412 2092fe37
+T T	167 47b48bb8
+T U	193 154109c0
+T V	40 087c2811
+T W	63 dcf03c52
+T Y	1 10820db6
+T Z	4 1f864ddc
+T _	30 3be61dba
+V A	101 a1d8d0cb
+V B	14 2fae6b6b
+V C	487 ae525d85
+V D	48 fae1d9e4
+V E	53 c8cc339e
+V F	62 b65dd7bf
+V G	156 2e6e607b
+V H	44 053c5c4f
+V I	12 1291001e
+V K	7 c760deb7
+V L	54 249586bc
+V M	47 7d5df332
+V N	72 ee66f67a
+V O	15 1004d186
+V P	67 7682b7b7
+V Q	6 60caadac
+V R	116 77053133
+V S	247 a9969bd5
+V T	94 104e89cf
+V U	52 e01e323a
+V V	38 863cea20
+V W	51 665c329a
+V X	1 e0722bb9
+W Animation	849 15bc51d2
+W AnimationGroup	849 a21af99d
+W Button	849 f1e682bb
+W CheckButton	849 d106642b
+W ColorSelect	849 39440892
+W Cooldown	849 1e66d273
+W DressUpModel	849 efd657a6
+W EditBox	849 0430aade
+W Font	849 a1d9b719
+W FontString	849 40e3a527
+W Frame	849 1bcb4ec5
+W GameTooltip	849 bc90b7fc
+W Line	849 11d55c22
+W MaskTexture	849 ade474ec
+W MessageFrame	849 acdeaf2c
+W Model	849 a2210f92
+W ModelScene	849 5370f0fa
+W PlayerModel	849 c8171498
+W ScrollFrame	849 ef55c55e
+W ScrollingMessageFrame	849 2223b3a2
+W SimpleHTML	849 30157602
+W Slider	849 a31c2896
+W StatusBar	849 71f74b45
+W Texture	849 5122afca

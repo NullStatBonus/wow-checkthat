@@ -1470,9 +1470,9 @@ end)
             args = SimpleNamespace(addon=addon, plan=addon / "plans/row.yaml", scenarios=None,
                                    expect_version="0.1.0", offline_only=True, probe=[], hooks=None,
                                    jobs=1, out=out, handoff=None)
-            with patch.object(ct, "replay_flow", return_value=(0, "")), \
+            with patch.object(ct, "replay_flow", return_value=(0, "")), patch.dict(os.environ, CT_TEST_LEVEL="8"), \
                     patch.object(v.corpus_scan, "cached_seeded_report", return_value={"ok": True, "clients": seeds}):
-                self.assertEqual(v.run(args), 1)
+                self.assertEqual(v.run(args), 1)  # verification ignores the author's level
             report = json.loads(out.read_text())
             for row in report["clients"].values():
                 self.assertFalse(row["offlinePassed"])

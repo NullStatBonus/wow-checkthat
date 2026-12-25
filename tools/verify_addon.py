@@ -1416,7 +1416,7 @@ def run(a, pins=None):
     flow, trace = ct.replay_flow(plan, hooks=a.hooks, requirements=reqs, verify_version=a.expect_version, jobs=a.jobs)
     if flow:
         print(trace, file=sys.stderr)
-    got = ct.addon_tests(a.addon, jobs=a.jobs, force_errors=True, check_scenarios=required, require_ui_source=pins or ())
+    got = ct.addon_tests(a.addon, jobs=a.jobs, force_errors=True, check_scenarios=required, require_ui_source=pins or (), level=ct.newest_level())
     blocks = verify_blocks(plan, root, reqs, {cl: tocs[cl] for cl in ct.CLIENT_ALIAS}, a.jobs,
                            got=got, cases=ct.scenario_report(got, required)) if plan.get("offline") else {}
     seeds = corpus_scan.cached_seeded_report(a.jobs, sources=tuple(pins or ()), pins=pins)

@@ -3005,7 +3005,7 @@ local function main()
     -- Verification supplies the target selected from the addon TOCs, independent of the plan.
     local measured, chosen, mocks = arg[3] and {}, arg[3] and {}, arg[3] and {}
     local result, Json = Runner.run(spec, { root = here, interface = tonumber(arg[2]), addonName = arg[3],
-        checkThat = arg[3] and "early" or nil, forceErrors = arg[3] ~= nil and spec.level == 9,
+        checkThat = arg[3] and "early" or nil, forceErrors = arg[3] ~= nil and (spec.level or 1) >= 9,
         measuredCalls = measured, chosenDefaults = chosen, mockAnswers = mocks })
     result.measuredCalls, result.chosenDefaults, result.mockAnswers = measured, chosen, mocks
     io.write(Json.Encode(result), "\n")

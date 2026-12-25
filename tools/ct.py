@@ -2412,7 +2412,7 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
                 cmd.append(str(selected))
         if pin_ui_source:
             import ui_source
-            if block.get("level") != 9:
+            if (block.get("level") or 1) < 9:
                 raise ValueError("--ui-source requires an offline block at level 9")
             track = toc_client(selected)
             if not track or (client and track != client):
@@ -2685,7 +2685,12 @@ def absence_rules(required):
 
 KEPT = None  # ct check puts a list here: (folder, result) of each whole test run, so that its report needs no run of its own
 
-def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False, ui_helpers=(), gap_trace=None, checkpoints=None, surfaces=None, visual=None):
+def newest_level():
+    """The newest offline level the runner knows."""
+    with open(os.path.join(ROOT, "tools", "entry_runner.lua"), encoding="utf-8") as f:
+        return int(re.search(r"^Runner\.LEVEL = (\d+)$", f.read(), re.M).group(1))
+
+def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False, ui_helpers=(), gap_trace=None, checkpoints=None, surfaces=None, visual=None, level=None):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
     its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
     "outputs": {(client, file): what the file wrote}, "nilReads": {client: (interface, names)}, "skipped": [files], "builds": {client: build},
@@ -2695,6 +2700,14 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         raise ValueError("test needs tools/addon_test.lua (missing): reinstall the tools")
     if jobs is not None and (not isinstance(jobs, int) or jobs < 1):
         raise ValueError("--jobs must be a whole number from 1")
+    shared = None
+    if not level and os.environ.get("CT_TEST_LEVEL"):   # for the tests that name no level
+        level = os.environ["CT_TEST_LEVEL"]
+        if not re.fullmatch("[7-9]|[1-9][0-9]", level):
+            raise ValueError("CT_TEST_LEVEL must be an offline level from 7, such as 9 (it is %s)" % level)
+        if int(level) != newest_level():
+            shared = int(level)
+            print("note: CT_TEST_LEVEL=%d: tests that name no level run at offline level %d, not %d" % (shared, shared, newest_level()), file=sys.stderr)
     folder = os.path.realpath(folder)
     if not os.path.isdir(folder):
         raise ValueError("%s is not a folder" % folder)
@@ -2759,7 +2772,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             out = os.path.join(d, "result_%d.json" % idx)
             t = tocs[cl]
             payload = {k: v for k, v in {"toc": t["toc"], "client": cl, "interface": t["interface"], "addon": t["addon"], "file": path, "out": out,
-                                         "testDir": tests_dir, "name": name, "exactName": exact_name, "recordings": recordings, "failOnError": fail_on_error,
+                                         "testDir": tests_dir, "level": level and int(level), "name": name, "exactName": exact_name, "recordings": recordings, "failOnError": fail_on_error,
                                          "forceErrors": force_errors, "trackMeasurements": track_measurements, "checkScenarios": bool(check_scenarios)}.items() if v}
             if visual:
                 payload["visual"] = visual.job(idx, cl, path, d)
@@ -2926,7 +2939,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             "freshSavedReads": {cl: sorted(names - unexplained[cl] - expected[cl]) for cl, names in names_by_client.items()},
             "expectedAbsent": {cl: sorted(group - unexplained[cl]) for cl, group in expected.items() if group},
             "unverifiedAbsences": {cl: sorted(group) for cl, group in unresolved.items() if group},
-            "emptyCalls": empty, "warnings": warned, "uiSourceProviders": providers, "uiSourcePins": pins, "builds": builds, "handledErrors": handled,
+            "emptyCalls": empty, "warnings": warned, "uiSourceProviders": providers, "uiSourcePins": pins, "builds": builds, "handledErrors": handled, "sharedLevel": shared,
             "chosenDefaults": {cl: sorted(v) for cl, v in chosen.items()},
             "guessedKeys": {cl: sorted(v) for cl, v in guessed_by_client.items()}}
     if KEPT is not None and not name:
@@ -3206,6 +3219,7 @@ def test_json(got, strict=False, strict_failures=None):
         "warnings": dict(got.get("warnings") or {}),
         "skipped": list(got.get("skipped") or []),
         "strictFailures": sf,
+        **({"sharedLevel": got["sharedLevel"]} if got.get("sharedLevel") else {}),
     }
 
 
