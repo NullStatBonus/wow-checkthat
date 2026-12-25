@@ -38,7 +38,7 @@ era	api	BuyMerchantItem	2	ours	none	-	-	vendor	player	-
 era	api	BuyTrainerService	6	ours	none	-	-	trainer	player	-
 era	api	CallErrorHandler	4	ours	none	-	-	probe	player	-
 era	api	CanExitVehicle	3	ours	idle	values	1.15.9.71313	vehicle	alone	-
-era	api	CanInspect	4	ours	read	values	1.15.9.71313	units	alone	-
+era	api	CanInspect	4	ours	match	values	1.15.9.71313	units	alone	-
 era	api	CanMerchantRepair	2	ours	idle	shapes values	1.15.9.71313 unknown	vendor	alone	-
 era	api	CanSendAuctionQuery	2	ours	none	-	-	auction	review	-
 era	api	CastSpell	2	ours	none	-	-	spells	player	-
@@ -206,12 +206,12 @@ era	api	GetAchievementCriteriaInfo	5	ours	idle	shapes values	1.15.9.71313 unknow
 era	api	GetAchievementInfo	8	ours	idle	shapes values	1.15.9.71313 unknown	empty	alone	-
 era	api	GetAchievementLink	3	ours	idle	shapes values	1.15.9.71313 unknown	empty	alone	-
 era	api	GetAchievementNumCriteria	5	ours	idle	shapes values	1.15.9.71313 unknown	empty	alone	-
-era	api	GetActionCharges	2	ours	read	values	1.15.9.71313	spells	alone	-
-era	api	GetActionCooldown	4	ours	read	values	1.15.9.71313	spells	alone	-
+era	api	GetActionCharges	2	ours	match	values	1.15.9.71313	spells	alone	-
+era	api	GetActionCooldown	4	ours	match	values	1.15.9.71313	spells	alone	-
 era	api	GetActionInfo	13	ours	read	values	1.15.9.71313	spells	alone	-
 era	api	GetActionLossOfControlCooldown	2	ours	idle	values	1.15.9.71313	auras	alone	-
 era	api	GetActionTexture	4	ours	none	-	-	spells	review	-
-era	api	GetActiveTalentGroup	7	ours	read	shapes values	1.15.9.71313 unknown	talents	alone	-
+era	api	GetActiveTalentGroup	7	ours	match	shapes values	1.15.9.71313 unknown	talents	alone	-
 era	api	GetActiveTitle	6	ours	idle	shapes values	1.15.9.71313 unknown	character	alone	-
 era	api	GetAddOnCPUUsage	2	ours	none	-	-	login	review	-
 era	api	GetAddOnMemoryUsage	2	ours	none	-	-	login	review	-
@@ -221,7 +221,7 @@ era	api	GetArmorPenetration	6	ours	idle	shapes values	1.15.9.71313 unknown	chara
 era	api	GetAuctionItemInfo	2	ours	old	recording	1.15.9.70576	auction	review	-
 era	api	GetAutoCompleteRealms	2	ours	none	-	-	chat	review	-
 era	api	GetAutoQuestPopUp	2	ours	none	-	-	quest	review	-
-era	api	GetAvailableQuestInfo	4	ours	read	shapes values	1.15.9.71313 unknown	quest	alone	-
+era	api	GetAvailableQuestInfo	4	ours	match	shapes values	1.15.9.71313 unknown	quest	alone	-
 era	api	GetAvailableTitle	4	ours	idle	shapes values	1.15.9.71313 unknown	character	alone	-
 era	api	GetAverageItemLevel	4	ours	read	shapes values	1.15.9.71313 unknown	character	alone	-
 era	api	GetBattlefieldArenaFaction	2	ours	none	-	-	battleground	review	-
@@ -235,19 +235,19 @@ era	api	GetBindingAction	6	ours	read	values	1.15.9.71313	spells	alone	-
 era	api	GetBindingFromClick	4	blizzard	blizzard-open	values	1.15.9.71313	input	alone	C_KeyBindings.GetBindingByKey IsAltKeyDown IsControlKeyDown IsMetaKeyDown IsShiftKeyDown
 era	api	GetBindingKey	15	ours	idle	values	1.15.9.71313	input	alone	-
 era	api	GetBindingName	2	blizzard	blizzard	values	1.15.9.71313	input	alone	-
-era	api	GetBindingText	7	ours	read	values	1.15.9.71313	input	alone	-
+era	api	GetBindingText	7	ours	match	values	1.15.9.71313	input	alone	-
 era	api	GetBlockChance	7	ours	idle	M15 shapes values	1.15.9.71313 unknown	character	alone	-
 era	api	GetBuildInfo	37	ours	old	recording	1.15.9.70576	login	review	-
 era	api	GetBuybackItemInfo	2	ours	none	-	-	vendor	review	-
 era	api	GetCVar	24	blizzard	blizzard-open	values	1.15.9.71313	probe	alone	C_CVar.GetCVar
 era	api	GetCVarBool	17	blizzard	blizzard-open	values	1.15.9.71313	probe	alone	C_CVar.GetCVarBool
-era	api	GetCVarDefault	3	blizzard	blizzard-open	values	1.15.9.71313	probe	alone	C_CVar.GetCVarDefault
+era	api	GetCVarDefault	3	blizzard	blizzard	values	1.15.9.71313	probe	alone	C_CVar.GetCVarDefault
 era	api	GetCameraZoom	2	ours	none	-	-	input	review	-
 era	api	GetChannelList	6	ours	old	shapes	unknown	chat	alone	-
 era	api	GetChannelName	7	ours	old	shapes	unknown	chat	alone	-
 era	api	GetClassAtlas	4	ours	none	-	-	probe	review	-
 era	api	GetClassColor	7	ours	none	-	-	probe	review	-
-era	api	GetClassInfo	9	ours	read	shapes values	1.15.9.71313 unknown	probe	alone	-
+era	api	GetClassInfo	9	ours	match	shapes values	1.15.9.71313 unknown	probe	alone	-
 era	api	GetClassicExpansionLevel	2	data	none	-	-	probe	review	-
 era	api	GetCoinTextureString	4	ours	read	shapes values	1.15.9.71313 unknown	probe	alone	-
 era	api	GetCombatRating	6	ours	idle	M15 shapes values	1.15.9.71313 unknown	combat	alone	-
@@ -269,7 +269,7 @@ era	api	GetCreatureDifficultyColor	3	ours	none	-	-	probe	review	-
 era	api	GetCritChance	9	ours	read	M15 shapes values	1.15.9.71313 unknown	character	alone	-
 era	api	GetCurrencyListInfo	2	ours	none	-	-	character	review	-
 era	api	GetCurrencyListSize	2	ours	none	-	-	character	review	-
-era	api	GetCurrentBindingSet	10	ours	read	values	1.15.9.71313	input	alone	-
+era	api	GetCurrentBindingSet	10	ours	match	values	1.15.9.71313	input	alone	-
 era	api	GetCurrentCombatTextEventInfo	2	data	idle	values	1.15.9.71313	combat	alone	-
 era	api	GetCurrentGuildBankTab	2	ours	old	shapes	unknown	guild	alone	-
 era	api	GetCurrentKeyBoardFocus	6	ours	idle	shapes values	1.15.9.71313 unknown	input	alone	-
@@ -305,16 +305,16 @@ era	api	GetInboxNumItems	2	ours	old	shapes	unknown	mail	alone	-
 era	api	GetInspectSpecialization	3	ours	idle	values	1.15.9.71313	talents	alone	-
 era	api	GetInstanceInfo	18	ours	read	values	1.15.9.71313	instance	alone	-
 era	api	GetInventoryItemCooldown	3	ours	idle	shapes values	1.15.9.71313 unknown	spells	alone	-
-era	api	GetInventoryItemCount	2	ours	read	shapes values	1.15.9.71313 unknown	character	alone	-
+era	api	GetInventoryItemCount	2	ours	match	shapes values	1.15.9.71313 unknown	character	alone	-
 era	api	GetInventoryItemDurability	4	ours	read	shapes values	1.15.9.71313 unknown	vendor	alone	-
 era	api	GetInventoryItemID	17	ours	read	shapes values	1.15.9.71313 unknown	character	alone	-
 era	api	GetInventoryItemLink	24	ours	read	shapes values	1.15.9.71313 unknown	character	alone	-
 era	api	GetInventoryItemQuality	5	ours	read	shapes values	1.15.9.71313 unknown	character	alone	-
-era	api	GetInventoryItemTexture	11	ours	read	shapes values	1.15.9.71313 unknown	character	alone	-
+era	api	GetInventoryItemTexture	11	ours	match	shapes values	1.15.9.71313 unknown	character	alone	-
 era	api	GetInventorySlotInfo	7	ours	none	-	-	character	alone	-
-era	api	GetItemCount	6	ours	read	shapes values	1.15.9.71313 unknown	bags	alone	-
+era	api	GetItemCount	6	ours	match	shapes values	1.15.9.71313 unknown	bags	alone	-
 era	api	GetItemGem	2	ours	none	-	-	bags	review	-
-era	api	GetItemIcon	5	ours	read	values	1.15.9.71313	bags	alone	-
+era	api	GetItemIcon	5	ours	match	values	1.15.9.71313	bags	alone	-
 era	api	GetItemInfo	11	data	old	recording	1.15.9.70576	bags	review	-
 era	api	GetItemInfoInstant	4	data	read	shapes values	1.15.9.71313 unknown	bags	alone	-
 era	api	GetItemQualityColor	3	ours	read	values	1.15.9.71313	bags	alone	-
@@ -339,18 +339,18 @@ era	api	GetMacroInfo	17	ours	none	-	-	spells	review	-
 era	api	GetMacroItemIcons	2	ours	none	-	-	spells	alone	-
 era	api	GetMacroSpell	5	ours	idle	shapes values	1.15.9.71313 unknown	spells	alone	-
 era	api	GetManaRegen	7	ours	read	shapes values	1.15.9.71313 unknown	character	alone	-
-era	api	GetMasteryEffect	5	ours	read	values	1.15.9.71313	character	alone	-
+era	api	GetMasteryEffect	5	ours	match	values	1.15.9.71313	character	alone	-
 era	api	GetMaxBattlefieldID	2	ours	none	-	-	battleground	review	-
 era	api	GetMaxCombatRatingBonus	2	ours	none	-	-	combat	review	-
-era	api	GetMaxLevelForExpansionLevel	4	ours	read	values	1.15.9.71313	probe	alone	-
-era	api	GetMaxLevelForPlayerExpansion	4	ours	read	values	1.15.9.71313	probe	alone	-
-era	api	GetMaxPlayerLevel	8	ours	read	values	1.15.9.71313	character	alone	-
+era	api	GetMaxLevelForExpansionLevel	4	ours	match	values	1.15.9.71313	probe	alone	-
+era	api	GetMaxLevelForPlayerExpansion	4	ours	match	values	1.15.9.71313	probe	alone	-
+era	api	GetMaxPlayerLevel	8	ours	match	values	1.15.9.71313	character	alone	-
 era	api	GetMeleeHaste	3	ours	idle	values	1.15.9.71313	character	alone	-
 era	api	GetMerchantItemInfo	2	ours	old	recording	1.15.9.70576	vendor	review	-
 era	api	GetMerchantItemLink	11	ours	old	recording	1.15.9.70576	vendor	review	-
 era	api	GetMerchantNumItems	5	ours	idle	M15 recording	1.15.9.70576 1.15.9.71313	vendor	review	-
 era	api	GetMinimapZoneText	4	ours	read	values	1.15.9.71313	map	alone	-
-era	api	GetMirrorTimerInfo	4	ours	read	values	1.15.9.71313	combat	alone	-
+era	api	GetMirrorTimerInfo	4	ours	match	values	1.15.9.71313	combat	alone	-
 era	api	GetMirrorTimerProgress	5	ours	none	-	-	combat	alone	-
 era	api	GetModifiedClick	5	ours	idle	values	1.15.9.71313	input	alone	-
 era	api	GetMoney	10	ours	old	recording shapes	1.15.9.70576 unknown	bags	alone	-
@@ -366,7 +366,7 @@ era	api	GetNumAvailableQuests	7	ours	idle	shapes values	1.15.9.71313 unknown	que
 era	api	GetNumBattlefieldScores	4	ours	idle	M15 shapes values	1.15.9.71313 unknown	battleground	alone	-
 era	api	GetNumBindings	3	ours	read	M15 shapes values	1.15.9.71313 unknown	input	alone	-
 era	api	GetNumBuybackItems	2	ours	none	-	-	vendor	review	-
-era	api	GetNumClasses	8	ours	read	shapes values	1.15.9.71313 unknown	probe	alone	-
+era	api	GetNumClasses	8	ours	match	shapes values	1.15.9.71313 unknown	probe	alone	-
 era	api	GetNumCrafts	4	ours	idle	values	1.15.9.71313	craft	alone	-
 era	api	GetNumFactions	2	ours	read	M15	1.15.9.71313	character	review	-
 era	api	GetNumGroupMembers	17	ours	idle	M15 values	1.15.9.71313	group	alone	-
@@ -388,8 +388,8 @@ era	api	GetNumSpecGroups	2	ours	none	-	-	talents	alone	-
 era	api	GetNumSpecializations	5	ours	idle	shapes values	1.15.9.71313 unknown	talents	alone	-
 era	api	GetNumSpellTabs	12	ours	read	M15 values	1.15.9.71313	spells	alone	-
 era	api	GetNumSubgroupMembers	9	ours	idle	M15 values	1.15.9.71313	group	alone	-
-era	api	GetNumTalentGroups	5	ours	read	values	1.15.9.71313	talents	alone	-
-era	api	GetNumTalentTabs	8	ours	read	M15 values	1.15.9.71313	talents	alone	-
+era	api	GetNumTalentGroups	5	ours	match	values	1.15.9.71313	talents	alone	-
+era	api	GetNumTalentTabs	8	ours	match	M15 values	1.15.9.71313	talents	alone	-
 era	api	GetNumTalents	6	data	read	shapes values	1.15.9.71313 unknown	talents	alone	-
 era	api	GetNumTradeSkills	4	ours	idle	M15 values	1.15.9.71313	craft	alone	-
 era	api	GetNumTrainerServices	5	ours	old	recording	1.15.9.70576	trainer	review	-
@@ -443,17 +443,17 @@ era	api	GetRealmID	2	ours	none	-	-	login	review	-
 era	api	GetRealmName	26	ours	none	-	-	login	review	-
 era	api	GetRelativeDifficultyColor	2	ours	none	-	-	probe	review	-
 era	api	GetRepairAllCost	2	ours	idle	shapes values	1.15.9.71313 unknown	vendor	alone	-
-era	api	GetRestState	2	ours	read	M15 values	1.15.9.71313	map	alone	-
+era	api	GetRestState	2	ours	match	M15 values	1.15.9.71313	map	alone	-
 era	api	GetRuneCooldown	6	ours	idle	shapes values	1.15.9.71313 unknown	empty	alone	-
 era	api	GetRuneType	3	ours	read	values	1.15.9.71313	empty	alone	-
 era	api	GetScreenHeight	17	ours	read	values	1.15.9.71313	probe	alone	-
 era	api	GetScreenWidth	16	ours	read	values	1.15.9.71313	probe	alone	-
 era	api	GetServerTime	9	ours	read	values	1.15.9.71313	probe	alone	-
 era	api	GetShapeshiftForm	7	ours	idle	shapes values	1.15.9.71313 unknown	auras	alone	-
-era	api	GetShapeshiftFormCooldown	4	ours	read	shapes values	1.15.9.71313 unknown	auras	alone	-
+era	api	GetShapeshiftFormCooldown	4	ours	match	shapes values	1.15.9.71313 unknown	auras	alone	-
 era	api	GetShapeshiftFormID	5	ours	idle	shapes values	1.15.9.71313 unknown	auras	alone	-
 era	api	GetShapeshiftFormInfo	11	ours	idle	shapes values	1.15.9.71313 unknown	auras	alone	-
-era	api	GetShieldBlock	4	ours	read	values	1.15.9.71313	character	alone	-
+era	api	GetShieldBlock	4	ours	match	values	1.15.9.71313	character	alone	-
 era	api	GetSkillLineInfo	5	ours	read	values	1.15.9.71313	craft	alone	-
 era	api	GetSpecializationInfoByID	11	data	idle	shapes values	1.15.9.71313 unknown	talents	alone	-
 era	api	GetSpecializationInfoForClassID	8	data	read	values	1.15.9.71313	talents	alone	-
@@ -464,19 +464,19 @@ era	api	GetSpellBonusDamage	9	ours	idle	shapes values	1.15.9.71313 unknown	spell
 era	api	GetSpellBonusHealing	9	ours	idle	shapes values	1.15.9.71313 unknown	spells	alone	-
 era	api	GetSpellBookItemInfo	12	ours	read	values	1.15.9.71313	spells	alone	-
 era	api	GetSpellBookItemName	8	ours	read	values	1.15.9.71313	spells	alone	-
-era	api	GetSpellBookItemTexture	5	ours	read	values	1.15.9.71313	spells	alone	-
+era	api	GetSpellBookItemTexture	5	ours	match	values	1.15.9.71313	spells	alone	-
 era	api	GetSpellCharges	5	ours	idle	shapes values	1.15.9.71313 unknown	spells	alone	-
-era	api	GetSpellCooldown	12	ours	read	values	1.15.9.71313	spells	alone	-
+era	api	GetSpellCooldown	12	ours	match	values	1.15.9.71313	spells	alone	-
 era	api	GetSpellCount	3	data	idle	values	1.15.9.71313	spells	alone	-
 era	api	GetSpellCritChance	9	ours	read	M15 shapes values	1.15.9.71313 unknown	spells	alone	-
 era	api	GetSpellHitModifier	7	ours	idle	shapes values	1.15.9.71313 unknown	spells	alone	-
 era	api	GetSpellInfo	25	data	read	values	1.15.9.71313	spells	alone	-
-era	api	GetSpellLink	5	ours	read	shapes values	1.15.9.71313 unknown	spells	alone	-
+era	api	GetSpellLink	5	ours	match	shapes values	1.15.9.71313 unknown	spells	alone	-
 era	api	GetSpellPenetration	4	ours	idle	values	1.15.9.71313	spells	alone	-
 era	api	GetSpellPowerCost	5	ours	read	shapes values	1.15.9.71313 unknown	spells	alone	-
 era	api	GetSpellSubtext	5	ours	read	shapes values	1.15.9.71313 unknown	spells	alone	-
 era	api	GetSpellTabInfo	12	ours	read	values	1.15.9.71313	spells	alone	-
-era	api	GetSpellTexture	11	data	read	values	1.15.9.71313	spells	alone	-
+era	api	GetSpellTexture	11	data	match	values	1.15.9.71313	spells	alone	-
 era	api	GetStablePetInfo	2	ours	none	-	-	pet	review	-
 era	api	GetSubZoneText	6	ours	read	values	1.15.9.71313	map	alone	-
 era	api	GetTalentGroupRole	3	ours	none	-	-	talents	alone	-
@@ -488,7 +488,7 @@ era	api	GetTalentTabInfo	13	ours	read	values	1.15.9.71313	talents	alone	-
 era	api	GetTalentTierInfo	2	ours	none	-	-	talents	review	-
 era	api	GetTexCoordsByGrid	2	blizzard	blizzard	-	-	probe	review	-
 era	api	GetText	3	ours	idle	shapes values	1.15.9.71313 unknown	probe	alone	-
-era	api	GetThreatStatusColor	5	ours	read	values	1.15.9.71313	combat	alone	-
+era	api	GetThreatStatusColor	5	ours	match	values	1.15.9.71313	combat	alone	-
 era	api	GetTickTime	3	ours	read	values	1.15.9.71313	probe	alone	-
 era	api	GetTime	35	ours	none	-	-	probe	review	-
 era	api	GetTimePreciseSec	3	ours	none	-	-	probe	review	-
@@ -501,7 +501,7 @@ era	api	GetTradeSkillDescription	2	ours	none	-	-	craft	review	-
 era	api	GetTradeSkillIcon	2	ours	none	-	-	craft	review	-
 era	api	GetTradeSkillInfo	5	ours	idle	values	1.15.9.71313	craft	alone	-
 era	api	GetTradeSkillItemLink	3	ours	idle	values	1.15.9.71313	craft	alone	-
-era	api	GetTradeSkillLine	3	ours	read	values	1.15.9.71313	craft	alone	-
+era	api	GetTradeSkillLine	3	ours	match	values	1.15.9.71313	craft	alone	-
 era	api	GetTradeSkillListLink	2	ours	none	-	-	craft	review	-
 era	api	GetTradeSkillNumMade	2	ours	none	-	-	craft	review	-
 era	api	GetTradeSkillNumReagents	3	ours	idle	values	1.15.9.71313	craft	alone	-
@@ -534,7 +534,7 @@ era	api	HasExtraActionBar	2	ours	none	-	-	empty	review	-
 era	api	HasLFGRestrictions	2	data	idle	values	1.15.9.71313	finder	alone	-
 era	api	HasNewMail	2	ours	old	shapes	unknown	mail	alone	-
 era	api	HasPetSpells	3	ours	read	values	1.15.9.71313	spells	alone	-
-era	api	HasPetUI	3	ours	read	shapes values	1.15.9.71313 unknown	pet	alone	-
+era	api	HasPetUI	3	ours	match	shapes values	1.15.9.71313 unknown	pet	alone	-
 era	api	HaveQuestData	2	ours	none	-	-	quest	player	-
 era	api	HideUIPanel	20	ours	none	-	-	probe	player	-
 era	api	HybridScrollFrame_CreateButtons	3	ours	none	-	-	probe	player	-
@@ -579,7 +579,7 @@ era	api	IsPassiveSpell	5	ours	idle	values	1.15.9.71313	spells	alone	-
 era	api	IsPetAttackAction	2	ours	none	-	-	spells	review	-
 era	api	IsPlayerAtEffectiveMaxLevel	3	ours	idle	values	1.15.9.71313	probe	alone	-
 era	api	IsPlayerMoving	4	ours	idle	values	1.15.9.71313	map	alone	-
-era	api	IsPlayerSpell	13	ours	read	values	1.15.9.71313	spells	alone	-
+era	api	IsPlayerSpell	13	ours	match	values	1.15.9.71313	spells	alone	-
 era	api	IsQuestCompletable	4	ours	idle	shapes values	1.15.9.71313 unknown	quest	alone	-
 era	api	IsQuestWatched	3	ours	idle	values	1.15.9.71313	quest	alone	-
 era	api	IsResting	9	ours	read	M15 values	1.15.9.71313	map	alone	-
@@ -589,17 +589,17 @@ era	api	IsRightShiftKeyDown	2	ours	none	-	-	input	review	-
 era	api	IsSecureCmd	3	blizzard	blizzard	values	1.15.9.71313	probe	alone	-
 era	api	IsShiftKeyDown	41	ours	none	-	-	input	review	-
 era	api	IsSpellInRange	6	data	idle	shapes values	1.15.9.71313 unknown	spells	alone	-
-era	api	IsSpellKnown	12	ours	read	values	1.15.9.71313	spells	alone	-
-era	api	IsSpellKnownOrOverridesKnown	4	ours	read	shapes values	1.15.9.71313 unknown	spells	alone	-
+era	api	IsSpellKnown	12	ours	match	values	1.15.9.71313	spells	alone	-
+era	api	IsSpellKnownOrOverridesKnown	4	ours	match	shapes values	1.15.9.71313 unknown	spells	alone	-
 era	api	IsStealthed	4	ours	idle	M15 values	1.15.9.71313	auras	alone	-
 era	api	IsSwimming	4	ours	idle	M15 values	1.15.9.71313	map	alone	-
 era	api	IsTradeSkillLinked	2	ours	none	-	-	craft	review	-
 era	api	IsTradeskillTrainer	3	ours	idle	recording values	1.15.9.70576 1.15.9.71313	trainer	alone	-
 era	api	IsTrialAccount	4	ours	idle	values	1.15.9.71313	login	alone	-
 era	api	IsUsableAction	5	ours	none	-	-	spells	review	-
-era	api	IsUsableSpell	3	ours	read	values	1.15.9.71313	spells	alone	-
+era	api	IsUsableSpell	3	ours	match	values	1.15.9.71313	spells	alone	-
 era	api	IsVeteranTrialAccount	2	ours	none	-	-	login	review	-
-era	api	IsWindowsClient	3	ours	read	values	1.15.9.71313	probe	alone	-
+era	api	IsWindowsClient	3	ours	match	values	1.15.9.71313	probe	alone	-
 era	api	IsXPUserDisabled	4	ours	idle	values	1.15.9.71313	character	alone	-
 era	api	ItemTextGetMaterial	2	ours	none	-	-	gossip	player	-
 era	api	ItemTextGetPage	2	ours	none	-	-	gossip	player	-
@@ -807,7 +807,7 @@ era	api	UnitAttackSpeed	8	ours	read	shapes values	1.15.9.71313 unknown	character
 era	api	UnitAura	11	ours	read	shapes values	1.15.9.71313 unknown	auras	alone	-
 era	api	UnitBattlePetLevel	3	ours	idle	values	1.15.9.71313	units	alone	-
 era	api	UnitBuff	7	ours	read	shapes values	1.15.9.71313 unknown	auras	alone	-
-era	api	UnitCanAssist	8	ours	read	values	1.15.9.71313	units	alone	-
+era	api	UnitCanAssist	8	ours	match	values	1.15.9.71313	units	alone	-
 era	api	UnitCanAttack	14	ours	idle	values	1.15.9.71313	units	alone	-
 era	api	UnitCanCooperate	2	ours	none	-	-	units	review	-
 era	api	UnitCastingDuration	9	ours	idle	values	1.15.9.71313	spells	alone	-
@@ -824,11 +824,11 @@ era	api	UnitDamage	4	ours	read	values	1.15.9.71313	character	alone	-
 era	api	UnitDebuff	5	ours	idle	values	1.15.9.71313	auras	alone	-
 era	api	UnitDefense	7	ours	read	shapes values	1.15.9.71313 unknown	character	alone	-
 era	api	UnitDetailedThreatSituation	10	ours	idle	values	1.15.9.71313	combat	alone	-
-era	api	UnitDistanceSquared	2	ours	read	values	1.15.9.71313	units	alone	-
+era	api	UnitDistanceSquared	2	ours	match	values	1.15.9.71313	units	alone	-
 era	api	UnitEffectiveLevel	6	ours	read	values	1.15.9.71313	units	alone	-
 era	api	UnitEmpoweredChannelDuration	6	ours	idle	values	1.15.9.71313	empty	alone	-
 era	api	UnitEmpoweredStagePercentages	3	ours	idle	values	1.15.9.71313	empty	alone	-
-era	api	UnitExists	22	ours	read	values	1.15.9.71313	units	alone	-
+era	api	UnitExists	22	ours	match	values	1.15.9.71313	units	alone	-
 era	api	UnitFactionGroup	28	ours	none	-	-	group	review	-
 era	api	UnitFrameHealthBar_Update	2	blizzard	blizzard-open	-	-	units	review	?UpdateHealthMinMax ?UpdateTextString Frame.SetMinMaxValues Frame.SetStatusBarColor Frame.SetValue GetClassicExpansionLevel ShouldKnowUnitHealth UnitHealth UnitHealthMax UnitIsConnected
 era	api	UnitFrameManaBar_UpdateType	2	blizzard	blizzard-open	-	-	units	review	?Initialize ?RemoveAnims ?SetBarTextPrefix ?UpdateTextString Frame.GetName Frame.GetParent Frame.GetStatusBarTexture Frame.SetAlpha Frame.SetDesaturated Frame.SetStatusBarColor Frame.SetStatusBarTexture UnitIsDead UnitIsFeignDeath UnitIsGhost UnitPower UnitPowerType
@@ -840,7 +840,7 @@ era	api	UnitGetDetailedHealPrediction	5	ours	none	-	-	combat	alone	-
 era	api	UnitGetIncomingHeals	5	ours	idle	values	1.15.9.71313	units	alone	-
 era	api	UnitGetTotalAbsorbs	9	ours	idle	values	1.15.9.71313	units	alone	-
 era	api	UnitGetTotalHealAbsorbs	4	ours	idle	values	1.15.9.71313	combat	alone	-
-era	api	UnitGroupRolesAssigned	15	ours	read	values	1.15.9.71313	group	alone	-
+era	api	UnitGroupRolesAssigned	15	ours	match	values	1.15.9.71313	group	alone	-
 era	api	UnitHasIncomingResurrection	2	ours	idle	shapes values	1.15.9.71313 unknown	units	alone	-
 era	api	UnitHasLFGDeserter	2	ours	idle	values	1.15.9.71313	finder	alone	-
 era	api	UnitHasLFGRandomCooldown	2	ours	idle	values	1.15.9.71313	finder	alone	-
@@ -852,25 +852,25 @@ era	api	UnitHasVehicleUI	7	ours	idle	shapes values	1.15.9.71313 unknown	vehicle	
 era	api	UnitHealth	13	ours	read	values	1.15.9.71313	combat	alone	-
 era	api	UnitHealthMax	13	ours	read	values	1.15.9.71313	combat	alone	-
 era	api	UnitHealthMissing	2	ours	idle	values	1.15.9.71313	combat	alone	-
-era	api	UnitHealthPercent	8	ours	read	values	1.15.9.71313	combat	alone	-
+era	api	UnitHealthPercent	8	ours	match	values	1.15.9.71313	combat	alone	-
 era	api	UnitInBattleground	4	ours	idle	values	1.15.9.71313	battleground	alone	-
 era	api	UnitInParty	11	ours	idle	values	1.15.9.71313	group	alone	-
 era	api	UnitInPartyIsAI	5	ours	idle	values	1.15.9.71313	group	alone	-
-era	api	UnitInPhase	4	ours	read	values	1.15.9.71313	units	alone	-
+era	api	UnitInPhase	4	ours	match	values	1.15.9.71313	units	alone	-
 era	api	UnitInRaid	10	ours	idle	values	1.15.9.71313	group	alone	-
-era	api	UnitInRange	9	ours	read	values	1.15.9.71313	units	alone	-
+era	api	UnitInRange	9	ours	match	values	1.15.9.71313	units	alone	-
 era	api	UnitInVehicle	6	ours	idle	shapes values	1.15.9.71313 unknown	vehicle	alone	-
 era	api	UnitIsAFK	6	ours	idle	M15 values	1.15.9.71313	units	alone	-
 era	api	UnitIsBattlePetCompanion	3	ours	idle	values	1.15.9.71313	pet	alone	-
 era	api	UnitIsCharmed	4	ours	idle	values	1.15.9.71313	units	alone	-
-era	api	UnitIsConnected	13	ours	read	values	1.15.9.71313	units	alone	-
+era	api	UnitIsConnected	13	ours	match	values	1.15.9.71313	units	alone	-
 era	api	UnitIsCorpse	2	ours	idle	values	1.15.9.71313	combat	alone	-
 era	api	UnitIsDND	3	ours	idle	values	1.15.9.71313	units	alone	-
 era	api	UnitIsDead	12	ours	idle	values	1.15.9.71313	units	alone	-
 era	api	UnitIsDeadOrGhost	19	ours	idle	M15 values	1.15.9.71313	units	alone	-
 era	api	UnitIsEnemy	8	ours	idle	values	1.15.9.71313	units	alone	-
 era	api	UnitIsFeignDeath	6	ours	idle	shapes values	1.15.9.71313 unknown	units	alone	-
-era	api	UnitIsFriend	18	ours	read	values	1.15.9.71313	friends	alone	-
+era	api	UnitIsFriend	18	ours	match	values	1.15.9.71313	friends	alone	-
 era	api	UnitIsGhost	9	ours	idle	values	1.15.9.71313	units	alone	-
 era	api	UnitIsGroupAssistant	9	ours	idle	values	1.15.9.71313	group	alone	-
 era	api	UnitIsGroupLeader	12	ours	idle	values	1.15.9.71313	group	alone	-
@@ -880,11 +880,11 @@ era	api	UnitIsOwnerOrControllerOfUnit	2	ours	none	-	-	units	review	-
 era	api	UnitIsPVP	6	ours	idle	M15 values	1.15.9.71313	battleground	alone	-
 era	api	UnitIsPVPFreeForAll	4	ours	idle	M15 values	1.15.9.71313	battleground	alone	-
 era	api	UnitIsPVPSanctuary	2	ours	idle	values	1.15.9.71313	battleground	alone	-
-era	api	UnitIsPlayer	22	ours	read	values	1.15.9.71313	units	alone	-
-era	api	UnitIsSameServer	3	ours	read	values	1.15.9.71313	units	alone	-
+era	api	UnitIsPlayer	22	ours	match	values	1.15.9.71313	units	alone	-
+era	api	UnitIsSameServer	3	ours	match	values	1.15.9.71313	units	alone	-
 era	api	UnitIsTapDenied	6	ours	idle	shapes values	1.15.9.71313 unknown	units	alone	-
 era	api	UnitIsUnit	22	ours	idle	values	1.15.9.71313	units	alone	-
-era	api	UnitIsVisible	9	ours	read	values	1.15.9.71313	units	alone	-
+era	api	UnitIsVisible	9	ours	match	values	1.15.9.71313	units	alone	-
 era	api	UnitIsWildBattlePet	3	ours	idle	values	1.15.9.71313	units	alone	-
 era	api	UnitLevel	32	ours	read	values	1.15.9.71313	units	alone	-
 era	api	UnitName	37	ours	none	-	-	units	review	-
@@ -894,7 +894,7 @@ era	api	UnitPVPName	5	ours	none	-	-	battleground	review	-
 era	api	UnitPVPRank	5	ours	idle	values	1.15.9.71313	battleground	alone	-
 era	api	UnitPartialPower	2	ours	none	-	-	units	review	-
 era	api	UnitPhaseReason	3	ours	idle	values	1.15.9.71313	units	alone	-
-era	api	UnitPlayerControlled	6	ours	read	values	1.15.9.71313	units	alone	-
+era	api	UnitPlayerControlled	6	ours	match	values	1.15.9.71313	units	alone	-
 era	api	UnitPlayerOrPetInParty	4	ours	idle	values	1.15.9.71313	group	alone	-
 era	api	UnitPlayerOrPetInRaid	3	ours	idle	values	1.15.9.71313	group	alone	-
 era	api	UnitPosition	11	ours	read	values	1.15.9.71313	units	alone	-
@@ -903,17 +903,17 @@ era	api	UnitPowerBarAlt_SetUp	3	blizzard	blizzard-open	-	-	combat	review	?Update
 era	api	UnitPowerBarID	3	ours	idle	values	1.15.9.71313	combat	alone	-
 era	api	UnitPowerMax	16	ours	read	values	1.15.9.71313	combat	alone	-
 era	api	UnitPowerMissing	3	ours	idle	values	1.15.9.71313	combat	alone	-
-era	api	UnitPowerPercent	8	ours	read	values	1.15.9.71313	combat	alone	-
+era	api	UnitPowerPercent	8	ours	match	values	1.15.9.71313	combat	alone	-
 era	api	UnitPowerType	11	ours	read	values	1.15.9.71313	combat	alone	-
 era	api	UnitPvpClassification	2	ours	idle	values	1.15.9.71313	units	alone	-
 era	api	UnitRace	25	ours	none	-	-	units	review	-
 era	api	UnitRangedAttack	3	ours	read	values	1.15.9.71313	character	alone	-
 era	api	UnitRangedAttackPower	8	ours	read	shapes values	1.15.9.71313 unknown	character	alone	-
 era	api	UnitRangedDamage	9	ours	read	shapes values	1.15.9.71313 unknown	character	alone	-
-era	api	UnitReaction	8	ours	read	values	1.15.9.71313	units	alone	-
+era	api	UnitReaction	8	ours	match	values	1.15.9.71313	units	alone	-
 era	api	UnitRealmRelationship	3	ours	none	-	-	units	review	-
 era	api	UnitResistance	5	ours	idle	M15 values	1.15.9.71313	character	alone	-
-era	api	UnitSelectionColor	4	ours	read	values	1.15.9.71313	units	alone	-
+era	api	UnitSelectionColor	4	ours	match	values	1.15.9.71313	units	alone	-
 era	api	UnitSetRole	4	ours	none	-	-	group	review	-
 era	api	UnitSex	13	ours	read	values	1.15.9.71313	units	alone	-
 era	api	UnitSpellHaste	3	ours	idle	values	1.15.9.71313	spells	alone	-
@@ -923,7 +923,7 @@ era	api	UnitStagger	4	ours	idle	values	1.15.9.71313	units	alone	-
 era	api	UnitStat	8	ours	read	M15 shapes values	1.15.9.71313 unknown	character	alone	-
 era	api	UnitThreatPercentageOfLead	3	ours	idle	values	1.15.9.71313	combat	alone	-
 era	api	UnitThreatSituation	7	ours	idle	values	1.15.9.71313	combat	alone	-
-era	api	UnitTokenFromGUID	8	ours	read	values	1.15.9.71313	units	alone	-
+era	api	UnitTokenFromGUID	8	ours	match	values	1.15.9.71313	units	alone	-
 era	api	UnitTreatAsPlayerForDisplay	2	ours	none	-	-	units	review	-
 era	api	UnitVehicleSeatCount	2	ours	none	-	-	vehicle	review	-
 era	api	UnitVehicleSeatInfo	2	ours	none	-	-	vehicle	review	-
@@ -1010,12 +1010,12 @@ era	cApi	C_ActionBar.EnableActionRangeCheck	2	ours	none	-	-	spells	player	-
 era	cApi	C_ActionBar.FindAssistedCombatActionButtons	2	ours	none	-	-	spells	review	-
 era	cApi	C_ActionBar.GetActionBarPage	2	ours	none	-	-	spells	review	-
 era	cApi	C_ActionBar.GetActionChargeDuration	2	ours	idle	values	1.15.9.71313	spells	alone	-
-era	cApi	C_ActionBar.GetActionCharges	2	ours	read	values	1.15.9.71313	spells	alone	-
-era	cApi	C_ActionBar.GetActionCooldown	3	ours	read	values	1.15.9.71313	spells	alone	-
+era	cApi	C_ActionBar.GetActionCharges	2	ours	match	values	1.15.9.71313	spells	alone	-
+era	cApi	C_ActionBar.GetActionCooldown	3	ours	match	values	1.15.9.71313	spells	alone	-
 era	cApi	C_ActionBar.GetActionCooldownDuration	3	ours	idle	values	1.15.9.71313	spells	alone	-
 era	cApi	C_ActionBar.GetActionDisplayCount	2	ours	read	values	1.15.9.71313	spells	alone	-
 era	cApi	C_ActionBar.GetActionLossOfControlCooldownDuration	2	ours	idle	values	1.15.9.71313	auras	alone	-
-era	cApi	C_ActionBar.GetActionLossOfControlCooldownInfo	2	ours	read	values	1.15.9.71313	auras	alone	-
+era	cApi	C_ActionBar.GetActionLossOfControlCooldownInfo	2	ours	match	values	1.15.9.71313	auras	alone	-
 era	cApi	C_ActionBar.GetActionText	2	ours	none	-	-	spells	review	-
 era	cApi	C_ActionBar.GetActionTexture	5	ours	read	values	1.15.9.71313	spells	alone	-
 era	cApi	C_ActionBar.GetActionUseCount	2	ours	none	-	-	spells	review	-
@@ -1023,7 +1023,7 @@ era	cApi	C_ActionBar.GetBonusBarOffset	2	ours	none	-	-	spells	review	-
 era	cApi	C_ActionBar.GetMultiCastBarIndex	2	ours	none	-	-	empty	review	-
 era	cApi	C_ActionBar.GetSpell	2	ours	none	-	-	spells	review	-
 era	cApi	C_ActionBar.GetTempShapeshiftBarIndex	2	ours	none	-	-	auras	review	-
-era	cApi	C_ActionBar.HasAction	4	ours	read	values	1.15.9.71313	spells	alone	-
+era	cApi	C_ActionBar.HasAction	4	ours	match	values	1.15.9.71313	spells	alone	-
 era	cApi	C_ActionBar.HasAssistedCombatActionButtons	2	ours	idle	inventory	1.15.9.71313	spells	review	-
 era	cApi	C_ActionBar.HasExtraActionBar	2	ours	idle	inventory	1.15.9.71313	empty	review	-
 era	cApi	C_ActionBar.HasOverrideActionBar	2	ours	idle	inventory	1.15.9.71313	empty	review	-
@@ -1066,7 +1066,7 @@ era	cApi	C_BattleNet.SendWhisper	3	ours	none	-	-	friends	player	-
 era	cApi	C_CVar.GetCVar	12	ours	read	values	1.15.9.71313	probe	alone	-
 era	cApi	C_CVar.GetCVarBitfield	2	ours	idle	values	1.15.9.71313	probe	alone	-
 era	cApi	C_CVar.GetCVarBool	11	ours	read	values	1.15.9.71313	probe	alone	-
-era	cApi	C_CVar.GetCVarDefault	4	ours	read	values	1.15.9.71313	probe	alone	-
+era	cApi	C_CVar.GetCVarDefault	4	ours	match	values	1.15.9.71313	probe	alone	-
 era	cApi	C_CVar.GetCVarInfo	2	ours	read	values	1.15.9.71313	probe	alone	-
 era	cApi	C_CVar.SetCVar	14	ours	none	-	-	probe	player	-
 era	cApi	C_CVar.SetCVarBitfield	3	ours	none	-	-	probe	player	-
@@ -1090,22 +1090,22 @@ era	cApi	C_CombatLog.GetCurrentEventInfo	4	ours	none	-	-	combat	review	-
 era	cApi	C_CombatText.GetCurrentEventInfo	2	ours	none	-	-	combat	review	-
 era	cApi	C_Container.ContainerIDToInventoryID	3	ours	none	-	-	bags	player	-
 era	cApi	C_Container.GetBagSlotFlag	2	ours	none	-	-	bags	review	-
-era	cApi	C_Container.GetContainerItemCooldown	3	ours	read	values	1.15.9.71313	spells	alone	-
+era	cApi	C_Container.GetContainerItemCooldown	3	ours	match	values	1.15.9.71313	spells	alone	-
 era	cApi	C_Container.GetContainerItemID	11	ours	read	values	1.15.9.71313	bags	alone	-
 era	cApi	C_Container.GetContainerItemInfo	13	ours	read	values	1.15.9.71313	bags	alone	-
 era	cApi	C_Container.GetContainerItemLink	10	ours	read	values	1.15.9.71313	bags	alone	-
-era	cApi	C_Container.GetContainerItemQuestInfo	3	ours	idle	values	1.15.9.71313	quest	alone	-
-era	cApi	C_Container.GetContainerNumFreeSlots	5	ours	read	values	1.15.9.71313	bags	alone	-
+era	cApi	C_Container.GetContainerItemQuestInfo	3	ours	match	values	1.15.9.71313	quest	alone	-
+era	cApi	C_Container.GetContainerNumFreeSlots	5	ours	match	values	1.15.9.71313	bags	alone	-
 era	cApi	C_Container.GetContainerNumSlots	17	ours	read	recording values	1.15.9.70576 1.15.9.71313	bags	alone	-
 era	cApi	C_Container.GetInsertItemsLeftToRight	2	ours	none	-	-	bags	review	-
-era	cApi	C_Container.GetItemCooldown	9	ours	read	values	1.15.9.71313	spells	alone	-
+era	cApi	C_Container.GetItemCooldown	9	ours	match	values	1.15.9.71313	spells	alone	-
 era	cApi	C_Container.PickupContainerItem	6	ours	none	-	-	bags	player	-
 era	cApi	C_Container.SetBagSlotFlag	2	ours	none	-	-	bags	player	-
 era	cApi	C_Container.SetInsertItemsLeftToRight	3	ours	none	-	-	bags	player	-
 era	cApi	C_Container.SplitContainerItem	2	ours	none	-	-	bags	player	-
 era	cApi	C_Container.UseContainerItem	5	ours	none	-	-	bags	player	-
 era	cApi	C_CooldownViewer.GetCooldownViewerCooldownInfo	2	data	idle	values	1.15.9.71313	spells	alone	-
-era	cApi	C_CooldownViewer.IsCooldownViewerAvailable	2	ours	read	values	1.15.9.71313	spells	alone	-
+era	cApi	C_CooldownViewer.IsCooldownViewerAvailable	2	ours	match	values	1.15.9.71313	spells	alone	-
 era	cApi	C_CreatureInfo.GetClassInfo	5	ours	read	values	1.15.9.71313	probe	alone	-
 era	cApi	C_CreatureInfo.GetRaceInfo	4	ours	read	values	1.15.9.71313	probe	alone	-
 era	cApi	C_CurrencyInfo.GetCoinIcon	2	ours	none	-	-	character	review	-
@@ -1125,7 +1125,7 @@ era	cApi	C_DeathInfo.GetCorpseMapPosition	2	ours	none	-	-	combat	review	-
 era	cApi	C_DurationUtil.CreateDuration	8	ours	none	-	-	probe	player	-
 era	cApi	C_DurationUtil.CreateDurationTextBinding	4	ours	none	-	-	probe	player	-
 era	cApi	C_EditMode.GetAccountSettings	2	ours	none	-	-	probe	review	-
-era	cApi	C_EditMode.GetLayouts	4	ours	read	values	1.15.9.71313	probe	alone	-
+era	cApi	C_EditMode.GetLayouts	4	ours	match	values	1.15.9.71313	probe	alone	-
 era	cApi	C_EditMode.SaveLayouts	2	ours	none	-	-	probe	player	-
 era	cApi	C_EditMode.SetActiveLayout	3	ours	none	-	-	probe	player	-
 era	cApi	C_EncodingUtil.CompressString	13	ours	none	-	-	probe	player	-
@@ -1175,7 +1175,7 @@ era	cApi	C_GameRules.IsGameRuleActive	13	data	read	values	1.15.9.71313	probe	alo
 era	cApi	C_GameRules.IsHardcoreActive	7	ours	idle	inventory values	1.15.9.71313	probe	alone	-
 era	cApi	C_GossipInfo.GetActiveQuests	6	ours	idle	values	1.15.9.71313	quest	alone	-
 era	cApi	C_GossipInfo.GetAvailableQuests	6	ours	idle	values	1.15.9.71313	quest	alone	-
-era	cApi	C_GossipInfo.GetFriendshipReputation	4	ours	idle	values	1.15.9.71313	gossip	alone	-
+era	cApi	C_GossipInfo.GetFriendshipReputation	4	ours	match	values	1.15.9.71313	gossip	alone	-
 era	cApi	C_GossipInfo.GetNumActiveQuests	5	ours	idle	values	1.15.9.71313	quest	alone	-
 era	cApi	C_GossipInfo.GetNumAvailableQuests	4	ours	idle	values	1.15.9.71313	quest	alone	-
 era	cApi	C_GossipInfo.GetOptions	7	ours	idle	values	1.15.9.71313	gossip	alone	-
@@ -1194,33 +1194,33 @@ era	cApi	C_Item.DoesItemExist	3	ours	none	-	-	bags	alone	-
 era	cApi	C_Item.DoesItemExistByID	4	data	read	values	1.15.9.71313	bags	alone	-
 era	cApi	C_Item.GetCurrentItemLevel	4	ours	none	-	-	character	alone	-
 era	cApi	C_Item.GetDetailedItemLevelInfo	9	data	read	values	1.15.9.71313	character	alone	-
-era	cApi	C_Item.GetItemClassInfo	2	data	read	values	1.15.9.71313	bags	alone	-
-era	cApi	C_Item.GetItemCount	13	ours	read	values	1.15.9.71313	bags	alone	-
+era	cApi	C_Item.GetItemClassInfo	2	data	match	values	1.15.9.71313	bags	alone	-
+era	cApi	C_Item.GetItemCount	13	ours	match	values	1.15.9.71313	bags	alone	-
 era	cApi	C_Item.GetItemFamily	3	ours	idle	values	1.15.9.71313	bags	alone	-
 era	cApi	C_Item.GetItemGUID	2	ours	none	-	-	bags	review	-
 era	cApi	C_Item.GetItemGem	3	ours	idle	values	1.15.9.71313	bags	alone	-
-era	cApi	C_Item.GetItemIDForItemInfo	2	data	read	values	1.15.9.71313	bags	alone	-
+era	cApi	C_Item.GetItemIDForItemInfo	2	data	match	values	1.15.9.71313	bags	alone	-
 era	cApi	C_Item.GetItemIcon	2	ours	none	-	-	bags	alone	-
-era	cApi	C_Item.GetItemIconByID	10	ours	read	values	1.15.9.71313	bags	alone	-
+era	cApi	C_Item.GetItemIconByID	10	ours	match	values	1.15.9.71313	bags	alone	-
 era	cApi	C_Item.GetItemInfo	22	data	read	recording values	1.15.9.70576 1.15.9.71313	bags	alone	-
 era	cApi	C_Item.GetItemInfoInstant	17	data	read	values	1.15.9.71313	bags	alone	-
 era	cApi	C_Item.GetItemLink	2	ours	none	-	-	bags	alone	-
-era	cApi	C_Item.GetItemNameByID	4	ours	read	values	1.15.9.71313	bags	alone	-
-era	cApi	C_Item.GetItemQualityByID	4	ours	read	values	1.15.9.71313	bags	alone	-
+era	cApi	C_Item.GetItemNameByID	4	ours	match	values	1.15.9.71313	bags	alone	-
+era	cApi	C_Item.GetItemQualityByID	4	ours	match	values	1.15.9.71313	bags	alone	-
 era	cApi	C_Item.GetItemQualityColor	9	ours	read	values	1.15.9.71313	bags	alone	-
 era	cApi	C_Item.GetItemSetInfo	3	data	read	values	1.15.9.71313	bags	alone	-
-era	cApi	C_Item.GetItemSpell	7	data	read	values	1.15.9.71313	spells	alone	-
+era	cApi	C_Item.GetItemSpell	7	data	match	values	1.15.9.71313	spells	alone	-
 era	cApi	C_Item.GetItemSubClassInfo	6	data	read	values	1.15.9.71313	bags	alone	-
 era	cApi	C_Item.IsBound	3	ours	none	-	-	bags	alone	-
 era	cApi	C_Item.IsConsumableItem	2	data	idle	values	1.15.9.71313	bags	alone	-
 era	cApi	C_Item.IsCurrentItem	2	ours	idle	values	1.15.9.71313	bags	alone	-
-era	cApi	C_Item.IsEquippableItem	4	data	read	values	1.15.9.71313	bags	alone	-
+era	cApi	C_Item.IsEquippableItem	4	data	match	values	1.15.9.71313	bags	alone	-
 era	cApi	C_Item.IsEquippedItem	8	ours	idle	values	1.15.9.71313	bags	alone	-
 era	cApi	C_Item.IsEquippedItemType	2	ours	none	-	-	bags	review	-
 era	cApi	C_Item.IsItemDataCachedByID	8	ours	none	-	-	bags	review	-
 era	cApi	C_Item.IsItemInRange	10	ours	idle	values	1.15.9.71313	bags	alone	-
 era	cApi	C_Item.IsLocked	2	ours	none	-	-	bags	alone	-
-era	cApi	C_Item.IsUsableItem	3	data	read	values	1.15.9.71313	bags	alone	-
+era	cApi	C_Item.IsUsableItem	3	data	match	values	1.15.9.71313	bags	alone	-
 era	cApi	C_Item.ItemHasRange	2	data	none	-	-	bags	player	-
 era	cApi	C_Item.PickupItem	3	ours	none	-	-	bags	player	-
 era	cApi	C_Item.RequestLoadItemData	2	ours	none	-	-	bags	player	-
@@ -1238,10 +1238,10 @@ era	cApi	C_LossOfControl.GetActiveLossOfControlDataCount	3	ours	idle	values	1.15
 era	cApi	C_Map.GetAreaInfo	7	data	read	values	1.15.9.71313	map	alone	-
 era	cApi	C_Map.GetBestMapForUnit	21	ours	read	values	1.15.9.71313	map	alone	-
 era	cApi	C_Map.GetMapArtLayers	2	data	read	values	1.15.9.71313	map	alone	-
-era	cApi	C_Map.GetMapChildrenInfo	9	data	read	values	1.15.9.71313	map	alone	-
+era	cApi	C_Map.GetMapChildrenInfo	9	data	match	values	1.15.9.71313	map	alone	-
 era	cApi	C_Map.GetMapGroupID	6	ours	idle	values	1.15.9.71313	map	alone	-
 era	cApi	C_Map.GetMapGroupMembersInfo	6	ours	none	-	-	map	alone	-
-era	cApi	C_Map.GetMapInfo	15	data	read	values	1.15.9.71313	map	alone	-
+era	cApi	C_Map.GetMapInfo	15	data	match	values	1.15.9.71313	map	alone	-
 era	cApi	C_Map.GetMapPosFromWorldPos	2	ours	none	-	-	map	review	-
 era	cApi	C_Map.GetMapRectOnMap	7	data	idle	values	1.15.9.71313	map	alone	-
 era	cApi	C_Map.GetPlayerMapPosition	7	ours	idle	values	1.15.9.71313	map	alone	-
@@ -1262,7 +1262,7 @@ era	cApi	C_NamePlate.GetNamePlates	7	ours	idle	values	1.15.9.71313	units	alone	-
 era	cApi	C_NamePlate.SetNamePlateSize	3	ours	none	-	-	units	player	-
 era	cApi	C_NamePlateManager.SetNamePlateHitTestInsets	2	ours	none	-	-	units	player	-
 era	cApi	C_PartyInfo.DoCountdown	3	ours	none	-	-	group	player	-
-era	cApi	C_PartyInfo.GetLootMethod	2	ours	read	values	1.15.9.71313	group	alone	-
+era	cApi	C_PartyInfo.GetLootMethod	2	ours	match	values	1.15.9.71313	group	alone	-
 era	cApi	C_PartyInfo.InviteUnit	3	ours	none	-	-	group	player	-
 era	cApi	C_PetBattles.IsInBattle	9	ours	idle	M15 values	1.15.9.71313	empty	alone	-
 era	cApi	C_PetJournal.GetPetInfoBySpeciesID	2	ours	none	-	-	empty	review	-
@@ -1295,33 +1295,33 @@ era	cApi	C_Secrets.ShouldSpellAuraBeSecret	2	ours	none	-	-	auras	review	-
 era	cApi	C_Secrets.ShouldUnitIdentityBeSecret	4	ours	idle	values	1.15.9.71313	units	alone	-
 era	cApi	C_Secrets.ShouldUnitSpellCastingBeSecret	2	ours	none	-	-	spells	review	-
 era	cApi	C_SettingsUtil.OpenSettingsPanel	10	ours	none	-	-	probe	player	-
-era	cApi	C_SpecializationInfo.GetActiveSpecGroup	6	ours	read	values	1.15.9.71313	talents	alone	-
-era	cApi	C_SpecializationInfo.GetNumSpecializationsForClassID	4	ours	read	values	1.15.9.71313	talents	alone	-
+era	cApi	C_SpecializationInfo.GetActiveSpecGroup	6	ours	match	values	1.15.9.71313	talents	alone	-
+era	cApi	C_SpecializationInfo.GetNumSpecializationsForClassID	4	ours	match	values	1.15.9.71313	talents	alone	-
 era	cApi	C_SpecializationInfo.GetSpecialization	16	ours	read	values	1.15.9.71313	talents	alone	-
 era	cApi	C_SpecializationInfo.GetSpecializationInfo	12	data	read	values	1.15.9.71313	talents	alone	-
 era	cApi	C_SpecializationInfo.GetTalentInfo	7	data	none	-	-	talents	alone	-
 era	cApi	C_SpecializationInfo.SetActiveSpecGroup	2	ours	none	-	-	talents	player	-
-era	cApi	C_Spell.DoesSpellExist	4	data	read	values	1.15.9.71313	spells	alone	-
+era	cApi	C_Spell.DoesSpellExist	4	data	match	values	1.15.9.71313	spells	alone	-
 era	cApi	C_Spell.EnableSpellRangeCheck	2	ours	none	-	-	spells	player	-
-era	cApi	C_Spell.GetSchoolString	3	ours	read	values	1.15.9.71313	spells	alone	-
+era	cApi	C_Spell.GetSchoolString	3	ours	match	values	1.15.9.71313	spells	alone	-
 era	cApi	C_Spell.GetSpellCastCount	5	ours	idle	values	1.15.9.71313	spells	alone	-
 era	cApi	C_Spell.GetSpellChargeDuration	4	ours	idle	values	1.15.9.71313	spells	alone	-
 era	cApi	C_Spell.GetSpellCharges	9	ours	idle	values	1.15.9.71313	spells	alone	-
-era	cApi	C_Spell.GetSpellCooldown	16	ours	read	values	1.15.9.71313	spells	alone	-
+era	cApi	C_Spell.GetSpellCooldown	16	ours	match	values	1.15.9.71313	spells	alone	-
 era	cApi	C_Spell.GetSpellCooldownDuration	9	ours	none	-	-	spells	review	-
 era	cApi	C_Spell.GetSpellDescription	7	data	read	values	1.15.9.71313	spells	alone	-
-era	cApi	C_Spell.GetSpellIDForSpellIdentifier	4	ours	read	values	1.15.9.71313	spells	alone	-
+era	cApi	C_Spell.GetSpellIDForSpellIdentifier	4	ours	match	values	1.15.9.71313	spells	alone	-
 era	cApi	C_Spell.GetSpellInfo	21	data	read	values	1.15.9.71313	spells	alone	-
 era	cApi	C_Spell.GetSpellLink	6	ours	read	values	1.15.9.71313	spells	alone	-
-era	cApi	C_Spell.GetSpellLossOfControlCooldownInfo	2	ours	read	values	1.15.9.71313	auras	alone	-
+era	cApi	C_Spell.GetSpellLossOfControlCooldownInfo	2	ours	match	values	1.15.9.71313	auras	alone	-
 era	cApi	C_Spell.GetSpellMaxCumulativeAuraApplications	2	data	idle	values	1.15.9.71313	auras	alone	-
-era	cApi	C_Spell.GetSpellName	28	data	read	values	1.15.9.71313	spells	alone	-
+era	cApi	C_Spell.GetSpellName	28	data	match	values	1.15.9.71313	spells	alone	-
 era	cApi	C_Spell.GetSpellPowerCost	7	ours	read	values	1.15.9.71313	spells	alone	-
 era	cApi	C_Spell.GetSpellSubtext	9	data	read	values	1.15.9.71313	spells	alone	-
 era	cApi	C_Spell.GetSpellTexture	22	data	read	values	1.15.9.71313	spells	alone	-
 era	cApi	C_Spell.IsAutoRepeatSpell	2	data	idle	values	1.15.9.71313	spells	alone	-
 era	cApi	C_Spell.IsCurrentSpell	4	ours	idle	values	1.15.9.71313	spells	alone	-
-era	cApi	C_Spell.IsSpellDataCached	5	ours	read	values	1.15.9.71313	spells	alone	-
+era	cApi	C_Spell.IsSpellDataCached	5	ours	match	values	1.15.9.71313	spells	alone	-
 era	cApi	C_Spell.IsSpellHarmful	4	ours	read	values	1.15.9.71313	spells	alone	-
 era	cApi	C_Spell.IsSpellHelpful	3	ours	read	values	1.15.9.71313	spells	alone	-
 era	cApi	C_Spell.IsSpellInRange	10	ours	idle	values	1.15.9.71313	spells	alone	-
@@ -1333,9 +1333,9 @@ era	cApi	C_Spell.SpellHasRange	3	data	none	-	-	spells	player	-
 era	cApi	C_SpellActivationOverlay.IsSpellOverlayed	2	ours	idle	values	1.15.9.71313	spells	alone	-
 era	cApi	C_SpellBook.FindBaseSpellByID	2	ours	none	-	-	spells	review	-
 era	cApi	C_SpellBook.HasPetSpells	2	ours	read	values	1.15.9.71313	spells	alone	-
-era	cApi	C_SpellBook.IsSpellInSpellBook	10	ours	read	values	1.15.9.71313	spells	alone	-
-era	cApi	C_SpellBook.IsSpellKnown	12	ours	read	values	1.15.9.71313	spells	alone	-
-era	cApi	C_SpellBook.IsSpellKnownOrInSpellBook	2	ours	read	values	1.15.9.71313	spells	alone	-
+era	cApi	C_SpellBook.IsSpellInSpellBook	10	ours	match	values	1.15.9.71313	spells	alone	-
+era	cApi	C_SpellBook.IsSpellKnown	12	ours	match	values	1.15.9.71313	spells	alone	-
+era	cApi	C_SpellBook.IsSpellKnownOrInSpellBook	2	ours	match	values	1.15.9.71313	spells	alone	-
 era	cApi	C_StorePublic.IsEnabled	3	ours	idle	values	1.15.9.71313	probe	alone	-
 era	cApi	C_StringUtil.CreateNumericRuleFormatter	10	ours	none	-	-	probe	player	-
 era	cApi	C_StringUtil.TruncateWhenZero	4	ours	none	-	-	probe	player	-
@@ -1370,7 +1370,7 @@ era	cApi	C_UnitAuras.GetBuffDataByIndex	6	ours	read	values	1.15.9.71313	auras	al
 era	cApi	C_UnitAuras.GetDebuffDataByIndex	6	ours	idle	values	1.15.9.71313	auras	alone	-
 era	cApi	C_UnitAuras.GetPlayerAuraBySpellID	9	ours	idle	values	1.15.9.71313	auras	alone	-
 era	cApi	C_UnitAuras.GetUnitAuraBySpellID	2	ours	idle	values	1.15.9.71313	auras	alone	-
-era	cApi	C_UnitAuras.IsAuraFilteredOutByInstanceID	4	ours	read	values	1.15.9.71313	instance	alone	-
+era	cApi	C_UnitAuras.IsAuraFilteredOutByInstanceID	4	ours	match	values	1.15.9.71313	instance	alone	-
 era	cApi	C_UnitAuras.RemovePrivateAuraAnchor	2	ours	none	-	-	auras	player	-
 era	cApi	C_UnitAuras.RemovePrivateAuraAppliedSound	2	ours	none	-	-	auras	player	-
 era	cApi	C_UnitAuras.SetPrivateWarningTextAnchor	2	ours	none	-	-	auras	player	-

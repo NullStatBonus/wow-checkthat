@@ -6772,6 +6772,10 @@ function H.level8(st, env)
         end
     end
     if st.installSpellFlags then st.installSpellFlags() end
+    if st.level9 then
+        local fn = loadfile(here .. "/fake_answers.lua")
+        if fn then fn()(st, env.client) end
+    end
     if st.installFallbacks then
         st.installFallbacks(installed)
         st.installFallbacks = nil

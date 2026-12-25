@@ -257,7 +257,7 @@ return function(env)
         local function walk(parent)
             for cid, m in pairs(MAPS) do
                 if m.parentMapID == parent then
-                    if mapType == nil or m.mapType == mapType then out[#out + 1] = { mapID = cid, name = m.name, mapType = m.mapType, parentMapID = parent, flags = 0 } end
+                    if mapType == nil or m.mapType == mapType then out[#out + 1] = { mapID = cid, name = m.name, mapType = m.mapType, parentMapID = parent, flags = client == "forever" and 0 or nil } end
                     if allDescendants then walk(cid) end
                 end
             end
@@ -1732,6 +1732,7 @@ return function(env)
         -- reads its name ("BUTTON3" is "Middle Mouse") and a key the client has no string for reads as written.
         local ABBR = { ALT = "a", CTRL = "c", SHIFT = "s" }
         d.GetBindingText = function(binding, abbreviate)
+            if type(binding) == "number" then binding = tostring(binding) end
             if type(binding) ~= "string" then return "" end
             local out, rest = {}, binding
             while true do

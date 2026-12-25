@@ -8439,6 +8439,7 @@ return function(env)
         local a = action(slot)
         if not a then return { currentCharges = 0, maxCharges = 0, cooldownStartTime = 0, cooldownDuration = 0, chargeModRate = 1, isActive = false } end
         if a.charges then return { currentCharges = a.charges, maxCharges = a.maxCharges or a.charges, cooldownStartTime = 0, cooldownDuration = 0, chargeModRate = 1 } end
+        return { currentCharges = 0, maxCharges = 0, cooldownStartTime = 0, cooldownDuration = 0, chargeModRate = 1, isActive = false }
     end)
     -- A count above the maximum shows the replacement ("*"), a count of 2 or more shows the number, other counts show nothing.
     def("C_ActionBar.GetActionDisplayCount", function(slot, max, replacement)
@@ -8462,7 +8463,8 @@ return function(env)
         local a = action(slot)
         if not a then return { startTime = 0, duration = 0, modRate = 1, isActive = false, shouldReplaceNormalCooldown = false } end
         local l = a.lossOfControl or {}
-        return { startTime = l.startTime or 0, duration = l.duration or 0, modRate = l.modRate or 1, displayText = l.displayText or "", displayType = l.displayType or 0 }
+        return { startTime = l.startTime or 0, duration = l.duration or 0, modRate = l.modRate or 1, isActive = (l.duration or 0) > 0, shouldReplaceNormalCooldown = l.shouldReplaceNormalCooldown == true,
+            displayText = l.displayText, displayType = l.displayType }
     end)
 
     -- ===== the quest log =====
@@ -14953,7 +14955,7 @@ return function(env)
     end)
 
     -- ===== flags and lists the test fills =====
-    def("C_CooldownViewer.IsCooldownViewerAvailable", function() local on = S.flags.cooldownViewer == true; return on, on and "" or nil end)
+    def("C_CooldownViewer.IsCooldownViewerAvailable", function() local on = S.flags.cooldownViewer; if on ~= nil then return on, on and "" or nil end end)
     def("C_InstanceEncounter.IsEncounterInProgress", function() return S.flags.encounterInProgress == true end)
     def("C_InstanceEncounter.IsEncounterSuppressingRelease", function() return S.flags.encounterSuppressingRelease == true end)
     def("C_InstanceEncounter.IsEncounterLimitingResurrections", function() return S.flags.encounterLimitingResurrections == true end)
@@ -17228,7 +17230,7 @@ return function(env)
         local t = f and f() or 0
         local reset = (S.flags.dailyResetHour or 15) * 3600
         local left = (reset - t % 86400) % 86400
-        return left == 0 and 86400 or left
+        return left == 0 and 86400 or left, t -- the second value is the server's time (measured)
     end)
     -- Filters the aura against HELPFUL, HARMFUL, PLAYER and RAID; an aura that is not there is filtered out.
     def("C_UnitAuras.IsAuraFilteredOutByInstanceID", function(unit, id, filter)

@@ -94,7 +94,7 @@ def widget_readings(client, gaps):
 
 def readings(client):
     """What the game answered: {name: {build: {source: whether a reading holds more than an empty answer}}}. Only layouts that name the
-    call count, so a reading in another layout is missing here until #1132 compares it. A probe entry that shows that a name exists, or that an
+    call count, so a reading in another layout is missing here. A probe entry that shows that a name exists, or that an
     event registered, is not an answer."""
     out = {}
 
@@ -153,6 +153,8 @@ def compared(client, build):
     for read, name, before, value, tested in widget_readings(client, gaps):  # tests/test_level9_widget_contract_calibration.lua
         if tested and read == build and (not empty(value) if before is None else before != value):
             out.add("Frame." + name)
+    # Our models, asked again without the stored readings (tools/compare_readings.py)
+    out.update(load("tools/clients/compared-readings.json")["clients"][client]["match"].get(build, ()))
     return out
 
 
