@@ -7308,12 +7308,13 @@ return function(env)
     end
     function View:FlushFrames()
         local list, map = self.frames or {}, self.dataByFrame or {}
-        for _, f in ipairs(list) do
-            if self.layoutOwner then self.layoutOwner:TriggerEvent("OnReleasedFrame", f, map[f]) end
+        -- The order of ScrollBoxListViewMixin:Flush and Release. The frame pool calls its resetter with (pool, frame).
+        for i = #list, 1, -1 do
+            local f = list[i]
             if type(self.elementResetter) == "function" then self.elementResetter(f, map[f]) end
-            if type(f.Hide) == "function" then pcall(f.Hide, f) end
-            -- The frame pool calls this one: (pool, frame, new).
-            if type(self.frameFactoryResetter) == "function" then self.frameFactoryResetter(self.framePool, f, false) end
+            if self.layoutOwner then self.layoutOwner:TriggerEvent("OnReleasedFrame", f, map[f]) end
+            if type(self.frameFactoryResetter) == "function" then self.frameFactoryResetter(self.rowPool, f) end
+            if type(f.Hide) == "function" then _G.securecallfunction(f.Hide, f) end
         end
         self.frames, self.frameByData, self.dataByFrame, self.indexByFrame = {}, {}, {}, {}
     end
@@ -7346,6 +7347,14 @@ return function(env)
         local parent = (type(scrollBox) == "table" and scrollBox.ScrollTarget) or scrollBox
         local horiz = type(scrollBox) == "table" and type(scrollBox.IsHorizontal) == "function" and scrollBox:IsHorizontal()
         local limit = math.min(size, 200)
+        local resetter = type(self.frameFactoryResetter) == "function" and self.frameFactoryResetter
+        if resetter and not self.rowPool and _G.CreateFramePool then self.rowPool = _G.CreateFramePool("Frame", parent) end
+        local function make(template)
+            local row = create(rowType(template), nil, parent, template)
+            if row and resetter then resetter(self.rowPool, row, true) end
+            return row
+        end
+        local rows = {}
         for i = 1, limit do
             local elem
             if type(dp.Find) == "function" then
@@ -7354,13 +7363,10 @@ return function(env)
             local frame, initializer
             if type(self.elementFactory) == "function" then
                 self.elementFactory(function(template, init)
-                    local cok, cf = pcall(create, rowType(template), nil, parent, template)
-                    if cok and cf then frame, initializer = cf, init end
-                    return frame
+                    frame, initializer = make(template), init -- returns nothing, as Blizzard's factory
                 end, elem)
             else
-                local cok, cf = pcall(create, rowType(self.template), nil, parent, self.template)
-                if cok and cf then frame, initializer = cf, self.initializer end
+                frame, initializer = make(self.template), self.initializer
             end
             if frame then
                 local ext = self.elementExtent
@@ -7368,25 +7374,26 @@ return function(env)
                     ext = tonumber(self.elementExtentCalculator(i, elem)) or ext
                 end
                 if tonumber(ext) then
-                    if horiz and type(frame.SetWidth) == "function" then pcall(frame.SetWidth, frame, tonumber(ext))
-                    elseif not horiz and type(frame.SetHeight) == "function" then pcall(frame.SetHeight, frame, tonumber(ext)) end
+                    local size = horiz and frame.SetWidth or not horiz and frame.SetHeight
+                    if type(size) == "function" then _G.securecallfunction(size, frame, tonumber(ext)) end
                 end
-                if type(frame.Show) == "function" then pcall(frame.Show, frame) end
                 if rawget(frame, "GetElementData") == nil then rawset(frame, "GetElementData", function() return elem end) end
                 if rawget(frame, "GetOrderIndex") == nil then rawset(frame, "GetOrderIndex", function() return i end) end
                 self.frames[#self.frames + 1] = frame
                 if elem ~= nil then self.frameByData[elem] = frame end
                 self.dataByFrame[frame] = elem
                 self.indexByFrame[frame] = i
-                -- Blizzard's ScrollBoxListView.lua runs an initializer once the row has its accessors, through secureexecuterange:
-                -- an error goes to the error handler and the other rows still run.
-                if type(initializer) == "function" then _G.securecallfunction(initializer, frame, elem) end
-                if self.layoutOwner then
-                    self.layoutOwner:TriggerEvent("OnAcquiredFrame", frame, elem, true)
-                    self.layoutOwner:TriggerEvent("OnInitializedFrame", frame, elem)
-                end
+                if type(frame.Show) == "function" then _G.securecallfunction(frame.Show, frame) end
+                if self.layoutOwner then self.layoutOwner:TriggerEvent("OnAcquiredFrame", frame, elem, true) end
+                rows[#rows + 1] = { frame, elem, type(initializer) == "function" and initializer }
             end
         end
+        -- As in Blizzard's ScrollBoxListView.lua, the initializers run once every row is there, through secureexecuterange: an error
+        -- goes to the error handler, and the other rows still run.
+        _G.secureexecuterange(rows, function(_, row)
+            if row[3] then row[3](row[1], row[2]) end
+            if self.layoutOwner then self.layoutOwner:TriggerEvent("OnInitializedFrame", row[1], row[2]) end
+        end)
         if self.layoutOwner then self.layoutOwner:TriggerEvent("OnDataRangeChanged", false) end
     end
     defs.CreateScrollBoxListLinearView = function(top, bottom, left, right, spacing)
