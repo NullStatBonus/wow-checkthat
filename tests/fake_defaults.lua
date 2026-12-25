@@ -257,7 +257,7 @@ return function(env)
         local function walk(parent)
             for cid, m in pairs(MAPS) do
                 if m.parentMapID == parent then
-                    if mapType == nil or m.mapType == mapType then out[#out + 1] = { mapID = cid, name = m.name, mapType = m.mapType, parentMapID = parent, flags = client == "forever" and 0 or nil } end
+                    if mapType == nil or m.mapType == mapType then out[#out + 1] = { mapID = cid, name = m.name, mapType = m.mapType, parentMapID = parent, flags = client == "forever" and (m.flags or 0) or nil } end
                     if allDescendants then walk(cid) end
                 end
             end
@@ -1832,6 +1832,7 @@ return function(env)
 
         -- A realm without a season (wiki: Enum.SeasonID NoSeason is 0).
         d["C_Seasons.GetActiveSeason"] = function()
+            if env.level9 and client == "era" then return nil end -- measured
             local e = rawget(_G, "Enum")
             return type(e) == "table" and type(e.SeasonID) == "table" and e.SeasonID.NoSeason or 0
         end

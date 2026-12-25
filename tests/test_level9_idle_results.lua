@@ -127,8 +127,8 @@ for _, client in ipairs(W.BOTH) do
                 T.eq(st.surface.build, "1.60.1.71619")
                 T.eq(W.J(GetInventoryItemLink("player")), "")
                 T.eq(W.J(GetInventoryItemLink("target")), "")
-                T.eq(W.J(GetInventoryItemID("target")), "nil")
-                T.eq(W.J(GetInventoryItemID("player")), "nil")
+                T.eq(W.J(GetInventoryItemID("target")), "")
+                T.eq(W.J(GetInventoryItemID("player")), "0")
                 T.eq(UnitIsUnit(1, 2), false)
                 T.eq(calls, 0)
                 -- Exercise the historical sample gate separately from the active pin.

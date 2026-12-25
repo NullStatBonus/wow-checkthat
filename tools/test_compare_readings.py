@@ -24,11 +24,15 @@ class Sort(unittest.TestCase):
         self.assertEqual(list(differs), ["Bad"])
 
     def test_every_difference_needs_one_true_reason(self):
-        found = "\n".join(cr.problems("era", {"A": "why", "B": "why"}, {"B": "moment: clock", "C": "moment: clock", "D": "because"}, {"moment": ""}))
+        found = "\n".join(cr.problems("era", {"A": "why", "B": "why"}, {"B": "moment: clock", "C": "moment: clock", "D": "because", "E": "moment", "F": "model: wrong", "G": "model: see #1"},
+                                      {"moment": "", "model": ""}))
         self.assertIn("era A: our model differs", found)
         self.assertNotIn("era B", found)
         self.assertIn("era C: the reason is no longer needed", found)
         self.assertIn("era D: start the reason", found)
+        self.assertIn("era E: start the reason", found)
+        self.assertIn("era F: name the issue", found)
+        self.assertNotIn("era G: name", found)
 
     def test_the_list_holds_no_credit_for_a_difference(self):
         data = json.loads(cr.LIST.read_text(encoding="utf-8"))
@@ -47,20 +51,21 @@ class Compare(unittest.TestCase):
         path = cr.ROOT / "tools/clients/measured-values.json"
         data = json.loads(path.read_text(encoding="utf-8"))
         functions = data["clients"]["era"]["functions"]
-        planted = {"UnitExists": ("player", "1", False), "GetClassInfo": ("2", "3", 9), "C_Spell.GetSpellName": ("0", None, None)}
+        planted = {"UnitExists": ("player", "1", False), "GetClassInfo": ("2", "3", 9), "C_Spell.GetSpellName": ("0", None, None),
+                   "GetPlayerInfoByGUID": ("guid:player", "3", {"redacted": True, "len": 99})}
         for name, (key, index, value) in planted.items():
             if index:
                 functions[name][key]["v"][index] = value
             else:
                 functions[name][key]["n"] = 1  # one nil instead of nothing
-        kept = {name: functions[name] for name in (*planted, "UnitClassification", "UnitIsConnected")}
+        kept = {name: functions[name] for name in (*planted, "UnitIsConnected", "C_Container.GetContainerItemQuestInfo")}
         data["clients"]["era"]["functions"] = kept
         with tempfile.TemporaryDirectory() as tmp:
             changed = Path(tmp) / "readings.json"
             changed.write_text(json.dumps(data), encoding="utf-8")
             match, _, differs = cr.sort(*cr.run("era", changed))
         self.assertEqual(set(differs), set(planted))
-        self.assertIn("UnitIsConnected", sum(match.values(), []))
+        self.assertEqual(sum(match.values(), []), ["UnitIsConnected"])  # a table of false values earns nothing
 
     def test_a_stopped_comparison_is_an_error(self):
         with self.assertRaisesRegex(ValueError, "did not finish"):

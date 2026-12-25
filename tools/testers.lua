@@ -4,6 +4,19 @@
 -- gives them no credit. Every other function is kept back: its readings test the model and never feed this file.
 local function repeated(n, value) local t = {}; for i = 1, n do t[i] = value end return t end
 return {
+    copied = [[
+C_ActionBar.GetActionTexture C_ActionBar.HasAction C_Container.GetContainerItemID C_Container.GetContainerNumFreeSlots
+C_Container.GetContainerNumSlots C_Item.GetItemCount C_Map.GetBestMapForUnit C_SpecializationInfo.GetSpecializationInfo C_SpellBook.HasPetSpells
+C_SpellBook.IsSpellInSpellBook C_SpellBook.IsSpellKnown C_SpellBook.IsSpellKnownOrInSpellBook FindSpellBookSlotBySpellID GetActionInfo
+GetBindingAction GetCritChance GetDodgeChance GetFactionInfo GetFactionInfoByID GetInventoryItemDurability GetInventoryItemID GetInventoryItemQuality
+GetInventoryItemTexture GetItemCount GetManaRegen GetMinimapZoneText GetNumMacros GetNumQuestLogEntries GetNumQuestWatches GetNumSpellTabs
+GetParryChance GetPetActionInfo GetPetExperience GetPhysicalScreenSize GetPlayerFacing GetPowerRegen GetQuestLogSelection GetQuestLogTitle
+GetRangedCritChance GetScreenHeight GetScreenWidth GetSkillLineInfo GetSpellBookItemInfo GetSpellBookItemName GetSpellBookItemTexture
+GetSpellCritChance GetSubZoneText GetTalentInfo GetTalentTabInfo GetTrackingTexture GetUnitSpeed GetXPExhaustion HasPetSpells IsPlayerSpell IsResting
+IsSpellKnown IsSpellKnownOrOverridesKnown UnitArmor UnitAttackBothHands UnitAttackPower UnitAttackSpeed UnitClassBase UnitCreatureType UnitDamage
+UnitDefense UnitEffectiveLevel UnitHealth UnitHealthMax UnitHealthPercent UnitLevel UnitPower UnitPowerMax UnitPowerPercent UnitPowerType
+UnitRangedAttack UnitRangedAttackPower UnitRangedDamage UnitSex UnitStat UnitXP UnitXPMax
+]],
     era = {
         character = {
             player = { level = 10, class = "HUNTER", race = "Dwarf", sex = 2, health = 239, maxHealth = 239, power = 286, maxPower = 286, powerType = 0, xp = 3371, xpMax = 7600,
@@ -36,20 +49,14 @@ return {
             reputation = { factions = { { header = true, canToggleAtWar = true, name = "Alliance", id = 469, standingID = 5, min = 3000, max = 9000, value = 3300 },
                 { name = "Darnassus", description = "Text", id = 69, standingID = 5, min = 3000, max = 9000, value = 3100 } } },
             talents = { unspent = 0, tabs = { { id = 361, name = "Beast Mastery", icon = 132164, background = "HunterBeastMastery", talents = {
-                { name = "Improved Aspect of the Monkey", talentID = 1381, icon = 132159, tier = 2, column = 2, rank = 0, maxRank = 5 },
-                { name = "Improved Aspect of the Hawk", talentID = 1382, icon = 136076, tier = 1, column = 2, rank = 0, maxRank = 5 } } },
+                { name = "Improved Aspect of the Monkey", id = 1381, icon = 132159, tier = 2, column = 2, rank = 0, maxRank = 5 },
+                { name = "Improved Aspect of the Hawk", id = 1382, icon = 136076, tier = 1, column = 2, rank = 0, maxRank = 5 } } },
                 { id = 363, name = "Marksmanship", icon = 132222, background = "HunterMarksmanship", talents = { { name = "One", tier = 1, column = 1, rank = 1, maxRank = 5 } } },
                 { id = 362, name = "Survival", icon = 132215, background = "HunterSurvival", talents = {} } } },
             bindings = { list = { { command = "MOVEANDSTEER", category = "BINDING_HEADER_MOVEMENT", key1 = "BUTTON3" }, { command = "MOVEFORWARD", category = "BINDING_HEADER_MOVEMENT", key1 = "W", key2 = "UP" },
                 { command = "ACTIONBUTTON1", category = "BINDING_HEADER_ACTIONBAR", key1 = "1" }, { command = "ACTIONBUTTON2", category = "BINDING_HEADER_ACTIONBAR", key1 = "2" },
                 { command = "ACTIONBUTTON10", category = "BINDING_HEADER_ACTIONBAR", key1 = "0" } } },
         },
-        copied = "GetActionInfo C_ActionBar.GetActionTexture GetBindingAction GetInventoryItemQuality GetPetActionInfo GetTalentTabInfo GetScreenHeight GetScreenWidth GetUnitSpeed "
-            .. "UnitClassBase UnitSex UnitCreatureType UnitEffectiveLevel UnitPowerType GetSpellBookItemInfo GetSpellBookItemName GetNumQuestLogEntries GetNumQuestWatches "
-            .. "GetQuestLogSelection HasPetSpells C_SpellBook.HasPetSpells C_Container.GetContainerNumSlots GetNumSpellTabs C_SpecializationInfo.GetSpecializationInfo "
-            .. "UnitDefense UnitRangedAttack UnitAttackBothHands UnitLevel UnitHealth UnitHealthMax UnitPower UnitPowerMax UnitXP UnitXPMax GetXPExhaustion IsResting GetSubZoneText GetMinimapZoneText GetPlayerFacing "
-            .. "GetPhysicalScreenSize GetTrackingTexture GetCritChance GetDodgeChance GetParryChance GetRangedCritChance GetSpellCritChance UnitArmor UnitAttackPower "
-            .. "UnitRangedAttackPower UnitStat UnitAttackSpeed UnitDamage UnitRangedDamage GetManaRegen GetPowerRegen GetPetExperience GetFactionInfo GetFactionInfoByID GetQuestLogTitle GetSkillLineInfo GetTalentInfo GetInventoryItemDurability GetInventoryItemID C_Container.GetContainerItemID C_Map.GetBestMapForUnit GetNumMacros",
     },
     forever = {
         character = {
@@ -63,7 +70,5 @@ return {
                 [15] = { id = 2905 }, [16] = { id = 2140, durability = 30, maxDurability = 30 }, [18] = { id = 3111, durability = 200, maxDurability = 200 } },
             bags = { [0] = { size = 20, slots = repeated(17, 2888) }, [1] = { size = 12 }, [2] = { size = 12 }, [4] = { size = 12 } },
         },
-        copied = "UnitLevel UnitPowerMax UnitXPMax IsResting GetSubZoneText GetMinimapZoneText GetInventoryItemDurability GetInventoryItemID C_Container.GetContainerItemID "
-            .. "C_Map.GetBestMapForUnit UnitClassBase UnitEffectiveLevel UnitPowerType C_Container.GetContainerNumSlots",
     },
 }

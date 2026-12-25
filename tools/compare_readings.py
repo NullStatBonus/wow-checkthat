@@ -11,7 +11,7 @@ each model again. So a wrong model shows up here, although a stored reading corr
 The file holds for each client:
   match        generated, by build: every reading of the function equals our answer, and one holds more than an empty, zero or false value.
                Only these count as verified in tools/clients/evidence.tsv. A function that gives back what the tester's setup holds is left out
-  placeholder  generated: we have no model. A default stands there until a reading or a census replaces it
+  placeholder  generated: we have no model. A typed default or an empty stub stands there, and a stored reading replaces it
   differs      written by hand: our model gives another answer, and why. Each reason starts with one of the words in "reasons"
 
 A model that differs without a reason fails the check, and so does a reason that is no longer needed.
@@ -20,6 +20,7 @@ import argparse
 from collections import defaultdict
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -63,7 +64,12 @@ def sort(rows, copied):
 def problems(client, differs, reasons, kinds):
     out = [f"{client} {name}: our model differs from the game and has no reason: {why}" for name, why in differs.items() if name not in reasons]
     out += [f"{client} {name}: the reason is no longer needed" for name in reasons if name not in differs]
-    out += [f"{client} {name}: start the reason with one of {', '.join(kinds)}" for name, why in reasons.items() if why.partition(":")[0] not in kinds]
+    for name, why in reasons.items():
+        kind, _, text = why.partition(":")
+        if kind not in kinds or not text.strip():
+            out.append(f"{client} {name}: start the reason with one of {', '.join(kinds)}, then a colon and the cause")
+        elif kind == "model" and not re.search(r"#\d+", text):
+            out.append(f"{client} {name}: name the issue that tracks this model")
     return out
 
 

@@ -689,7 +689,7 @@ test("feat/bar-final: spell overrides, spellbook membership and the spellbook it
         st.character.state().spellOverrides = { [8679] = 999 }
         return J(C_Spell.GetOverrideSpell(8679), C_Spell.GetOverrideSpell(1459), C_SpellBook.IsSpellKnownOrInSpellBook(8679), C_SpellBook.IsSpellKnownOrInSpellBook(1459),
             C_SpellBook.IsSpellKnownOrInSpellBook("x"), C_SpellBook.GetSpellBookItemType(99, 0))
-    end, FOREVER), "returned [999|1459|true|false|false|nil]")
+    end, FOREVER), "returned [999|1459|true|false|false]")
 end)
 
 test("feat/bar-final: tracking, the user waypoint, nameplate insets, a cinematic, a taxi and a shared quest keep their state", function()

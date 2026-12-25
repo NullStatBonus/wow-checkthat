@@ -2990,7 +2990,10 @@ return function(env)
     d.GetActionText = function(slot) local a = action(slot); return a and a.type == "macro" and a.text or (a and a.text) or nil end
     d.GetActionCount = function(slot) local a = action(slot); if not a then return 0 end; if a.type == "item" then return count(a.id) end; return a.count or 0 end
     d.IsUsableAction = function(slot) local a = action(slot); if not a then return false, false end; return a.usable ~= false, a.noMana and true or false end
-    d.GetActionCharges = function(slot) local a = action(slot); if a then local n = a.charges or 0; return n, a.maxCharges or n, 0, 0, 1 end end
+    d.GetActionCharges = function(slot) -- Deprecated_ActionBar.lua: the fields of the table form, also for an empty slot
+        local info = _G.C_ActionBar.GetActionCharges(slot)
+        if info then return info.currentCharges, info.maxCharges, info.cooldownStartTime, info.cooldownDuration, info.chargeModRate end
+    end
 
     -- Blizzard_DeprecatedActionBar/Deprecated_ActionBar.lua delegates these global queries to C_ActionBar.
     d["C_ActionBar.GetActionText"] = function(slot)
@@ -3055,8 +3058,7 @@ return function(env)
             return findSlots(S.pet and S.pet.actions, set, function(a) return a.actionID == id end)
         end)
         d["C_ActionBar.GetActionLossOfControlCooldown"] = function(slot)
-            if not action(slot) then return end
-            local info = _G.C_ActionBar.GetActionLossOfControlCooldownInfo(slot)
+            local info = _G.C_ActionBar.GetActionLossOfControlCooldownInfo(slot) -- a table for an empty slot too (measured)
             if info then return info.startTime, info.duration end
         end
         d.GetActionLossOfControlCooldown = d["C_ActionBar.GetActionLossOfControlCooldown"]
@@ -3842,7 +3844,10 @@ return function(env)
         return rows
     end
     d.GetNumTradeSkills = function() return #recipes() end
-    d.GetTradeSkillLine = function() return S.tradeskill.name, S.tradeskill.rank or 0, S.tradeskill.max or 0 end
+    d.GetTradeSkillLine = function()
+        if S.tradeskill.name == nil and client == "era" then return "UNKNOWN", 0, 0 end -- no open window (measured)
+        return S.tradeskill.name, S.tradeskill.rank or 0, S.tradeskill.max or 0
+    end
     d.GetTradeSkillInfo = function(i)
         local r = recipes()[i]
         if r then return r.name, r.header and "header" or (r.difficulty or "optimal"), r.available or 0, r.expanded and true or false end
@@ -4905,7 +4910,12 @@ return function(env)
         if before then return before() end
     end
     def("GetZoneText", function(before) return zoneText(before) end)
-    def("GetRealZoneText", function(before) return zoneText(before) end)
+    -- With an instance map ID: the continents' names, and empty text for an ID that is no such map (measured for 0, 1, 2 and 1414).
+    def("GetRealZoneText", function(before, map)
+        if map == nil then return zoneText(before) end
+        local continent = _G.C_Map.GetMapInfo(map == 0 and 1415 or map == 1 and 1414 or -1)
+        return continent and continent.name or ""
+    end)
     -- Camelot FriendsFrame uses this for the zone term in its default /who search.
     d.GetAreaText = function() return _G.GetZoneText() end
     def("GetSubZoneText", function(before) local l = loc(); if l.subzone ~= nil then return l.subzone end; if before then return before() end end)
@@ -6439,7 +6449,7 @@ return function(env)
     d.UnitDistanceSquared = function(u)
         local r = unitRec(u)
         if not r then return 0, false end
-        if u ~= "player" and r.distance == nil then return 0, false end -- measured for the player's pet
+        if r == S.pet and r.distance == nil then return 0, false end -- measured
         local yd = r.distance or 0
         return yd * yd, true
     end
@@ -9052,6 +9062,7 @@ return function(env)
             end
             local out = {}
             for i = 1, n do out[i] = type(v) == "table" and v[i] or (i == 1 and type(v) == "number" and v) or 0 end
+            if key == "masteryEffect" and client == "era" and v == nil then out[2] = 1 end -- measured
             if key == "rangedDamage" and client == "forever" and type(v) ~= "table" then out[6] = 1 end -- the damage factor, also for no unit (measured)
             return unpack(out, 1, n)
         end
@@ -9559,7 +9570,7 @@ return function(env)
             fire(s.channel and "UNIT_SPELLCAST_CHANNEL_START" or "UNIT_SPELLCAST_START", caster, id, s.id)
         end
         local function cast(s, unit)
-            if not s or not d.IsUsableSpell(s.id) or castingNow("player") then return end
+            if not s or not knows(s.id) or not d.IsUsableSpell(s.id) or castingNow("player") then return end -- an unlearned spell can be usable
             if needsNonUnitTarget(s) or (s.groundTarget and not unit) then targeting(s); return end
             if s.harmful or s.helpful or s.requiresTarget then
                 unit = unit or "target"
@@ -13234,7 +13245,7 @@ return function(env)
     end)
     d.GetBinding = function(i)
         local e = binds()[tonumber(i) or 0]
-        if e then local k = keysOf(e.command, e.context); return e.command, e.category or "", k[1], k[2] end
+        if e then local k = keysOf(e.command, e.context); return e.command, e.category or "", unpack(k, 1, math.min(#k, 2)) end -- one value for each key (measured)
     end
     def("SetBinding", function(_, key, command, context) return setBinding(key, command, context) end, true)
     def("SetBindingClick", function(_, key, name, button)

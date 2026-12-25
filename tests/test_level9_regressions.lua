@@ -657,9 +657,9 @@ test("level 9 binding state: one state answers GetBindingFromClick, GetBindingKe
         SetOverrideBinding("owner", false, "F6", "ACTIONBUTTON2")
         local after = J(GetBindingAction("1"), GetBindingAction("F5"), GetBindingAction("F6"), GetBindingAction("F6", true), GetBindingKey("ACTIONBUTTON1"), GetBinding(1))
         SaveBindings(2); SetBinding("F5"); local cleared = GetBindingAction("F5"); LoadBindings(2)
-        return table.concat({ idle, defined, click, noMod, after, J(cleared, GetBindingAction("F5"), GetCurrentBindingSet()) }, "#")
+        return table.concat({ idle, defined, click, J(noMod), after, J(cleared, GetBindingAction("F5"), GetCurrentBindingSet()) }, "#")
     end
-    T.eq(ok(9, script, ERA), "returned [||nil||0#ACTIONBUTTON1|1|1|ACTIONBUTTON1|ACTIONBAR|1|nil#ACTIONBUTTON1|##|CLICK MyButton:RightButton||ACTIONBUTTON2|SHIFT-BUTTON1|ACTIONBUTTON1|ACTIONBAR|SHIFT-BUTTON1|nil#|CLICK MyButton:RightButton|2]")
+    T.eq(ok(9, script, ERA), "returned [nil||nil||0#ACTIONBUTTON1|1|1|ACTIONBUTTON1|ACTIONBAR|1#ACTIONBUTTON1|nil#nil#|CLICK MyButton:RightButton||ACTIONBUTTON2|SHIFT-BUTTON1|ACTIONBUTTON1|ACTIONBAR|SHIFT-BUTTON1#|CLICK MyButton:RightButton|2]")
 end)
 
 -- fix/fake-client-bugs: five correctness and isolation fixes in the level 9 fake client.

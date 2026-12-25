@@ -1258,7 +1258,7 @@ for _, toc in ipairs({ ERA, FOREVER }) do
             return J(c.GetProfessionQuality(1), c.GetItemActionOnEquipSpellID(1), c.IsHelpfulAction(1), c.IsHarmfulAction(2),
                 c.IsHelpfulAction(55), c.UsesActionText(3), c.UsesActionText(2), c.ShouldOverrideBarShowHealthBar(),
                 c.ShouldOverrideBarShowManaBar(), select("#", c.GetActionLossOfControlCooldown(55)), c.GetActionLossOfControlCooldown(2))
-        end, toc), "returned [4|92|true|true|false|true|false|true|false|0|7|3]")
+        end, toc), "returned [4|92|true|true|false|true|false|true|false|2|7|3]")
     end)
     test("action bindings census: " .. toc .. " contexts and search metadata are independent", function()
         T.eq(ok(9, function(ctx)

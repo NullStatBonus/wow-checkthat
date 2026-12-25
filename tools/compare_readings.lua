@@ -19,7 +19,8 @@ assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", json)
 local file = assert(io.open(path, "rb"))
 local readings = assert(json.Json.Decode(file:read("*a"))).clients[client].functions
 file:close()
-local tester = assert(loadfile("tools/testers.lua"))()[client]
+local testers = assert(loadfile("tools/testers.lua"))()
+local tester = testers[client]
 local H = select(5, dofile("tests/harness.lua")())
 local st = H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true, level8 = true, level9 = true, taint = true,
     addons = { { name = "Readings", fields = { title = "Readings", version = "1" }, state = function() return true, true end } },
@@ -35,12 +36,17 @@ local function lookup(name)
     end
     return value
 end
-local function empty(v) return v == nil or v == false or v == 0 or v == "" or type(v) == "table" and next(v) == nil end
+local empty
+function empty(v)
+    if type(v) ~= "table" then return v == nil or v == false or v == 0 or v == "" end
+    for _, value in pairs(v) do if not empty(value) then return false end end
+    return true
+end
 -- "same" or "type", or nil and what differs. The probe saves private text as { redacted, len } and the player's GUID as a fixed text.
 local function compare(ours, game, where)
     local got = type(ours)
     if type(game) == "table" and game.redacted then
-        if got == "string" or not game.len and ours ~= nil then return "type" end -- without a length even the type is private
+        if got == "string" and (not game.len or #ours == game.len) or not game.len and ours ~= nil then return "type" end -- without a length even the type is private
     elseif game == "Player-0-00000000" then
         if got == "string" and ours:find("^%a+%-") then return "type" end
     elseif type(game) == "number" and got == "number" then
@@ -60,7 +66,7 @@ local function compare(ours, game, where)
         end
         return result
     elseif ours == game then return "same" end
-    local function text(v) return type(v) == "table" and (v.redacted and "text" or "table") or tostring(v) end
+    local function text(v) return type(v) == "table" and (v.redacted and "text of " .. (v.len or "?") .. " bytes" or "table") or tostring(v) end
     return nil, ("%s: ours %s, game %s"):format(where, text(ours), text(game))
 end
 local function pack(...) return { n = select("#", ...), ... } end
@@ -95,12 +101,16 @@ local function result(fn, key, game)
     return kind == "same" and not full and "empty" or kind, ""
 end
 
--- The probe asked a new formatter of the mixin.
-local function formatter(...)
-    local f = CreateFromMixins(SecondsFormatterMixin)
-    f:Init(0, SecondsFormatter.Abbreviation.None, false)
-    return f:Format(...)
-end
+-- The probe called these in its own way (VALUE_WRAP in tools/ctprobe/CTProbe/CTProbe.lua).
+local WRAP = {
+    ["C_DateAndTime.GetSecondsUntilDailyReset"] = function() local left = C_DateAndTime.GetSecondsUntilDailyReset(); return left, GetServerTime() end,
+    ["SecondsFormatterMixin.Format"] = function(seconds, abbreviation, longest)
+        local f = CreateFromMixins(SecondsFormatterMixin)
+        f:Init(0, abbreviation)
+        if longest and f.SetMaxInterval then f:SetMaxInterval(longest) end
+        return f:Format(seconds, abbreviation)
+    end,
+}
 
 local names = {}
 for name in pairs(readings) do names[#names + 1] = name end
@@ -111,11 +121,12 @@ for _, name in ipairs(names) do
     table.sort(keys)
     for _, key in ipairs(keys) do
         local game = readings[name][key]
-        local kind, detail = result(name == "SecondsFormatterMixin.Format" and formatter or lookup(name), key, game)
-        -- A default is a placeholder, not a model: with the readings present, the reading replaces it.
+        local kind, detail = result(WRAP[name] or lookup(name), key, game)
+        -- A placeholder is a default that a stored reading replaces, or an empty stub. Every other source answers an addon's test too.
         local from = tostring(st.installedFrom[name])
-        local model = (st.answerRules[name] or from:find("state")) and "model" or from:find("^fake_blizzard") and "model" or "default"
+        local default = from == "nil" or from:find("^fake_typed") or from:find("(nothing)", 1, true) or from == "census"
+        local model = (st.answerRules[name] or not default) and "model" or "default"
         write(name, "\t", key, "\t", tostring(game.build), "\t", kind, "\t", (detail:gsub("%s+", " ")), "\t", model, "\n")
     end
 end
-write("@copied\t", tester.copied, "\n")
+write("@copied\t", (testers.copied:gsub("%s+", " ")), "\n")

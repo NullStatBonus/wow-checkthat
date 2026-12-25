@@ -1,4 +1,5 @@
 -- Offline level 9: how the game answers an unknown ID, an absent unit and a missing argument (#1132). return function(st, client).
+-- It runs last, after the models, the stored readings and the recordings.
 -- Each rule comes from the Era readings in tools/clients/measured-values.json. The Forever readings and every later build test it:
 -- tools/compare_readings.py hides the readings and asks our models again. A rule changes only an answer of nothing. A fixture, a recording
 -- and a model that knows the ID keep theirs.
@@ -11,31 +12,35 @@ C_Spell.GetSpellName C_XMLUtil.GetTemplateInfo GetQuestLink
 era: GetAchievementCriteriaInfo GetDetailedItemLevelInfo GetSpecializationInfoByID IsQuestWatched
 ]]
 -- Of those, an empty text or list stands for nothing too: no model answers them, only an idle recording or default.
-local IDLE = { ["C_Item.GetItemSpell"] = true, ["C_MapExplorationInfo.GetExploredMapTextures"] = true }
+local IDLE = { ["C_Item.GetItemSpell"] = true, ["C_Map.GetMapArtLayers"] = true, ["C_MapExplorationInfo.GetExploredMapTextures"] = true }
 -- Text of a spell: empty for a spell without the text, nothing for an ID that is no spell.
 local SPELL_TEXT = { "C_Spell.GetSpellDescription", "C_Spell.GetSpellSubtext", "GetSpellSubtext" }
 return function(st, client)
     st.answerRules = {} -- tools/compare_readings.lua holds these to the readings like any model
-    -- The game answers these values instead of nothing. idle: also instead of a model's 0 or empty text. bare: also for a call without arguments. need: only for a call with that many arguments. slot: and a number as the second one.
+    -- The game answers these values instead of nothing.
+    --   idle  also instead of a recording's empty text
+    --   bare  also for a call without arguments
+    --   need  only for a call with that many arguments
+    --   slot  and only with a number as the first and the second one
     local VALUES = {
         ["C_CooldownViewer.IsCooldownViewerAvailable"] = { true, "", n = 2, bare = true },
         ["C_Item.GetItemIDForItemInfo"] = { 0, n = 1 },
         ["C_Item.GetItemIconByID"] = { 134400, n = 1 },
         ["C_Item.GetItemSetInfo"] = { nil, n = 1, idle = true },
         ["C_Scenario.GetStepInfo"] = { nil, nil, 0, false, false, false, false, 0, nil, nil, nil, nil, n = 12, bare = true },
-        ["C_Seasons.GetActiveSeason"] = { nil, n = 1, bare = true, idle = true, client = "era" },
         ["C_Spell.GetSchoolString"] = { "Unknown", n = 1 },
+        ["C_Item.GetItemLinkByGUID"] = { nil, n = 1, client = "forever" },
+        ["C_Spell.GetOverrideSpell"] = { 0, n = 1, client = "forever" },
+        GetAchievementNumCriteria = { 0, n = 1, client = "forever" },
         GetAvailableQuestInfo = client == "era" and { true, 1, false, false, n = 4 } or { false, 0, false, false, 0, false, false, 0, n = 8 },
         GetCraftInfo = { nil, nil, nil, 0, nil, 0, 0, n = 7, client = "era" },
         GetItemIcon = { 134400, n = 1, client = "era" },
-        GetMasteryEffect = { 0, 1, n = 2, bare = true, idle = true, client = "era" },
         GetSpellCount = { 0, n = 1, client = "era" },
         GetSpellTabInfo = { nil, nil, 0, 0, false, false, false, nil, n = 8, client = "era" },
         GetSpellTexture = { nil, nil, n = 2, client = "era" },
         GetTalentTabInfo = { 0, nil, nil, nil, 0, nil, 0, true, n = 8, client = "era" },
         GetText = { "", n = 1 },
         GetTradeSkillInfo = { nil, nil, 0, nil, nil, 0, 0, false, 0, 0, 0, n = 11, client = "era" },
-        GetTradeSkillLine = { "UNKNOWN", 0, 0, n = 3, bare = true, idle = true, client = "era" },
         HasLFGRestrictions = { false, n = 1, bare = true },
         IsItemInRange = { nil, n = 1, need = 2, client = "era" },
         IsPassiveSpell = { false, n = 1, client = "era" },
@@ -59,28 +64,47 @@ return function(st, client)
             if v ~= nil and not (typed and (v == "" or v == 0 or v == false or type(v) == "table" and next(v) == nil)) then return true end
         end
     end
-    local function wrap(path, rule)
+    -- The function to wrap, where it stands, and whether only a default answers it now.
+    local function find(path)
         local space, name = path:match("^([^.]+)%.(.+)$")
         local holder = space and rawget(_G, space) or not space and _G
         local before = holder and rawget(holder, name or path)
-        if type(before) ~= "function" or rule and rule.client and rule.client ~= client then return end
-        local from = st.installedFrom and st.installedFrom[path]
-        if tostring(from):find("measured") then return end -- the reading itself answers
+        if type(before) ~= "function" then return end
+        local from = tostring(st.installedFrom[path])
+        local default = from == "nil" or from:find("^fake_typed") ~= nil or from:find("(nothing)", 1, true) ~= nil
         st.answerRules[path] = true
-        local typed = rule and rule.idle or not rule and IDLE[path] or tostring(from):find("^fake_typed") ~= nil
-        holder[name or path] = function(...)
+        return before, holder, name or path, default
+    end
+    -- An exact stored reading keeps its answer, also when it is nothing.
+    local function install(path, before, holder, name, rule)
+        holder[name] = function(...)
+            local outer, exact = st.onMeasured, false
+            st.onMeasured = function(read, match, ...)
+                if read == path and match == "exact" then exact = true end
+                if outer then return outer(read, match, ...) end
+            end
+            local got = pack(pcall(before, ...))
+            st.onMeasured = outer
+            if exact and got[1] then return unpack(got, 2, got.n) end
+            return rule(...)
+        end
+    end
+    local function wrap(path, rule)
+        if rule and rule.client and rule.client ~= client then return end
+        local before, holder, name, default = find(path)
+        if not before then return end
+        local typed = default or rule and rule.idle or not rule and IDLE[path]
+        install(path, before, holder, name, function(...)
             local got = call(before, ...)
             if answered(got, typed) then return unpack(got, 1, got.n) end
             local count = select("#", ...)
-            if not rule or count == 0 and not rule.bare or count < (rule.need or 0) or rule.slot and type((select(2, ...))) ~= "number" then return end
+            if not rule or count == 0 and not rule.bare or count < (rule.need or 0) or rule.slot and not (type((...)) == "number" and type((select(2, ...))) == "number") then return end
             return unpack(rule, 1, rule.n)
-        end
+        end)
     end
     local function replace(path, make)
-        local space, name = path:match("^([^.]+)%.(.+)$")
-        local holder = space and rawget(_G, space) or not space and _G
-        local before = holder and rawget(holder, name or path)
-        if type(before) == "function" and not tostring(st.installedFrom and st.installedFrom[path]):find("measured") then holder[name or path], st.answerRules[path] = make(before), true end
+        local before, holder, name = find(path)
+        if before then install(path, before, holder, name, make(before)) end
     end
     for path in (client == "era" and NONE:gsub("era:", "") or NONE:gsub("era:.*", "")):gmatch("%S+") do wrap(path) end
     for _, path in ipairs(SPELL_TEXT) do
@@ -117,11 +141,33 @@ return function(st, client)
         end
     end
     replace("GetInventoryItemLink", withoutSlot)
+    replace("GetBindingFromClick", function(before) -- nil for a key without a binding
+        return function(...) local command = before(...); if command ~= "" then return command end; return nil end
+    end)
+    replace("C_GameRules.GetGameRuleAsFrameStrata", function(before)
+        return function(...) local strata = before(...); if strata ~= "UNKNOWN" then return strata end; return nil end
+    end)
+    if client == "forever" then
+        wrap("C_SpellBook.GetSpellBookItemType")
+        replace("GetInventoryItemID", function(before)
+            return function(unit, ...)
+                if select("#", ...) > 0 or unit ~= "player" and unit ~= "target" then return before(unit, ...) end
+                if unit == "player" then return 0 end
+            end
+        end)
+    end
     replace("UnitStat", function(before)
         return function(unit, ...) if token(unit) and _G.UnitExists(unit) then return before(unit, ...) end; return 0, 0, 0, 0 end
     end)
     if client == "era" then
         replace("GetInventoryItemID", withoutSlot)
+        replace("C_Spell.IsSpellUsable", function(before) -- the same answer as IsUsableSpell
+            return function(spell, ...)
+                local usable, noMana = before(spell, ...)
+                if usable or noMana or spell == nil then return usable, noMana end
+                return _G.IsUsableSpell(spell)
+            end
+        end)
         replace("C_CreatureInfo.GetClassInfo", function(before) return function(id, ...) if id == 0 then return nil end; return before(id, ...) end end)
         replace("GetClassInfo", function(before) return function(id, ...) return before(id == 0 and 1 or id, ...) end end)
     end

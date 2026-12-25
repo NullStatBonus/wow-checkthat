@@ -1,7 +1,48 @@
--- How the game answers an unknown ID, an absent unit and a missing argument (tests/fake_answers.lua, #1132). The stored readings are
--- hidden, so each answer comes from a model.
+-- How the game answers an unknown ID, an absent unit and a missing argument (tests/fake_answers.lua, #1132). After the first tests the
+-- stored readings are hidden, so each answer comes from a model.
 local _, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+
+for _, client in ipairs(W.BOTH) do
+    test(client[1] .. " a rule answers what no stored reading holds", function()
+        W.withRealData()
+        W.final(function()
+            T.eq(UnitPowerDisplayMod(1), 10)
+            T.eq(UnitPowerDisplayMod(6), 1)
+            T.eq(HasLFGRestrictions("other"), false)
+            local spells = H.measuredValues(client[1])["C_Spell.GetSpellDescription"]
+            T.eq(select("#", C_Spell.GetSpellDescription(1)), spells["1"].n)
+        end, client[2])
+    end)
+    test(client[1] .. " a fixture keeps its empty values", function()
+        W.final(function(ctx)
+            ctx.character({ player = { season = 0 }, stats = { masteryEffect = { 0, 0 } }, tradeskill = { name = "", rank = 0, max = 0 } })
+            if C_Seasons and C_Seasons.GetActiveSeason then T.eq(C_Seasons.GetActiveSeason(), 0) end
+            T.same({ GetMasteryEffect() }, { 0, 0 })
+            if GetTradeSkillLine then T.same({ GetTradeSkillLine() }, { "", 0, 0 }) end
+            T.eq(select("#", C_DateAndTime.GetSecondsUntilDailyReset()), 1)
+        end, client[2])
+    end)
+    test(client[1] .. " an unlearned spell cannot be cast", function()
+        W.final(function(ctx)
+            local events = W.watch("UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_SUCCEEDED")
+            CastSpellByID(133)
+            T.same(events, {})
+            ctx.character({ spellbook = { tabs = { { spells = { { id = 92, name = "Known" } } } } } })
+            CastSpellByID(92)
+            T.ok(#events > 0)
+        end, client[2])
+    end)
+    test(client[1] .. " a group member keeps a distance and the pet has none", function()
+        W.final(function(ctx)
+            ctx.character({ group = { type = "party", members = { { name = "Bob" } } }, pet = { name = "Pet" } })
+            T.same({ UnitDistanceSquared("party1") }, { 0, true })
+            T.same({ UnitDistanceSquared("PLAYER") }, { 0, true })
+            T.same({ UnitDistanceSquared("pet") }, { 0, false })
+        end, client[2])
+    end)
+end
+
 package.loaded["checkthat.measuredValuesFile"] = "no such file"
 package.loaded["checkthat.recordedBundled"] = false
 
@@ -36,6 +77,9 @@ for _, client in ipairs(W.BOTH) do
                 equipment = { [5] = { id = 2108, durability = 1, maxDurability = 45, repairCost = 2 } } })
             T.same({ GetActionInfo(1) }, { "spell", 6603, "spell" })
             T.same({ GetActionCharges(1) }, { 0, 0, 0, 0, 1 })
+            T.same({ GetActionCharges(133) }, { 0, 0, 0, 0, 1 })
+            ctx.character({ bindings = { list = { { command = "JUMP", category = "", key1 = "SPACE" } } } })
+            T.eq(select("#", GetBinding(1)), 3)
             T.same({ GetActionCooldown(1) }, { 0, 0, true, 1 })
             T.same(C_UnitAuras.GetUnitAuras("player", "target"), {})
             T.eq(#C_UnitAuras.GetUnitAuras("player", "HELPFUL"), 1)
@@ -50,8 +94,12 @@ test("Era has no spell links, and an empty talent tab keeps its eight values", f
     W.final(function()
         T.same({ C_Spell.GetSpellLink(133) }, { "Fireball" })
         T.eq(GetSpellLink(133), "Fireball")
+        T.eq(select("#", C_Spell.GetSpellLink(0)), 0)
+        T.same({ C_Spell.IsSpellUsable(133) }, { IsUsableSpell(133) })
+        T.same({ GetRealZoneText(1), GetRealZoneText(2) }, { "Kalimdor", "" })
         T.eq(select("#", GetTalentTabInfo(133)), 8)
         T.same({ GetClassInfo(0) }, { "Warrior", "WARRIOR", 1 })
+        T.eq(select("#", UnitHasRelicSlot("focus")), 1)
         T.eq(UnitHasRelicSlot("focus"), nil)
         T.eq(UnitHasRelicSlot("player"), false)
     end, W.BOTH[1][2])

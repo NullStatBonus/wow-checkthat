@@ -444,7 +444,7 @@ return function(env)
         local id, s = st.lookupSpell(x)
         -- CTProbe measured these two glyph combinations only. Era accepts both.
         if client == "forever" and id == 1 and (glyphID == 1 or glyphID == 2) then return end
-        if client == "era" then return s and s.name end -- Era has no spell links: the name alone (measured)
+        if client == "era" then if s and s.name then return s.name end; return end -- Era has no spell links: the name alone (measured)
         if s and s.name then return ("|cff71d5ff|Hspell:%d:0|h[%s]|h|r"):format(id, s.name) end
     end, "census-data")
     -- The school masks 1, 2, 4, ... 64 name SPELL_SCHOOL0_CAP ... SPELL_SCHOOL6_CAP; a mask of several schools answers nothing here; with the recording

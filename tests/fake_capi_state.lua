@@ -17231,7 +17231,7 @@ return function(env)
         local t = f and f() or 0
         local reset = (S.flags.dailyResetHour or 15) * 3600
         local left = (reset - t % 86400) % 86400
-        return left == 0 and 86400 or left, t -- the second value is the server's time (measured)
+        return left == 0 and 86400 or left
     end)
     -- Filters the aura against HELPFUL, HARMFUL, PLAYER and RAID; an aura that is not there is filtered out.
     def("C_UnitAuras.IsAuraFilteredOutByInstanceID", function(unit, id, filter)
