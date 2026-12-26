@@ -7,7 +7,7 @@ for _, entry in ipairs(W.BOTH) do
             local function top() return GetMouseFoci()[1] end
             local function big(parent)
                 local f = CreateFrame("Button", nil, parent)
-                f:SetSize(4000, 4000); f:SetPoint("CENTER"); f:SetFrameStrata("TOOLTIP")
+                f:SetSize(4000, 4000); f:SetPoint("CENTER", UIParent); f:SetFrameStrata("TOOLTIP")
                 return f
             end
             local outer = CreateFrame("Frame", nil, UIParent)
