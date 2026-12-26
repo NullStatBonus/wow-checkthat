@@ -902,6 +902,7 @@ end)
 - **`ctx.server.orders("questreward")`** lists the recorded orders of a flow on this client, the default first. Each has `name`, `events`, `build`, `from` and `kind` (`game` or `earlier build`). Run your test once for each name, because the game does not promise one order.
 - **`ctx.server.act(name, "buy", { item = id, count = n })`** is a purchase by another player from the vendor you opened last. Add `vendor` for another one. It returns the result. Your client hears nothing of it.
 - **`ctx.server.happen("death", { by = "creature" })`** starts what the server alone starts. `by = "player"` costs no durability. Plan its order with `ctx.server.plan("death", { order = "dead-twice-584ms" })`: one death can send `PLAYER_DEAD` twice, so do not count deaths by the event.
+- **Casts.** `CastSpellByID` and the action buttons ask the server. An instant cast is `cast`. A cast with a cast time is `caststart`, then `castend` after the cast time. Give the spell `castTime` in ms and `cooldown` in seconds, and the player `power` and `spellCosts`. `ctx.server.happen("interrupt", { by = guid })` interrupts the cast. The game can send `UNIT_SPELLCAST_INTERRUPTED` three or four times for one interrupt, so do not count them.
 - **`ctx.server.log()`** lists each request with `kind`, `by`, `args`, `result` and `state`: `sent`, `handled` (the server did it), `heard` (the client knows it), `lost` or `ignored`.
 - **Failures.** `{ fail = name }` takes a name from the table. A request over the limit gets `over-limit`.
 
@@ -943,7 +944,7 @@ The order, the waits and the repeats of the events come from recordings where th
 
 | Client | Flows with recorded orders |
 |---|---|
-| WoW Forever | `death`, `release`, `corpse`, `buy`, `sell`, `buyback`, `repair`, `train`, `mailtake`, `mailsend`, `questaccept`, `questreward`, `loot`, `taxi` |
+| WoW Forever | `cast`, `caststart`, `castend`, `interrupt`, `death`, `release`, `corpse`, `buy`, `sell`, `buyback`, `repair`, `train`, `mailtake`, `mailsend`, `questaccept`, `questreward`, `loot`, `taxi` |
 | Classic Era | `death`, `sell`, `buyback`, `questreward`, `loot` |
 
 ```lua

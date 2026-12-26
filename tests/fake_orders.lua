@@ -30,10 +30,26 @@ M.sources = {
         at = "LibClassicSwingTimerAPI commit 4312a585eaa12c036d784d27f915f1ab6232002a, docs/evidence/SwingTestLog-classic-era-2026-10-02.lua", frames = "inferred" },
     ["forever-70170"] = { kind = "earlier build", build = "1.60.1.70170",
         at = "LibClassicSwingTimerAPI commit 4312a585eaa12c036d784d27f915f1ab6232002a, docs/evidence/SwingTestLog-forever-2026-10-02.lua", frames = "inferred" },
+    ["forever-70235"] = { kind = "earlier build", build = "1.60.1.70235",
+        at = "LibClassicSwingTimerAPI commit 4312a585eaa12c036d784d27f915f1ab6232002a, docs/evidence/SwingTestLog-forever-2026-10-06.lua", frames = "inferred" },
     inferred = { kind = "inferred", build = "none", at = "no recording", frames = "inferred" },
 }
 M.orders = {
     forever = {
+        -- The events of the start and of the result share a frame with UNIT_SPELLCAST_SENT in every recording. The recordings do not say which key press they answer.
+        cast = {
+            { name = "sent-with-result", from = "forever-71619", episode = 144, events = "0 UNIT_SPELLCAST_SENT CURRENT_SPELL_CAST_CHANGED UNIT_SPELLCAST_SUCCEEDED CURRENT_SPELL_CAST_CHANGED ACTIONBAR_UPDATE_COOLDOWN +ACTIONBAR_UPDATE_STATE SPELL_UPDATE_COOLDOWN*2" },
+        },
+        caststart = {
+            { name = "sent-with-start", from = "forever-71619", episode = 181, events = "0 UNIT_SPELLCAST_SENT UNIT_SPELLCAST_START CURRENT_SPELL_CAST_CHANGED ACTIONBAR_UPDATE_COOLDOWN +ACTIONBAR_UPDATE_STATE SPELL_UPDATE_COOLDOWN" },
+        },
+        castend = {
+            { name = "succeeded-stop", from = "forever-71619", episode = 154, events = "0 UNIT_SPELLCAST_SUCCEEDED UNIT_SPELLCAST_STOP ACTIONBAR_UPDATE_COOLDOWN +ACTIONBAR_UPDATE_STATE" },
+        },
+        interrupt = {
+            { name = "interrupted-stop-repeated", from = "forever-70235", lines = { 11, 1919, 1922 }, events = "0 UNIT_SPELLCAST_INTERRUPTED UNIT_SPELLCAST_STOP UNIT_SPELLCAST_INTERRUPTED*2" },
+            { name = "interrupted-again-200ms", from = "forever-70235", lines = { 13, 3473, 3477 }, events = "0 UNIT_SPELLCAST_INTERRUPTED UNIT_SPELLCAST_STOP | 200 UNIT_SPELLCAST_INTERRUPTED*3" },
+        },
         buy = {
             { name = "goods-first", from = "forever-71619", episode = 270, events = "0 CHAT_MSG_LOOT +BAG_NEW_ITEMS_UPDATED BAG_UPDATE PLAYER_MONEY BAG_UPDATE_DELAYED" },
             { name = "money-first", from = "forever-71619", episode = 206, events = "0 PLAYER_MONEY BAG_UPDATE BAG_UPDATE? CHAT_MSG_LOOT +BAG_NEW_ITEMS_UPDATED BAG_UPDATE_DELAYED" },

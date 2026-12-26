@@ -10180,7 +10180,131 @@ return function(env)
                 texture = s.icon, target = unit, targetName = r and r.name, targetClass = r and r.class, channel = s.channel }
             fire(s.channel and "UNIT_SPELLCAST_CHANNEL_START" or "UNIT_SPELLCAST_START", caster, id, s.id)
         end
+        -- Casts on the shared server (tools/server-rules/spells.md). An instant cast is "cast". A cast with a cast time is "caststart", then "castend".
+        -- Forever 1.60.1.71619 refuses a cast on cooldown or out of range in the frame of the call, without UNIT_SPELLCAST_SENT.
+        local function sayCast(id, s, text)
+            fire("UNIT_SPELLCAST_FAILED", "player", id, s.id)
+            fire("CURRENT_SPELL_CAST_CHANGED", false)
+            text = _G[text] or text
+            local kind
+            for _, name in ipairs({ "ERR_ABILITY_COOLDOWN", "ERR_OUT_OF_MANA" }) do if _G[name] == text then kind = _G["LE_GAME_" .. name] end end
+            fire("UI_ERROR_MESSAGE", kind or _G.LE_GAME_ERR_SPELL_FAILED_S or 0, text)
+        end
+        local REFUSED = { ["out-of-range"] = "SPELL_FAILED_OUT_OF_RANGE", ["line-of-sight"] = "SPELL_FAILED_LINE_OF_SIGHT", ["not-facing"] = "SPELL_FAILED_UNIT_NOT_INFRONT",
+            ["bad-target"] = "SPELL_FAILED_BAD_TARGETS", ["no-power"] = "ERR_OUT_OF_MANA", ["not-ready"] = "ERR_ABILITY_COOLDOWN", moving = "SPELL_FAILED_MOVING",
+            ["cast-in-progress"] = "SPELL_FAILED_SPELL_IN_PROGRESS", ["caster-dead"] = "SPELL_FAILED_CASTER_DEAD" }
+        local function onCooldown(s)
+            local start, duration = d.GetSpellCooldown(s.id)
+            return (duration or 0) > 0 and now() < start + duration
+        end
+        -- The cost of the player's own power, and what is left with the casts that the server did already.
+        local function powerCost(s)
+            local kind = powerOf(S.player)
+            for _, c in ipairs(S.player.spellCosts and S.player.spellCosts[s.id] or {}) do if (c.type or 0) == kind then return c.cost or 0 end end
+            return 0
+        end
+        local function owedCasts(fn) return st.server.kit.pending("cast", fn) + st.server.kit.pending("castend", fn) end
+        local function checkCast(p)
+            local s, spent = p.spell, 0
+            if S.player.dead then return "caster-dead" end
+            if castingNow("player") or st.server.kit.pending("caststart") > 0 then return "cast-in-progress" end
+            if onCooldown(s) or s.cooldown and owedCasts(function(x) return x.spell.id == s.id end) > 0 then return "not-ready" end
+            if p.unit and not acceptsTarget(s, p.unit) then return "bad-target" end
+            owedCasts(function(x) spent = spent + powerCost(x.spell); return false end)
+            if (S.player.power or 0) - spent < powerCost(s) then return "no-power" end
+        end
+        local function spend(s)
+            local cost = powerCost(s)
+            if cost > 0 then S.player.power = math.max(0, (S.player.power or 0) - cost) end
+            if s.cooldown and s.cooldown > 0 then
+                S.cooldowns.spells = S.cooldowns.spells or {}
+                S.cooldowns.spells[s.id] = { start = now(), duration = s.cooldown }
+            end
+            return cost > 0
+        end
+        local function sayCooldown(s) fire("ACTIONBAR_UPDATE_COOLDOWN"); fire("SPELL_UPDATE_COOLDOWN", s.id) end
+        local function sayPower(p) if p.paid then local _, token = powerOf(S.player); fire("UNIT_POWER_UPDATE", "player", token) end end
+        local function saySent(p) fire("UNIT_SPELLCAST_SENT", "player", p.name, p.id, p.spell.id) end
+        local function refused(p, result) saySent(p); sayCast(p.id, p.spell, REFUSED[result]) end
+        local failures = {}
+        for name in pairs(REFUSED) do failures[name] = true end
+        st.server.define("cast", {
+            failures = failures, done = "cast", at = "UNIT_SPELLCAST_SUCCEEDED", stage = function(_, p) return checkCast(p) end,
+            commit = function(p) p.paid = spend(p.spell) end,
+            events = function(p)
+                saySent(p)
+                fire("UNIT_SPELLCAST_SUCCEEDED", "player", p.id, p.spell.id, nil)
+                fire("CURRENT_SPELL_CAST_CHANGED", false)
+                sayCooldown(p.spell); sayPower(p)
+            end,
+            failed = refused,
+        })
+        st.server.define("caststart", {
+            failures = failures, done = "started", at = "UNIT_SPELLCAST_START", stage = function(_, p) return checkCast(p) end,
+            commit = function(p)
+                local r, s = unitRec(p.unit), p.spell
+                S.casting = S.casting or {}
+                p.cast = { name = s.name, spellID = s.id, castID = p.id, startTime = now(), duration = s.castTime / 1000, texture = s.icon,
+                    target = p.unit, targetName = r and r.name, targetClass = r and r.class }
+                S.casting.player = p.cast
+            end,
+            events = function(p)
+                saySent(p)
+                fire("UNIT_SPELLCAST_START", "player", p.id, p.spell.id)
+                fire("CURRENT_SPELL_CAST_CHANGED", false)
+                sayCooldown(p.spell)
+                st.server.send("castend", { spell = p.spell, id = p.id, unit = p.unit, cast = p.cast }, { spell = p.spell.id }, "server")
+            end,
+            failed = refused,
+        })
+        -- The end of the cast time. The server checks the target and the power again, and only now takes the power.
+        st.server.define("castend", {
+            failures = { stopped = true, moving = true, ["line-of-sight"] = true, ["bad-target"] = true, ["no-power"] = true },
+            done = "cast", at = "UNIT_SPELLCAST_SUCCEEDED",
+            wait = function(p) return p.cast.duration end,
+            stage = function(_, p)
+                if not S.casting or S.casting.player ~= p.cast then return "stopped" end
+                if p.unit and not acceptsTarget(p.spell, p.unit) then return "bad-target" end
+                if (S.player.power or 0) < powerCost(p.spell) then return "no-power" end
+            end,
+            commit = function(p) S.casting.player = nil; p.paid = spend(p.spell) end,
+            events = function(p)
+                fire("UNIT_SPELLCAST_SUCCEEDED", "player", p.id, p.spell.id, nil)
+                castStop(fire, "player", p.cast)
+                fire("CURRENT_SPELL_CAST_CHANGED", false)
+                sayCooldown(p.spell); sayPower(p)
+            end,
+            failed = function(p, result)
+                if not S.casting or S.casting.player ~= p.cast then return end
+                S.casting.player = nil
+                fire("UNIT_SPELLCAST_INTERRUPTED", "player", p.id, p.spell.id, nil)
+                castStop(fire, "player", p.cast, true)
+                if REFUSED[result] then fire("UI_ERROR_MESSAGE", _G.LE_GAME_ERR_SPELL_FAILED_S or 0, _G[REFUSED[result]] or result) end
+            end,
+        })
+        st.server.define("interrupt", {
+            failures = { ["not-casting"] = true }, done = "interrupted", at = "UNIT_SPELLCAST_INTERRUPTED",
+            world = function(args)
+                if type(args) ~= "table" then error("an interrupt is a table such as { by = guid }", 0) end
+                for k, v in pairs(args) do if k ~= "by" or type(v) ~= "string" or v == "" then error("an interrupt takes by, the GUID of the unit that interrupts", 0) end end
+                return { by = args.by }
+            end,
+            stage = function(_, p)
+                p.cast = castingNow("player")
+                if not p.cast or not S.casting or p.cast.channel or S.casting.player ~= p.cast then return "not-casting" end
+            end,
+            commit = function(p) if S.casting.player == p.cast then S.casting.player = nil end end,
+            events = function(p)
+                fire("UNIT_SPELLCAST_INTERRUPTED", "player", p.cast.castID, p.cast.spellID, p.by)
+                castStop(fire, "player", p.cast, true)
+            end,
+        })
         local function cast(s, unit)
+            if s and knows(s.id) and st.server.on and not s.passive then
+                local text = castingNow("player") and "SPELL_FAILED_SPELL_IN_PROGRESS" or onCooldown(s) and "ERR_ABILITY_COOLDOWN"
+                    or (s.noMana or (S.player.power or 0) < powerCost(s)) and "ERR_OUT_OF_MANA"
+                if text then return sayCast(nextCastID(s), s, text) end
+            end
             if not s or not knows(s.id) or not d.IsUsableSpell(s.id) or castingNow("player") then return end -- an unlearned spell can be usable
             if needsNonUnitTarget(s) or (s.groundTarget and not unit) then targeting(s); return end
             if s.harmful or s.helpful or s.requiresTarget then
@@ -10189,6 +10313,10 @@ return function(env)
             end
             local placing = s == S.pendingSpell
             local id = targeting(nil, not placing)
+            if st.server.on and not s.channel then
+                local r, timed = unitRec(unit), s.castTime and s.castTime > 0
+                return st.server.send(timed and "caststart" or "cast", { spell = s, unit = unit, id = placing and id or nextCastID(s), name = r and r.name or "" }, { spell = s.id, unit = unit })
+            end
             beginCast("player", s, unit, placing and id or nil)
         end
         -- Shared/PetActionBar.lua passes a pet slot. SecureTemplates can also supply a unit.

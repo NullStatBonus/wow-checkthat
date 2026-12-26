@@ -39,7 +39,18 @@ local function graveyard(more)
     for k, v in pairs(more or {}) do p[k] = v end
     return { player = p, location = { mapID = 1, x = 0.5, y = 0.5, corpse = p.ghost and { mapID = 1, x = 0.5, y = 0.5, inRange = true } or nil } }
 end
+local function caster(more, castTime)
+    local player = { level = 60, health = 100, maxHealth = 100, class = "MAGE", powerType = 0, power = 50, maxPower = 100, spellCosts = { [9] = { { type = 0, name = "MANA", cost = 30 } }, [8] = { { type = 0, name = "MANA", cost = 10 } } } }
+    for k, v in pairs(more or {}) do player[k] = v end
+    return { player = player, known = { 8, 9 }, target = { name = "Wolf", reaction = 2, health = 10, maxHealth = 10, hostile = true },
+        spellbook = { tabs = { { spells = { { id = 8, name = "Spark", harmful = true, cooldown = 6 }, { id = 9, name = "Bolt", harmful = true, castTime = castTime or 500 } } } } } }
+end
 local FLOWS = {
+    cast = { caster(), function() CastSpellByID(8) end, function() return UnitPower("player") == 40 end },
+    castend = { caster(), function() end, function() return UnitPower("player") == 20 end, before = function(ctx) CastSpellByID(9); ctx.advance(0.5) end },
+    interrupt = { caster(nil, 5000), function(ctx) ctx.server.happen("interrupt") end, function() return UnitPower("player") == 50 and not UnitCastingInfo("player") end,
+        before = function(ctx) CastSpellByID(9); ctx.advance(1.2) end },
+    caststart = { caster(nil, 5000), function() CastSpellByID(9) end, function() return UnitPower("player") == 50 and UnitCastingInfo("player") ~= nil end },
     death = { graveyard(), function(ctx) ctx.server.happen("death") end, function() return UnitIsDead("player") and not UnitIsGhost("player") and UnitHealth("player") == 0 end },
     release = { graveyard({ dead = true, health = 0 }), function() RepopMe() end, function() return UnitIsGhost("player") and UnitHealth("player") == 1 end },
     corpse = { graveyard({ ghost = true, health = 1 }), function() RetrieveCorpse() end, function() return not UnitIsDeadOrGhost("player") and UnitHealth("player") == 50 end },
@@ -107,16 +118,19 @@ for _, client in ipairs({ "era", "forever" }) do
                 ctx.character(start)
                 if kind == "loot" and SHELF[o.name] then ctx.character({ loot = SHELF[o.name] }) end
                 ctx.server.plan(kind, { order = o.name })
-                local got, from, open = {}, nil, false
+                if flow.before then flow.before(ctx) end
+                local got, from, open = {}, 0, false
                 on(table.concat(list, " "), function(event)
-                    if open then got[#got + 1] = ("%d %s"):format(math.floor((GetTime() - from - 1) * 1000 + 0.5), event) end
+                    local after = GetTime() - from
+                    if open and (after == 0 or after > 0.999) then got[#got + 1] = ("%d %s"):format(math.floor((GetTime() - from - 1) * 1000 + 0.5), event) end
                 end)
                 from, open = GetTime(), true
                 flow[2](ctx)
                 for _ = 1, 2000 do ctx.advance(0.001) end
                 T.eq(table.concat(got, ", "), table.concat(want, ", "))
                 T.eq(o.name == "money" and GetMoney() == 107 or flow[3](), true, "the end state")
-                local row = ctx.server.log()[1]
+                local row
+                for _, x in ipairs(ctx.server.log()) do if x.kind == kind then row = x end end
                 T.eq(row.order, o.name)
                 T.eq(row.orderFrom, orders.sources[o.from].kind .. " " .. orders.sources[o.from].build)
             end)
@@ -231,6 +245,72 @@ run("forever", "more bags than the recording had are all told, before BAG_UPDATE
     BuyMerchantItem(1); ctx.settle()
     T.eq(count(42), 3); T.eq(table.concat(got, " "), "0 -1 1 2 BAG_UPDATE_DELAYED")
 end)
+
+-- Casts.
+local CASTS = "UNIT_SPELLCAST_SENT UNIT_SPELLCAST_START UNIT_SPELLCAST_SUCCEEDED UNIT_SPELLCAST_STOP UNIT_SPELLCAST_FAILED UNIT_SPELLCAST_INTERRUPTED UI_ERROR_MESSAGE"
+local function heard(read)
+    local got, from = {}, GetTime()
+    on(CASTS, function(event, a, b)
+        got[#got + 1] = ("%d %s%s"):format(math.floor((GetTime() - from) * 1000 + 0.5), event:gsub("UNIT_SPELLCAST_", ""), event == "UI_ERROR_MESSAGE" and ":" .. b or read and " " .. read() or "")
+    end)
+    return got
+end
+for _, client in ipairs({ "era", "forever" }) do
+    run(client, "an instant cast: power and cooldown change with the reply", function(ctx)
+        ctx.character(caster()); local got = heard(function() return UnitPower("player") .. "/" .. (C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(8).duration or select(2, GetSpellCooldown(8))) end)
+        CastSpellByID(8); T.eq(#got, 0); T.eq(UnitPower("player"), 50); ctx.settle()
+        T.eq(table.concat(got, ", "), "0 SENT 40/6, 0 SUCCEEDED 40/6"); T.eq(ctx.server.log()[1].result, "cast")
+        -- The client knows its own cooldown: it refuses at once and asks nothing.
+        CastSpellByID(8); T.eq(got[3]:match("FAILED"), "FAILED"); T.eq(got[4]:match("UI_ERROR_MESSAGE:(.*)"), ERR_ABILITY_COOLDOWN); T.eq(#ctx.server.log(), 1)
+    end)
+    run(client, "a cast with a cast time: the power goes at its end", function(ctx)
+        ctx.character(caster()); local got = heard(function() return UnitPower("player") .. (UnitCastingInfo("player") and " casting" or "") end)
+        CastSpellByID(9); for _ = 1, 1700 do ctx.advance(0.001) end
+        T.eq(table.concat(got, ", "), "1000 SENT 50 casting, 1000 START 50 casting, 1500 SUCCEEDED 20, 1500 STOP 20")
+        CastSpellByID(9); T.eq(#got, 6); T.eq(got[6]:match("UI_ERROR_MESSAGE:(.*)"), ERR_OUT_OF_MANA) -- 20 left and it costs 30
+    end)
+    run(client, "a second press during a cast is refused by the client", function(ctx)
+        ctx.character(caster()); CastSpellByID(9); ctx.advance(1.1); local got = heard()
+        CastSpellByID(8); T.eq(got[1], "0 FAILED"); T.eq(got[2], "0 UI_ERROR_MESSAGE:" .. SPELL_FAILED_SPELL_IN_PROGRESS); T.eq(#ctx.server.log() , 2)
+    end)
+    run(client, "two presses before the first reply: the server refuses the second one", function(ctx)
+        ctx.character(caster()); CastSpellByID(8); CastSpellByID(8); CastSpellByID(9); CastSpellByID(9); ctx.settle()
+        local log = ctx.server.log()
+        T.eq(log[1].result .. " " .. log[2].result .. " " .. log[3].result .. " " .. log[4].result, "cast not-ready started cast-in-progress"); T.eq(UnitPower("player"), 10)
+    end)
+    run(client, "each refusal of the server costs nothing", function(ctx)
+        for _, fail in ipairs({ "out-of-range", "line-of-sight", "not-facing", "bad-target", "no-power", "not-ready", "moving", "cast-in-progress", "caster-dead" }) do
+            for _, spell in ipairs({ 8, 9 }) do
+                ctx.character(caster()); ctx.server.plan(spell == 8 and "cast" or "caststart", { fail = fail })
+                local got = heard(); CastSpellByID(spell); ctx.settle()
+                T.eq(ctx.server.log()[#ctx.server.log()].result, fail); T.eq(UnitPower("player"), 50); T.eq((UnitCastingInfo("player")), nil); T.eq(#got, 3, fail)
+                T.eq(got[1]:match("SENT") and got[2]:match("FAILED") and got[3]:match("UI_ERROR"), "UI_ERROR")
+            end
+        end
+    end)
+    run(client, "a cast that fails at its end takes no power", function(ctx)
+        for _, fail in ipairs({ "moving", "line-of-sight", "bad-target", "no-power" }) do
+            ctx.character(caster()); ctx.server.plan("castend", { fail = fail })
+            local got = heard(); CastSpellByID(9); ctx.settle()
+            T.eq(UnitPower("player"), 50); T.eq((UnitCastingInfo("player")), nil); T.eq(got[3]:match("INTERRUPTED"), "INTERRUPTED"); T.eq(got[4]:match("STOP"), "STOP")
+        end
+    end)
+    run(client, "the player stops a cast, and its end changes nothing", function(ctx)
+        ctx.character(caster()); CastSpellByID(9); ctx.advance(1.1); local got = heard(); SpellStopCasting(); ctx.settle()
+        T.eq(table.concat(got, ", "), "0 STOP"); T.eq(UnitPower("player"), 50); T.eq(ctx.server.log()[2].result, "stopped")
+    end)
+end
+for order, want in pairs({ ["interrupted-stop-repeated"] = "0 INTERRUPTED , 0 STOP , 0 INTERRUPTED , 0 INTERRUPTED ",
+    ["interrupted-again-200ms"] = "0 INTERRUPTED , 0 STOP , 200 INTERRUPTED , 200 INTERRUPTED , 200 INTERRUPTED " }) do
+    run("forever", "an interrupt is told more than once and counts once: " .. order, function(ctx)
+        ctx.character(caster()); CastSpellByID(9); ctx.advance(1.1)
+        ctx.server.plan("interrupt", { order = order, delay = 0 })
+        local got = heard(function() return UnitCastingInfo("player") and "casting" or "" end)
+        ctx.server.happen("interrupt", { by = "Creature-0-1-1-1-1-1" }); for _ = 1, 700 do ctx.advance(0.001) end; ctx.settle()
+        T.eq(table.concat(got, ", "), want); T.eq(UnitPower("player"), 50)
+        T.eq(ctx.server.log()[2].result .. " " .. ctx.server.log()[3].result, "stopped interrupted")
+    end)
+end
 
 -- Death. Two of the three recorded deaths on Era had a second PLAYER_DEAD, 584 and 779 ms after the first one.
 for order, late in pairs({ ["dead-twice-584ms"] = 584, ["dead-twice-779ms"] = 779 }) do

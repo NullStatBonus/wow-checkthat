@@ -8,7 +8,7 @@
 -- st.server.world outlives a reload or a new login (the runner hands it to the next client): stock, waiting plans, limits and the log.
 local M = {}
 local KINDS = { buy = true, sell = true, buyback = true, repair = true, train = true, bankslot = true, banktab = true, loot = true, questreward = true,
-    death = true, release = true, corpse = true, mailtake = true, maildelete = true, mailreturn = true, mailsend = true, questaccept = true, questabandon = true, taxi = true, gossip = true }
+    cast = true, caststart = true, castend = true, interrupt = true, death = true, release = true, corpse = true, mailtake = true, maildelete = true, mailreturn = true, mailsend = true, questaccept = true, questabandon = true, taxi = true, gossip = true }
 local function number(v) return type(v) == "number" and v >= 0 and v < math.huge end
 -- What is wrong with the server option of a test, or nil:
 -- true, or { delay = seconds or { least, most }, seed = n, limits = { [flow] = { count =, seconds = } } }
@@ -279,10 +279,11 @@ function M.new(st, client, orders)
         local row = { kind = kind, by = by or "player", args = shown, sent = st.now, state = "sent", source = "server rules" }
         table.insert(srv.world.log, row)
         if limited(kind) then row.result, row.state = "over-limit", "ignored" return end
-        local delay = plan.delay or latency()
+        local wait = f.wait and f.wait(args) -- a time that the server knows, such as a cast time
+        local delay = plan.delay or wait or latency()
         local due, recorded = now() + delay, order(kind, plan.order)
         args.asked = recorded ~= nil and recorded.asked ~= nil -- the client already told what it tells at the request
-        at(due - delay / 2, function()
+        at(wait and due or due - delay / 2, function()
             local reply, debt
             row.result, reply, debt = f.handle(args, plan.fail)
             row.handled, row.state = st.now, "handled"
