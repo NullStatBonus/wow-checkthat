@@ -1,5 +1,5 @@
 -- The shared offline server (#1137): requests, rules, replies, delays and failures, on the virtual clock. The rules come from the plain-word
--- sheets in tools/server-rules, never from the source of an emulator. "The server did it" and "the client heard of it" are two steps: the
+-- sheets in tools/server-rules. The logic of an emulator can guide a rule, but its code is never copied or translated. "The server did it" and "the client heard of it" are two steps: the
 -- server keeps its own stock, and what it owes the client waits in a list until it arrives. The client's money and bags change in the order the server
 -- handled the requests, so a reply can be late, lost or overtaken, and money and items are neither lost nor doubled.
 -- What the client hears of an accepted request comes in a recorded order when there is one (tests/fake_orders.lua). Money, items, experience and the
@@ -280,9 +280,7 @@ function M.new(st, client, orders)
         if limited(kind) then row.result, row.state = "over-limit", "ignored" return end
         local delay = plan.delay or latency()
         local due, recorded = now() + delay, order(kind, plan.order)
-        for event, times in (recorded and recorded.asked or ""):gmatch("([%u_]+)%*?(%d*)") do
-            for _ = 1, tonumber(times) or 1 do say(event) end
-        end
+        args.asked = recorded ~= nil and recorded.asked ~= nil -- the client already told what it tells at the request
         at(due - delay / 2, function()
             local reply, debt
             row.result, reply, debt = f.handle(args, plan.fail)
@@ -297,6 +295,10 @@ function M.new(st, client, orders)
                 deliver(recorded, debt)
             end)
         end)
+        -- After the request is on its way: a callback can send the next one.
+        for event, times in (recorded and recorded.asked or ""):gmatch("([%u_]+)%*?(%d*)") do
+            for _ = 1, tonumber(times) or 1 do say(event) end
+        end
     end
     -- Another player's request. It reaches the server at once. The player's own client hears nothing of it.
     function srv.act(who, kind, args)

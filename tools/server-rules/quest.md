@@ -10,7 +10,7 @@ The vanilla rules come from 1.12 emulators. Rows marked Forever come from Foreve
 |---|---|---|---|
 | Talk to giver | click the NPC or object | same | Range is the server's job too. |
 | Pick a quest | `SelectAvailableQuest(i)`, `SelectActiveQuest(i)` or the gossip calls | gossip calls | |
-| Accept | Forever (game): `QUEST_FINISHED` at the request, then `QUEST_ACCEPTED`, `QUEST_LOG_UPDATE` with the reply. Era: `QUEST_FINISHED` last | game on Forever (`tests/fake_orders.lua`); order assumed on Era |
+| Accept | `AcceptQuest()` after `QUEST_DETAIL` | same | The stock frame calls `AcknowledgeAutoAcceptQuest()` for an auto-accepted quest [B1]. |
 | Decline, close | `DeclineQuest()`, `CloseQuest()` | same | |
 | Continue at turn-in | `CompleteQuest()` on the progress page | same | |
 | Take reward | `GetQuestReward(choice)` | same | With several choices and none picked, the client shows ERR_QUEST_MUST_CHOOSE style error and sends nothing [B1]. With one choice it picks it. |
@@ -144,7 +144,7 @@ Payloads differ [G2]:
 | Step | Events in order | Source |
 |---|---|---|
 | Open a giver | `GOSSIP_SHOW` or `QUEST_GREETING`; then `QUEST_DETAIL`, `QUEST_PROGRESS` or `QUEST_COMPLETE` | documented; `GOSSIP_SHOW` and quest lists recorded in game (I13) |
-| Accept | `QUEST_ACCEPTED`, `QUEST_LOG_UPDATE`, "Quest accepted: name", `QUEST_FINISHED` | names documented; order assumed |
+| Accept | Forever (game): `QUEST_FINISHED` at the request, then `QUEST_ACCEPTED`, `QUEST_LOG_UPDATE` with the reply. Era: `QUEST_FINISHED` last | game on Forever (`tests/fake_orders.lua`); order assumed on Era |
 | Progress | UI info "name slain: x/y" or "name: x/y", `QUEST_WATCH_UPDATE(questID)`, `UNIT_QUEST_LOG_CHANGED("player")`, `QUEST_LOG_UPDATE`; at the last one "(Complete)" | names documented; order assumed |
 | Turn in | `QUEST_REMOVED` comes before or after `QUEST_TURNED_IN`. Six orders are recorded on Forever and one on Era. Money, experience and items can come in other frames than both | game (`tests/fake_orders.lua`) |
 | Turn-in refused | `UI_ERROR_MESSAGE`; the reward page stays or shows again (ForeverCore does not send it again for full bags) | assumed |

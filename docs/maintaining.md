@@ -533,7 +533,7 @@ Entries not recorded directly in game carry `"source": { "kind": "source" | "wik
 
 ## Server rules
 
-`tools/server-rules/` says in plain words how a game server answers each request, with a source for each rule. Offline server replies are built from these sheets, never from the source of an emulator. Read `tools/server-rules/README.md` for the licence rules before you add or use a sheet. `tools/test_server_rules.py` checks the form.
+`tools/server-rules/` says in plain words how a game server answers each request, with a source for each rule. Offline server replies are built from these sheets. The logic of an emulator can guide a rule, but never copy or translate its code. Read `tools/server-rules/README.md` for the licence rules before you add or use a sheet. `tools/test_server_rules.py` checks the form.
 
 ## Changing the run-results format
 

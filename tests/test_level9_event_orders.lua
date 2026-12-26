@@ -236,6 +236,29 @@ run("forever", "a purchase before late loot money cannot make money", function(c
     BuyMerchantItem(1); ctx.advance(2)
     T.eq(GetMoney(), 2); T.eq(count(42), 1); T.eq(table.concat(seen, " "), "2")
 end)
+run("forever", "an item that is still on its way is spent once", function(ctx)
+    ctx.character({ money = 100, bags = empty(), mail = { open = true, { items = { { id = 60, name = "Token", count = 1 } } } },
+        merchant = { name = "V", items = { { id = 42, name = "Pelt", price = 0, extendedCost = true, costs = { { id = 60, count = 1, link = "item:60" } } } } } })
+    ctx.server.plan("mailtake", { order = "bags-late" }); ctx.server.plan("buy", { delay = 0.05 })
+    TakeInboxItem(1, 1); ctx.advance(1.05); T.eq(count(60), 0) -- the bags of the mail come after 157 ms
+    BuyMerchantItem(1); ctx.settle()
+    T.eq(ctx.server.log()[2].result, "bought"); T.eq(count(60), 0); T.eq(count(42), 1)
+end)
+run("forever", "a refused accept closes the page once", function(ctx)
+    ctx.character(FLOWS.questaccept[1]); SelectAvailableQuest(1); ctx.server.plan("questaccept", { fail = "log-full" })
+    local n = 0
+    on("QUEST_FINISHED", function() n = n + 1 end)
+    AcceptQuest(); ctx.settle(); T.eq(n, 2)
+end)
+run("forever", "a request from inside a request event is handled second", function(ctx)
+    ctx.character(FLOWS.questaccept[1]); SelectAvailableQuest(1)
+    ctx.character({ money = 100, merchant = { name = "V", items = { { id = 42, name = "Pelt", price = 10, quantity = 1 } } }, bags = empty() })
+    local once
+    on("QUEST_FINISHED", function() if not once then once = true; BuyMerchantItem(1) end end)
+    AcceptQuest(); ctx.settle()
+    local rows = ctx.server.log()
+    T.eq(#rows, 2); T.eq(rows[1].kind .. " " .. rows[2].kind, "questaccept buy"); T.eq(rows[1].result .. " " .. rows[2].result, "accepted bought")
+end)
 for _, wait in ipairs({ "advance", "settle" }) do
     run("forever", "two replies that overlap keep their order with ctx." .. wait, function(ctx)
         ctx.character({ money = 100, merchant = { name = "V", items = { { id = 42, name = "Pelt", price = 10, quantity = 1 } } }, bags = empty() })

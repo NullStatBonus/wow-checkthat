@@ -112,22 +112,23 @@ STARTS = {
     ("forever", "loot", "money"): (0, 218),
     ("era", "questreward", "removed-last"): (0, 185),
 }  # every other order is one frame
-# Episodes that hold more events than one request explains. Each has its reason, and only these events may be missing.
+# Episodes that hold more events than one request explains: how many more of each, and why.
 MORE = {
-    ("train", "money-late"): {"TRAINER_UPDATE"},  # a profession teaches several spells, and each one sends the event
-    ("mailsend", "together"): {"BAG_UPDATE"},  # the letter had eight attachments
-    ("loot", "money"): {"LOOT_SLOT_CLEARED", "LOOT_OPENED", "LOOT_CLOSED", "CHAT_MSG_LOOT"},  # other slots are taken before the money arrives
+    ("train", "money-late"): {"TRAINER_UPDATE": 5},  # a profession teaches several spells, and each one sends the event
+    ("mailsend", "together"): {"BAG_UPDATE": 4},  # the letter had eight attachments
+    ("loot", "money"): {"CHAT_MSG_LOOT": 2, "LOOT_CLOSED": 2, "LOOT_OPENED": 1, "LOOT_SLOT_CLEARED": 3},  # other slots are taken before the money arrives
 }
 
 
 def left_out(order, episode):
-    """Events of the flow that the recording has in or between the frames of the order, and the order does not name. At the best place."""
+    """How many more events of the flow the recording has, in and between the frames of the order, than the order names. At the best place."""
     named = [event for _, names in frames(order["events"]) for event in names]
     found = []
     for first, last in matches(order, episode):
-        heard = [x["event"] for x in episode["follow"] if first <= x["frame"] <= last and x["event"] in TOLD[order["flow"]] and not x.get("same")]
-        found.append({event for event in heard if heard.count(event) > named.count(event)})
-    return min(found, key=len)
+        heard = [x["event"] for x in episode["follow"] if first <= x["frame"] <= last and x["event"] in TOLD[order["flow"]]
+                 and not (order["asked"] and x.get("same"))]
+        found.append({event: heard.count(event) - named.count(event) for event in sorted(set(heard)) if heard.count(event) > named.count(event)})
+    return min(found, key=lambda more: sum(more.values()))
 
 
 class Orders(unittest.TestCase):
@@ -148,7 +149,7 @@ class Orders(unittest.TestCase):
                 episode = self.journal[client][build]["episodes"][int(o["episode"])]
                 self.assertEqual(tuple(ms for ms, _ in frames(o["events"])), STARTS.get((client, o["flow"], o["name"]), (0,)), (o["flow"], o["name"]))
                 self.assertTrue(matches(o, episode), (o, [(round(x["after"] * 1000), x["frame"], x["event"]) for x in episode["follow"][:60]]))
-                self.assertEqual(left_out(o, episode) - MORE.get((o["flow"], o["name"]), set()), set(), (o["flow"], o["name"]))
+                self.assertEqual(left_out(o, episode), MORE.get((o["flow"], o["name"]), {}), (o["flow"], o["name"]))
                 if o["asked"]:
                     same = [x["event"] for x in episode["follow"] if x.get("same")]
                     self.assertTrue(follows(frames("0 " + o["asked"])[0][1], same), o)
@@ -159,7 +160,23 @@ class Orders(unittest.TestCase):
         o = next(o for o in self.orders if o["name"] == "money-between" and o["flow"] == "train")
         episode = self.journal["forever"]["1.60.1.71619"]["episodes"][int(o["episode"])]
         without = dict(o, events=o["events"].replace(" PLAYER_MONEY", ""))
-        self.assertEqual(left_out(without, episode), {"PLAYER_MONEY"})
+        self.assertEqual(left_out(without, episode), {"PLAYER_MONEY": 1})
+
+    def test_each_event_of_each_order_is_checked(self):
+        for o in self.orders:
+            if o["from"] not in CLIENT:
+                continue
+            client, build = CLIENT[o["from"]]
+            episode = self.journal[client][build]["episodes"][int(o["episode"])]
+            words = o["events"].split()
+            for i, word in enumerate(words):
+                if word == "|" or word.isdigit():
+                    continue
+                less = dict(o, events=" ".join(words[:i] + words[i + 1:]))
+                if any(not names for _, names in frames(less["events"])):
+                    continue  # an empty frame: test_the_recordings_have_the_orders compares the frames with STARTS
+                found = matches(less, episode)
+                self.assertFalse(found and left_out(less, episode) == MORE.get((o["flow"], o["name"]), {}), (o["flow"], o["name"], i, word))
 
     def test_an_order_without_its_last_frame_or_with_another_time_fails(self):
         o = next(o for o in self.orders if o["name"] == "money-late" and o["flow"] == "buy")

@@ -9048,6 +9048,18 @@ return function(env)
                     if older.number < debt.number and not older.charged then v.money, older.effect.money = v.money + older.effect.money, 0 end
                 end
             end
+            -- The server took a thing that an older request still brings. So that thing comes first.
+            for _, t in ipairs(first and debt.effect.took or {}) do
+                for _, older in ipairs(srv.owed) do
+                    if older.number < debt.number and not older.charged then
+                        local later = {}
+                        for _, g in ipairs(older.effect.gave) do
+                            if g.item.id == t.id then give(v, g.item, g.bag, g.slot) else later[#later + 1] = g end
+                        end
+                        older.effect.gave = later
+                    end
+                end
+            end
             if first then apply(v, debt.effect) else for _, item in ipairs(debt.waiting) do give(v, item) end end
             debt.waiting, debt.charged = v.waiting, true
             local money, detached = v.money ~= S.money, false
@@ -11178,10 +11190,10 @@ return function(env)
             if count >= (_G.C_QuestLog.GetMaxNumQuestsCanAccept() or 20) then return "log-full" end
             if q.startItem and not st.server.kit.give(v, itemOf(q.startItem)) then return "cannot-store" end
         end,
-        events = function(p) acceptQuest(p.quest, p.giver) end,
+        events = function(p) acceptQuest(p.quest, p.giver, p.asked) end,
         failed = function(p, result)
             st.server.sayError(p.finished and client == "forever" and "ERR_QUEST_ALREADY_DONE" or ACCEPT[result])
-            fire("QUEST_FINISHED")
+            if not p.asked then fire("QUEST_FINISHED") end
         end,
     })
     st.server.define("questabandon", {
@@ -11212,14 +11224,15 @@ return function(env)
         if not q or not g then return end
         if st.server.on then st.server.send("questaccept", { quest = q, giver = g }, { quest = q.id }) else acceptQuest(q, g) end
     end
-    function acceptQuest(q, g)
+    function acceptQuest(q, g, told)
         for i, x in ipairs(g.available or {}) do if x == q then table.remove(g.available, i); break end end
         local logged = copy(q)
         logged.level, logged.objectives = q.level or level, logged.objectives or {}
         S.quests[#S.quests + 1] = logged
         if g.current == q then g.current = nil end
         if client == "era" then fire("QUEST_ACCEPTED", #S.quests, q.id) else fire("QUEST_ACCEPTED", q.id) end
-        fire("QUEST_LOG_UPDATE"); fire("QUEST_FINISHED")
+        fire("QUEST_LOG_UPDATE")
+        if not told then fire("QUEST_FINISHED") end
     end
     end
     d.CompleteQuest = function() local q = current(); if q and q.completable ~= false then fire("QUEST_COMPLETE") end end
