@@ -9,9 +9,10 @@
 Nothing is overwritten: each different observation stays, by build and character. add writes a clean copy of the whole file outside Git
 (--keep DIR, default ../shared-addon-resources/journal) and only the short form into the repository. Read the diff before you commit it.
 
-Cleaning. The probe already leaves out names, realms and chat. This tool does not trust the file: it copies only the fields it knows, and a
-text stays only when it is a token, a path, a color, a unit or a text that the game's own data holds. Any other text becomes its length and
-is counted. After a review, --texts keeps the texts of functions on the content list (new items and quests)."""
+Cleaning. The probe already leaves out names, realms, chat and money. This tool does not trust the file: it takes only the names on the
+generated lists, applies the same decisions of tools/ctprobe/journal.json, and keeps a text, a token or a field name only when the game's own
+data holds it. Anything else becomes its length and is counted. After a review, --texts keeps new texts of the functions whose texts the game
+writes (items, spells and quests that our data does not have)."""
 import argparse
 import difflib
 import hashlib
@@ -25,17 +26,26 @@ import ct
 
 ROOT = Path(__file__).resolve().parents[1]
 STORE = ROOT / "tools/clients/journal.json"
-RULES = ROOT / "tools/ctprobe/journal.json"
+LISTS = ROOT / "tools/ctprobe/CTJournal/JournalList.lua"
 KEEP = ROOT.parent / "shared-addon-resources/journal"
+GROUPS = ("new", "low", "high")
 FORMAT = 1
 CLIENTS = ("era", "forever")
-SAFE = (re.compile(r"[A-Z][A-Z0-9_]*"), re.compile(r"\|c[0-9a-fA-F]{8}"), re.compile(r"(?i)(interface|fonts|sound)[\\/][\w\-.\\/ ]+"),
-        re.compile(r"(player|pet|npc|none|target|focus|mouseover|vehicle|softenemy|softfriend|softinteract|(party|raid|partypet|raidpet|boss|arena|nameplate)\d+)(pet)?(target)*"))
-STATE = {"at": str, "money": (int, float), "free": int, "level": int, "xp": int, "combat": bool, "dead": bool, "map": int, "group": int, "instance": str,
-         "resting": bool, "mounted": bool, "swimming": bool, "stealth": bool, "form": int, "cursor": str, "taxi": bool, "target": str}
+LUA_TYPES = {"nil", "boolean", "number", "string", "table", "function", "userdata", "thread", "frame"}
+GUIDS = {"Player", "Creature", "Pet", "Item", "GameObject", "Vehicle", "Vignette", "Cast", "Corpse", "Party", "DynamicObject"}
 KINDS = {"normal", "elite", "rare", "rareelite", "worldboss", "trivial", "minus"}  # UnitClassification
-WORDS = {"", "none", "pvp", "arena", "party", "raid", "scenario", "item", "money", "spell", "merchant", "macro", "petaction", "companion", "mount",
-         "player", "hostile", "friendly", "combat"}
+LOCALES = {"enUS", "enGB", "deDE", "frFR", "esES", "esMX", "itIT", "koKR", "ptBR", "ruRU", "zhCN", "zhTW"}
+CLASSES = set("WARRIOR PALADIN HUNTER ROGUE PRIEST DEATHKNIGHT SHAMAN MAGE WARLOCK MONK DRUID DEMONHUNTER EVOKER".split())
+RACES = set("Human Orc Dwarf NightElf Scourge Tauren Gnome Troll Goblin BloodElf Draenei Worgen Pandaren".split())
+UNIT = re.compile(r"(player|pet|npc|none|target|focus|mouseover|vehicle|softenemy|softfriend|softinteract|playerpet|(party|raid|partypet|raidpet|boss|arena|nameplate)\d+)(target)*")
+PATH = re.compile(r"(?i)(interface|fonts|sound)[\\/][\w\-.\\/ ]+")
+LINK = re.compile(r"(\|c\w{8}|\|cnIQ\d+:)?\|H(item|spell|enchant|quest|talent):[-\d:]*\|h\[(.*)\]\|h(\|r)?")
+COLOR = re.compile(r"\|c[0-9a-fA-F]{8}|\|r")
+STATE = {"money": (int, float), "free": int, "level": int, "xp": int, "combat": bool, "dead": bool, "map": int, "group": int,
+         "resting": bool, "mounted": bool, "swimming": bool, "stealth": bool, "form": int, "taxi": bool}
+STATE_WORDS = {"instance": {"none", "pvp", "arena", "party", "raid", "scenario"}, "target": {"player", "hostile", "friendly"},
+               "cursor": {"item", "money", "spell", "merchant", "macro", "petaction", "companion", "mount", "battlepet"}}
+BUILD = re.compile(r"\d{1,2}(\.\d{1,3}){2}\.\d{4,7}")
 
 
 class Refused(ValueError):
@@ -46,158 +56,249 @@ def load(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-def items(value):
-    """A Lua array as a list, whether the reader gave a list or an object with number keys."""
-    if isinstance(value, dict):
-        return [value[k] for k in sorted(value, key=lambda k: int(k) if k.isdigit() else 0) if k.isdigit()]
-    return value if isinstance(value, list) else []
-
-
 def table(value):
     return value if isinstance(value, dict) else {}
 
 
-class Cleaner:
-    def __init__(self, client, texts=False):
-        self.game, self.texts, self.left_out = ct._game_strings(client), texts, {}
-        rules = load(RULES)
-        self.content, self.types = re.compile(rules["content"]), re.compile(rules["typeOnly"] + "|" + rules["privateEvents"])
-        self.places = set(rules["situations"])
-
-    def text(self, s, name):
-        if s == "" or s == "|r" or s in KINDS or s in self.game or any(p.fullmatch(s) for p in SAFE) or self.texts and self.content.search(name):
-            return s
-        self.left_out.setdefault(name, []).append(s)
-        return {"len": len(s)}
-
-    def value(self, v, name, depth=0):
-        if isinstance(v, bool) or v is None or isinstance(v, (int, float)):
-            return v if v is None or not self.types.search(name) else {"type": "boolean" if isinstance(v, bool) else "number"}
-        if isinstance(v, str):
-            return {"type": "string"} if self.types.search(name) and v else self.text(v, name)
-        if not isinstance(v, dict) or depth > 8:
-            return {"type": "table"}
-        if "t" in v:
-            rows = table(v["t"]) or {"#%d" % (i + 1): x for i, x in enumerate(items(v["t"]))}
-            return {"t": {k: self.value(x, name, depth + 1) for k, x in rows.items() if re.fullmatch(r"#-?[\d.]+|[A-Za-z_]\w{0,39}", k)}}
-        for key, kind in (("secret", bool), ("len", int), ("cut", bool)):
-            if isinstance(v.get(key), kind):
-                return {key: v[key]}
-        for key in ("type", "guid", "number"):
-            if isinstance(v.get(key), str) and re.fullmatch(r"-?[A-Za-z]{1,12}", v[key]):
-                return {key: v[key]}
-        return {"type": "table"}
-
-    def values(self, seq, name):
-        """{n, v} with v up to the last value that is not nil."""
-        if not isinstance(seq, (dict, list)):
-            return {"n": 0, "v": []}
-        n = seq.get("n") if isinstance(seq, dict) else len(seq)
-        n = n if isinstance(n, int) and 0 <= n <= 300 else 0
-        got = {int(k): v for k, v in seq.items() if k.isdigit()} if isinstance(seq, dict) else dict(enumerate(seq, 1))
-        out = [self.value(got.get(i), name) for i in range(1, min(n, 40) + 1)]
-        while out and out[-1] is None:
-            out.pop()
-        return {"n": n, "v": out}
-
-    def args(self, seq, name):
-        """The arguments of a call. A large number in a call about people can be an account or a club, so only its type stays."""
-        got = self.values(seq, "argument")
-        if self.types.search(name):
-            got["v"] = [{"type": "number"} if number(v) is not None and abs(v) > 1000 else v for v in got["v"]]
-        return got
-
-    def state(self, s):
-        out = {}
-        for key, kind in STATE.items():
-            v = table(s).get(key)
-            if isinstance(v, kind) and (not isinstance(v, bool) or kind is bool) and (not isinstance(v, str) or all(w in WORDS | self.places for w in v.split(" "))):
-                out[key] = v
-        return out
-
-    def place(self, at):
-        return at if isinstance(at, str) and at in WORDS | self.places else ""
+def numbered(value):
+    """{index: item} of a Lua array, whether the reader gave a list or an object with number keys."""
+    if isinstance(value, list):
+        return dict(enumerate(value, 1))
+    return {int(k): v for k, v in table(value).items() if re.fullmatch(r"\d{1,10}", k)}
 
 
-def name_ok(name):
-    return isinstance(name, str) and re.fullmatch(r"[A-Za-z_][\w.]{0,80}(:[A-Z_]{1,60})?", name)
+def rows_of(value):
+    return [v for _, v in sorted(numbered(value).items())]
 
 
 def number(v):
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
+def level_of(v):
+    return v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 100 else None
+
+
+def generated(client):
+    """The generated lists of one client, the same ones that the probe uses: {key: {name: [fields]}}, and the words that may be arguments."""
+    text = LISTS.read_text(encoding="utf-8")
+    block = text[text.index("\n  %s = {" % client):]
+    out = {}
+    for key in ("reads", "watch", "events", "frames", "situations"):
+        lines = re.search(r"\n    %s = \[\[\n(.*?)\n\]\]" % key, block, re.S).group(1).split("\n")
+        out[key] = {line.split("=")[0]: line.split("=")[1].split() for line in lines} if key == "situations" else {p[0]: p[1:] for p in (line.split("|") for line in lines)}
+    return out, set(re.findall(r'\["([^"]+)"\] = true', text[text.index("ns.words"):]))
+
+
+def game_words(client):
+    """Field names and tokens that the game's own data or our model of it holds. A key or a token outside of it is left out for a review."""
+    text = "".join(p.read_text(encoding="utf-8") for p in (ROOT / f"tools/clients/{client}.json", ROOT / "tools/clients/measured-values.json", ROOT / "tools/clients/measured-shapes.json",
+                                                          ROOT / f"tools/events/{client}.json", *sorted((ROOT / "tests").glob("fake_*.lua"))))
+    return set(re.findall(r"[A-Za-z_]\w*", text))
+
+
+class Cleaner:
+    def __init__(self, client, texts=False):
+        self.lists, self.arguments = generated(client)
+        self.game, self.known, self.texts, self.left_out, self.dropped = ct._game_strings(client), game_words(client), texts, {}, 0
+        self.places = set(self.lists["situations"]) | {"combat"}
+
+    def leave(self, s, name):
+        self.left_out.setdefault(name, []).append(s)
+        return {"len": len(s)}
+
+    def text(self, s, name, flag):
+        if s in ("", "|r") or COLOR.fullmatch(s) or s in KINDS or UNIT.fullmatch(s) or s in self.known and re.fullmatch(r"[A-Z][A-Z0-9_]+", s):
+            return s
+        link = LINK.fullmatch(s) if flag in ("c", "o") else None
+        if link and link[3] in self.game:
+            return s
+        if PATH.fullmatch(s) and (s in self.game or set(re.findall(r"[A-Za-z_]\w{2,}", s)) <= self.known) or flag in ("c", "o") and (s in self.game or self.texts):
+            return s
+        return self.leave(s, name)
+
+    def value(self, v, name, flag, depth=0):
+        """One saved value under the policy of its name: t types only, c and o the game's own texts, else tokens."""
+        if v is None:
+            return None
+        if isinstance(v, (bool, int, float)):
+            return v if flag != "t" else {"type": "boolean" if isinstance(v, bool) else "number"}
+        if isinstance(v, str):
+            return {"type": "string"} if flag == "t" else self.text(v, name, flag)
+        if not isinstance(v, dict) or depth > 8:
+            return {"type": "table"}
+        if "t" in v:
+            out = {}
+            for k, x in ({f"#{i}": x for i, x in numbered(v["t"]).items()} if isinstance(v["t"], list) else table(v["t"])).items():
+                index = re.fullmatch(r"#(-?\d+(\.\d+)?)", k)
+                if index and (flag != "t" or 1 <= float(index[1]) <= 100) or k in self.known and re.fullmatch(r"[a-z]\w*" if flag == "t" else r"[a-z]\w*|[A-Z][A-Z0-9_]+", k):
+                    out[k] = self.value(x, name, flag, depth + 1)
+                else:
+                    self.leave(k, name)
+            return {"t": out, **({"cut": True} if v.get("cut") is True else {}), **({"other": v["other"]} if level_of(v.get("other")) else {})}
+        if v.get("secret") is True:
+            return {"secret": True}
+        if isinstance(v.get("len"), int):
+            return {"len": v["len"]}
+        for key, allowed in (("type", LUA_TYPES), ("guid", GUIDS), ("number", {"inf", "-inf", "nan", "-nan"})):
+            if isinstance(v.get(key), str) and v[key] in allowed:
+                return {key: v[key]}
+        return {"type": "table"}
+
+    def values(self, seq, one):
+        """{n, v} with v up to the last value that is not nil. None when the count is missing."""
+        n = seq.get("n") if isinstance(seq, dict) else None
+        if not isinstance(n, int) or isinstance(n, bool) or not 0 <= n <= 300:
+            return None
+        got = numbered(seq)
+        out = [one(got.get(i)) for i in range(1, min(n, 40) + 1)]
+        while out and out[-1] is None:
+            out.pop()
+        return {"n": n, "v": out}
+
+    def result(self, seq, name, flag):
+        return self.values(seq, lambda v: self.value(v, name, flag))
+
+    def args(self, seq, name, flag):
+        def one(v):
+            if isinstance(v, str) and flag != "t":
+                return v if v == "" or v in self.arguments or UNIT.fullmatch(v) else self.leave(v, name)
+            return self.value(v, name, flag)
+        return self.values(seq, one)
+
+    def state(self, s):
+        s = table(s)
+        out = {k: s[k] for k, kind in STATE.items() if isinstance(s.get(k), kind) and isinstance(s[k], bool) == (kind is bool)}
+        out.update({k: s[k] for k, allowed in STATE_WORDS.items() if isinstance(s.get(k), str) and s[k] in allowed})
+        if isinstance(s.get("at"), str) and set(s["at"].split()) <= self.places:
+            out["at"] = s["at"]
+        return out
+
+    def place(self, row):
+        return row["at"] if isinstance(row.get("at"), str) and row["at"] in self.places else ""
+
+    def drop(self, row):
+        self.dropped += row is None
+        return row is not None
+
+    def call(self, r, name):
+        r, flag = table(r), self.lists["reads"][name][1]
+        own = r.get("own") is True
+        args = self.args(r.get("args"), name, "" if own else flag)
+        got = {"error": True} if table(r.get("returns")).get("error") is True else self.result(r.get("returns"), name, flag)
+        return args and got and {"args": args, "at": self.place(r), "level": level_of(r.get("level")), "own": own, **got}
+
+    def event(self, r, name):
+        kind = name.split(":")[0]
+        got = self.result(table(r).get("args"), name, "" if ":" in name else self.lists["events"][kind][1])
+        return got and {"at": self.place(r), "time": number(r.get("time")), **got}
+
+    def episode(self, e):
+        e = table(e)
+        name, follow = e.get("action"), []
+        if name not in self.lists["watch"]:
+            return None
+        args = self.args(e.get("args"), name, self.lists["watch"][name][1])
+        for f in map(table, rows_of(e.get("follow"))):
+            got = f.get("event") in self.lists["events"] and self.result(f.get("args"), f["event"], self.lists["events"][f["event"]][1])
+            if got:
+                follow.append({"event": f["event"], "after": number(f.get("after")), "frame": number(f.get("frame")), "same": f.get("same") is True, **got})
+        return args and {"action": name, "args": args, "level": level_of(e.get("level")), "before": self.state(e.get("before")), "beforeAge": number(e.get("beforeAge")),
+                         "after": self.state(e.get("after")), "cut": e.get("cut") is True, "ended": e.get("ended") == "logout",
+                         "with": [w for w in rows_of(e.get("with")) if w in self.lists["watch"]], "follow": follow}
+
+    def frame(self, f):
+        f, out = table(f), {}
+        for key in ("width", "height", "points", "level", "alpha", "scale"):
+            if number(f.get(key)) is not None:
+                out[key] = f[key]
+        if isinstance(f.get("mouse"), bool):
+            out["mouse"] = f["mouse"]
+        for key, allowed in (("type", self.known), ("strata", self.known), ("parent", {"UIParent", *self.lists["frames"]})):
+            if isinstance(f.get(key), str) and f[key] in allowed:
+                out[key] = f[key]
+        return out if "width" in out and "height" in out else None
+
+
 def clean(db, texts=False):
-    """The sessions of one saved file, field by field, and the texts that were left out: ([session], {function: [text]})."""
+    """The sessions of one saved file, field by field. Returns (sessions, done, {function: [text left out]}, how many rows were damaged)."""
     if not isinstance(db, dict) or db.get("format") != FORMAT:
         raise Refused("this is not a CTJournal file of format %d" % FORMAT)
-    people = {str(i): c for i, c in enumerate(items(db.get("characters")), 1)}
-    out, left_out, cleaners = [], {}, {}
-    for s in items(db.get("sessions")):
-        s = table(s)
-        client, build = s.get("client"), s.get("build")
-        if client not in CLIENTS or not re.fullmatch(r"\d+(\.\d+){3}", str(build)):
+    out, cleaners, dropped = [], {}, 0
+    for s in map(table, rows_of(db.get("sessions"))):
+        client, build, who = s.get("client"), s.get("build"), s.get("character")
+        if client not in CLIENTS or not isinstance(build, str) or not BUILD.fullmatch(build) or not isinstance(who, int) or not 0 < who < 2 ** 31 or not level_of(s.get("level")):
+            dropped += 1
             continue
-        c = cleaners.setdefault(client, Cleaner(client, texts))
-        key = table(people.get(str(s.get("character")))).get("key")
-        who = hashlib.sha256(f"{db.get('salt')}:{key}".encode()).hexdigest()[:8]
-        row = {"client": client, "build": build, "who": who, "level": number(s.get("level")), "ended": s.get("ended") is True}
-        for k in ("class", "race", "locale"):
-            if isinstance(s.get(k), str) and re.fullmatch(r"[A-Za-z]{2,20}", s[k]):
-                row[k] = s[k]
-        row["calls"] = {name: [dict(args=c.args(r.get("args"), name), at=c.place(r.get("at")), level=number(r.get("level")), own=r.get("own") is True,
-                                    **({"error": True} if table(r.get("returns")).get("error") else c.values(r.get("returns"), name)))
-                               for r in map(table, items(rows))] for name, rows in table(s.get("calls")).items() if name_ok(name)}
-        row["events"] = {name: {"count": number(table(e).get("count")) or 0, "rows": [dict(at=c.place(r.get("at")), time=number(r.get("frameTime")), **c.values(r.get("args"), name.split(":")[0]))
-                                for r in map(table, items(table(e).get("rows")))]} for name, e in table(s.get("events")).items() if name_ok(name)}
-        row["episodes"] = [{"action": e["action"], "args": c.args(e.get("args"), e["action"]), "level": number(e.get("level")), "before": c.state(e.get("before")),
-                            "after": c.state(e.get("after")), "cut": e.get("cut") is True,
-                            "follow": [dict(event=f["event"], after=number(f.get("after")), frame=number(f.get("frame")), **c.values(f.get("args"), f["event"]))
-                                       for f in map(table, items(e.get("follow"))) if name_ok(f.get("event"))]}
-                           for e in map(table, items(s.get("episodes"))) if name_ok(e.get("action"))]
-        row["frames"] = {name: {k: c.value(v, "frame") if not isinstance(v, str) or k not in ("type", "parent") else v if name_ok(v) else None
-                                for k, v in table(f).items() if k in ("width", "height", "type", "points", "strata", "level", "alpha", "scale", "mouse", "parent")}
-                         for name, f in table(s.get("frames")).items() if name_ok(name)}
+        if client not in cleaners:
+            cleaners[client] = Cleaner(client, texts)
+        c = cleaners[client]
+        row = {"client": client, "build": build, "who": "%08x" % who, "level": s["level"], "ended": s.get("ended") is True}
+        for key, allowed in (("class", CLASSES), ("race", RACES), ("locale", LOCALES), ("group", set(GROUPS))):
+            if isinstance(s.get(key), str) and s[key] in allowed:
+                row[key] = s[key]
+        calls, events, frames = table(s.get("calls")), table(s.get("events")), table(s.get("frames"))
+        row["calls"] = {n: [r for r in (c.call(r, n) for r in rows_of(rs)) if c.drop(r)] for n, rs in calls.items() if n in c.lists["reads"]}
+        row["events"] = {n: {"count": number(table(e).get("count")) or 0, "rows": [r for r in (c.event(r, n) for r in rows_of(table(e).get("rows"))) if c.drop(r)]}
+                         for n, e in events.items() if n in c.lists["events"] or re.fullmatch(r"COMBAT_LOG_EVENT(_UNFILTERED)?:[A-Z_]+", n) and n.split(":")[1] in c.known
+                         and n.split(":")[0] in c.lists["events"]}
+        row["episodes"] = [e for e in map(c.episode, rows_of(s.get("episodes"))) if c.drop(e)]
+        row["frames"] = {n: f for n, f in ((n, c.frame(f)) for n, f in frames.items() if n in c.lists["frames"]) if c.drop(f)}
+        dropped += sum(len(all_) - len(row[key]) for key, all_ in (("calls", calls), ("events", events)))
         out.append(row)
+    if not out:
+        raise Refused("no session in it can be read")
+    done = {}
+    for build in {s["build"] for s in out}:
+        needs = cleaners[next(s["client"] for s in out if s["build"] == build)].lists["situations"]
+        for group in GROUPS:
+            for place, found in table(table(table(db.get("done")).get(build)).get(group)).items():
+                good = {n: v for n, v in table(found).items() if n in needs.get(place, ()) and level_of(v)}
+                if good:
+                    done.setdefault(build, {}).setdefault(group, {})[place] = good
+    left_out = {}
     for c in cleaners.values():
+        dropped += c.dropped
         for name, found in c.left_out.items():
             left_out.setdefault(name, []).extend(found)
-    done = {b: {p: {n: number(v) for n, v in table(needs).items() if re.fullmatch(r"[\w|.]{1,160}", n)} for p, needs in table(places).items() if name_ok(p)}
-            for b, places in table(db.get("done")).items() if re.fullmatch(r"\d+(\.\d+){3}", b)}
-    return out, left_out, done
+    return out, done, left_out, dropped
 
 
 def same(a, b):
     return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
 
 
-def add_once(rows, row):
-    if any(same(r, row) for r in rows):
-        return 0
-    rows.append(row)
+def add_once(rows, row, who):
+    """Keep every different observation once, with the characters that saw it."""
+    for r in rows:
+        if same({k: v for k, v in r.items() if k != "who"}, row):
+            r["who"] = sorted({*r["who"], who})
+            return 0
+    rows.append({**row, "who": [who]})
     return 1
 
 
 def merge(store, sessions, done):
-    """Put the short form into the store. Every different observation stays. Returns how many are new."""
+    """Put the short form into the store. Returns how many observations are new."""
     new = 0
     for s in sessions:
         here = store["clients"].setdefault(s["client"], {}).setdefault(s["build"], {"people": {}, "done": {}, "calls": {}, "events": {}, "episodes": [], "frames": {}})
         person = here["people"].setdefault(s["who"], {k: s[k] for k in ("class", "race", "locale") if k in s})
-        person["levels"] = sorted({*person.get("levels", []), *([s["level"]] if s["level"] else [])})
+        person["levels"] = sorted({*person.get("levels", []), s["level"]})
         for name, rows in s["calls"].items():
             for r in rows:
-                new += add_once(here["calls"].setdefault(name, []), {**{k: v for k, v in r.items() if k != "own"}, "who": s["who"]})
+                new += add_once(here["calls"].setdefault(name, []), r, s["who"])
         for name, e in s["events"].items():
-            mine = here["events"].setdefault(name, [])
             for r in e["rows"]:
-                new += add_once(mine, {k: r[k] for k in ("at", "n", "v")})
+                new += add_once(here["events"].setdefault(name, []), {k: r[k] for k in ("at", "n", "v")}, s["who"])
         for e in s["episodes"]:
-            new += add_once(here["episodes"], {**e, "who": s["who"]})
+            new += add_once(here["episodes"], e, s["who"])
         for name, f in s["frames"].items():
-            new += add_once(here["frames"].setdefault(name, []), f)
-        for place, needs in done.get(s["build"], {}).items():
-            here["done"].setdefault(place, {}).update({n: v for n, v in needs.items() if n not in here["done"].get(place, {})})
+            new += add_once(here["frames"].setdefault(name, []), f, s["who"])
+        for group, places in done.get(s["build"], {}).items():
+            for place, needs in places.items():
+                mine = here["done"].setdefault(group, {}).setdefault(place, {})
+                mine.update({n: v for n, v in needs.items() if n not in mine})
     return new
 
 
@@ -220,7 +321,7 @@ def differences(builds):
             for r in rows:
                 key = (name, json.dumps(r["args"], sort_keys=True), r["at"])
                 kind = "error" if r.get("error") else "%d values (%s)" % (r["n"], " ".join(map(shape, r["v"])))
-                seen.setdefault(key, {}).setdefault(kind, set()).add((build, r["who"]))
+                seen.setdefault(key, {}).setdefault(kind, set()).update((build, who) for who in r["who"])
     out = []
     for (name, args, at), kinds in sorted(seen.items()):
         if len(kinds) > 1 and len({w for places in kinds.values() for w in places}) > 1:
@@ -252,23 +353,18 @@ def write_store(store, path=STORE):
             lines.append(line)
             if indent >= 7 and line.endswith(("{", "[")) or indent == 6 and line.strip() == "{":
                 depth = indent
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
+    fresh = Path(str(path) + ".new")  # a failed write leaves the old file whole
+    with open(fresh, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
-
-
-def situations(client):
-    """{situation: [need]} from the generated list, the same one that the probe uses."""
-    text = (ROOT / "tools/ctprobe/CTJournal/JournalList.lua").read_text(encoding="utf-8")
-    block = text[text.index("\n  %s = {" % client):]
-    block = re.search(r"situations = \[\[\n(.*?)\n\]\]", block, re.S).group(1)
-    return {line.split("=")[0]: line.split("=")[1].split() for line in block.split("\n")}
+    os.replace(fresh, path)
 
 
 def report(store, only=None, out=print):
+    rules = load(ROOT / "tools/ctprobe/journal.json")["groups"]
     for client in CLIENTS:
         if only and client != only:
             continue
-        builds, needs = store["clients"].get(client, {}), situations(client)
+        builds, needs = store["clients"].get(client, {}), generated(client)[0]["situations"]
         if not builds:
             out(f"{client}: nothing noted yet. Install tools/ctprobe/CTJournal and play.")
             continue
@@ -277,11 +373,14 @@ def report(store, only=None, out=print):
             who = "; ".join("%s %s, level %s" % (p.get("race", "?"), p.get("class", "?"), "-".join(map(str, p["levels"]))) for p in b["people"].values())
             out(f"{client} {build}: {len(b['people'])} characters ({who}). {sum(map(len, b['calls'].values()))} answers of {len(b['calls'])} functions, "
                 f"{len(b['events'])} events, {len(b['episodes'])} actions, {len(b['frames'])} frames.")
-            full = [p for p, ns in needs.items() if all(n in b["done"].get(p, {}) for n in ns)]
-            part = [f"{p} ({', '.join(n for n in ns if n not in b['done'].get(p, {}))})" for p, ns in needs.items() if p not in full and b["done"].get(p)]
-            out("  noted: " + (", ".join(full) or "-"))
-            out("  partly, still wanted: " + (", ".join(part) or "-"))
-            out("  wanted: " + (", ".join(p for p in needs if p not in full and not b["done"].get(p)) or "-"))
+            for group in GROUPS:
+                asked, have = [p for p in needs if p in rules[group].split()], b["done"].get(group, {})
+                full = [p for p in needs if all(n in have.get(p, {}) for n in needs[p])]
+                part = [f"{p} ({', '.join(n for n in needs[p] if n not in have[p])})" for p in needs if p in have and p not in full]
+                out(f"  {group} character")
+                out("    noted: " + (", ".join(full) or "-"))
+                out("    partly, still wanted: " + (", ".join(part) or "-"))
+                out("    wanted: " + (", ".join(p for p in asked if p not in have) or "-"))
         for line in differences(builds):
             out("  differs: " + line)
 
@@ -291,8 +390,8 @@ def add(files, keep=KEEP, store_path=STORE, texts=False, out=print):
     for path in files:
         try:
             db = table(ct.sv_json(path)).get("CTJournalDB")
-            sessions, left_out, done = clean(db, texts)
-        except (OSError, ValueError, KeyError) as err:
+            sessions, done, left_out, dropped = clean(db, texts)
+        except (OSError, ValueError, RecursionError) as err:
             out(f"{path}: refused: {err}")
             status = 1
             continue
@@ -301,7 +400,7 @@ def add(files, keep=KEEP, store_path=STORE, texts=False, out=print):
         Path(keep).mkdir(parents=True, exist_ok=True)
         copy = Path(keep) / (hashlib.sha256(text.encode()).hexdigest()[:16] + ".json")
         copy.write_text(text, encoding="utf-8")
-        out(f"{path}: {len(sessions)} sessions, {new} new observations.")
+        out(f"{path}: {len(sessions)} sessions, {new} new observations" + (f", {dropped} damaged or unknown entries left out." if dropped else "."))
         if left_out:  # the texts themselves are not printed: one of them can be a name
             review = copy.with_suffix(".texts")
             review.write_text("".join(f"{n}\t{t!r}\n" for n, ts in sorted(left_out.items()) for t in sorted(set(ts))), encoding="utf-8")
@@ -326,10 +425,8 @@ def ask(name, keep=KEEP, out=print):
 
 def patch(client, old, new, out=print):
     """Situations whose listed functions stand on a changed line of Blizzard's Lua or XML."""
-    text = (ROOT / "tools/ctprobe/CTJournal/JournalList.lua").read_text(encoding="utf-8")
-    block = text[text.index("\n  %s = {" % client):]
-    place = {m[0]: m[1] for key in ("reads", "watch", "events") for m in
-             re.findall(r"^([\w.]+)\|(\w+)", re.search(key + r" = \[\[\n(.*?)\n\]\]", block, re.S).group(1), re.M)}
+    names = generated(client)[0]
+    place = {n: fields[0] for key in ("reads", "watch", "events") for n, fields in names[key].items()}
     before, after = ({p.relative_to(d).as_posix(): p for p in Path(d).rglob("*") if p.suffix in (".lua", ".xml")} for d in (old, new))
     if not before or not after:
         raise Refused("each folder must hold Blizzard's interface code")

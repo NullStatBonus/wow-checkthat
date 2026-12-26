@@ -26,20 +26,20 @@ OLD, NEW = "1.15.9.70000", "1.15.9.70001"
 
 def saved(**more):
     """What a saved file holds after sv_json."""
-    session = {"probe": 1, "client": "era", "build": OLD, "character": 1, "level": 60, "class": "MAGE", "race": "Troll", "locale": "enUS", "ended": True,
+    session = {"probe": 1, "client": "era", "build": OLD, "character": 77, "level": 60, "group": "high", "class": "MAGE", "race": "Troll", "locale": "enUS", "ended": True,
                "calls": {"UnitClass": [{"key": "x", "args": {"n": 1, "1": "player"}, "returns": {"n": 3, "1": "Mage", "2": "MAGE", "3": 8}, "level": 60, "own": True}]},
-               "events": {"BAG_UPDATE": {"count": 9, "rows": [{"args": {"n": 1, "1": 0}, "frameTime": 5.5}]}},
+               "events": {"BAG_UPDATE": {"count": 9, "rows": [{"args": {"n": 1, "1": 0}, "time": 5.5}]}},
                "episodes": [{"action": "BuyMerchantItem", "args": {"n": 1, "1": 1}, "level": 60, "before": {"at": "vendor", "money": 0}, "after": {"at": "vendor", "money": -5},
                              "follow": [{"event": "PLAYER_MONEY", "after": 0.2, "frame": 6, "args": {"n": 0}}]}],
-               "frames": {"MerchantFrame": {"width": 384, "type": "Frame", "parent": "UIParent", "strata": "MEDIUM"}}}
+               "frames": {"MerchantFrame": {"width": 384, "height": 512, "type": "Frame", "parent": "UIParent", "strata": "MEDIUM"}}}
     session.update(more)
-    return {"format": 1, "salt": 7, "characters": [{"key": 99, "class": "MAGE"}], "sessions": [session], "done": {OLD: {"login": {"PLAYER_LOGIN": 60}}}}
+    return {"format": 1, "characters": [{"class": "MAGE"}], "sessions": [session], "done": {OLD: {"high": {"login": {"PLAYER_LOGIN": 60}}}}}
 
 
 def store_of(*dbs):
     store = {"format": 1, "clients": {}}
     for db in dbs:
-        sessions, _, done = journal.clean(db)
+        sessions, done, _, _ = journal.clean(db)
         journal.merge(store, sessions, done)
     return store
 
@@ -48,15 +48,33 @@ class Lists(unittest.TestCase):
     def test_the_generated_lists_are_current(self):
         self.assertEqual(gen_journal.main([]), 0, "run python tools/ctprobe/gen_journal.py --write")
 
-    def test_a_read_that_nobody_reviewed_stops_the_generator(self):
+    def test_a_name_without_a_decision_stops_the_generator(self):
+        for group, kind, name in (("reads", "plain", "UnitExists"), ("actions", "plain", "BuyMerchantItem"), ("events", "plain", "BAG_UPDATE")):
+            rules = gen_journal.load(gen_journal.RULES)
+            rules[group][kind] = " ".join(n for n in rules[group][kind].split() if n != name)
+            self.assertEqual(set(gen_journal.lists(rules, evidence.read_list(), "era")[4]), {name})
+            with mock.patch.object(gen_journal, "load", side_effect=lambda p, r=rules, real=gen_journal.load: r if p == gen_journal.RULES else real(p)):
+                with self.assertRaisesRegex(SystemExit, name):
+                    gen_journal.render()
+        with self.assertRaisesRegex(SystemExit, "stands twice"):
+            gen_journal.policy(gen_journal.load(gen_journal.RULES)["reads"] | {"content": "UnitIsTrivial"})
+
+    def test_what_can_name_a_person_saves_types_only(self):
         rules = gen_journal.load(gen_journal.RULES)
-        rules["reviewed"] = rules["reviewed"].replace("UnitIsTrivial ", "")
-        self.assertEqual(gen_journal.undecided(rules, evidence.read_list()), ["UnitIsTrivial"])
+        reads, actions, events = (gen_journal.policy(rules[g]) for g in ("reads", "actions", "events"))
+        for name in ("UnitName", "GetRealmName", "GetGuildInfo", "GetGuildRosterInfo", "GetMoney", "GetAuctionItemInfo", "GetActionText", "GetMacroInfo", "GetStablePetInfo", "C_CVar.GetCVar",
+                     "GetInboxHeaderInfo", "GetRaidRosterInfo", "GetPlayerInfoByGUID", "GetBattlefieldScore", "BNGetFriendInfo", "GetTradeSkillListLink"):
+            self.assertEqual(reads[name], "t", name)
+        for name in ("SendChatMessage", "SendMail", "C_BattleNet.SendWhisper", "C_PartyInfo.InviteUnit", "GuildInvite", "SetSendMailMoney", "JoinChannelByName"):
+            self.assertEqual(actions[name], "t", name)
+        for name in events:
+            if re.match("CHAT_MSG|BN_", name):
+                self.assertEqual(events[name], "t", name)
 
     def test_no_action_is_called_and_the_withdrawn_scans_stay_out(self):
         rules, rows = gen_journal.load(gen_journal.RULES), evidence.read_list()
         for client in ("era", "forever"):
-            reads, watch, events, _, exists = gen_journal.lists(rules, rows, client)
+            reads, watch, _, _, _, _ = gen_journal.lists(rules, rows, client)
             names = {r.split("|")[0] for r in reads}
             self.assertFalse(names & {w.split("|")[0] for w in watch})
             self.assertFalse(names & set(rules["flows"]))
@@ -66,6 +84,9 @@ class Lists(unittest.TestCase):
                 self.assertNotRegex(name, r"(^|\.)Set[A-Z]|Cancel|Delete|OpenMenu|GetQuestReward$|GetNextToast")
             if client == "forever":
                 self.assertEqual({r.split(".")[0] for r in reads if re.search(r"[|;]0(;|$)", r)} - {"C_Container", "C_Item"}, set(), "a lone 0 (#424)")
+            for r in reads:  # only the item in the bag: another one makes the game ask the server
+                if re.match(r"C_Item\.GetItem(Info|Name|Spell|Link)|GetItemInfo", r):
+                    self.assertNotRegex(r, r"[|;]\d", r)
         own = [key for keys in rules["arguments"] if keys != "note" for key in keys.split(";")]
         self.assertFalse([k for k in own if "0" in k.lstrip("@").split(",")], "slot 0 can crash the game (#844)")
         self.assertNotIn("COMBAT_LOG_EVENT", " ".join(gen_journal.lists(rules, rows, "forever")[2]))
@@ -73,13 +94,14 @@ class Lists(unittest.TestCase):
     def test_every_need_of_a_situation_can_happen(self):
         rules = gen_journal.load(gen_journal.RULES)
         for client in ("era", "forever"):
-            _, watch, _, _, exists = gen_journal.lists(rules, evidence.read_list(), client)
+            _, watch, _, _, _, exists = gen_journal.lists(rules, evidence.read_list(), client)
             watched = {w.split("|")[0] for w in watch}
             for line in gen_journal.situations(rules, client, exists):
                 for need in line.split("=")[1].split():
                     for name in need.split("|"):
                         if name != "SELL" and not re.fullmatch(r"[A-Z][A-Z0-9_]+", name):
                             self.assertIn(name, watched, line)
+        self.assertLessEqual(set(" ".join(rules["groups"][g] for g in journal.GROUPS).split()), set(rules["situations"]))
 
 
 @LUA
@@ -89,7 +111,7 @@ class Play(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             code = ct.main(["test", str(PROBE / "CTJournal"), "--tests", str(PROBE / "journal")])
         self.assertEqual(code, 0, out.getvalue())
-        self.assertIn("30 passed, 0 failed", out.getvalue())
+        self.assertIn("52 passed, 0 failed", out.getvalue())
 
     def test_one_file_fills_the_rows_that_it_can(self):
         for client in ("era", "forever"):
@@ -105,19 +127,20 @@ class Play(unittest.TestCase):
                 rules, rows = gen_journal.load(gen_journal.RULES), evidence.read_list()
                 # All but those that need a target, or a situation that this session did not have
                 templated = {r.split("|")[0] for r in gen_journal.lists(rules, rows, client)[0] if re.search(r"[|;](-|player|item|location|\d[\d,]*)(;|$)", r)
-                             or "|vendor|" in r and not r.endswith("|")}
+                             or "|vendor|" in r and not r.endswith("|")} - {"GetItemStats"}
                 missing = templated - set(first["calls"])
                 self.assertFalse(missing, "own reads without a row")
                 self.assertEqual([e["action"] for e in first["episodes"]], ["BuyMerchantItem", "C_Container.UseContainerItem"])
                 self.assertIn("PLAYER_MONEY", [f["event"] for f in first["episodes"][0]["follow"]])
-                self.assertEqual(sorted(first["done"]["vendor"]), ["BuyMerchantItem", "MERCHANT_SHOW", "SELL"])
+                self.assertEqual(sorted(first["done"]["high"]["vendor"]), ["BuyMerchantItem", "MERCHANT_SHOW", "SELL"])
                 # The newer build answers UnitClass with fewer values. Both stay, and the report shows it.
                 self.assertEqual({r["n"] for r in first["calls"]["UnitClass"] if r["args"]["v"] == ["player"]}, {3})
                 self.assertIn(2, {r["n"] for r in second["calls"]["UnitClass"]})
                 self.assertTrue([d for d in journal.differences(builds) if d.startswith("UnitClass(player)") and "2 values" in d and "3 values" in d])
+                self.assertEqual(first["episodes"][0]["before"]["at"], "vendor")
                 before = store.read_text(encoding="utf-8")
                 journal.add([path], Path(tmp) / "keep", store, out=said.append)
-                self.assertIn(" 0 new observations", said[-2] + said[-1])
+                self.assertIn(" 0 new observations", " ".join(said[-2:]))
                 self.assertEqual(store.read_text(encoding="utf-8"), before)
                 said.clear()
                 journal.ask("PLAYER_MONEY", Path(tmp) / "keep", out=said.append)
@@ -125,27 +148,48 @@ class Play(unittest.TestCase):
 
 
 class Files(unittest.TestCase):
-    def test_names_and_unknown_fields_do_not_pass(self):
+    def test_only_what_the_game_wrote_passes(self):
+        """Every field of a file that somebody changed by hand, with names that look like identifiers."""
+        bad, big = "Zorblat", "ZORBLAT"
         db = saved()
         s = db["sessions"][0]
-        s["name"] = "Zorblat"
-        db["characters"][0]["name"] = "Zorblat"
-        s["calls"]["UnitClass"][0]["returns"]["1"] = "Zorblat"
-        s["calls"]["GetGuildInfo"] = [{"args": {"n": 1, "1": "Zorblat"}, "returns": {"n": 2, "1": "Zorblat", "2": {"t": {"Zorblat x": 1, "ok": "Zorblat"}}}}]
-        s["calls"]["Zorblat of Quux"] = s["calls"]["UnitClass"]
-        s["calls"]["BNGetFriendInfoByID"] = [{"args": {"n": 1, "1": 123456789}, "returns": {"n": 1, "1": 123456789}}]
-        s["events"]["CHAT_MSG_SAY"] = {"count": 1, "rows": [{"args": {"n": 2, "1": "Zorblat says", "2": "Zorblat"}, "at": "Zorblat"}]}
-        s["episodes"][0]["before"]["at"] = "Zorblat"
-        s["episodes"][0]["follow"][0]["args"] = {"n": 1, "1": "Zorblat"}
-        s["frames"]["MerchantFrame"]["strata"] = "Zorblat"
-        s["class"] = "Zorblat 1"
-        db["done"][OLD]["login"]["Zorblat x"] = 1
-        sessions, left_out, done = journal.clean(db)
-        text = json.dumps([sessions, done])
-        self.assertNotIn("Zorblat", text)
-        self.assertNotIn("123456789", text)
-        self.assertEqual(left_out["UnitClass"], ["Zorblat"])
-        self.assertEqual(sessions[0]["calls"]["UnitClass"][0]["v"], [{"len": 7}, "MAGE", 8])
+        s["name"] = db["characters"][0]["name"] = bad
+        s["calls"]["UnitClass"][0]["returns"] = {"n": 4, "1": bad, "2": big, "3": {"guid": bad}, "4": {"type": bad, "t": {bad: 1, "zorblat": 1, "name": bad}}}
+        s["calls"]["UnitClass"][0]["args"]["1"] = big
+        s["calls"]["UnitClass"][0]["at"] = bad
+        s["calls"][bad] = s["calls"]["UnitClass"]
+        s["calls"]["UnitExists"] = [{"args": {"n": 1, "1": big}, "returns": {"n": 1, "1": big}}]
+        s["calls"]["BNGetFriendInfoByID"] = [{"args": {"n": 1, "1": 987654321}, "returns": {"n": 2, "1": 987654321, "2": {"t": {"accountName": big, "zorblat": 5, "#987654321": 1}}}}]
+        s["calls"]["GetMoney"] = [{"args": {"n": 0}, "returns": {"n": 1, "1": 987654321}}]
+        s["events"]["CHAT_MSG_SAY"] = {"count": 1, "rows": [{"args": {"n": 2, "1": big, "2": bad}, "at": bad}]}
+        s["events"][big] = s["events"]["BAG_UPDATE"]
+        s["events"]["COMBAT_LOG_EVENT:" + big] = s["events"]["BAG_UPDATE"]
+        s["episodes"][0]["before"].update(at=bad, cursor=bad, instance=big, target=bad)
+        s["episodes"][0]["with"] = [bad]
+        s["episodes"][0]["follow"] += [{"event": big, "args": {"n": 0}}, {"event": "UI_ERROR_MESSAGE", "args": {"n": 2, "1": 5, "2": bad}}]
+        s["episodes"].append({"action": "SendChatMessage", "args": {"n": 2, "1": big, "2": "SAY"}})
+        s["frames"]["MerchantFrame"].update(strata=bad, parent=bad, type=bad)
+        s["frames"][bad] = s["frames"]["MerchantFrame"]
+        s.update({"class": big, "race": bad, "locale": "zoRB", "group": bad})
+        db["done"][OLD]["high"].update({bad: {"PLAYER_LOGIN": 1}, "vendor": {bad: 1, "MERCHANT_SHOW": bad}})
+        store = store_of(db)
+        self.assertNotRegex(json.dumps(store), "(?i)zorb|987654321")
+        here = store["clients"]["era"][OLD]
+        self.assertEqual([r["args"]["v"] for r in here["calls"]["UnitExists"]], [[{"len": 7}]])
+        self.assertEqual(here["calls"]["BNGetFriendInfoByID"][0]["v"], [{"type": "number"}, {"t": {"accountName": {"type": "string"}}}])
+        self.assertEqual(here["done"], {"high": {"login": {"PLAYER_LOGIN": 60}}})
+        # The review option keeps new texts, but only of functions whose texts the game writes.
+        db["sessions"][0]["calls"]["UnitClass"][0]["returns"]["1"] = "New class"
+        text = json.dumps(journal.clean(db, texts=True)[0])
+        self.assertIn("New class", text)
+        self.assertNotIn("SAY", text.replace("CHAT_MSG_SAY", ""))
+
+    def test_a_link_stays_when_the_game_has_its_name(self):
+        c = journal.Cleaner("era")
+        c.game = c.game | {"Test pelt"}
+        for text, kept in (("|cffffffff|Hitem:42::::::::60::::::::::|h[Test pelt]|h|r", True), ("|cffffffff|Hitem:42::::::::60::::::::::|h[Zorblat]|h|r", False),
+                           ("|cffffffff|Hplayer:Zorblat|h[Test pelt]|h|r", False)):
+            self.assertEqual(c.text(text, "C_Item.GetItemLink", "c") == text, kept, text)
 
     def test_the_tool_counts_unknown_texts_and_does_not_print_them(self):
         db = saved()
@@ -158,28 +202,41 @@ class Files(unittest.TestCase):
         self.assertIn("UnitClass 1", said[1])
         self.assertNotIn("Zorblat", " ".join(said))
 
-    def test_other_files_are_refused(self):
-        said = []
-        for top in ([], {}, {"CTJournalDB": {"format": 2}}, {"CTJournalDB": []}):
-            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(ct, "sv_json", return_value=top):
-                self.assertEqual(journal.add(["x"], tmp, Path(tmp) / "s.json", out=said.append), 1, top)
-        self.assertEqual(len(said), 4)
-        db = saved()
-        db["sessions"] = [None, 5, {"client": "retail", "build": OLD}, {"client": "era", "build": "x"}, {"client": "era", "build": OLD, "calls": [1], "events": 3, "episodes": {"a": 1}}]
-        self.assertEqual(len(journal.clean(db)[0]), 1)
+    def test_other_and_damaged_files_are_refused_and_the_rest_is_still_merged(self):
+        said, deep = [], {}
+        for _ in range(3000):
+            deep = {"t": deep}
+        tops = [[], {}, {"CTJournalDB": {"format": 2}}, {"CTJournalDB": []}, {"CTJournalDB": {"format": 1, "sessions": 5}}, RecursionError("deep"), {"CTJournalDB": saved()}]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(ct, "sv_json", side_effect=tops):
+            self.assertEqual(journal.add(["x"] * len(tops), tmp, Path(tmp) / "s.json", out=said.append), 1)
+            self.assertIn("UnitClass", journal.load(Path(tmp) / "s.json")["clients"]["era"][OLD]["calls"])
+        self.assertEqual(sum("refused" in line for line in said), len(tops) - 1)
+        self.assertLess(len(json.dumps(journal.clean(saved(calls={"UnitClass": [{"args": {"n": 0}, "returns": {"n": 1, "1": deep}}]}))[0])), 5000)
+
+    def test_a_damaged_row_gives_nothing_and_is_counted(self):
+        db = saved(calls={"UnitClass": [{"args": {"n": "x"}, "returns": {"n": 1}}, {"args": {"n": 0}}, 5], "Nonsense": []}, events={"BAG_UPDATE": {}, "BAG_CLOSED": {"count": 3, "rows": [{}]}},
+                   episodes=[{"action": "BuyMerchantItem"}], frames={"MerchantFrame": {}})
+        db["sessions"] += [None, {"client": "retail", "build": OLD}, {"client": "era", "build": OLD, "character": "x", "level": 5}, {"client": "era", "build": OLD, "character": 5}]
+        sessions, _, _, dropped = journal.clean(db)
+        self.assertEqual(len(sessions), 1)
+        self.assertEqual(dropped, 11)
+        with mock.patch.object(evidence, "journal", return_value=store_of(db)["clients"]["era"]):
+            found, frames = evidence.readings("era"), evidence.seen_frames("era")
+        self.assertFalse([n for n in ("UnitClass", "BAG_UPDATE", "BAG_CLOSED") if OLD in found.get(n, {})])
+        self.assertNotIn(OLD, frames.get("MerchantFrame", ()))
 
     def test_a_second_character_adds_and_a_difference_shows(self):
-        one, two = saved(), saved()
-        two["salt"], two["characters"][0]["key"] = 8, 100
+        one, two = saved(), saved(character=78)
         two["sessions"][0]["calls"]["UnitClass"][0]["returns"] = {"n": 2, "1": "Mage", "2": "MAGE"}
         store = store_of(one, two)
         here = store["clients"]["era"][OLD]
-        self.assertEqual(len(here["people"]), 2)
-        self.assertEqual([r["n"] for r in here["calls"]["UnitClass"]], [3, 2])
+        self.assertEqual(sorted(here["people"]), ["0000004d", "0000004e"])
+        self.assertEqual([(r["n"], r["who"]) for r in here["calls"]["UnitClass"]], [(3, ["0000004d"]), (2, ["0000004e"])])
+        self.assertEqual([r["who"] for r in here["events"]["BAG_UPDATE"]], [["0000004d", "0000004e"]], "one row, two characters")
         self.assertEqual(len(journal.differences(store["clients"]["era"])), 1)
         # The same character may get another answer on the same build: a buff or a level explains it, so it is not reported.
         three = saved()
-        three["sessions"].append(copy.deepcopy(two["sessions"][0]))
+        three["sessions"].append(dict(copy.deepcopy(two["sessions"][0]), character=77))
         self.assertEqual(journal.differences(store_of(three)["clients"]["era"]), [])
 
     def test_the_report_names_what_is_wanted(self):
@@ -187,9 +244,18 @@ class Files(unittest.TestCase):
         journal.report(store_of(saved()), out=said.append)
         text = "\n".join(said)
         self.assertIn("era 1.15.9.70000: 1 characters (Troll MAGE, level 60)", text)
-        self.assertIn("partly, still wanted: login (PLAYER_ENTERING_WORLD)", text)
-        self.assertRegex(text, r"wanted: pet, vendor, trainer")
+        self.assertRegex(text, r"high character\n    noted: -\n    partly, still wanted: login \(PLAYER_ENTERING_WORLD\)\n    wanted: pet, vendor, trainer")
+        self.assertRegex(text, r"new character\n    noted: -\n    partly, still wanted: -\n    wanted: login, vendor, quest")
         self.assertIn("forever: nothing noted yet", text)
+
+    def test_a_failed_write_leaves_the_store_whole(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "s.json"
+            journal.write_store(store_of(saved()), path)
+            before = path.read_text(encoding="utf-8")
+            with mock.patch.object(journal.os, "replace", side_effect=OSError("full")), self.assertRaises(OSError):
+                journal.write_store({"format": 1, "clients": {}}, path)
+            self.assertEqual(path.read_text(encoding="utf-8"), before)
 
     def test_the_store_keeps_one_observation_on_a_line(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -212,7 +278,7 @@ class Files(unittest.TestCase):
 class Evidence(unittest.TestCase):
     def test_a_noted_answer_is_evidence_and_an_empty_one_is_idle(self):
         db = saved()
-        db["sessions"][0]["calls"]["GetMoney"] = [{"args": {"n": 0}, "returns": {"n": 1, "1": {"type": "number"}}}]
+        db["sessions"][0]["calls"]["GetMoney"] = [{"args": {"n": 0}, "returns": {"n": 2, "1": 7, "2": {"t": {"name": {"type": "string"}}}}}]
         db["sessions"][0]["calls"]["UnitXP"] = [{"args": {"n": 0}, "returns": {"error": True}}]
         with mock.patch.object(evidence, "journal", return_value=store_of(db)["clients"]["era"]):
             found, frames = evidence.readings("era"), evidence.seen_frames("era")

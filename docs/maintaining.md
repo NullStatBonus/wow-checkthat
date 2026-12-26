@@ -265,12 +265,12 @@ A new build takes the credit away until the game is read again. To see what one 
 
 What it does:
 
-- It reads a short reviewed list at login, one call in a frame and never in combat. Reads that need a window run while that window is open.
-- It listens when a window, the player or another addon calls a listed function. It repeats a read with the same arguments and notes the answer. For an action it notes the arguments, the state before and after, and the events of the next 3 seconds with their order, frame and time.
+- It reads a short reviewed list at login, one call in a frame and never in combat. Reads that need a window run only while that window is open.
+- It listens when a window, the player or another addon calls a listed function. It repeats a read with the same arguments and notes the answer. For an action it notes the arguments, the state before and after, and the events of the next 3 seconds with their order, frame and time. The hook runs after the call, so `before` is the last look at the state (`beforeAge` seconds old). Events of the same frame have `same`: they came during the call or shortly before it. `with` names other actions whose results can mix in.
 - It never buys, sells, sends, deletes or changes anything. The withdrawn 485-query scan (#844) and the table-key probe are not in it.
-- It saves no names, realms or chat. Money is saved as a change only. A text stays only when the game wrote it.
+- It never saves names, realms, guilds, chat, accounts or the sum of money. `tools/ctprobe/journal.json` decides that for each function, action and event by name, never by a pattern. A character is a random number.
 
-What it takes from the list: `tools/ctprobe/gen_journal.py --write` builds `JournalList.lua` from the evidence list and `tools/ctprobe/journal.json`. That file holds every decision about a single name: reviewed as a read, skipped with the reason, types only, its own argument lists, and the needs of each situation. The generator fails on a read that nobody reviewed.
+What it takes from the list: `tools/ctprobe/gen_journal.py --write` builds `JournalList.lua` from the evidence list and `journal.json`. That file holds what may be saved of each name (`personal`, `content`, `own`, `plain`), what is skipped and why, the reviewed argument lists, the needs of each situation, and which situations a new, a low-level (6 to 39) and a high-level character (40 and up) is asked for. The generator fails on a name without a decision. When you add one, ask: can it return or take something that a player wrote, a name, an account, a setting or money? Then it is `personal`.
 
 After a session, log out and run:
 
@@ -280,7 +280,7 @@ After a session, log out and run:
 .venv/bin/python tools/evidence.py --write   # needs both Blizzard sources
 ```
 
-`add` cleans the file, keeps a full copy outside Git in `../shared-addon-resources/journal` and merges the short form into `tools/clients/journal.json`. Read that diff before you commit it. The same file twice changes nothing. Each different observation stays, by build and character. `report` shows what is noted and wanted, and where two builds or characters answered differently. For a new question, `tools/journal.py ask <function or event>` prints every kept observation, so nobody has to play again.
+`add` does not trust the file. It applies the same decisions again and keeps a text, a token or a field name only when the game's own data holds it. It counts the rest and writes the left-out texts to a local file for a review. It keeps the clean copy outside Git in `../shared-addon-resources/journal` and merges the short form into `tools/clients/journal.json`. Read that diff before you commit it. The same file twice changes nothing. Each different observation stays, by build, with the characters that saw it. `report` shows what is noted and wanted, and where two builds or characters answered differently. For a new question, `tools/journal.py ask <function or event>` prints every kept observation, so nobody has to play again.
 
 After a patch:
 
@@ -290,7 +290,7 @@ After a patch:
 
 The probe also compares by itself: it asks for a situation again when one of its functions came or went, or when a repeated read answers with another number of values. Other notes stay, marked as older, and do not count as current.
 
-The file is written at `/reload` or logout, so a crash loses that session only. A file that cannot be read is kept beside the new one. The probe warns when the file gets large and stops when it is full.
+The file is written at `/reload` or logout, so a crash loses that session only. The probe leaves a file that it cannot read as it is and tells the player to move it. It warns when the file gets large. When it is full, it stops and gives no credit.
 
 #### Level 9 stays as it is
 

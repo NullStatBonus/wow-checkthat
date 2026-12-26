@@ -5,136 +5,202 @@ local function last() return CTJournalDB.sessions[#CTJournalDB.sessions] end
 local function walk(v, fn, path)
     if type(v) == "table" then for k, x in pairs(v) do walk(k, fn, path); walk(x, fn, (path or "") .. "." .. tostring(k)) end else fn(v, path) end
 end
+-- No saved text, key or number holds one of these.
 local function never(ctx, words)
     walk(CTJournalDB, function(v, path)
-        if type(v) == "string" then for _, w in ipairs(words) do ctx.ok(not v:lower():find(w:lower(), 1, true), "saved text at " .. tostring(path) .. " has " .. w .. ": " .. v) end end
+        for _, w in ipairs(words) do ctx.ok(not tostring(v):lower():find(tostring(w):lower(), 1, true), "saved at " .. tostring(path) .. " has " .. w .. ": " .. tostring(v)) end
     end)
 end
-local function rows(name) local n = 0; for _, s in ipairs(CTJournalDB.sessions) do n = n + #(s.calls[name] or {}) end return n end
+local function count(s) local n = 0; for _, r in pairs(s.calls) do n = n + #r end return n end
+local function row(name, arg, at) for _, r in ipairs(last().calls[name] or {}) do if r.args[1] == arg and (not at or r.at == at) then return r end end end
 local function said(ctx, words) for _, line in ipairs(ctx.said()) do if line:find(words, 1, true) then return true end end return false end
-local function shop()
-    return { money = 5000, merchant = { name = "Test vendor", items = { { id = 44, price = 110, name = "Test water" } } },
+local function shop(money)
+    return { money = money, merchant = { name = "Test vendor", items = { { id = 44, price = 110, name = "Test water" } } },
         bags = { [0] = { size = 4, slots = { { id = 42, name = "Test pelt", count = 3, sellPrice = 5 } } } } }
 end
+local function patch(ctx)
+    local v, n, d, i = GetBuildInfo()
+    ctx.mock("GetBuildInfo", { returns = { v, tostring(tonumber(n) + 1), d, i } }); ctx.quit(); ctx.advance(60)
+end
+local function complete(b, place, group)
+    CTJournalDB.done[b][group or "high"][place] = { MERCHANT_SHOW = 5, BuyMerchantItem = 5, SELL = 5, BuybackItem = 5, RepairAllItems = 5 }
+end
+local function wanted() local o = {}; local list, older = CTJournal.Left(); for _, w in ipairs(list) do o[w.name] = true end return o, older end
 
 ct.test("it starts by itself, reads its safe list and says what is wanted", { level = 9 }, function(ctx)
     ctx.advance(60)
     local s = last()
-    ctx.eq(CTJournalDB.format, 1); ctx.eq(s.build, build()); ctx.eq(s.client, ct.client); ctx.eq(s.character, 1); ctx.eq(s.class, (select(2, UnitClass("player"))))
-    ctx.ok(s.events.PLAYER_LOGIN, "the login event is noted"); ctx.ok(s.calls.UnitHealthMax or s.calls.UnitLevel or s.calls.UnitClass, "own reads")
-    ctx.ok(said(ctx, "situations are noted for this version"), "the login line")
-    ctx.eq(CTJournal.Done("login"), true); ctx.eq(CTJournal.Done("vendor"), false)
-    ctx.eq(s.problem, nil)
+    ctx.eq(CTJournalDB.format, 1); ctx.eq(s.build, build()); ctx.eq(s.client, ct.client); ctx.eq(s.character, CTJournalMe.id); ctx.eq(s.group, "high")
+    ctx.ok(s.events.PLAYER_LOGIN, "the login event is noted"); ctx.eq(row("UnitClass", "player").returns.n, 3); ctx.eq(row("UnitClass", "player").own, true)
+    ctx.ok(said(ctx, "situations are noted for this character and version"), "the login line")
+    ctx.eq(CTJournal.Done("login"), true); ctx.eq(CTJournal.Done("vendor"), false); ctx.eq(CTJournalDB.status.login, true); ctx.eq(CTJournalDB.status.vendor, nil)
+    ctx.eq(CTJournal.Build, build()); ctx.eq(CTJournal.Session(), s); ctx.eq(type(CTJournal.Report), "function")
+    ctx.eq(s.problems, nil)
     ctx.assertClean()
 end)
 
-ct.test("a purchase becomes one episode with its events in order, and money only as a change", { level = 9, server = { delay = 1 } }, function(ctx)
-    ctx.advance(20); ctx.character(shop()); ctx.advance(1)
-    BuyMerchantItem(1); ctx.advance(5)
-    local e = last().episodes[1]
-    ctx.eq(e.action, "BuyMerchantItem"); ctx.eq(e.args[1], 1); ctx.eq(e.before.at, "vendor")
-    ctx.eq(e.after.money - e.before.money, -110)
+ct.test("a purchase becomes one episode, with the state before it, its events in order and money only as a change", { level = 9, server = { delay = 1 } }, function(ctx)
+    ctx.character(shop(5000)); ctx.quit(); ctx.advance(60); ctx.character(shop(5000)); ctx.advance(2)
+    BuyMerchantItem(1); ctx.advance(0.5); BuyMerchantItem(1); ctx.advance(8)
+    local e, f = last().episodes[1], last().episodes[2]
+    ctx.eq(e.action, "BuyMerchantItem"); ctx.eq(e.args[1], 1); ctx.eq(e.before.at, "vendor"); ctx.ok(e.beforeAge <= 0.6, "the age of the state")
+    ctx.eq(e.before.money, 0); ctx.eq(e.with[1], "BuyMerchantItem"); ctx.eq(f.with[1], "BuyMerchantItem"); ctx.eq(f.after.money, -220)
     local order = {}
-    for _, f in ipairs(e.follow) do order[#order + 1] = f.event; ctx.ok(f.after >= 1, "after the reply: " .. f.event) end
+    for i, x in ipairs(e.follow) do order[i] = x.event; ctx.ok(x.after >= 1 and x.after < 3, "after the reply: " .. x.event) end
     local all = table.concat(order, " ")
     ctx.ok(all:find("PLAYER_MONEY.*BAG_UPDATE"), all)
-    walk(CTJournalDB, function(v) ctx.ok(v ~= 5000 and v ~= 4890, "the sum of money is not saved") end)
-    ctx.eq(CTJournalDB.done[build()].vendor.BuyMerchantItem, UnitLevel("player"))
+    walk(CTJournalDB, function(v) ctx.ok(v ~= 5000 and v ~= 4890 and v ~= 4780, "the sum of money is not saved") end)
+    ctx.eq(CTJournalDB.done[build()].high.vendor.BuyMerchantItem, UnitLevel("player")); ctx.eq(last().problems, nil)
+end)
+
+ct.test("before is the state before the call, and an event during the call is marked", { level = 9 }, function(ctx)
+    ctx.character(shop(100)); ctx.advance(60)
+    ctx.fire("BAG_UPDATE", 0); C_Container.PickupContainerItem(0, 1); ctx.advance(4)
+    local e = last().episodes[1]
+    ctx.eq(e.action, "C_Container.PickupContainerItem"); ctx.eq(e.before.cursor, nil); ctx.eq(e.after.cursor, "item")
+    ctx.eq(e.follow[1].event, "BAG_UPDATE"); ctx.eq(e.follow[1].same, true); ctx.eq(e.follow[2].same, nil)
+end)
+
+ct.test("an action without any result answers no need", { level = 9 }, function(ctx)
+    ctx.advance(60); BuybackItem(1); ctx.advance(5)
+    ctx.eq(#last().episodes[1].follow, 0); ctx.eq((CTJournalDB.done[build()].high.vendor or {}).BuybackItem, nil)
 end)
 
 ct.test("a read that somebody else makes is repeated and noted once", { level = 9 }, function(ctx)
-    ctx.advance(20); ctx.character(shop()); ctx.advance(1)
+    ctx.advance(60); ctx.character(shop(100)); ctx.advance(1)
     for _ = 1, 10 do C_Item.GetItemCount(42) end
     C_Item.GetItemCount(43)
     local found = {}
-    for _, row in ipairs(last().calls["C_Item.GetItemCount"]) do if not row.own then found[#found + 1] = row end end
+    for _, r in ipairs(last().calls["C_Item.GetItemCount"]) do if not r.own then found[#found + 1] = r end end
     ctx.eq(#found, 2)
     ctx.eq(found[1].args[1], 42); ctx.eq(found[1].returns[1], 3); ctx.eq(found[1].at, "vendor"); ctx.eq(found[2].args[1], 43)
 end)
 
-ct.test("no name, realm, guild or chat is saved", { level = 9 }, function(ctx)
+ct.test("incoming texts, names, realm and guild are not saved", { level = 9 }, function(ctx)
     ctx.character({ player = { name = "Zorblat", realm = "Quuxrealm", guild = { name = "Wibble Club", rank = "Member", rankIndex = 1 } } })
-    ctx.reload(); ctx.advance(20)
-    ctx.fire("CHAT_MSG_SAY", "psst meet at the inn", "Zorblat-Quuxrealm", "", "", "Zorblat", "", 0, 0, "", 0, 7, "Player-1-0000ABCD", 0, false, false, false, false, unpack(ct.client == "forever" and { 0 } or {}))
+    ctx.reload(); ctx.advance(60)
+    ctx.fire("CHAT_MSG_SAY", "PSST meet at the inn", "Zorblat-Quuxrealm", "", "", "Zorblat", "", 0, 0, "", 0, 7, "Player-1-0000ABCD", 0, false, false, false, false, unpack(ct.client == "forever" and { 0 } or {}))
+    ctx.fire("CHAT_MSG_SAY", "PSST", "Zorblat-Quuxrealm", "", "", "Zorblat", "", 0, 0, "", 0, 7, "Player-1-0000ABCD", 0, false, false, false, false, unpack(ct.client == "forever" and { 0 } or {}))
     UnitName("player"); GetRealmName(); GetGuildInfo("player"); UnitGUID("player"); ctx.advance(5)
-    ctx.ok(last().events.CHAT_MSG_SAY, "the event is noted")
-    ctx.eq(CTJournal.Done("chat"), true)
+    ctx.ok(last().events.CHAT_MSG_SAY, "the event is noted"); ctx.eq(CTJournal.Done("chat"), true)
     never(ctx, { "Zorblat", "Quuxrealm", "Wibble", "psst", "ABCD" })
 end)
 
-ct.test("a second session asks for nothing that is noted, and a new build starts again", { level = 9 }, function(ctx)
+ct.test("what the player sends, and to whom, is not saved", { level = 9 }, function(ctx)
     ctx.advance(60)
-    local first, name = 0, nil
-    for n, r in pairs(last().calls) do first = first + #r; name = name or n end
-    ctx.quit(); ctx.advance(60)
-    local again = 0
-    for _, r in pairs(last().calls) do again = again + #r end
-    ctx.eq(#CTJournalDB.sessions, 2)
-    ctx.ok(first > 100 and again < first / 20, ("%d rows first, %d in the second session"):format(first, again))
-    ctx.eq(CTJournalDB.sessions[1].ended, true)
-    local old, v, n, d, i = build(), GetBuildInfo()
-    ctx.mock("GetBuildInfo", { returns = { v, tostring(tonumber(n) + 7), d, i } })
-    ctx.quit(); ctx.advance(60)
-    ctx.ok(build() ~= old, "a new build")
-    local fresh = 0
-    for _, r in pairs(last().calls) do fresh = fresh + #r end
-    ctx.ok(fresh > first * 0.9, ("%d rows on the new build"):format(fresh))
-    ctx.ok(CTJournalDB.done[old] and CTJournalDB.done[build()], "both builds are kept")
-    ctx.eq(#CTJournalDB.sessions, 3)
+    local send = SendChatMessage or C_ChatInfo.SendChatMessage
+    send("ZQXWORD", "WHISPER", nil, "ZQXBOB"); send("5559871", "SAY")
+    if C_BattleNet and C_BattleNet.SendWhisper then C_BattleNet.SendWhisper(987654321, "zqxhello") end
+    pcall(BNSendGameData, 987654321, "ZQXPREFIX", "zqxdata")
+    if SendMail then pcall(SendMail, "ZQXBOB", "ZQXCASH", "zqxbody") end
+    ctx.advance(5)
+    ctx.ok(#last().episodes >= 2, "the actions are noted"); ctx.eq(last().episodes[1].args[1].type, "string")
+    never(ctx, { "zqx", "5559871", "987654321" })
 end)
 
-ct.test("after a patch only what changed is wanted again", { level = 9 }, function(ctx)
+ct.test("money, sellers, macro names and typed settings are not saved", { level = 9, mocks = { ["C_ActionBar.GetActionText"] = { returns = { "ZQXMACRO" } }, GetActionText = { returns = { "ZQXMACRO" } },
+    GetAuctionItemInfo = ct.client == "era" and { returns = { "Test water", 5, 1, 1, true, 1, "", 1, 1, 1, 0, false, "", "Zqxseller", "Zqxseller-Farrealm", 0, 7 } } or nil,
+    ["C_CVar.GetCVar"] = { returns = { "ZQXACCOUNT" } } } }, function(ctx)
     ctx.advance(60)
-    local old = build()
-    ctx.ok(CTJournal.Done("login"), "login is noted")
-    local v, n, d, i = GetBuildInfo()
-    local function patch(more) ctx.mock("GetBuildInfo", { returns = { v, tostring(tonumber(n) + more), d, i } }); ctx.quit() end
-    -- The player did the vendor before the patch.
-    local function vendor(b) CTJournalDB.done[b].vendor = { MERCHANT_SHOW = 5, BuyMerchantItem = 5, SELL = 5, BuybackItem = 5, RepairAllItems = 5 } end
-    vendor(old)
-    local function wanted() local o = {}; local list, older = CTJournal.Left(); for _, w in ipairs(list) do o[w.name] = true end return o, older end
-    patch(1); ctx.advance(60)
-    local w, older = wanted()
-    ctx.eq(w.vendor, nil, "no change is seen"); ctx.ok(older >= 1); ctx.eq(CTJournal.Done("vendor"), false, "but it is not current")
-    ctx.ok(w.bank, "never noted")
-    CTJournalDB.prints[old].vendor = 1; w = wanted()
-    ctx.eq(w.vendor, true, "a function came or went")
-    CTJournalDB.prints[old].vendor = CTJournalDB.prints[build()].vendor; CTJournalDB.changed[build()].vendor = true; w = wanted()
-    ctx.eq(w.vendor, true, "a read changed")
-end)
-
-ct.test("a read that answers with another number of values marks its situation", { level = 9 }, function(ctx)
-    ctx.advance(60)
-    local v, n, d, i = GetBuildInfo()
-    local place, name
-    ctx.eq(next(CTJournalDB.changed[build()]), nil)
-    for one, list in pairs(last().calls) do if list[1].own and one:find("^GetNum") and list[1].returns.n == 1 and (not name or one < name) then name = one end end
-    ctx.mock(name, { returns = { 1, 2, 3, 4, 5, 6 } })
-    ctx.mock("GetBuildInfo", { returns = { v, tostring(tonumber(n) + 1), d, i } })
-    ctx.quit(); ctx.advance(60)
-    for where in pairs(CTJournalDB.changed[build()]) do place = where end
-    ctx.ok(place, "the situation of " .. name .. " is wanted again")
-end)
-
-ct.test("a busy function is looked at a limited number of times", { level = 9 }, function(ctx)
-    ctx.advance(60)
-    -- Each call gives a new answer, so without a limit each would be compared and noted.
-    for i = 1, 2000 do C_Item.GetItemCount(i) end
-    ctx.eq(rows("C_Item.GetItemCount"), 12)
-    for i = 1, 2000 do IsSpellKnown(1) end
-    ctx.ok(rows("IsSpellKnown") <= 3)
-    ctx.assertClean()
+    local coin = GetCoinTextureString or C_CurrencyInfo.GetCoinTextureString
+    coin(71717171)
+    if GetActionText then GetActionText(1) end
+    if C_ActionBar.GetActionText then C_ActionBar.GetActionText(1) end
+    if GetAuctionItemInfo then GetAuctionItemInfo("list", 1); ctx.ok(last().calls.GetAuctionItemInfo) end
+    C_CVar.GetCVar("accountName")
+    never(ctx, { "71717171", "zqx", "farrealm", "accountName" })
 end)
 
 ct.test("a text of the game with the player's name in it is not saved, and an identifier keeps only its kind", { level = 9,
     mocks = { ["C_Item.GetItemSpell"] = { returns = { "Water of Zorblat", 5 } }, ["C_Item.GetItemSubClassInfo"] = { returns = { "Plain water" } } } }, function(ctx)
     ctx.character({ player = { name = "Zorblat", realm = "Quuxrealm" } }); ctx.reload(); ctx.advance(60)
-    local row = function(name, arg) for _, r in ipairs(last().calls[name] or {}) do if r.args[1] == arg or type(r.args[1]) == "table" and r.args[1].guid == arg then return r end end end
-    C_Item.GetItemCount("Item-77-0-0000BEEF")
-    ctx.ok(row("C_Item.GetItemCount", "Item"), "the kind is noted"); never(ctx, { "BEEF" })
+    C_Item.GetItemCount("Item-77-0-0000BEEF"); C_Item.GetItemCount("Zqxbob-77-0-0000BEEF")
+    local kinds = {}
+    for _, r in ipairs(last().calls["C_Item.GetItemCount"]) do if type(r.args[1]) == "table" then kinds[#kinds + 1] = r.args[1].guid or "len" end end
+    ctx.eq(table.concat(kinds, " "), "Item len")
     C_Item.GetItemSpell(900042); C_Item.GetItemSubClassInfo(97, 1)
     ctx.eq(row("C_Item.GetItemSpell", 900042).returns[1].len, 16); ctx.eq(row("C_Item.GetItemSubClassInfo", 97).returns[1], "Plain water")
-    never(ctx, { "Zorblat" })
+    never(ctx, { "Zorblat", "BEEF", "zqx" })
+end)
+
+ct.test("a table keeps the game's field names only, and a table of another addon is never passed on", { level = 9,
+    mocks = { ["C_FriendList.GetFriendInfoByIndex"] = { returns = { { connected = true, Zqxfriend = 42, [987651] = 1 } } } } }, function(ctx)
+    ctx.advance(60)
+    C_FriendList.GetFriendInfoByIndex(1)
+    local t = last().calls["C_FriendList.GetFriendInfoByIndex"][1].returns[1]
+    ctx.eq(t.t.connected.type, "boolean"); ctx.eq(t.other, 2)
+    local calls = ctx.mockCalls("C_FriendList.GetFriendInfoByIndex")
+    local bad = setmetatable({}, { __tostring = function() error("no") end, __index = function() error("no") end })
+    pcall(C_FriendList.GetFriendInfoByIndex, bad)
+    ctx.eq(ctx.mockCalls("C_FriendList.GetFriendInfoByIndex"), calls + 1, "not repeated")
+    C_Item.GetItemCount(4242); ctx.ok(row("C_Item.GetItemCount", 4242), "the next read is still noted")
+    if GetQuestsCompleted then local mine = { note = "Zqxnote" }; GetQuestsCompleted(mine) end
+    never(ctx, { "zqx", "987651" })
+end)
+
+ct.test("a hidden value is never touched", { level = 9 }, function(ctx)
+    ctx.advance(60)
+    local real = issecretvalue
+    issecretvalue = function(v) return v == "Zqxhidden" end
+    ctx.mock("UnitXPMax", { returns = { "Zqxhidden", 5 } }); ctx.mock("GetRealmName", { returns = { "Zqxhidden" } })
+    C_Item.GetItemCount("Zqxhidden"); ctx.fire("UNIT_SPELLCAST_SENT", "player", "Zqxhidden", "Cast-3-0-0-0-1-0000000001", 133); ctx.advance(3)
+    local sent = last().events.UNIT_SPELLCAST_SENT.rows[1].args
+    issecretvalue = real
+    ctx.eq(sent[2].secret, true); ctx.eq(sent[1], "player"); ctx.eq(sent[4], 133); ctx.eq(last().problems, nil); never(ctx, { "zqx" })
+end)
+
+ct.test("a second session asks for nothing that is noted, and a new build starts again", { level = 9 }, function(ctx)
+    ctx.advance(60)
+    local first, old = count(last()), build()
+    ctx.quit(); ctx.advance(60)
+    ctx.eq(#CTJournalDB.sessions, 2)
+    ctx.ok(first > 100 and count(last()) < first / 20, ("%d rows first, %d in the second session"):format(first, count(last())))
+    ctx.eq(CTJournalDB.sessions[1].ended, true)
+    patch(ctx)
+    ctx.ok(count(last()) > first * 0.9, ("%d rows on the new build"):format(count(last())))
+    ctx.ok(CTJournalDB.done[old] and CTJournalDB.done[build()], "both builds are kept"); ctx.eq(#CTJournalDB.sessions, 3)
+end)
+
+ct.test("equal events of many sessions leave room for a new one", { level = 9 }, function(ctx)
+    for _ = 1, 14 do ctx.fire("BAG_UPDATE", 1); ctx.reload(); ctx.advance(1) end
+    ctx.fire("BAG_UPDATE", 3)
+    local found = {}
+    for _, s in ipairs(CTJournalDB.sessions) do for _, r in ipairs((s.events.BAG_UPDATE or { rows = {} }).rows) do found[r.args[1]] = (found[r.args[1]] or 0) + 1 end end
+    ctx.eq(found[1], 1); ctx.eq(found[3], 1)
+end)
+
+ct.test("after a patch only what changed is wanted again", { level = 9 }, function(ctx)
+    ctx.advance(60)
+    local old = build()
+    complete(old, "vendor") -- the player did the vendor before the patch
+    patch(ctx)
+    local w, older = wanted()
+    ctx.eq(w.vendor, nil, "no change is seen"); ctx.ok(older >= 1); ctx.eq(CTJournal.Done("vendor"), false, "but it is not current")
+    ctx.ok(w.bank, "never noted")
+    local same = CTJournalDB.prints[old].vendor
+    CTJournalDB.prints[old].vendor = 1; ctx.eq(wanted().vendor, true, "a function came or went"); CTJournalDB.prints[old].vendor = same
+    CTJournalDB.changed[build()].vendor = true; ctx.eq(wanted().vendor, true, "a read changed")
+    patch(ctx)
+    ctx.eq(wanted().vendor, true, "the change stays open over another patch")
+end)
+
+ct.test("a repeated read that answers with another number of values marks its situation", { level = 9 }, function(ctx)
+    ctx.advance(60)
+    ctx.mock("GetNumShapeshiftForms", { returns = { 1, 2, 3, 4, 5, 6 } })
+    patch(ctx)
+    ctx.eq(CTJournalDB.changed[build()].auras, true); ctx.eq(CTJournalDB.changed[build()].login, nil)
+end)
+
+ct.test("a busy function keeps a limited number of answers, and every argument counts", { level = 9 }, function(ctx)
+    ctx.advance(60)
+    for i = 1, 2000 do C_Item.GetItemCount(i) end
+    ctx.eq(#last().calls["C_Item.GetItemCount"], 12)
+    for _ = 1, 8 do C_UnitAuras.GetAuraDataByIndex("target", 1, "HELPFUL") end
+    C_UnitAuras.GetAuraDataByIndex("target", 1, "HARMFUL")
+    local filters = {}
+    for _, r in ipairs(last().calls["C_UnitAuras.GetAuraDataByIndex"]) do if r.args[3] then filters[r.args[3]] = true end end
+    ctx.ok(filters.HELPFUL and filters.HARMFUL, "both filters")
+    ctx.assertClean()
 end)
 
 ct.test("reads of an item wait until there is one", { level = 9 }, function(ctx)
@@ -145,10 +211,35 @@ ct.test("reads of an item wait until there is one", { level = 9 }, function(ctx)
     ctx.eq(last().calls["C_Item.GetItemLink"][1].own, true)
 end)
 
+ct.test("a read of a window runs only while it is open, and the next visit asks again", { level = 9 }, function(ctx)
+    ctx.advance(60)
+    local function own() local n = 0; for _, r in ipairs(last().calls.GetMerchantNumItems or {}) do if r.own then n = n + 1 end end return n end
+    ctx.fire("MERCHANT_SHOW"); ctx.fire("MERCHANT_CLOSED"); ctx.advance(30)
+    ctx.eq(own(), 0)
+    ctx.fire("MERCHANT_SHOW"); ctx.advance(30)
+    ctx.eq(own(), 1); ctx.eq(last().calls.GetMerchantNumItems[1].at, "vendor")
+    ctx.fire("MERCHANT_CLOSED"); ctx.fire("TAXIMAP_OPENED", 0); ctx.fire("TAXIMAP_CLOSED"); C_Item.GetItemCount(4242)
+    ctx.eq(row("C_Item.GetItemCount", 4242).at, nil, "no window is open")
+end)
+
+ct.test("a read just before the window event belongs to the window", { level = 9 }, function(ctx)
+    ctx.advance(60)
+    C_Item.GetItemCount(4242); ctx.fire("MERCHANT_SHOW")
+    ctx.eq(row("C_Item.GetItemCount", 4242).at, "vendor")
+end)
+
+ct.test("windows are noted while events keep coming", { level = 9 }, function(ctx)
+    ctx.advance(60)
+    local f = CreateFrame("Frame", "MerchantFrame", UIParent); f:SetSize(50, 40); f:Show()
+    ctx.fire("MERCHANT_SHOW")
+    for _ = 1, 40 do ctx.fire("BAG_UPDATE", 0); ctx.advance(0.1) end
+    ctx.ok(last().frames.MerchantFrame, "the frame is noted")
+end)
+
 ct.test("a crash loses only the session that was not saved", { level = 9 }, function(ctx)
     ctx.advance(30); ctx.quit(); ctx.advance(5)
     local kept = #CTJournalDB.sessions
-    ctx.character(shop()); ctx.advance(2)
+    ctx.character(shop(100)); ctx.advance(2)
     ctx.crash(); ctx.advance(30)
     ctx.eq(#CTJournalDB.sessions, kept, "the crashed one is gone, this one is new")
     ctx.eq(CTJournalDB.sessions[1].ended, true)
@@ -159,35 +250,41 @@ ct.test("a crash before the first save starts clean", { level = 9 }, function(ct
     ctx.eq(#CTJournalDB.sessions, 1); ctx.ok(next(last().calls), "it reads again")
 end)
 
-ct.test("a damaged file is kept aside and a new one starts", { level = 9, savedVariables = { CTJournalDB = { format = 1, sessions = "broken" } } }, function(ctx)
-    ctx.advance(30)
-    ctx.eq(CTJournalDB.unread.sessions, "broken"); ctx.eq(#CTJournalDB.sessions, 1)
-    ctx.ok(said(ctx, "could not be read"), "the player is told")
+ct.test("a file that cannot be read stays as it is", { level = 9, savedVariables = { CTJournalDB = { format = 1, sessions = "broken" } } }, function(ctx)
+    ctx.advance(30); ctx.fire("MERCHANT_SHOW"); C_Item.GetItemCount(42); ctx.advance(5)
+    ctx.eq(CTJournalDB.sessions, "broken"); ctx.eq(CTJournalDB.characters, nil)
+    ctx.ok(said(ctx, "cannot be read"), "the player is told")
+end)
+
+local hurt = {}
+for _, b in ipairs(ct.client == "era" and { "1.15.9.71313" } or { "1.60.1.71427" }) do
+    hurt = { { build = b, character = 1 }, { build = b, character = 1, calls = { UnitClass = { { args = 5 } } }, events = { BAG_UPDATE = {} }, episodes = {}, frames = {} }, { build = "0.0.0.1", calls = { UnitClass = { { own = true } } } }, 7 }
+end
+ct.test("a damaged session does not stop the next one", { level = 9, savedVariables = { CTJournalMe = { id = 1 }, CTJournalDB = { format = 1, characters = {}, done = {}, prints = {}, changed = {}, sessions = hurt } } }, function(ctx)
+    ctx.advance(60)
+    ctx.eq(#CTJournalDB.sessions, 5); ctx.ok(count(last()) > 100, "it reads")
 end)
 
 local big = {}
 for i = 1, 130 do big[i] = { build = "0.0.0.1", character = 1, text = ("x"):rep(100000) } end
-ct.test("a full file stops the notes and says so", { level = 9, savedVariables = { CTJournalDB = { format = 1, salt = 5, characters = {}, done = {}, prints = {}, changed = {}, sessions = big } } }, function(ctx)
-    ctx.advance(60)
+ct.test("a full file stops the notes, gives no credit and says so", { level = 9, savedVariables = { CTJournalDB = { format = 1, characters = {}, done = {}, prints = {}, changed = {}, sessions = big } } }, function(ctx)
+    ctx.advance(60); ctx.fire("BANKFRAME_OPENED"); ctx.advance(5)
     ctx.ok(said(ctx, "The file is full"), "the player is told")
-    ctx.eq(next(last().calls), nil); ctx.eq(#CTJournalDB.sessions, 131)
+    ctx.eq(#CTJournalDB.sessions, 130); ctx.eq(next(CTJournalDB.done[build()].high), nil)
 end)
 
-ct.test("three characters get three numbers, and each one is asked again", { level = 9 }, function(ctx)
-    -- The fake client gives each character the same GUID, so the test gives each its own.
-    local function become(n) ctx.mock("UnitGUID", { returns = { "Player-1-0000ABC" .. n } }) end
-    become(1); ctx.quit(); ctx.advance(40)
-    local start = last().character
-    local first = 0
-    for _, r in pairs(last().calls) do first = first + #r end
+ct.test("three characters get their own numbers and groups, and each one is asked again", { level = 9 }, function(ctx)
+    ctx.advance(60)
+    local first, ids = count(last()), { [last().character] = true }
     for i, name in ipairs({ "Zorblat", "Quuxly" }) do
-        become(i + 1); ctx.reload({ character = { name = name } }); ctx.character({ player = { level = 10 * i } }); ctx.advance(40)
-        ctx.eq(last().character, start + i)
-        local n = 0
-        for _, r in pairs(last().calls) do n = n + #r end
-        ctx.ok(n > first / 2, name .. " has its own rows: " .. n)
+        ctx.character({ player = { level = i == 1 and 3 or 20 } }); ctx.reload({ character = { name = name } }); ctx.advance(60)
+        ctx.eq(ids[last().character], nil, "a new number"); ids[last().character] = true
+        ctx.eq(last().group, i == 1 and "new" or "low"); ctx.ok(CTJournalDB.done[build()][last().group].login, "its own table")
+        ctx.eq(wanted().taxi, i == 2 or nil, "a new character is not asked to fly")
+        ctx.ok(count(last()) > first / 2, name .. " has its own rows: " .. count(last()))
     end
-    become(2); ctx.reload({ character = { name = "Zorblat" } }); ctx.advance(5)
-    ctx.eq(last().character, start + 1); ctx.eq(#CTJournalDB.characters, start + 2)
-    never(ctx, { "Zorblat", "Quuxly", "0000ABC" })
+    local before = last().character
+    ctx.reload({ character = { name = "Quuxly" } }); ctx.advance(5)
+    ctx.eq(last().character, before)
+    never(ctx, { "Zorblat", "Quuxly" })
 end)
