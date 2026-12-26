@@ -889,14 +889,7 @@ local REAL = {
             ws(self).childOrder = #fr + fr.moved * 1e-6
         end
         ws(self).parent = p
-        local ix = fr and rawget(fr, "childIndex")
-        if ix and seen and ix.at[self] ~= nil then -- move the one frame: with a whole login screen, a new index for each move takes minutes
-            local old, new = ix.kids[ix.at[self]], p ~= nil and (ix.kids[p] or {}) or nil
-            for i, child in ipairs(old or {}) do if child == self then table.remove(old, i) break end end
-            if new then new[#new + 1] = self; ix.kids[p] = new end
-            ix.moved = ix.moved or {}; ix.moved[self] = ws(self).childOrder
-            ix.at[self] = p or false
-        elseif ix and not seen and from ~= p then rawset(fr, "childIndex", nil) end
+        if from ~= p then H.moveInIndex(fr, self, p, seen) end
         if seen and before ~= H.visible(self) then H.notifyVisibility(fr, self, not before) end
     end,
     -- level 7: attribute names are case-insensitive and SetAttribute runs OnAttributeChanged (setAttr, above)
@@ -1612,17 +1605,34 @@ function H.noteGuess(frames, self, k)
     end
     return label
 end
+-- Moves one frame in the index below: with a whole login screen, a new index for each move takes minutes. A region drops the index.
+function H.moveInIndex(frames, self, p, isFrame)
+    local ix = frames and rawget(frames, "childIndex")
+    if not ix then return end
+    if not isFrame then rawset(frames, "childIndex", nil) return end
+    if ix.at[self] == nil then return end -- it joins with its new parent when the index grows
+    local old, new = ix.kids[ix.at[self]], p ~= nil and (ix.kids[p] or {}) or nil
+    for i, child in ipairs(old or {}) do if child == self then table.remove(old, i) break end end
+    if new then new[#new + 1] = self; ix.kids[p] = new end
+    ix.moved = ix.moved or {}; ix.moved[self] = ws(self).childOrder
+    ix.at[self] = p or false
+    if not p then ix.roots[self] = true elseif ix.at[p] == nil then ix.roots[p] = true end
+end
 -- The frames of a parent come from an index built once and grown with the frame list (a walk over a large tree scanned the whole list
 -- for every frame); SetParent moves a frame in it, or drops it for a region.
-local function indexedChildren(frames, self, regions, shownOnly)
+local function frameIndex(frames)
     local ix = rawget(frames, "childIndex")
-    if not ix then ix = { n = 0, kids = {}, at = {} }; rawset(frames, "childIndex", ix) end -- at: the parent each frame is listed under
+    -- at: the parent each frame is listed under. pos: its place in the frame list. roots: frames without a parent, and parents outside the list.
+    if not ix then ix = { n = 0, kids = {}, at = {}, pos = {}, roots = {} }; rawset(frames, "childIndex", ix) end
     for i = ix.n + 1, #frames do
         local w = W[frames[i]]
         ix.at[frames[i]] = w and w.parent or false
+        ix.pos[frames[i]] = i
+        if not (w and w.parent) then ix.roots[frames[i]] = true end
         if w and w.parent ~= nil then
             local l = ix.kids[w.parent]
             if not l then l = {}; ix.kids[w.parent] = l end
+            if ix.at[w.parent] == nil then ix.roots[w.parent] = true end
             local at, order = #l + 1, w.childOrder or i
             while ix.moved and at > 1 and ix.moved[l[at - 1]] and ix.moved[l[at - 1]] > order do at = at - 1 end
             if w.childOrder then ix.moved = ix.moved or {}; ix.moved[frames[i]] = order end
@@ -1630,7 +1640,31 @@ local function indexedChildren(frames, self, regions, shownOnly)
         end
     end
     ix.n = #frames
-    local out = {}
+    return ix
+end
+-- The frames that are shown with all their parents, each with its place in the frame list. A login has tens of thousands of hidden frames,
+-- so this walks down from the roots and leaves a hidden branch at its top.
+function H.shownFrames(frames)
+    local ix, out, seen = frameIndex(frames), {}, {}
+    local function walk(f)
+        if seen[f] or not rawget(f, "shown") then return end
+        seen[f] = true
+        if ix.pos[f] then out[f] = ix.pos[f] end
+        for _, c in ipairs(ix.kids[f] or {}) do if W[c] and W[c].parent == f then walk(c) end end
+    end
+    -- A parent outside the list can have parents of its own, and a test can give a parent that is no frame. Such a value hides nothing.
+    local function shownAbove(f, depth)
+        return type(f) ~= "table" or depth > 100 or rawget(f, "shown") and shownAbove(W[f] and W[f].parent, depth + 1)
+    end
+    for f in pairs(ix.roots) do
+        if type(f) ~= "table" then
+            for _, c in ipairs(ix.kids[f] or {}) do if W[c] and W[c].parent == f then walk(c) end end
+        elseif (not ix.pos[f] or not (W[f] and W[f].parent)) and shownAbove(W[f] and W[f].parent, 0) then walk(f) end
+    end
+    return out
+end
+local function indexedChildren(frames, self, regions, shownOnly)
+    local ix, out = frameIndex(frames), {}
     for _, f in ipairs(ix.kids[self] or {}) do
         -- The flattened template census includes nested keys. Only real XML children belong in the traversal.
         if W[f] and not W[f].censusPlaceholder and not H.guessedKeys[f] and W[f].parent == self
@@ -1815,7 +1849,10 @@ local REAL8 = {
     GetTexture = function(self) return W[self] and W[self].texture end,
     SetScrollChild = function(self, c)
         ws(self).scrollChild = c
-        if type(c) == "table" then ws(c).parent = self end
+        if type(c) == "table" and ws(c).parent ~= self then
+            ws(c).parent = self
+            H.moveInIndex(rawget(c, "_frames8"), c, self, false)
+        end
         local fr = rawget(self, "_frames8")
         if fr and fr.l9 then H.state9.scrollChildSet(self, c) end
     end,
@@ -5951,9 +5988,7 @@ function H.dropReplaced(frames, parent)
         for _, regions in ipairs({ false, true }) do
             for _, c in ipairs(indexedChildren(frames, f, regions)) do if recorded[c] and not frames.built10[c] then drop(c) end end
         end
-        local name = H.widgetName(f)
         if not REGION_KINDS[tostring(f.kind):lower()] and f.UnregisterAllEvents then f:UnregisterAllEvents() end
-        if name and rawget(_G, name) == f and frames.onDropNamed then frames.onDropNamed(name) end
     end
     for _, regions in ipairs({ false, true }) do
         for _, c in ipairs(indexedChildren(frames, parent, regions)) do
@@ -5963,7 +5998,7 @@ function H.dropReplaced(frames, parent)
                     held = {}
                     for _, v in next, parent do
                         held[v] = true
-                        if type(v) == "table" and not rawget(v, "_frames8") then for _, x in next, v do held[x] = true end end
+                        if type(v) == "table" and v ~= frames and not rawget(v, "_frames8") then for _, x in next, v do held[x] = true end end
                     end
                 end
                 if name or not held[c] then
