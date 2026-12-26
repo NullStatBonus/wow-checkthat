@@ -8396,7 +8396,9 @@ return function(env)
     SF.IntervalDescription = {}
     for i = 1, #UNITS do SF.IntervalDescription[i] = describe(i) end
     -- The game draws |4one:many; by the number before it; text built here resolves it for the number it formats.
+    -- At level 9 the escape stays in the text, such as "0 |4Second:Seconds;" (measured): only the drawn text is resolved.
     local function expand(text, n)
+        if env.level9 then return text end
         return (text:gsub("|4([^:;]*):([^;]*);", function(one, many) return n == 1 and one or many end))
     end
     local SFM = {}

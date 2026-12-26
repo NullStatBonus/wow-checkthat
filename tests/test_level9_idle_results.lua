@@ -129,7 +129,7 @@ for _, client in ipairs(W.BOTH) do
                 T.eq(W.J(GetInventoryItemLink("target")), "")
                 T.eq(W.J(GetInventoryItemID("target")), "")
                 T.eq(W.J(GetInventoryItemID("player")), "0")
-                T.eq(UnitIsUnit(1, 2), false)
+                T.eq(select("#", UnitIsUnit(1, 2)), 0)
                 T.eq(calls, 0)
                 -- Exercise the historical sample gate separately from the active pin.
                 H.stub(st.surface, "build", build)
@@ -146,7 +146,7 @@ for _, client in ipairs(W.BOTH) do
                 T.eq(select("#", UnitIsUnit(1, 2)), 0)
             end
             T.eq(UnitIsUnit(1, 1), false)
-            T.eq(calls, client[1] == "era" and 4 or 5)
+            T.eq(calls, 4)
         end, client[2])
     end)
     test(client[1] .. " measured absent atlas overrides only the generic placeholder", function()

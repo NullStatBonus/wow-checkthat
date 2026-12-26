@@ -25,7 +25,7 @@ for _, client in ipairs(W.BOTH) do
                     end
                 end
             end)
-            T.eq(C_Secrets.HasSecretRestrictions(), false, "idle after login")
+            T.eq(C_Secrets.HasSecretRestrictions(), name == "forever", "idle after login") -- always true on Forever (measured)
         end, toc)
     end)
 end

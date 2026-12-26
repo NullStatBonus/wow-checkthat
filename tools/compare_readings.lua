@@ -44,6 +44,7 @@ function empty(v)
 end
 -- "same" or "type", or nil and what differs. The probe saves private text as { redacted, len } and the player's GUID as a fixed text.
 local function compare(ours, game, where)
+    if issecretvalue and issecretvalue(ours) then ours = { secret = true } end -- as the probe saves a hidden value
     local got = type(ours)
     if type(game) == "table" and game.redacted then
         if got == "string" and (not game.len or #ours == game.len) or not game.len and ours ~= nil then return "type" end -- without a length even the type is private

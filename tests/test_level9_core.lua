@@ -362,7 +362,7 @@ for _, client in ipairs({ "era", "forever" }) do
         if client == "era" then T.eq(countOnUpdate, 1) end
         T.eq(GetBattlefieldScore(1), "Ash")
         T.eq(GetBattlefieldStatData(1, 1), 8)
-        T.eq(GetBattlefieldScore(2), nil)
+        T.eq(GetBattlefieldScore(2), client == "era" and 0 or nil)
         if client == "forever" then
             T.eq(C_PvP.GetScoreInfo(1).name, "Ash")
             T.eq(C_PvP.GetScoreInfo(2), nil)
@@ -10359,6 +10359,7 @@ test("unit gaps: arena spec labels, class colors, role art and absent opponent r
     H.stub(_G, "GetSpecializationInfoByID", function(id, sex)
         return id, "Arms" .. sex, "", 132355, "DAMAGER", "WARRIOR", "Warrior"
     end)
+    H.stub(C_Secrets, "HasSecretRestrictions", function() return false end) -- a test compares the plain text
     SetCVar("pvpFramesDisplayClassColor", true)
     local data = u.GetArenaOpponentSpecDisplayInfo(1)
     T.eq(data.role, nil)

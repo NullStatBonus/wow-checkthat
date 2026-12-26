@@ -415,6 +415,8 @@ local function visibleLines(text, size)
     if text:find("|", 1, true) then
         text = text:gsub("||", "\1"):gsub("|H[^|]*|h(.-)|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub(NAMED_COLOR, "")
             :gsub("|r", ""):gsub("|n", "\n")
+        -- "2 |4Hour:Hours;" draws the word for the number before it.
+        text = text:gsub("(%d+)(%s*)|4([^:;]*):([^;]*);", function(n, gap, one, many) return n .. gap .. (tonumber(n) == 1 and one or many) end)
     end
     for line in (text .. "\n"):gmatch("(.-)\n") do
         local inline = 0

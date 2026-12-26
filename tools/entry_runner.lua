@@ -1301,6 +1301,7 @@ local function run(spec, opts)
             if state.location and liveChar.location then state.location.maps = liveChar.location.maps end
             for _, key in ipairs({ "level", "xp", "xpMax" }) do state.player[key] = liveChar.player[key] end
         end
+        if previous and l9 then st.character.closeWindows() end
         plainCreate = _G.CreateFrame
         -- What the shared fake client lacked: a record of the events a frame registered.
         local unitOrder = setmetatable({}, { __mode = "k" }) -- level 7: the units of a unit event, in the order they were named
