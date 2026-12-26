@@ -1,0 +1,9 @@
+## Interface: 11509
+## Title: CTJournal
+## Notes: Notes how the game answers while you play, for the CheckThat offline client. It changes nothing and saves no names. Development tool, not shipped.
+## SavedVariables: CTJournalDB
+## SavedVariablesPerCharacter: CTJournalMe
+## Version: 1
+
+JournalList.lua
+Journal.lua

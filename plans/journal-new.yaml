@@ -1,0 +1,264 @@
+# Written by tools/ctprobe/gen_journal.py from tools/ctprobe/journal.json (tour, groups). Do not edit by hand.
+ct: 1
+kind: plan
+addon: "CTJournal"
+title: "Show the journal: a new character"
+purpose: feature
+preamble: "For a new character (level 1 to 5), any class and race. Turn on CheckThat and CTJournal. Do the steps in any order and play as you like. Skip what you cannot do. What the journal has already noted on this version of the game passes by itself."
+handoff: "Log out to the character screen, so the game saves the file."
+requirements:
+  loaded:
+    text: "CTJournal is loaded"
+    probe: addon-loaded
+    name: "CTJournal"
+sections:
+- id: start
+  title: "Start"
+  requires: [loaded]
+  steps:
+  - id: j.version
+    title: "Check the version of the journal"
+    action:
+      kind: manual
+      text: "Wait a moment."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.version, op: eq, value: 1, label: "The journal is version 1" }
+- id: part1
+  title: "Part 1"
+  requires: [loaded]
+  steps:
+  - id: j.login
+    title: "Let the journal read"
+    action:
+      kind: manual
+      text: "Stand still, out of combat, for up to a minute."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.login, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.gossip
+    title: "Talk to someone with choices"
+    action:
+      kind: manual
+      text:
+      - "Talk to a guard in a city or an innkeeper."
+      - "Pick one choice, then close the window."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.gossip, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.quest
+    title: "Do one quick quest"
+    action:
+      kind: manual
+      text:
+      - "Open a quest from a quest giver and read it."
+      - "Accept it."
+      - "Finish it and turn it in."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.quest, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.vendor
+    title: "Buy, sell and buy back"
+    action:
+      kind: manual
+      text:
+      - "Open a vendor and buy one cheap item."
+      - "Sell it."
+      - "Open the buyback tab and buy it back."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.vendor, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.combat
+    title: "Win a fight"
+    action:
+      kind: manual
+      text: "Fight one easy monster until combat ends."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.combat, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.repair
+    title: "Repair damaged gear"
+    action:
+      kind: manual
+      text:
+      - "Take damaged gear to a vendor who repairs."
+      - "Press the button that repairs everything."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.repair, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.loot
+    title: "Loot a monster"
+    action:
+      kind: manual
+      text: "Defeat a monster and take everything it has."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.loot, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.bags
+    title: "Move an item in your bags"
+    action:
+      kind: manual
+      text:
+      - "Pick up an item in your bags and put it in another slot."
+      - "Split a stack if you have one."
+      - "Put on a piece of gear and take it off."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.bags, op: eq, value: true, label: "The journal has noted it" }
+- id: part2
+  title: "Part 2"
+  requires: [loaded]
+  steps:
+  - id: j.spells
+    title: "Cast, fail and cancel"
+    action:
+      kind: manual
+      text:
+      - "Cast a spell or use an ability to the end."
+      - "Start a cast and move, so that it fails, or use an ability that is not ready."
+      - "Use something that has a cooldown."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.spells, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.auras
+    title: "Gain and lose an effect"
+    action:
+      kind: manual
+      text:
+      - "Eat, drink or cast a buff on yourself."
+      - "Right-click the buff to remove it."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.auras, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.units
+    title: "Target and inspect"
+    action:
+      kind: manual
+      text:
+      - "Target a friendly character, a critter and a monster."
+      - "Stand near another player, target them and inspect them."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.units, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.character
+    title: "Change gear and gain experience"
+    action:
+      kind: manual
+      text:
+      - "Open the character window."
+      - "Take off one piece of gear and put it on again."
+      - "Gain some experience."
+      - "At the highest level, skip this step after the gear change."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.character, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.map
+    title: "Walk into a city or an inn"
+    action:
+      kind: manual
+      text:
+      - "Open the map."
+      - "Walk into another zone."
+      - "Go into an inn or a city until you rest."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.map, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.input
+    title: "Press the modifier keys"
+    action:
+      kind: manual
+      text: "Press and release Shift, Ctrl and Alt."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.input, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.death
+    title: "Die once, if you do not mind"
+    action:
+      kind: manual
+      text:
+      - "Skip this step on a Hardcore realm, because death is for ever there."
+      - "Let a monster defeat you."
+      - "Come back to life."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.death, op: eq, value: true, label: "The journal has noted it" }

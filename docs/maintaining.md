@@ -259,6 +259,42 @@ A new build takes the credit away until the game is read again. To see what one 
 
 `make ui-source` rebuilds the list with Blizzard's code and fails when a row is missing or out of date. `tools/test_evidence.py` rebuilds it without that code and keeps the two columns that need it (`answer` and `rests`). Never edit those columns by hand: only a run with both sources can check them. After you check a change, run `.venv/bin/python tools/evidence.py --write` with both source paths exported.
 
+#### The lasting probe
+
+`tools/ctprobe/CTJournal` is the one probe to run after each patch. Copy the folder into `Interface/AddOns` and play. It starts by itself, notes how the game answers and says in one line at login what is still wanted. `/ctj` prints that list again. Nothing has to be typed.
+
+What it does:
+
+- It reads a short reviewed list at login, one call in a frame and never in combat. Reads that need a window run only while that window is open.
+- It listens when a window, the player or another addon calls a listed function. It repeats a read with the same arguments and notes the answer. For an action it notes the arguments, the state before and after, and the events of the next 3 seconds with their order, frame and time. The hook runs after the call, so `before` is the last look at the state (`beforeAge` seconds old). Events of the same frame have `same`: they came during the call or shortly before it. `with` names other actions whose results can mix in.
+- It never buys, sells, sends, deletes or changes anything. The withdrawn 485-query scan (#844) and the table-key probe are not in it.
+- It never saves names, realms, guilds, chat, accounts or the sum of money. `tools/ctprobe/journal.json` decides that for each function, action and event by name, never by a pattern. A character is a random number.
+
+What it takes from the list: `tools/ctprobe/gen_journal.py --write` builds `JournalList.lua` from the evidence list and `journal.json`. That file holds what may be saved of each name (`personal`, `content`, `own`, `plain`), what is skipped and why, the reviewed argument lists, the needs of each situation, and which situations a new, a low-level (6 to 39) and a high-level character (40 and up) is asked for. The generator fails on a name without a decision. When you add one, ask: can it return or take something that a player wrote, a name, an account, a setting or money? Then it is `personal`.
+
+Four CheckThat plans guide the player: `plans/journal-new.yaml`, `journal-low.yaml` and `journal-high.yaml` for one player, and `journal-together.yaml` for situations with other players. The generator writes them from `tour` in `journal.json`. Compile the one you need and import it. Any class and race will do, and every step can be skipped. A card moves on when the probe has noted the situation. What was noted before on the same build passes when the run starts, so a second tour shows only what is left.
+
+After a session, log out and run:
+
+```sh
+.venv/bin/python tools/journal.py add "<WoW>/_classic_era_/WTF/Account/<account>/SavedVariables/CTJournal.lua"
+.venv/bin/python tools/journal.py report
+.venv/bin/python tools/evidence.py --write   # needs both Blizzard sources
+.venv/bin/python tools/journal.py page       # the tables of docs/journal.md, from both
+```
+
+`add` does not trust the file. It applies the same decisions again and keeps a text, a token or a field name only when the game's own data holds it. It counts the rest and writes the left-out texts to a local file for a review. It keeps the clean copy outside Git in `../shared-addon-resources/journal` and merges the short form into `tools/clients/journal.json`. Read that diff before you commit it. The same file twice changes nothing. Each different observation stays, by build, with the characters that saw it. `journal.py page` updates the tables in [Share how the game answers](journal.md), the page for other testers. `journal.py pack` builds the zip for them. `report` shows what is noted and wanted, and where two builds or characters answered differently. For a new question, `tools/journal.py ask <function or event>` prints every kept observation, so nobody has to play again.
+
+After a patch:
+
+1. Refresh the census and Blizzard's source for the new build.
+2. Run `tools/journal.py patch era <old source> <new source>`. It names the situations whose functions stand on a changed line. Review them and put them into `again` in `journal.json`.
+3. Run the generator, copy the folder and play.
+
+The probe also compares by itself: it asks for a situation again when one of its functions came or went, or when a repeated read answers with another number of values. Other notes stay, marked as older, and do not count as current.
+
+The file is written at `/reload` or logout, so a crash loses that session only. The probe leaves a file that it cannot read as it is and tells the player to move it. It warns when the file gets large. When it is full, it stops and gives no credit.
+
 #### Level 9 stays as it is
 
 `tests/test_level9_golden.lua` compares level 9 with `tests/fixtures/Level9Golden/`, on both clients: names, globals, table fields, widget methods, events, CVars, templates and the answers of the gap scenarios. It cannot see new behavior of a function without a scenario. `make test` checks the lists without Blizzard's code and `make test-uisource` the lists with it. A change for a higher level must not change them. After an intended level 9 change, such as a new measurement, write both lists again with the two commands at the top of that test and check the difference before you commit.

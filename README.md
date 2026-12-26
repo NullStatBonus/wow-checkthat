@@ -91,7 +91,7 @@ See the full list of in-game and developer commands in [Commands](docs/commands.
 - [Add CheckThat to an existing addon](docs/adopting.md) · [Coding-agent integration](docs/agent-integration.md) · [Plan skills](docs/skills.md) · [Results format](docs/results-format.md)
 
 ### Contributors
-- [Contributing](CONTRIBUTING.md) · [Maintain CheckThat](docs/maintaining.md) · [Release checks](docs/test-plan.md) · [Publishing](docs/publishing.md) · [Localization](docs/localization.md) · [Measured contracts](docs/contracts.md)
+- [Contributing](CONTRIBUTING.md) · [Share how the game answers](docs/journal.md) · [Maintain CheckThat](docs/maintaining.md) · [Release checks](docs/test-plan.md) · [Publishing](docs/publishing.md) · [Localization](docs/localization.md) · [Measured contracts](docs/contracts.md)
 
 ## Contributing & license
 
