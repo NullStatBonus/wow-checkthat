@@ -1,6 +1,7 @@
 -- Written by tools/ctprobe/gen_journal.py from tools/clients/evidence.tsv and tools/ctprobe/journal.json. Do not edit by hand.
 -- reads: name|situation|policy|argument lists (- is none, @ only while the window is open). watch: name|situation|policy, only listened to.
 -- events: name|situation|policy. Policy t saves types only, c keeps the game's own texts, o counts only the journal's own calls.
+-- listens: no own reads and no repeated ones on this client. The reads stay listed for the import.
 -- situations: what has to happen once on each build. groups: what each group of characters is asked for.
 local _, ns = ...
 ns.lists = {
@@ -2137,7 +2138,7 @@ WorldMapZoomOutButton
 ZoneTextFrame
 ]],
     situations = [[
-login=PLAYER_LOGIN PLAYER_ENTERING_WORLD READS
+login=PLAYER_LOGIN PLAYER_ENTERING_WORLD
 pet=UNIT_PET
 vendor=MERCHANT_SHOW BuyMerchantItem SELL BuybackItem
 repair=RepairAllItems
@@ -2170,6 +2171,7 @@ map=ZONE_CHANGED_NEW_AREA PLAYER_UPDATE_RESTING
 vehicle=PLAYER_MOUNT_DISPLAY_CHANGED
 input=MODIFIER_STATE_CHANGED
 ]],
+    listens = true,
     again = {  },
   },
   forever = {

@@ -414,7 +414,7 @@ def report(store, only=None, out=print):
 
 def wanted(store):
     """The table of the page for testers: each situation that no character of a group has noted in full, those that answer most open rows first."""
-    groups, tour = (load(ROOT / "tools/ctprobe/journal.json")[k] for k in ("groups", "tour"))
+    groups, tour, quiet = (load(ROOT / "tools/ctprobe/journal.json")[k] for k in ("groups", "tour", "listenOnly"))
     rows = [line.split("\t") for line in (ROOT / "tools/clients/evidence.tsv").read_text(encoding="utf-8").splitlines()[2:]]
     out = []
     for client, label in (("era", "Classic Era"), ("forever", "WoW Forever")):
@@ -422,7 +422,7 @@ def wanted(store):
         build = load(ROOT / f"tools/clients/{client}.json")["build"]  # the current one. An older or an unknown build in the store answers nothing here
         here = store["clients"].get(client, {}).get(build, {})
         noted = {n for key in ("calls", "events", "frames") for n, found in here.get(key, {}).items() if found} | {e["action"] for e in here.get("episodes", ())}
-        listed = {n for key in ("reads", "watch", "events", "frames") for n in names[key]} - noted
+        listed = {n for key in (("watch", "events") if client in quiet else ("reads", "watch", "events", "frames")) for n in names[key]} - noted
         open_ = [r[8] for r in rows if r[0] == client and r[2] in listed and r[5] in ("none", "old") and build not in r[7].split()]
         for place, all_ in names["situations"].items():
             missing = [g for g in GROUPS if place in groups[g].split() and not all(n in here.get("done", {}).get(g, {}).get(place, {}) for n in all_)]
