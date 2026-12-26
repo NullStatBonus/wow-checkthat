@@ -18,7 +18,7 @@ checkthat: 1.8.1
 api: 5
 plan_revision: 6
 offline_level: 10
-ctx_api: 10
+ctx_api: 11
 ```
 
 | Key | Meaning | Where the addon meets it |
@@ -55,6 +55,7 @@ A tester's CheckThat must be at least this version for a plan to import, and the
 | plan major 2, revision 6 (rendered requirements) and ctx 9 (optional checkpoint bindings) | 1.6.0 |
 | ctx 10 (`savedVariablesFile`, `ctx.quit`, `ctx.crash`, `ctx.savedText`) | the toolkit after 1.7.4 |
 | offline level 10 (Blizzard's own UI code on every load), `ct setup --ui-source` and `CT_TEST_LEVEL` | the toolkit after 1.8.1 |
+| ctx 11 (`ct.test` option `server`, `ctx.server`) | the toolkit after 1.8.1 |
 
 ## Procedure
 
@@ -389,6 +390,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | plan 5 | Use 1-item `Do`/`Expect` checklists, `background: true` steps, `suite`, `snapshot` assertions, and the read-only `frame-rect`, `frame-overlap`, `frame-alpha`, `frame-strata`, `frame-texture`, `frame-enabled`, `cvar-value`, `tooltip-line`, and `is-secure` probes. |
 | plan 6 | Choose `ct: 2` for portable visual requirements. Declare rendered checks or an exclusion per card. Keep `ct: 1` for older readers. |
 | offline 1-10 | Declare the current level on new offline blocks. Level 10 needs Blizzard's UI code (doc 12). Raise existing blocks and run them: fix the block or fix real addon defects; if neither applies, keep the old level and report it. For level 8, place TOC `## Dependencies` and `## OptionalDeps` addons beside the addon folder under `--addons` (missing required dependencies fail the load), drop mocks replaced by level 8 defaults, and keep `{ level = 7 }` on any `ct test` that requires level 7 answers. For level 9, documented unmodeled functions return typed defaults (`0`, `false`, `""`, or `nil`) and appear as `(typed default)` in the answered-nothing list; mock or record any call a test relies on. |
+| ctx 11 | `ct.test` option `server`, with `ctx.server.plan`, `ctx.server.act` and `ctx.server.log`. Test a purchase that comes late, fails, loses its reply or meets another buyer. Its answers follow rules, not recordings. |
 | ctx 10 | `ct.test` option `savedVariablesFile`, with `ctx.quit()`, `ctx.crash()` and `ctx.savedText()`. Add a test that opens a file from an older version when your addon upgrades its saved variables. |
 | ctx 9 | Use `ctx.capture(label)` to label a visual step or `ctx.capture(cardId, bindings)` to verify its targets. Guard the call with `if ctx.capture then` because ordinary runs and older toolkits omit this helper. Visual checks remain optional. |
 | ctx 8 | Check level 9 provider installation with `ctx.uiSourceInstalled(name)`. Inspect `ctx.namedTextColors(fontString)[name]` for named RGB triples on either client. On Forever, inspect `ctx.itemTextColors(fontString)[quality]` before and after a color refresh for the RGB triple of a named item quality tag. After setting a non-channel cast in `casting`, use `ctx.character({ castResult = { unit = "player", outcome = "succeeded" } })`. See [spellcast outcomes](addon-tests.md#spellcast-outcomes). |

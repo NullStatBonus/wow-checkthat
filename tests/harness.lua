@@ -6772,6 +6772,7 @@ function H.level8(st, env)
     if env.level9 then files[#files + 1] = "fake_character.lua" end -- level 9: the character state model (answers FROM st.character)
     if env.level9 then files[#files + 1] = "fake_capi.lua"; files[#files + 1] = "fake_capi_state.lua" end -- level 9: the item database, event list, game rules, registries (feat/bar-capi)
     if env.level9 then files[#files + 1] = "fake_final.lua" end -- level 9: state models of the last calls addons make (feat/bar-final)
+    if env.level9 then st.server = assert(loadfile(here .. "/fake_server.lua"))()(st) end
     for _, file in ipairs(files) do
         local chunk = loadfile(here .. "/" .. file)
         if chunk then

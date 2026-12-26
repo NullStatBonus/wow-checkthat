@@ -25,7 +25,7 @@ package.loaded["checkthat.staticSnapshot"] = job.staticSnapshot
 package.loaded["checkthat.bundledSnapshot"] = job.bundledSnapshot
 
 local OPTIONS = { mocks = true, savedVariables = true, checkThat = true, clients = true, uncachedItems = true, character = true, perCharacter = true,
-    level = true, state = true, failOnError = true, predicts = true, delayedServer = true, scenario = true, optionalDeps = true, savedVariablesFile = true }
+    level = true, state = true, failOnError = true, predicts = true, delayedServer = true, scenario = true, optionalDeps = true, savedVariablesFile = true, server = true }
 local CLIENTS = { era = true, forever = true }
 local LOAD_ORDER = { early = true, late = true, missing = true } -- when CheckThat's global is there (docs/addon-tests.md)
 local tests = {}
@@ -60,14 +60,14 @@ local function readSaved(name, path)
 end
 -- The test file's `...`: fields are only added, never removed or changed in meaning.
 -- client and interface say which client this run of the file is for, so a file can pick its mocks before it registers tests.
-local ct = { API = 10, client = job.client, interface = job.interface } -- 10: savedVariablesFile, ctx.quit, ctx.crash and ctx.savedText; 9: optional ctx.capture; 8: castResult; 7: scenario, delayedServer, ctx.settle, behavioral coverage; 6: ctx behavioral primitives; 5: predicts option; 4: failOnError; 3: ctx.character/state; 2: ctx.addonSent/level
+local ct = { API = 11, client = job.client, interface = job.interface } -- 11: server and ctx.server; 10: savedVariablesFile, ctx.quit, ctx.crash and ctx.savedText; 9: optional ctx.capture; 8: castResult; 7: scenario, delayedServer, ctx.settle, behavioral coverage; 6: ctx behavioral primitives; 5: predicts option; 4: failOnError; 3: ctx.character/state; 2: ctx.addonSent/level
 function ct.test(name, options, fn)
     if fn == nil then fn, options = options, nil end
     if type(name) ~= "string" or name == "" then error("ct.test: the first value is the test's name", 2) end
     if type(fn) ~= "function" then error(("ct.test %q: the last value is the test function"):format(name), 2) end
     if options ~= nil and type(options) ~= "table" then error(("ct.test %q: the options are a table"):format(name), 2) end
     for k in pairs(options or {}) do
-        if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError, predicts, delayedServer, scenario or savedVariablesFile)"):format(name, tostring(k)), 2) end
+        if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError, predicts, delayedServer, scenario, savedVariablesFile or server)"):format(name, tostring(k)), 2) end
     end
     local order = (options or {}).checkThat
     if type(order) == "table" then -- { api = n }: CheckThat's API as an older version had it (#339)
@@ -108,6 +108,10 @@ function ct.test(name, options, fn)
     local ds = (options or {}).delayedServer
     if ds ~= nil and type(ds) ~= "boolean" then
         error(("ct.test %q: delayedServer is true or false"):format(name), 2)
+    end
+    local server = (options or {}).server
+    if server ~= nil and server ~= true and type(server) ~= "table" then
+        error(("ct.test %q: server is true or a table such as { delay = 0.1 }"):format(name), 2)
     end
     local sc = (options or {}).scenario
     if sc ~= nil and (type(sc) ~= "string" or sc == "") then
@@ -318,7 +322,7 @@ for index, t in ipairs(tests) do
     if forClient and named then
         local spec = { toc = job.toc, uiHelpers = job.uiHelpers, level = t.level, mocks = t.options.mocks, savedVariables = t.options.savedVariables, savedFiles = t.savedFiles,
             uncachedItems = t.options.uncachedItems, state = t.options.state, character = t.options.character, perCharacter = t.options.perCharacter,
-            delayedServer = t.options.delayedServer, recordings = job.recordings, steps = { { hook = "test" } } }
+            delayedServer = t.options.delayedServer, server = t.options.server, recordings = job.recordings, steps = { { hook = "test" } } }
         local foe = t.options.failOnError
         if job.forceErrors then foe = true elseif foe == nil then foe = job.failOnError end
         if foe ~= nil then foe = foe and true or false end -- unset stays unset: level 10 has its own default (#1154)

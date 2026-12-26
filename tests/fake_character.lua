@@ -6147,23 +6147,7 @@ return function(env)
     -- Each function below answers from st.character (the areas casting, questgiver, craft, lootRolls, pvp, bindings, channels, bnet, mirror,
     -- macros and the player/stats/pet fields), from the census (class names, global strings) or from a rule Blizzard's source or the wiki gives.
     -- The signatures cite the wiki (API <name>). A value no state, census or rule gives stays nil: the test sets it with ctx.character.
-    st.serverQueue = st.serverQueue or {}
-    function st.settleServer()
-        local ran = 0
-        while #st.serverQueue > 0 do
-            local fn = table.remove(st.serverQueue, 1)
-            ran = ran + 1
-            fn()
-        end
-        return ran
-    end
-    local function runOrQueue(fn)
-        if st.delayedServer then
-            st.serverQueue[#st.serverQueue + 1] = fn
-        else
-            fn()
-        end
-    end
+    local runOrQueue = st.server.change
     -- ActionBarFrameDocumentation and Deprecated_ActionBar.lua on both clients. The numbered page is independent
     -- of the special indices selected by ActionBarController. Their values are fixture data, not portable constants.
     do
@@ -8654,7 +8638,7 @@ return function(env)
     end
     local purchase = {}
     -- Reserve all costs before mutating anything. Multiple lines may draw on the same stack.
-    function purchase.payment(row, bundles)
+    function purchase.payment(row, bundles, taken)
         if not hasExtendedCost(row) then return {} end
         if not row.costs or #row.costs == 0 then return nil end
         local debits = {}
@@ -8668,7 +8652,7 @@ return function(env)
                 for _, c in ipairs(S.currencies.list or {}) do
                     if not c.header and (currency and currency == c.id or not currency and line.currencyName == c.name) then
                         debits[c] = (debits[c] or 0) + need
-                        if debits[c] > (c.count or 0) then return false end
+                        if debits[c] + (taken and taken[c] or 0) > (c.count or 0) then return false end
                         need = 0
                         break
                     end
@@ -8682,7 +8666,7 @@ return function(env)
                         local it = b.slots[slot]
                         if it and it.id == id and not it.locked and not (held and held.bag == bag and held.slot == slot) then
                             local used = debits[it] or 0
-                            local n = math.min(need, it.count - used)
+                            local n = math.max(0, math.min(need, it.count - used - (taken and taken[it] or 0)))
                             need, debits[it] = need - n, used + n
                         end
                         if need == 0 then break end
@@ -8719,8 +8703,22 @@ return function(env)
         if cost == nil then return nil end
         return not not cost
     end
+    function purchase.item(row, qty)
+        local it = itemOf({ id = row.id or row.itemID or 0, name = row.name, quality = row.quality, texture = row.texture, count = qty })
+        if row.sellPrice ~= nil then it.sellPrice = row.sellPrice end
+        if it.sellPrice == nil then
+            -- Preserve the old estimate. Attribute it only when a sale query uses it.
+            it.sellPrice = math.floor((tonumber(row.price) or 0) / 4)
+            it.estimatedSellPrice = true
+        end
+        return it
+    end
     function purchase.buy(index, quantity, targetBag, targetSlot, cursor)
         local row = merchantRow(index)
+        if st.server.on then
+            if row and not (cursor and cursor.row ~= row) then purchase.request(index, row, quantity, targetBag, targetSlot, cursor) end
+            return
+        end
         if not row or row.isPurchasable == false or row.numAvailable == 0 or (cursor and cursor.row ~= row) then return end
         local qty = tonumber(quantity) or 1
         if qty < 1 or qty % 1 ~= 0 then return end
@@ -8741,13 +8739,7 @@ return function(env)
                     for slot = targetSlot or 1, targetSlot or b.size do
                         local old = b.slots[slot]
                         if not old or debits[old] == old.count then
-                            local it = itemOf({ id = row.id or row.itemID or 0, name = row.name, quality = row.quality, texture = row.texture, count = qty })
-                            if row.sellPrice ~= nil then it.sellPrice = row.sellPrice end
-                            if it.sellPrice == nil then
-                                -- Preserve the old estimate. Attribute it only when a sale query uses it.
-                                it.sellPrice = math.floor((tonumber(row.price) or 0) / 4)
-                                it.estimatedSellPrice = true
-                            end
+                            local it = purchase.item(row, qty)
                             if next(debits) then purchase.charge(debits, bag) end
                             b.slots[slot] = it
                             S.money = S.money - cost
@@ -8763,6 +8755,153 @@ return function(env)
             end
             fire("UI_ERROR_MESSAGE", 0, "Inventory is full.")
         end)
+    end
+    -- The purchase on the shared server (tests/fake_server.lua), from tools/server-rules/vendor.md. The order of the events is assumed there.
+    do
+        local ERRORS = { -- the error the client shows for each result
+            ["vendor-unreachable"] = { "ERR_VENDOR_TOO_FAR" }, ["not-sold-here"] = { "ERR_ITEM_NOT_FOUND" },
+            ["sold-out"] = { "ERR_VENDOR_SOLD_OUT" }, ["reputation-too-low"] = { "ERR_VENDOR_HATES_YOU" },
+            ["not-enough-tokens"] = { "ERR_VENDOR_MISSING_TURNINS" }, ["not-enough-money"] = { "ERR_NOT_ENOUGH_MONEY" },
+            ["cannot-store"] = { "ERR_INV_FULL" }, ["player-dead"] = {},
+        }
+        -- One vendor's stock of one item, for every player. It fills up again only when somebody looks or buys.
+        local function stockOf(row, vendor)
+            local all, id = st.server.world.stock, row.id or row.itemID or row.name or 0
+            local key = tostring(vendor) .. ":" .. tostring(id)
+            local s = all[key]
+            if not s then
+                local left = row.numAvailable
+                if not left or left < 0 then return nil end
+                s = { left = left, most = row.maxAvailable or left, every = row.restock, batch = math.max(1, tonumber(row.quantity) or 1), from = st.now }
+                all[key] = s
+            end
+            if s.every and s.every > 0 and s.left < s.most then
+                local times = math.floor((st.now - s.from) / s.every + 1e-9)
+                if times > 0 then s.left, s.from = math.min(s.most, s.left + times * s.batch), st.now end
+            end
+            return s
+        end
+        local function vendorName() return S.merchant and (S.merchant.guid or S.merchant.name) or "vendor" end
+        -- The list the server sends when the merchant opens.
+        function purchase.refresh()
+            for _, row in ipairs(S.merchant and S.merchant.items or {}) do
+                local s = stockOf(row, vendorName())
+                if s then row.numAvailable = s.left end
+            end
+        end
+        local function owedPurchases()
+            local rows = {}
+            for _, debt in ipairs(st.server.owed) do if debt.purchase then rows[#rows + 1] = debt.purchase end end
+            return rows
+        end
+        -- Room for the item: the bags the client shows, less the tokens spent, plus what the server already gave out.
+        local function room(p, debits, before)
+            local changes = {}
+            local function spend(list)
+                for bag = 0, 4 do
+                    local b = bagOf(bag)
+                    for slot = 1, b and b.size or 0 do
+                        if list[b.slots[slot]] and list[b.slots[slot]] >= b.slots[slot].count then
+                            changes[bag] = changes[bag] or {}
+                            changes[bag][slot] = false
+                        end
+                    end
+                end
+            end
+            spend(debits)
+            for _, old in ipairs(before) do if not purchase.place(changes, purchase.item(old.row, old.qty)) then return nil end end
+            local it = purchase.item(p.row, p.qty)
+            if p.bag then
+                local b, staged = bagOf(p.bag), changes[p.bag] and changes[p.bag][p.slot]
+                if not b or p.slot > b.size or staged or (staged == nil and b.slots[p.slot]) then return nil end
+                changes[p.bag] = changes[p.bag] or {}
+                changes[p.bag][p.slot] = it
+                return changes
+            end
+            return purchase.place(changes, it) and changes or nil
+        end
+        local function check(p, stock)
+            if S.player.dead or S.player.ghost then return "player-dead" end
+            if p.row.isPurchasable == false then return "reputation-too-low" end
+            if stock and stock.left < p.qty then return "sold-out" end
+            local before, taken, owed = owedPurchases(), {}, 0
+            for _, old in ipairs(before) do
+                owed = owed + old.cost
+                for record, n in pairs(purchase.payment(old.row, old.bundles, taken) or {}) do taken[record] = (taken[record] or 0) + n end
+            end
+            local debits = purchase.payment(p.row, p.bundles, taken)
+            if not debits then return "not-enough-tokens" end
+            if spendable() - owed < p.cost then return "not-enough-money" end
+            for record, n in pairs(taken) do debits[record] = (debits[record] or 0) + n end
+            if not room(p, debits, before) then return "cannot-store" end
+        end
+        local function showStock(p, left)
+            if S.merchant and vendorName() == p.vendor then
+                for _, row in ipairs(S.merchant.items or {}) do
+                    if (row.id or row.itemID) == (p.row.id or p.row.itemID) and row.numAvailable and row.numAvailable >= 0 then row.numAvailable = left end
+                end
+                fire("MERCHANT_UPDATE")
+            end
+        end
+        local failures = {}
+        for name in pairs(ERRORS) do failures[name] = true end
+        st.server.flows.buy = {
+            api = "BuyMerchantItem", failures = failures,
+            handle = function(p, forced)
+                local stock = stockOf(p.row, p.vendor)
+                local result = forced or check(p, stock)
+                if result then
+                    local left = result == "sold-out" and stock and stock.left
+                    return result, function()
+                        if p.cursor and S.cursor == p.cursor then setCursor(nil) end
+                        local key = ERRORS[result][1]
+                        if key then fire("UI_ERROR_MESSAGE", _G["LE_GAME_" .. key] or 0, _G[key] or key) end
+                        if left == 0 then showStock(p, 0) end
+                    end
+                end
+                if stock then stock.left, stock.from = stock.left - p.qty, st.now end
+                local left = stock and stock.left
+                local debt = { purchase = p }
+                function debt.pay()
+                    local debits = purchase.payment(p.row, p.bundles)
+                    local changes = debits and S.money >= p.cost and room(p, debits, {})
+                    if not changes then return false end
+                    if next(debits) then purchase.charge(debits) end
+                    purchase.commit(changes)
+                    S.money = S.money - p.cost
+                    if p.cursor and S.cursor == p.cursor then setCursor(nil) end
+                    local it = purchase.item(p.row, p.qty)
+                    local text = p.qty > 1 and _G.LOOT_ITEM_PUSHED_SELF_MULTIPLE:format(it.link or it.name or "", p.qty)
+                        or _G.LOOT_ITEM_PUSHED_SELF:format(it.link or it.name or "")
+                    fire("CHAT_MSG_LOOT", chatPayload(st, client, text))
+                    if p.cost > 0 then fire("PLAYER_MONEY") end
+                    purchase.events(changes)
+                    if left then showStock(p, left) end
+                end
+                st.server.owe(debt)
+                return "bought", function() st.server.settleDebt(debt) end
+            end,
+            other = function(args)
+                for k in pairs(args) do if k ~= "item" and k ~= "count" then error("buy has an unknown key " .. tostring(k) .. " (item or count)", 0) end end
+                for _, row in ipairs(S.merchant and S.merchant.items or {}) do
+                    if (row.id or row.itemID) == args.item then
+                        local stock, count = stockOf(row, vendorName()), args.count or 1
+                        if stock and stock.left < count then return "sold-out" end
+                        if stock then stock.left, stock.from = stock.left - count, st.now end
+                        return "bought"
+                    end
+                end
+                return "not-sold-here"
+            end,
+        }
+        function purchase.request(index, row, quantity, bag, slot, cursor)
+            local batch = math.max(1, tonumber(row.quantity) or 1)
+            local qty = quantity == nil and batch or tonumber(quantity)
+            if not qty or qty < 1 or qty % 1 ~= 0 then return end
+            local p = { row = copy(row), qty = qty, bundles = math.ceil(qty / batch), cost = math.ceil((tonumber(row.price) or 0) * qty / batch),
+                vendor = vendorName(), bag = bag, slot = slot, cursor = cursor }
+            st.server.send("buy", p, { index = index, item = row.id or row.itemID, count = qty })
+        end
     end
     d.BuyMerchantItem = function(index, quantity) purchase.buy(index, quantity) end
     local function dropMerchant(bag, slot)
@@ -10720,6 +10859,7 @@ return function(env)
             for bag = 0, 4 do if changes[bag] then fire("BAG_UPDATE", bag) end end
             if next(changes) then fire("BAG_UPDATE_DELAYED") end
         end
+        purchase.place, purchase.commit, purchase.events = place, commitBags, bagEvents
 
         -- Both GuildRegistrarFrame.lua variants display copper and submit the guild name.
         local function charterCost()
@@ -22805,6 +22945,7 @@ return function(env)
     end
     function fires.merchant(_, _, present)
         if S.merchant then
+            if st.server.on then purchase.refresh() end
             local panel = st.ensureMerchantHost and st.ensureMerchantHost()
             -- A reload restores fixture data before the stock host opens. An
             -- explicit merchant snapshot must open that still-hidden host.
@@ -23827,6 +23968,7 @@ return function(env)
         return copy(S)
     end
     function api.forReload()
+        st.server.sync()
         local seen, ids = {}, setmetatable({}, { __mode = "k" })
         local snapshot = copy(S, seen)
         clearRequests(snapshot)

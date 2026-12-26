@@ -678,7 +678,7 @@ local function run(spec, opts)
     -- Level 7 keys (#304, #305): uncachedItems, character and perCharacter.
     local needs7
     for _, k in ipairs({ "uncachedItems", "character", "perCharacter" }) do if spec[k] ~= nil and not needs7 then needs7 = k end end
-    local needs9 = spec.state ~= nil and "state" or nil
+    local needs9 = spec.state ~= nil and "state" or spec.server and "server" or nil
     -- Lua hooks (#273's first slice): the developer's own file, named by the block and loaded once before the addon. A hook step calls
     -- hooks[name](ctx, ...). The names are checked here, so a typo fails the load step before any addon file runs.
     local hookNames = {}
@@ -839,8 +839,9 @@ local function run(spec, opts)
     -- One history for ctx.character and ctx.state, replayed in the order they were written (two writes to the same state keep their order),
     -- and started again for each group.
     local stateHistory = {}
+    local serverWorld = {} -- what the shared server keeps across a reload (tests/fake_server.lua)
     local function resetStateHistory()
-        stateHistory = {}
+        stateHistory, serverWorld = {}, {}
         if l9 and spec.state ~= nil then stateHistory[1] = { "character", spec.state } end
     end
     resetStateHistory()
@@ -1510,6 +1511,10 @@ local function run(spec, opts)
                 return true
             end
             if spec.delayedServer then st.delayedServer = true end
+            if spec.server then
+                ok, err = pcall(st.server.start, spec.server, serverWorld)
+                if not ok then return end
+            end
             if spec.mockAfterLoad then
                 if st.refreshSecure then st.refreshSecure() end
                 ok, err = runDeps()
@@ -2112,7 +2117,7 @@ local function run(spec, opts)
             end,
             advance = function(seconds)
                 if seconds and seconds > 0 and cur.st.settleServer then
-                    asAddon(cur.st.settleServer)
+                    asAddon(cur.st.settleServer, true)
                 end
                 local ran, werr = asAddon(cur.st.advance, seconds)
                 if werr then error(("a timer callback threw %s"):format(tostring(werr)), 2) end
@@ -2129,6 +2134,21 @@ local function run(spec, opts)
                 if werr then error(("a timer callback threw %s"):format(tostring(werr)), 2) end
                 return ran + (tRan or 0)
             end,
+            -- The shared server (option server, ct.API 11): plan the next reply, act as another player, read what the server did.
+            server = {
+                plan = function(kind, plan)
+                    if not l9 then error("ctx.server needs offline level 9", 2) end
+                    local ok, err = pcall(cur.st.server.plan, kind, plan)
+                    if not ok then error("ctx.server.plan: " .. tostring(err), 2) end
+                end,
+                act = function(who, kind, args)
+                    if not l9 then error("ctx.server needs offline level 9", 2) end
+                    local ok, result = pcall(cur.st.server.act, who, kind, args)
+                    if not ok then error("ctx.server.act: " .. tostring(result), 2) end
+                    return result
+                end,
+                log = function() return copyValue(l9 and cur.st.server.world and cur.st.server.world.log or {}) end,
+            },
             mockCalls = function(api) return counts[api] or 0 end,
             -- #309: replace the answers of a mock while the test runs, with the shapes and allow list of a block's mocks (a rule, a list
             -- of rules, { recording = ... }). It applies from the next call and keeps the call count; a mock already in place keeps its
