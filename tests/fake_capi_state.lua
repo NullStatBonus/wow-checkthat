@@ -5896,6 +5896,7 @@ return function(env)
     do
         S.bank = {}
         capi.areas.bank = function(v)
+            if st.server.on then st.server.quietly(st.server.catchUp) end
             local open = S.bank.open == true
             S.bank = v == false and {} or copy(v)
             if open == (S.bank.open == true) then return {} end
@@ -5935,8 +5936,24 @@ return function(env)
             end)
             -- FrameXML subtracts this offset to get a 1-based bag button index.
             def("GetFirstBagBankSlotIndex", function() return 28 end)
+            local BANK = { ["not-a-banker"] = "ERR_BANKSLOT_NOTBANKER", ["all-owned"] = "ERR_BANKSLOT_FAILED_TOO_MANY",
+                ["not-enough-money"] = "ERR_BANKSLOT_INSUFFICIENT_FUNDS" }
+            st.server.define("bankslot", { -- tools/server-rules/bank.md, Buy space
+                failures = { ["not-a-banker"] = true, ["all-owned"] = true, ["not-enough-money"] = true },
+                done = "bought", dead = "not-a-banker",
+                stage = function(v)
+                    local purchased = d.GetNumBankSlots() + st.server.kit.pending("bankslot")
+                    local cost = slotCost(purchased)
+                    if purchased >= (S.bank.maxSlots or rawget(_G, "NUM_BANKBAGSLOTS") or 6) or not cost then return "all-owned" end
+                    return st.server.kit.pay(v, cost)
+                end,
+                commit = function() S.bank.purchasedSlots = d.GetNumBankSlots() + 1 end,
+                events = function() fire("PLAYERBANKBAGSLOTS_CHANGED") end,
+                failed = function(_, result) st.server.sayError(BANK[result]) end,
+            })
             def("PurchaseSlot", function()
                 if S.bank.open ~= true then return end
+                if st.server.on then st.server.send("bankslot", {}, {}) return end
                 local purchased, full = d.GetNumBankSlots()
                 local cost, c = slotCost(purchased), C()
                 if full or not cost or not c or (c.money or 0) < cost then return end
@@ -6018,7 +6035,30 @@ return function(env)
             r.tab, r.size, r.canAfford = nil, nil, (C().money or 0) >= o.tabCost
             return r
         end)
+        st.server.define("banktab", { -- tools/server-rules/bank.md, Buy space, Forever: each failure is silent
+            failures = { ["not-a-banker"] = true, ["no-next-tab"] = true, ["not-enough-money"] = true },
+            done = "bought", dead = "not-a-banker",
+            stage = function(v, p)
+                local owned = #(p.bank.tabs or {}) + st.server.kit.pending("banktab", function(q) return q.kind == p.kind end)
+                local o = p.bank.canPurchase ~= false and (p.bank.offers or {})[owned + 1]
+                if not o or not o.tab or not o.tab.ID or not o.tabCost or p.bank.maxTabs and owned >= p.bank.maxTabs then return "no-next-tab" end
+                for _, tab in ipairs(p.bank.tabs or {}) do if tab.ID == o.tab.ID then return "no-next-tab" end end
+                p.offer = o
+                return st.server.kit.pay(v, o.tabCost)
+            end,
+            commit = function(p)
+                local b, c, o = p.bank, C(), p.offer
+                b.tabs = b.tabs or {}
+                b.tabs[#b.tabs + 1] = copy(o.tab)
+                if not c.bags[o.tab.ID] then c.bags[o.tab.ID] = { size = o.size or 0, slots = {} } end
+            end,
+            events = function(p) fire("BANK_TABS_CHANGED", p.kind) end,
+        })
         api("PurchaseBankTab", function(k)
+            if st.server.on then
+                if S.bank[k] and d["C_Bank.CanPurchaseBankTab"](k) then st.server.send("banktab", { kind = k, bank = S.bank[k] }, { bank = k }) end
+                return
+            end
             local b, c, o = S.bank[k], C(), offer(k)
             if not o or (c.money or 0) < o.tabCost or not o.tab or not o.tab.ID then return end
             local id = o.tab.ID
@@ -8284,6 +8324,11 @@ return function(env)
         end
         local function sell(c, bag, slot, item, junk, cursor, endTradeTimer)
             local merchant = c.merchant
+            if st.server.on then
+                st.server.send("sell", { bag = bag, slot = slot, item = item, count = cursor and cursor.split, cursor = cursor, endTradeTimer = endTradeTimer },
+                    { bag = bag, slot = slot, item = item.id, count = cursor and cursor.split or item.count })
+                return
+            end
             local function commit()
                 local b = c.bags[bag]
                 if C() ~= c or c.merchant ~= merchant or not b or b.slots[slot] ~= item or not sellable(c, bag, slot, item, cursor) then return end
@@ -8342,7 +8387,10 @@ return function(env)
             end
             S.used[#S.used + 1] = use
             if c.merchant then
-                if not sellable(c, bag, slot, it, nil, "C_Container.UseContainerItem") then return end
+                if not sellable(c, bag, slot, it, nil, "C_Container.UseContainerItem") then
+                    if st.server.on and not it.locked and bag >= 0 and bag <= 4 and (it.sellPrice or 0) <= 0 then sell(c, bag, slot, it) end
+                    return
+                end
                 if hasTradeTimer(it) then
                     if c.cursor then return end
                     d["C_Container.PickupContainerItem"](bag, slot)
@@ -8578,6 +8626,7 @@ return function(env)
         local q, i = questById(qs.abandonID or qs.selectedQuestID)
         if q and q.canAbandon ~= false then
             qs.abandonID = 0
+            if st.server.on then st.server.send("questabandon", { quest = q }, { quest = q.id }) return end
             st.character.removeQuest(i)
             fire("QUEST_REMOVED", q.id, q.isReplayQuest == true)
             fire("QUEST_LOG_UPDATE")

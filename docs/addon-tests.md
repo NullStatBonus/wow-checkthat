@@ -882,7 +882,7 @@ For a turn-in, give `questgiver.active` the same ID as the logged quest. The act
 
 ### Shared server
 
-At level 9 and above, the option `server = true` sends requests to a server that has its own state. A reply comes later, on the clock of the test. Use it to test an addon that must not trust its first request. It answers purchases from a vendor now. Other requests work as before.
+At level 9 and above, the option `server = true` sends requests to a server that has its own state. A reply comes later, on the clock of the test. Use it to test an addon that must not trust its first request. It answers the requests in the table below. Other requests work as before.
 
 ```lua
 ct.test("a sold-out item costs nothing", { server = { delay = 0.4 } }, function(ctx)
@@ -901,7 +901,32 @@ end)
 - **`ctx.server.plan("buy", plan)`** changes the next request. `{ fail = "cannot-store" }` forces that failure. `{ drop = true }` loses the reply after the server did its work. `{ delay = 4 }` makes one reply late, so a later one can overtake it. Each call covers one request.
 - **`ctx.server.act(name, "buy", { item = id, count = n })`** is a purchase by another player from the vendor you opened last. Add `vendor` for another one. It returns the result. Your client hears nothing of it.
 - **`ctx.server.log()`** lists each request with `kind`, `by`, `args`, `result` and `state`: `sent`, `handled` (the server did it), `heard` (the client knows it), `lost` or `ignored`.
-- **Results of a purchase:** `bought`, `sold-out`, `not-enough-money`, `not-enough-tokens`, `cannot-store`, `reputation-too-low`, `bad-quantity`, `vendor-unreachable`, `not-sold-here`, `player-dead` and `over-limit`.
+- **Failures.** `{ fail = name }` takes a name from the table. A request over the limit gets `over-limit`.
+
+| Flow | Request | Success | Failures |
+|---|---|---|---|
+| `buy` | `BuyMerchantItem` | `bought` | `sold-out`, `reputation-too-low`, `bad-quantity`, `not-enough-tokens`, `not-enough-money`, `cannot-store`, `vendor-unreachable`, `not-sold-here`, `player-dead` |
+| `sell` | `C_Container.UseContainerItem` at a merchant, `SellCursorItem`, `SellAllJunkItems` | `sold` | `item-gone`, `no-value`, `vendor-will-not-buy`, `vendor-unreachable` |
+| `buyback` | `BuybackItem` | `bought` | `empty-slot`, `not-enough-money`, `cannot-store`, `vendor-unreachable` |
+| `repair` | `RepairAllItems` with your own money | `repaired` | `nothing-to-repair`, `not-enough-money`, `vendor-unreachable` |
+| `train` | `BuyTrainerService` | `learned` | `not-available`, `not-enough-money`, `not-your-trainer`, `trainer-unreachable` |
+| `bankslot` | `PurchaseSlot` (Era) | `bought` | `all-owned`, `not-enough-money`, `not-a-banker` |
+| `banktab` | `C_Bank.PurchaseBankTab` (Forever) | `bought` | `no-next-tab`, `not-enough-money`, `not-a-banker` |
+| `mailsend` | `SendMail` | `sent` | `recipient-not-found`, `to-self`, `not-enough-money`, `wrong-faction`, `recipient-full`, `bad-attachment`, `mailbox-unreachable` |
+| `mailtake` | `TakeInboxItem`, `TakeInboxMoney`, `AutoLootMailItem` | `taken` | `no-such-mail`, `not-enough-money`, `cannot-store`, `money-cap`, `mailbox-unreachable` |
+| `maildelete`, `mailreturn` | `DeleteInboxItem`, `ReturnInboxItem` | `deleted`, `returned` | `no-such-mail`, `mailbox-unreachable`, and `cod-mail` for a delete |
+| `loot` | `LootSlot`, `ConfirmLootSlot` | `taken` | `already-taken`, `cannot-store`, `too-far`, `not-allowed` |
+| `questaccept` | `AcceptQuest` | `accepted` | `already-on`, `log-full`, `prereq`, `cannot-store`, `not-offered`, `out-of-reach` |
+| `questabandon` | `AbandonQuest` | `abandoned` | `not-on-quest` |
+| `questreward` | `GetQuestReward` | `rewarded` | `not-on-quest`, `not-complete`, `missing-items`, `not-enough-money`, `cannot-store`, `giver-unreachable` |
+| `gossip` | `C_GossipInfo.SelectOption` | `chosen` | `bad-choice`, `code-missing`, `npc-unreachable`, and `not-enough-money` on Forever |
+| `taxi` | `TakeTaxiNode` | `flying` | `busy`, `not-visited`, `not-enough-money`, `flight-master-unreachable` |
+
+- **Gossip.** Give an option `opens` with the state it leads to, as `ctx.character` takes it: `{ gossipOptionID = 5, name = "Shop", opens = { merchant = {...} } }`. The window opens with the reply. `coded = true` needs a code, and `cost` is money on Forever.
+- **Quests.** A turn-in needs the quest in `quests`, not only at the giver. Its objectives must be done.
+- **A lost or limited mail request** keeps the mailbox busy until a reload.
+- **Not modeled:** the gold limit, and the buy-back list after the merchant window closes.
+- **Only `buy` can be shared** with another player through `ctx.server.act`.
 - **Limited stock** belongs to the vendor (its `guid` or `name`), not to the window. Vendors without either share one stock, so name them. Set `numAvailable`, and `restock` in seconds to fill it again.
 - A request has no timeout, and closing the window does not cancel it. The same request twice is two purchases. A reload, a logout or a change of character does not stop a request that is on its way, and each character keeps what it bought.
 - Money and items change in the order the server handled the requests. An item without room in the bags waits until there is some.

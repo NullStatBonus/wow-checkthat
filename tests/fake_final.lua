@@ -1047,10 +1047,26 @@ return function(env)
         S().trainer = nil
         if not st.ensureTrainerHost or trainer.open then fire("TRAINER_CLOSED") end
     end)
+    st.server.define("train", { -- tools/server-rules/trainer.md, Learn
+        failures = { ["trainer-unreachable"] = true, ["not-your-trainer"] = true, ["not-available"] = true, ["not-enough-money"] = true },
+        done = "learned", dead = "trainer-unreachable",
+        stage = function(v, p)
+            if p.service.category ~= "available" or st.server.gone[p.service] then return "not-available" end
+            return st.server.kit.pay(v, p.service.cost or 0)
+        end,
+        accepted = function(p) st.server.gone[p.service] = true end,
+        commit = function(p) p.service.category = "used" end,
+        events = function() fire("TRAINER_UPDATE") end,
+        failed = function(_, result) if result == "not-enough-money" then st.server.sayError("ERR_NOT_ENOUGH_MONEY") end end,
+    })
     -- wiki: API BuyTrainerService(index): learns the service for its cost when it is available and the money is enough.
     def("BuyTrainerService", function(index)
         local s = S()
         local service = service(index)
+        if st.server.on then
+            if service and service.category ~= "header" then st.server.send("train", { service = service }, { index = index, name = service.name }) end
+            return
+        end
         if not service or service.category ~= "available" then return end
         local cost = service.cost or 0
         if (s.money or 0) < cost then return end
