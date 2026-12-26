@@ -282,6 +282,11 @@ class Files(unittest.TestCase):
             return journal.wanted(store_of(db))
         before = journal.wanted(store_of())
         self.assertRegex(before, r"Let the journal read \| \d+ \| new, low, high")
+        names = journal.generated("era")[0]  # only what the probe can still note there: no answers of functions and no windows
+        still = [r for r in evidence.read_list() if r[0] == "era" and r[8] == "login" and r[5] in ("none", "old") and now not in r[7].split()]
+        noted, reads = (sum(r[2] in {n for k in keys for n in names[k]} for r in still) for keys in (("watch", "events"), ("reads", "frames")))
+        self.assertGreater(reads, 0, "there is something to leave out")
+        self.assertIn(f"Let the journal read | {noted} |", before)
         self.assertRegex(high(now), r"Let the journal read \| \d+ \| new, low \|")
         self.assertEqual(high(OLD), before, "an older version answers nothing for this one")
         count = [int(re.search(title + r"[^|]*\| (\d+)", page)[1]) for page in (before, high(now))]

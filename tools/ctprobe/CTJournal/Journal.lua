@@ -3,7 +3,8 @@
 -- make, and repeats only reads that a person reviewed (tools/ctprobe/journal.json).
 -- Where lists.listens is set (Classic Era) it makes and repeats no read at all, because one of them crashed the game (1.15.9.71313). There it
 -- notes events, actions and their arguments. What it still calls there: build, language, class, race, level, combat and clock, whether death is
--- for ever, the payload of the combat log event, and the names around the player, which it needs to leave them out of the file.
+-- for ever, the payload of the combat log event, the names around the player, which it needs to leave them out of the file, and the two checks
+-- for a hidden value (issecretvalue, canaccesstable).
 -- What may be saved is decided for each name in that file, never by a pattern. Names, realms, guilds, chat and money are never saved.
 -- CTJournalDB = { format, characters = { [id] = { class, race } }, sessions = { {...}, ... }, status = { [situation] = true },
 --   done = { [build] = { [group] = { [situation] = { [need] = level } } } }, prints, changed = { [build] = { [situation] = ... } } }.
