@@ -5126,6 +5126,9 @@ function H.applySurface(st, surface)
     _G.GetBuildInfo = function() return version or surface.build, build or "", "", surface.interface end
 end
 
+-- What is wrong with a test's server option (tests/fake_server.lua), or nil.
+function H.serverProblem(options) return assert(loadfile(here .. "/fake_server.lua"))().problem(options) end
+
 -- A virtual clock (offline level 4). GetTime, time and C_Timer read it; st.advance(seconds) moves it on and runs each
 -- timer that comes due, in the order the game would: by due time, then by the order they were made. A timer a callback
 -- makes runs too when it comes due inside the same advance. clock.start is GetTime at the start (default 1) and
@@ -6772,7 +6775,7 @@ function H.level8(st, env)
     if env.level9 then files[#files + 1] = "fake_character.lua" end -- level 9: the character state model (answers FROM st.character)
     if env.level9 then files[#files + 1] = "fake_capi.lua"; files[#files + 1] = "fake_capi_state.lua" end -- level 9: the item database, event list, game rules, registries (feat/bar-capi)
     if env.level9 then files[#files + 1] = "fake_final.lua" end -- level 9: state models of the last calls addons make (feat/bar-final)
-    if env.level9 then st.server = assert(loadfile(here .. "/fake_server.lua"))()(st) end
+    if env.level9 then st.server = assert(loadfile(here .. "/fake_server.lua"))().new(st) end
     for _, file in ipairs(files) do
         local chunk = loadfile(here .. "/" .. file)
         if chunk then

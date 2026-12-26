@@ -899,14 +899,16 @@ end)
 - **Options.** `delay` is the time from request to reply in seconds, or `{ least, most }`. The default is 0.1. `seed` is a whole number that sets the delays of a range, so each run is equal. `limits = { buy = { count = 1, seconds = 5 } }` makes the server ignore requests above that rate.
 - **`ctx.advance(seconds)`** moves the clock and delivers the replies that are due. **`ctx.settle()`** delivers all of them at once.
 - **`ctx.server.plan("buy", plan)`** changes the next request. `{ fail = "cannot-store" }` forces that failure. `{ drop = true }` loses the reply after the server did its work. `{ delay = 4 }` makes one reply late, so a later one can overtake it. Each call covers one request.
-- **`ctx.server.act(name, "buy", { item = id, count = n })`** is a purchase by another player. It returns the result. Your client hears nothing of it.
+- **`ctx.server.act(name, "buy", { item = id, count = n })`** is a purchase by another player from the vendor you opened last. Add `vendor` for another one. It returns the result. Your client hears nothing of it.
 - **`ctx.server.log()`** lists each request with `kind`, `by`, `args`, `result` and `state`: `sent`, `handled` (the server did it), `heard` (the client knows it), `lost` or `ignored`.
-- **Results of a purchase:** `bought`, `sold-out`, `not-enough-money`, `not-enough-tokens`, `cannot-store`, `reputation-too-low`, `vendor-unreachable`, `not-sold-here`, `player-dead` and `over-limit`.
-- **Limited stock** belongs to the vendor (its `guid` or `name`), not to the window. Set `numAvailable`, and `restock` in seconds to fill it again.
-- A request has no timeout, and closing the window does not cancel it. The same request twice is two purchases. A reload or a logout does not stop a request that is on its way.
-- After a lost reply, `ctx.reload()` shows the true money and items.
+- **Results of a purchase:** `bought`, `sold-out`, `not-enough-money`, `not-enough-tokens`, `cannot-store`, `reputation-too-low`, `bad-quantity`, `vendor-unreachable`, `not-sold-here`, `player-dead` and `over-limit`.
+- **Limited stock** belongs to the vendor (its `guid` or `name`), not to the window. Vendors without either share one stock, so name them. Set `numAvailable`, and `restock` in seconds to fill it again.
+- A request has no timeout, and closing the window does not cancel it. The same request twice is two purchases. A reload, a logout or a change of character does not stop a request that is on its way, and each character keeps what it bought.
+- Money and items change in the order the server handled the requests. An item without room in the bags waits until there is some.
+- After a lost reply or a request over the limit, a dragged merchant item stays on the cursor.
+- After a lost reply, `ctx.reload()` shows the true money and items. So does the next reply, or any other trade with the server.
 
-The rules come from [public knowledge of game servers](https://github.com/NullStatBonus/wow-checkthat/tree/main/tools/server-rules), not from recordings of the live game. So a test that uses them cannot raise confidence above PARTIAL. The order of the events is assumed.
+The rules come from [sheets in plain words](https://github.com/NullStatBonus/wow-checkthat/tree/main/tools/server-rules), not from recordings of the live game. So a test that uses them cannot raise confidence above PARTIAL. The order of the events is assumed.
 
 ### Settings and map providers
 

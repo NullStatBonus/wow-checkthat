@@ -34,6 +34,7 @@ local function both(name, server, fn, how)
         end)
     end
 end
+local function stock() return GetMerchantItemInfo and select(5, GetMerchantItemInfo(1)) or C_MerchantFrame.GetItemInfo(1).numAvailable end
 local function row(ctx, n) local log = ctx.server.log(); return log[n or #log] end
 
 both("a purchase changes the client only when the reply arrives", { delay = 1 }, function(ctx, heard, listen)
@@ -149,7 +150,7 @@ end)
 both("each named failure can be forced and changes nothing", true, function(ctx, heard, listen)
     ctx.character(shop()); listen()
     for name, text in pairs({ ["vendor-unreachable"] = ERR_VENDOR_TOO_FAR, ["not-sold-here"] = ERR_ITEM_NOT_FOUND, ["sold-out"] = ERR_VENDOR_SOLD_OUT,
-        ["reputation-too-low"] = ERR_VENDOR_HATES_YOU, ["not-enough-tokens"] = ERR_VENDOR_MISSING_TURNINS, ["cannot-store"] = ERR_INV_FULL }) do
+        ["reputation-too-low"] = ERR_VENDOR_HATES_YOU, ["bad-quantity"] = ERR_CANT_BUY_QUANTITY or "ERR_CANT_BUY_QUANTITY", ["not-enough-tokens"] = ERR_VENDOR_MISSING_TURNINS, ["cannot-store"] = ERR_INV_FULL }) do
         ctx.server.plan("buy", { fail = name })
         BuyMerchantItem(1); ctx.settle()
         T.eq(row(ctx).result, name); T.eq(heard(), "UI_ERROR_MESSAGE:" .. text)
@@ -166,9 +167,9 @@ both("limited stock fills up again with time", true, function(ctx)
     open()
     BuyMerchantItem(1, 2); ctx.settle()
     open()
-    T.eq((GetMerchantItemInfo and select(5, GetMerchantItemInfo(1))) or C_MerchantFrame.GetItemInfo(1).numAvailable, 0)
+    T.eq(stock(), 0)
     ctx.advance(61); open()
-    T.eq((GetMerchantItemInfo and select(5, GetMerchantItemInfo(1))) or C_MerchantFrame.GetItemInfo(1).numAvailable, 1)
+    T.eq(stock(), 1)
 end)
 
 both("tokens that pay for one purchase cannot pay for the next", { delay = 1 }, function(ctx)
@@ -185,6 +186,132 @@ both("requests over the limit are ignored", { limits = { buy = { count = 1, seco
     T.eq(row(ctx).result, "over-limit"); T.eq(GetMoney(), 440)
     ctx.advance(6); BuyMerchantItem(2); ctx.settle()
     T.eq(GetMoney(), 380)
+end)
+
+-- The findings of the two reviews of #1161.
+both("a purchase dragged to a slot keeps its item when another reply comes first", true, function(ctx)
+    ctx.character(shop())
+    ctx.server.plan("buy", { delay = 1 }); ctx.server.plan("buy", { delay = 1.2 })
+    PickupMerchantItem(1); C_Container.PickupContainerItem(0, 1)
+    BuyMerchantItem(2); ctx.settle()
+    T.eq(GetMoney(), 30); T.eq(C_Container.GetContainerItemID(0, 1), 42); T.eq(C_Container.GetContainerItemID(0, 2), 43)
+end)
+
+both("a lost drag to slot 2 leaves slot 1 free", true, function(ctx)
+    ctx.character(shop())
+    ctx.server.plan("buy", { drop = true })
+    PickupMerchantItem(1); C_Container.PickupContainerItem(0, 2); ctx.settle(); ClearCursor()
+    PickupMerchantItem(2); C_Container.PickupContainerItem(0, 1); ctx.settle()
+    T.eq(row(ctx).result, "bought"); T.eq(C_Container.GetContainerItemID(0, 1), 43); T.eq(C_Container.GetContainerItemID(0, 2), 42)
+end)
+
+both("money the server took cannot pay for a repair", { delay = 1 }, function(ctx)
+    local c = shop({ equipment = { [16] = { id = 9, durability = 1, maxDurability = 10 } } })
+    c.merchant.canRepair, c.merchant.repairAllCost = true, 50
+    ctx.character(c)
+    BuyMerchantItem(2); ctx.advance(0.6)
+    RepairAllItems()
+    T.eq(GetMoney(), 40); T.eq(C_Item.GetItemCount(43), 1)
+    ctx.settle(); T.eq(GetMoney(), 40)
+end)
+
+both("an item without room waits until there is some", { delay = 1 }, function(ctx)
+    ctx.character(shop({ bags = { [0] = { size = 1, slots = {} }, [1] = { size = 1, bagType = 4, slots = { { id = 7, count = 1 } } } } }))
+    BuyMerchantItem(1); ctx.advance(0.6)
+    C_Container.PickupContainerItem(1, 1); C_Container.PickupContainerItem(0, 1)
+    T.eq(C_Container.GetContainerItemID(0, 1), 7)
+    ctx.settle(); T.eq(C_Item.GetItemCount(42), 0); T.eq(GetMoney(), 90)
+    ctx.reload(); T.eq(C_Item.GetItemCount(42), 0); T.eq(GetMoney(), 90)
+    C_Container.PickupContainerItem(0, 1); C_Container.PickupContainerItem(1, 1)
+    ctx.settle(); T.eq(C_Item.GetItemCount(42), 1); T.eq(GetMoney(), 90)
+end)
+
+both("a stack that pays in part takes the new item once", true, function(ctx)
+    ctx.character(shop({ merchant = { name = "Test vendor", items = { { id = 42, quantity = 3, costs = { { id = 42, count = 2 } }, maxStack = 20 } } },
+        bags = { [0] = { size = 2, slots = { { id = 42, count = 5, maxStack = 20 } } } } }))
+    BuyMerchantItem(1); ctx.settle()
+    T.eq(C_Item.GetItemCount(42), 6)
+end)
+
+both("tokens still on their way can pay", { delay = 1 }, function(ctx)
+    ctx.character(shop({ merchant = { name = "Test vendor", items = { { id = 7, price = 10 }, { id = 44, costs = { { id = 7, count = 1 } } } } } }))
+    BuyMerchantItem(1); BuyMerchantItem(2); ctx.settle()
+    T.eq(row(ctx).result, "bought"); T.eq(C_Item.GetItemCount(7), 0); T.eq(C_Item.GetItemCount(44), 1)
+end)
+
+both("spent currency stays spent after a reload", true, function(ctx)
+    ctx.character(shop({ currencies = { list = { { id = 55, name = "Marks", count = 2 } } },
+        merchant = { name = "Test vendor", items = { { id = 44, costs = { { currencyID = 55, count = 2 } } } } } }))
+    BuyMerchantItem(1); ctx.settle(); ctx.reload()
+    BuyMerchantItem(1); ctx.settle()
+    T.eq(row(ctx).result, "not-enough-tokens"); T.eq(C_Item.GetItemCount(44), 1)
+end)
+
+both("another character does not lose the purchase of the first", { delay = 1 }, function(ctx)
+    ctx.character(shop())
+    BuyMerchantItem(1); ctx.advance(0.6)
+    ctx.reload({ character = { name = "Second", realm = "Here" } })
+    T.eq(row(ctx).result, "bought"); T.eq(GetMoney(), 100); T.eq(stock(), 0)
+    ctx.reload({ character = { name = "Tester", realm = "Realm" } })
+    T.eq(GetMoney(), 90); T.eq(C_Item.GetItemCount(42), 1)
+end, { character = { name = "Tester", realm = "Realm" } })
+
+both("an older reply does not show older stock", true, function(ctx)
+    ctx.character(shop({ merchant = { name = "Test vendor", items = { { id = 42, price = 10, numAvailable = 3 } } } }))
+    ctx.server.plan("buy", { delay = 2 })
+    BuyMerchantItem(1); ctx.advance(1.1); BuyMerchantItem(1); ctx.advance(0.2)
+    T.eq(stock(), 1)
+    ctx.advance(1); T.eq(stock(), 1)
+end)
+
+both("the server checks stock before reputation", true, function(ctx)
+    ctx.character(shop({ merchant = { name = "Test vendor", items = { { id = 42, price = 10, numAvailable = 0, isPurchasable = false } } } }))
+    BuyMerchantItem(1); ctx.settle()
+    T.eq(row(ctx).result, "sold-out")
+end)
+
+both("another player's request is checked and works with a closed window", true, function(ctx)
+    T.raises(function() ctx.server.act("Other", "buy", { item = 42 }) end, "open the vendor first")
+    ctx.character(shop())
+    for _, count in ipairs({ -2, 0.5, "x" }) do
+        T.raises(function() ctx.server.act("Other", "buy", { item = 42, count = count }) end, "whole number from 1")
+    end
+    T.raises(function() ctx.server.act("Other", "buy", {}) end, "needs item")
+    CloseMerchant()
+    local asked = { item = 42 }
+    T.eq(ctx.server.act("Other", "buy", asked), "bought"); asked.item = 1
+    T.eq(row(ctx).args.item, 42); T.eq(ctx.server.act("Other", "buy", { item = 42 }), "sold-out")
+end)
+
+both("a new character state is newer than an old purchase", true, function(ctx)
+    ctx.character(shop())
+    ctx.server.plan("buy", { drop = true }); BuyMerchantItem(2); ctx.settle()
+    local c = shop(); c.reset = true; ctx.character(c)
+    BuyMerchantItem(2); ctx.settle()
+    T.eq(row(ctx).result, "bought"); T.eq(GetMoney(), 40)
+    ctx.reload(); T.eq(GetMoney(), 40); T.eq(C_Item.GetItemCount(43), 1)
+end)
+
+both("a wait of exactly the delay hears the reply, and settle leaves no timer", { delay = 0.2 }, function(ctx)
+    ctx.character(shop())
+    BuyMerchantItem(1); ctx.advance(0.2); T.eq(row(ctx).state, "heard")
+    ctx.server.plan("buy", { delay = 0 }); BuyMerchantItem(2); ctx.advance(0); T.eq(row(ctx).state, "heard")
+    ctx.character({ money = 500 }); BuyMerchantItem(2); ctx.settle()
+    T.eq(ctx.advance(2), 0)
+end)
+
+both("settle and the clock give the same order", true, function(ctx, heard, listen)
+    ctx.character(shop({ money = 200 }))
+    ctx.server.plan("buy", { delay = 4 }); BuyMerchantItem(1); ctx.advance(2.1)
+    ctx.server.plan("buy", { delay = 3 }); BuyMerchantItem(2); ctx.settle()
+    local log = ctx.server.log()
+    T.eq(log[1].result .. log[2].result, "boughtbought"); T.eq(GetMoney(), 130)
+end)
+
+both("a stack limit of the vendor holds", true, function(ctx)
+    ctx.character(shop({ bags = { [0] = { size = 1, slots = {} } }, merchant = { name = "Test vendor", items = { { id = 60, price = 1, maxStack = 1 } } } }))
+    BuyMerchantItem(1, 2); ctx.settle()
+    T.eq(row(ctx).result, "cannot-store")
 end)
 
 test("shared server: the same seed gives the same delays", function()

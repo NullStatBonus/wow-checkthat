@@ -61,6 +61,7 @@ end
 -- The test file's `...`: fields are only added, never removed or changed in meaning.
 -- client and interface say which client this run of the file is for, so a file can pick its mocks before it registers tests.
 local ct = { API = 11, client = job.client, interface = job.interface } -- 11: server and ctx.server; 10: savedVariablesFile, ctx.quit, ctx.crash and ctx.savedText; 9: optional ctx.capture; 8: castResult; 7: scenario, delayedServer, ctx.settle, behavioral coverage; 6: ctx behavioral primitives; 5: predicts option; 4: failOnError; 3: ctx.character/state; 2: ctx.addonSent/level
+local serverProblem = assert(loadfile(here .. "/tests/fake_server.lua"))().problem
 function ct.test(name, options, fn)
     if fn == nil then fn, options = options, nil end
     if type(name) ~= "string" or name == "" then error("ct.test: the first value is the test's name", 2) end
@@ -110,9 +111,8 @@ function ct.test(name, options, fn)
         error(("ct.test %q: delayedServer is true or false"):format(name), 2)
     end
     local server = (options or {}).server
-    if server ~= nil and server ~= true and type(server) ~= "table" then
-        error(("ct.test %q: server is true or a table such as { delay = 0.1 }"):format(name), 2)
-    end
+    local serverErr = server ~= nil and serverProblem(server)
+    if serverErr then error(("ct.test %q: %s"):format(name, serverErr), 2) end
     local sc = (options or {}).scenario
     if sc ~= nil and (type(sc) ~= "string" or sc == "") then
         error(("ct.test %q: scenario is a non-empty string"):format(name), 2)
@@ -267,6 +267,7 @@ claims("drawing", ":%s*", [[GetTextColor GetShadowColor GetShadowOffset GetFont 
     GetStatusBarTexture IsDesaturated]])
 claims("events", "ctx%.", "fire advance settle combat")
 claims("server", "ctx%.", "settle")
+claims("server", "ctx%.server%.", "plan act log")
 CLAIMS[#CLAIMS + 1] = { "server", "ctx%.state%s*%(%s*[^%s%)]" } -- ctx.state() only reads
 local sources = {}
 local function sourceLines(path)

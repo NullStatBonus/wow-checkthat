@@ -941,6 +941,7 @@ local function run(spec, opts)
     -- A mock entry { recording = "GetItemInfo(6948)" } takes its args and returns from tools/recordings/<client>.json (made from a CTProbe
     -- run by ct.py recordings) for the client the TOC names. The entry is filled in place: makeMock then reads it like any other.
     local recErr, recFileErr
+    local serverErr = spec.server and H.serverProblem(spec.server)
     local recPaths = {} -- the files a recording label is looked up in, for the error
     -- Returns why the entry cannot be filled, or nil.
     local function fill(api, entry)
@@ -1263,7 +1264,7 @@ local function run(spec, opts)
     end
 
     -- One load of the addon. sv is what the saved-variables file holds; mocks and counts belong to the group.
-    local function load(chunks, mocks, counts, sv, reloading, liveChar, itemGUIDs)
+    local function load(chunks, mocks, counts, sv, reloading, liveChar, itemGUIDs, switched)
         if loads > 0 then stopLoad(); restoreGlobals(true) end -- a reload: a frame the test holds keeps its widget state (dropped at the end of the run)
         loads = loads + 1
         local st = client(reloading)
@@ -1279,7 +1280,7 @@ local function run(spec, opts)
             end
             if st.capi and previous.capi then
                 local mode, old = st.capi.get().editMode, previous.capi.get().editMode
-                restoreLayouts(mode, old, liveChar ~= nil)
+                restoreLayouts(mode, old, liveChar ~= nil and not switched)
             end
         end
         -- Same-character transactions must be visible to addon initialization and PLAYER_LOGIN.
@@ -1288,6 +1289,7 @@ local function run(spec, opts)
             state.money, state.bags, state.equipment = liveChar.money, liveChar.bags, liveChar.equipment
             st.itemGUIDs = itemGUIDs
             state.mail, state.loot = liveChar.mail, liveChar.loot
+            if spec.server then state.currencies = liveChar.currencies end -- a purchase can spend them
             -- The delayed server queue belongs to the old client. An unsent draft can be retried.
             if state.mail and state.mail.draft then state.mail.draft.pending = nil end
             state.quests, state.questgiver = liveChar.quests, liveChar.questgiver
@@ -1512,8 +1514,9 @@ local function run(spec, opts)
             end
             if spec.delayedServer then st.delayedServer = true end
             if spec.server then
-                ok, err = pcall(st.server.start, spec.server, serverWorld)
-                if not ok then return end
+                -- A rule answers, not a recording, so the run cannot count as checked against the game.
+                st.server.onUse = function(kind) if opts.chosenDefaults then opts.chosenDefaults["serverRules." .. kind] = true end end
+                st.server.start(spec.server, serverWorld, charKey(curChar))
             end
             if spec.mockAfterLoad then
                 if st.refreshSecure then st.refreshSecure() end
@@ -2147,7 +2150,10 @@ local function run(spec, opts)
                     if not ok then error("ctx.server.act: " .. tostring(result), 2) end
                     return result
                 end,
-                log = function() return copyValue(l9 and cur.st.server.world and cur.st.server.world.log or {}) end,
+                log = function()
+                    if not l9 or not cur.st.server.on then error("ctx.server.log: set the server option of the test first, such as server = true", 2) end
+                    return copyValue(serverWorld.log)
+                end,
             },
             mockCalls = function(api) return counts[api] or 0 end,
             -- #309: replace the answers of a mock while the test runs, with the shapes and allow list of a block's mocks (a rule, a list
@@ -2633,6 +2639,14 @@ local function run(spec, opts)
         for n in pairs(declared) do saved[n] = savedCopy(rawget(_G, n), nil, l9) end
         -- A demand-loaded addon can stay closed for an entire session.
         for n, v in pairs(cur.deferred or {}) do saved[n] = v end
+        local liveChar, itemGUIDs
+        if cur.st.character and (not character or spec.server) then liveChar, itemGUIDs = cur.st.character.forReload() end
+        if character and spec.server then -- the server keeps each character: what it bought is there when it comes back
+            serverWorld.chars = serverWorld.chars or {}
+            serverWorld.chars[charKey(curChar)] = { liveChar, itemGUIDs }
+            local back = serverWorld.chars[charKey(character)] or {}
+            liveChar, itemGUIDs = back[1], back[2]
+        end
         if character then -- level 7: the per-character variables go to this character's store, the next character's come back
             local mine = {}
             for n in pairs(perChar) do mine[n] = saved[n]; saved[n] = nil end
@@ -2644,10 +2658,8 @@ local function run(spec, opts)
             curChar = character
             for n, v in pairs(charStore[charKey(curChar)] or {}) do saved[n] = savedCopy(v) end
         end
-        local liveChar, itemGUIDs
-        if not character and cur.st.character then liveChar, itemGUIDs = cur.st.character.forReload() end
         committed = saved
-        return load(chunks, mocks, counts, saved, true, liveChar, itemGUIDs)
+        return load(chunks, mocks, counts, saved, true, liveChar, itemGUIDs, character ~= nil)
     end
     if badLevel then
         loadErr = ("offline level %s is not supported (this runner knows 1 to %d)"):format(tostring(spec.level), Runner.LEVEL)
@@ -2675,6 +2687,8 @@ local function run(spec, opts)
         loadErr = surfaceErr
     elseif undeclared and not l8 then
         loadErr = ("savedVariables names %s, which the TOC does not declare"):format(undeclared)
+    elseif serverErr then
+        loadErr = serverErr
     elseif recErr then
         loadErr = recErr
     elseif unlisted then
