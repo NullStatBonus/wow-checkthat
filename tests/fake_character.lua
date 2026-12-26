@@ -8857,23 +8857,22 @@ return function(env)
             if spendable() - (S.money - v.money) < p.cost then return "not-enough-money" end
             v.money = v.money - p.cost
         end
-        -- Puts the item into a view. Returns false and leaves the view as it was when there is no room.
-        local function store(v, p)
+        -- Puts an item into a view, in one slot or where there is room. Returns false and leaves the view as it was when there is no room.
+        local function give(v, it, bag, at)
             local before = {}
             for bag, slots in pairs(v.changes) do
                 before[bag] = {}
                 for slot, item in pairs(slots) do before[bag][slot] = item end
             end
-            local it = purchase.item(p.row, p.qty)
-            it.maxStack = p.maxStack or it.maxStack
+            it = copy(it)
             local done = true
-            if p.bag then
-                local b = bagOf(p.bag)
-                done = b ~= nil and (b.bagType or 0) == 0 and p.slot <= b.size and not look(v, p.bag, p.slot)
+            if bag then
+                local b = bagOf(bag)
+                done = b ~= nil and (b.bagType or 0) == 0 and at <= b.size and not look(v, bag, at)
                 if done then
                     local first = copy(it)
                     first.count = math.min(it.count, it.maxStack or it.count)
-                    stage(v, p.bag, p.slot, first)
+                    stage(v, bag, at, first)
                     it.count = it.count - first.count
                 end
             end
@@ -8882,69 +8881,112 @@ return function(env)
                 done = purchase.place(v.changes, it)
                 srv.staging = nil
             end
-            if not done then v.changes = before end
+            if not done then
+                v.changes = before
+                if v.waiting then v.waiting[#v.waiting + 1] = it; return true end
+            end
             return done
         end
+        -- Takes money from a view. Returns the reason when there is too little.
+        local function pay(v, cost)
+            if spendable() - (S.money - v.money) < cost then return "not-enough-money" end
+            v.money = v.money - cost
+        end
+        srv.kit = { look = look, stage = stage, give = give, pay = pay }
         -- What the player has when each change that the server made has arrived.
         local function truth()
             local v = newView()
             for _, debt in ipairs(srv.owed) do
-                if not debt.charged then charge(v, debt.p) end
-                if not debt.done then store(v, debt.p) end
+                if not debt.charged then debt.flow.stage(v, debt.p) end
+                for _, item in ipairs(debt.waiting or {}) do give(v, item) end
             end
             return v
         end
-        local function check(p, stock)
-            if S.player.dead or S.player.ghost then return "player-dead" end
-            if stock.left and stock.left < p.qty then return "sold-out" end
-            if p.row.isPurchasable == false then return "reputation-too-low" end
-            if client == "forever" and hasExtendedCost(p.row) and p.qty % p.batch ~= 0 then return "bad-quantity" end
-            local v = truth()
-            local reason = charge(v, p)
-            if reason then return reason end
-            if not store(v, p) then return "cannot-store" end
+        -- A flow of one player: { failures, check(p), stage(v, p), accepted(p), commit(p, v), say(p), shown(p), failed(p, result), done = name }.
+        -- stage puts the whole change into a view and returns the reason when it cannot. The server uses it to decide and the client to show, so
+        -- both always agree. commit changes what is not a slot, money or a currency, and runs before any event. The rest fire events.
+        function srv.define(kind, flow)
+            local function call(name, ...) if flow[name] then return flow[name](...) end end
+            srv.flows[kind] = flow
+            function flow.handle(p, forced)
+                local result = forced or call("check", p) or flow.stage(truth(), p)
+                if result then return result, function() call("failed", p, result) end end
+                call("accepted", p)
+                local debt = { flow = flow, p = p }
+                srv.owe(debt)
+                return flow.done or "done", function()
+                    call("say", p)
+                    srv.catchUp(debt)
+                    call("shown", p)
+                end
+            end
         end
         function srv.applyDebt(debt)
-            local p, v, first = debt.p, newView(), not debt.charged
-            if first and charge(v, p) then v.money = math.max(0, S.money - p.cost) end -- a test took the money away after the purchase
-            local stored = store(v, p)
+            local v, p, first = newView(), debt.p, not debt.charged
+            if first then
+                -- No room now, although the server found some: the item waits, the rest of the change does not.
+                v.waiting = {}
+                if debt.flow.stage(v, p) == "not-enough-money" then v.money = 0 end -- a test took the money away after the server's answer
+                debt.waiting = v.waiting
+            else
+                local still = {}
+                for _, item in ipairs(debt.waiting) do if not give(v, item) then still[#still + 1] = item end end
+                debt.waiting = still
+            end
+            debt.charged = true
+            local money = v.money ~= S.money
             purchase.commit(v.changes)
-            S.money, debt.charged = v.money, true
+            S.money = v.money
             for _, c in ipairs(S.currencies.list or {}) do if v.spent[c] then c.count = c.count - v.spent[c] end end
-            if first and p.cost > 0 then fire("PLAYER_MONEY") end
+            if first and debt.flow.commit then debt.flow.commit(p, v) end
+            if money then fire("PLAYER_MONEY") end
             for _, c in ipairs(S.currencies.list or {}) do if v.spent[c] then fire("CURRENCY_DISPLAY_UPDATE", c.id, c.count, -v.spent[c]) end end
             purchase.events(v.changes)
-            return stored
+            if first and debt.flow.events then debt.flow.events(p, v) end
+            return #debt.waiting == 0
+        end
+        -- The error text of a failed request. key is the name of the client's text, or false for a silent failure.
+        function srv.sayError(key)
+            if key then fire("UI_ERROR_MESSAGE", _G["LE_GAME_" .. key] or 0, _G[key] or key) end
         end
         local failures = {}
         for name in pairs(ERRORS) do failures[name] = true end
-        srv.flows.buy = {
+        srv.define("buy", {
             failures = failures,
+            done = "bought",
             start = purchase.refresh,
-            handle = function(p, forced)
+            check = function(p)
                 local stock = stockOf(p.row, p.vendor)
-                local result = forced or check(p, stock)
-                if result then
-                    local left, version = result == "sold-out" and stock.left == 0 and 0, stock.version
-                    return result, function()
-                        if p.cursor and S.cursor == p.cursor then setCursor(nil) end
-                        local key = ERRORS[result]
-                        if key then fire("UI_ERROR_MESSAGE", _G["LE_GAME_" .. key] or 0, _G[key] or key) end
-                        showStock(p, left, version)
-                    end
-                end
+                p.left, p.version = stock.left == 0 and 0 or nil, stock.version
+                if S.player.dead or S.player.ghost then return "player-dead" end
+                if stock.left and stock.left < p.qty then return "sold-out" end
+                if p.row.isPurchasable == false then return "reputation-too-low" end
+                if client == "forever" and hasExtendedCost(p.row) and p.qty % p.batch ~= 0 then return "bad-quantity" end
+            end,
+            stage = function(v, p)
+                local reason = charge(v, p)
+                if reason then return reason end
+                local it = purchase.item(p.row, p.qty)
+                it.maxStack = p.maxStack or it.maxStack
+                if not give(v, it, p.bag, p.slot) then return "cannot-store" end
+            end,
+            accepted = function(p)
+                local stock = stockOf(p.row, p.vendor)
                 take(stock, p.qty)
-                local left, version, debt = stock.left, stock.version, { p = p }
-                srv.owe(debt)
-                return "bought", function()
-                    if p.cursor and S.cursor == p.cursor then setCursor(nil) end
-                    local it = purchase.item(p.row, p.qty)
-                    local name = it.link or it.name or ""
-                    local text = p.qty > 1 and _G.LOOT_ITEM_PUSHED_SELF_MULTIPLE:format(name, p.qty) or _G.LOOT_ITEM_PUSHED_SELF:format(name)
-                    fire("CHAT_MSG_LOOT", chatPayload(st, client, text))
-                    srv.catchUp(debt)
-                    showStock(p, left, version)
-                end
+                p.left, p.version = stock.left, stock.version
+            end,
+            say = function(p)
+                if p.cursor and S.cursor == p.cursor then setCursor(nil) end
+                local it = purchase.item(p.row, p.qty)
+                local name = it.link or it.name or ""
+                local text = p.qty > 1 and _G.LOOT_ITEM_PUSHED_SELF_MULTIPLE:format(name, p.qty) or _G.LOOT_ITEM_PUSHED_SELF:format(name)
+                fire("CHAT_MSG_LOOT", chatPayload(st, client, text))
+            end,
+            shown = function(p) showStock(p, p.left, p.version) end,
+            failed = function(p, result)
+                if p.cursor and S.cursor == p.cursor then setCursor(nil) end
+                srv.sayError(ERRORS[result])
+                if result == "sold-out" then showStock(p, p.left, p.version) end
             end,
             other = function(args)
                 for k in pairs(args) do
@@ -8962,7 +9004,92 @@ return function(env)
                 take(stock, args.count)
                 return "bought"
             end,
-        }
+        })
+        -- Selling. The item leaves its slot and goes to the end of the buy-back list.
+        local function sameItem(v, p)
+            local it = look(v, p.bag, p.slot)
+            return it and it.id == p.item.id and it.count == p.item.count and it or nil
+        end
+        local SELL = { ["vendor-unreachable"] = "ERR_VENDOR_TOO_FAR", ["vendor-will-not-buy"] = "ERR_VENDOR_DOESNT_BUY",
+            ["item-gone"] = "ERR_ITEM_NOT_FOUND", ["no-value"] = "ERR_VENDOR_NOT_INTERESTED" }
+        srv.define("sell", {
+            failures = { ["vendor-unreachable"] = true, ["vendor-will-not-buy"] = true, ["item-gone"] = true, ["no-value"] = true },
+            done = "sold",
+            stage = function(v, p)
+                if not sameItem(v, p) then return "item-gone" end
+                if (p.item.sellPrice or 0) <= 0 then return "no-value" end
+                stage(v, p.bag, p.slot, nil)
+                v.money = v.money + p.item.sellPrice * p.item.count
+            end,
+            commit = function(p)
+                if p.cursor and S.cursor == p.cursor then setCursor(nil) end
+                if p.endTradeTimer then p.item.tradeable = false end
+                if not S.merchant then return end
+                S.merchant.buyback = S.merchant.buyback or {}
+                local rows = S.merchant.buyback
+                rows[#rows + 1] = { item = p.item, price = p.item.sellPrice * p.item.count }
+                if #rows > (_G.BUYBACK_ITEMS_PER_PAGE or 12) then table.remove(rows, 1) end
+            end,
+            events = function() if S.merchant then fire("MERCHANT_UPDATE") end end,
+            failed = function(p, result)
+                if p.cursor and S.cursor == p.cursor then setCursor(nil) end
+                srv.sayError(SELL[result])
+            end,
+        })
+        local BUYBACK = { ["vendor-unreachable"] = "ERR_VENDOR_TOO_FAR", ["empty-slot"] = "ERR_ITEM_NOT_FOUND",
+            ["not-enough-money"] = "ERR_NOT_ENOUGH_MONEY", ["cannot-store"] = "ERR_INV_FULL" }
+        srv.define("buyback", {
+            failures = { ["vendor-unreachable"] = true, ["empty-slot"] = true, ["not-enough-money"] = true, ["cannot-store"] = true },
+            done = "bought",
+            stage = function(v, p)
+                v.boughtBack = v.boughtBack or {}
+                if v.boughtBack[p.row] then return "empty-slot" end
+                local reason = pay(v, p.row.price)
+                if reason then return reason end
+                if not give(v, p.row.item) then return "cannot-store" end
+                v.boughtBack[p.row] = true
+            end,
+            commit = function(p)
+                local rows = S.merchant and S.merchant.buyback or {}
+                for i, row in ipairs(rows) do if row == p.row then table.remove(rows, i) break end end
+            end,
+            events = function() if S.merchant then fire("MERCHANT_UPDATE") end end,
+            failed = function(_, result) srv.sayError(BUYBACK[result]) end,
+        })
+        -- Repair all. The Era rule repairs each item the player can pay for, the Forever rule all or nothing. Too little money says nothing.
+        srv.define("repair", {
+            failures = { ["vendor-unreachable"] = true, ["not-enough-money"] = true, ["nothing-to-repair"] = true },
+            done = "repaired",
+            stage = function(v, p)
+                v.fixed, v.fix = v.fixed or {}, {}
+                local rows, total = {}, 0
+                for slot, it in pairs(S.equipment) do
+                    if it.maxDurability and it.durability and it.durability < it.maxDurability and not v.fixed[it] then
+                        rows[#rows + 1] = { slot = slot, item = it, cost = (it.maxDurability - it.durability) * (it.repairCost or 10) }
+                        total = total + rows[#rows].cost
+                    end
+                end
+                if #rows == 0 then return "nothing-to-repair" end
+                table.sort(rows, function(a, b) return a.slot < b.slot end)
+                if client == "forever" or p.quote then
+                    if pay(v, p.quote or total) then return "not-enough-money" end
+                    for _, r in ipairs(rows) do r.paid = true end
+                else
+                    for _, r in ipairs(rows) do r.paid = not pay(v, r.cost) end
+                end
+                for _, r in ipairs(rows) do if r.paid then v.fix[#v.fix + 1], v.fixed[r.item] = r.item, true end end
+                if #v.fix == 0 then return "not-enough-money" end
+            end,
+            commit = function(_, v)
+                for _, it in ipairs(v.fix) do it.durability, it.alertStatus, it.pendingAlertStatus = it.maxDurability, nil, nil end
+                if S.merchant then S.merchant.repairAllCost = nil end
+            end,
+            events = function()
+                fire("UPDATE_INVENTORY_ALERTS")
+                fire("UPDATE_INVENTORY_DURABILITY")
+                if S.merchant then fire("MERCHANT_UPDATE") end
+            end,
+        })
         function purchase.request(index, row, quantity, bag, slot, cursor)
             local batch = math.max(1, tonumber(row.quantity) or 1)
             local qty = quantity == nil and batch or tonumber(quantity)
@@ -9034,6 +9161,10 @@ return function(env)
         d.RepairAllItems = function(useGuild)
             local cost, can = d.GetRepairAllCost()
             if not can or cost <= 0 then return end
+            if st.server.on and not useGuild then
+                st.server.send("repair", { quote = S.merchant.repairAllCost }, { cost = cost })
+                return
+            end
             st.server.catchUp()
             if useGuild then
                 if not transfer("repair", cost) then return end
@@ -10975,6 +11106,7 @@ return function(env)
         d.BuybackItem = function(i)
             local r = buyback()[i]
             if not r then return end
+            if st.server.on then st.server.send("buyback", { row = r }, { slot = i, item = r.item.id }) return end
             runOrQueue(function()
                 if buyback()[i] ~= r or spendable() < r.price then return end
                 local changes = {}

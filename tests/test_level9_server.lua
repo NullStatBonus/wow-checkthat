@@ -211,9 +211,17 @@ both("money the server took cannot pay for a repair", { delay = 1 }, function(ct
     c.merchant.canRepair, c.merchant.repairAllCost = true, 50
     ctx.character(c)
     BuyMerchantItem(2); ctx.advance(0.6)
-    RepairAllItems()
+    RepairAllItems(); ctx.settle()
+    T.eq(row(ctx).kind, "repair"); T.eq(row(ctx).result, "not-enough-money")
     T.eq(GetMoney(), 40); T.eq(C_Item.GetItemCount(43), 1)
-    ctx.settle(); T.eq(GetMoney(), 40)
+end)
+
+both("another trade shows what the server did before", { delay = 1 }, function(ctx)
+    ctx.character(shop({ loot = { { id = 50, name = "Test shell", count = 1 } } }))
+    BuyMerchantItem(1); ctx.advance(0.6)
+    LootSlot(1)
+    T.eq(GetMoney(), 90); T.eq(C_Item.GetItemCount(42), 1); T.eq(C_Item.GetItemCount(50), 1)
+    ctx.settle(); T.eq(GetMoney(), 90); T.eq(C_Item.GetItemCount(42), 1)
 end)
 
 both("an item without room waits until there is some", { delay = 1 }, function(ctx)

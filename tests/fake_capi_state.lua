@@ -5935,8 +5935,25 @@ return function(env)
             end)
             -- FrameXML subtracts this offset to get a 1-based bag button index.
             def("GetFirstBagBankSlotIndex", function() return 28 end)
+            local BANK = { ["not-a-banker"] = "ERR_BANKSLOT_NOTBANKER", ["all-owned"] = "ERR_BANKSLOT_FAILED_TOO_MANY",
+                ["not-enough-money"] = "ERR_BANKSLOT_INSUFFICIENT_FUNDS" }
+            st.server.define("bankslot", { -- tools/server-rules/bank.md, Buy space
+                failures = { ["not-a-banker"] = true, ["all-owned"] = true, ["not-enough-money"] = true },
+                done = "bought",
+                stage = function(v)
+                    local purchased = d.GetNumBankSlots() + (v.bankSlots or 0)
+                    local cost = slotCost(purchased)
+                    if purchased >= (S.bank.maxSlots or rawget(_G, "NUM_BANKBAGSLOTS") or 6) or not cost then return "all-owned" end
+                    v.bankSlots = (v.bankSlots or 0) + 1
+                    return st.server.kit.pay(v, cost)
+                end,
+                commit = function() S.bank.purchasedSlots = d.GetNumBankSlots() + 1 end,
+                events = function() fire("PLAYERBANKBAGSLOTS_CHANGED") end,
+                failed = function(_, result) st.server.sayError(BANK[result]) end,
+            })
             def("PurchaseSlot", function()
                 if S.bank.open ~= true then return end
+                if st.server.on then st.server.send("bankslot", {}, {}) return end
                 local purchased, full = d.GetNumBankSlots()
                 local cost, c = slotCost(purchased), C()
                 if full or not cost or not c or (c.money or 0) < cost then return end
@@ -6018,7 +6035,30 @@ return function(env)
             r.tab, r.size, r.canAfford = nil, nil, (C().money or 0) >= o.tabCost
             return r
         end)
+        st.server.define("banktab", { -- tools/server-rules/bank.md, Buy space, Forever: each failure is silent
+            failures = { ["not-a-banker"] = true, ["no-next-tab"] = true, ["not-enough-money"] = true },
+            done = "bought",
+            stage = function(v, p)
+                v.bankTabs = v.bankTabs or {}
+                local o = not v.bankTabs[p.kind] and offer(p.kind)
+                if not o or not o.tab or not o.tab.ID then return "no-next-tab" end
+                for _, tab in ipairs(tabs(p.kind)) do if tab.ID == o.tab.ID then return "no-next-tab" end end
+                v.bankTabs[p.kind] = o
+                return st.server.kit.pay(v, o.tabCost)
+            end,
+            commit = function(p, v)
+                local b, c, o = S.bank[p.kind], C(), v.bankTabs[p.kind]
+                b.tabs = b.tabs or {}
+                b.tabs[#b.tabs + 1] = copy(o.tab)
+                if not c.bags[o.tab.ID] then c.bags[o.tab.ID] = { size = o.size or 0, slots = {} } end
+            end,
+            events = function(p) fire("BANK_TABS_CHANGED", p.kind) end,
+        })
         api("PurchaseBankTab", function(k)
+            if st.server.on then
+                if S.bank[k] then st.server.send("banktab", { kind = k }, { bank = k }) end
+                return
+            end
             local b, c, o = S.bank[k], C(), offer(k)
             if not o or (c.money or 0) < o.tabCost or not o.tab or not o.tab.ID then return end
             local id = o.tab.ID
@@ -8284,6 +8324,11 @@ return function(env)
         end
         local function sell(c, bag, slot, item, junk, cursor, endTradeTimer)
             local merchant = c.merchant
+            if st.server.on then
+                st.server.send("sell", { bag = bag, slot = slot, item = item, cursor = cursor, endTradeTimer = endTradeTimer },
+                    { bag = bag, slot = slot, item = item.id, count = item.count })
+                return
+            end
             local function commit()
                 local b = c.bags[bag]
                 if C() ~= c or c.merchant ~= merchant or not b or b.slots[slot] ~= item or not sellable(c, bag, slot, item, cursor) then return end
@@ -8342,7 +8387,10 @@ return function(env)
             end
             S.used[#S.used + 1] = use
             if c.merchant then
-                if not sellable(c, bag, slot, it, nil, "C_Container.UseContainerItem") then return end
+                if not sellable(c, bag, slot, it, nil, "C_Container.UseContainerItem") then
+                    if st.server.on and not it.locked and bag >= 0 and bag <= 4 and (it.sellPrice or 0) <= 0 then sell(c, bag, slot, it) end
+                    return
+                end
                 if hasTradeTimer(it) then
                     if c.cursor then return end
                     d["C_Container.PickupContainerItem"](bag, slot)
