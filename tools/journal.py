@@ -21,6 +21,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import zipfile
 
 import ct
 
@@ -28,6 +29,8 @@ ROOT = Path(__file__).resolve().parents[1]
 STORE = ROOT / "tools/clients/journal.json"
 LISTS = ROOT / "tools/ctprobe/CTJournal/JournalList.lua"
 KEEP = ROOT.parent / "shared-addon-resources/journal"
+PAGE = ROOT / "docs/journal.md"
+LARGEST = 50_000_000  # bytes. The probe stops long before
 GROUPS = ("new", "low", "high")
 FORMAT = 1
 CLIENTS = ("era", "forever")
@@ -390,10 +393,55 @@ def report(store, only=None, out=print):
             out("  differs: " + line)
 
 
+def wanted(store):
+    """The table of the page for testers: each situation that no character of a group has noted in full, those that answer most open rows first."""
+    groups, tour = (load(ROOT / "tools/ctprobe/journal.json")[k] for k in ("groups", "tour"))
+    rows = [line.split("\t") for line in (ROOT / "tools/clients/evidence.tsv").read_text(encoding="utf-8").splitlines()[2:]]
+    out = []
+    for client, label in (("era", "Classic Era"), ("forever", "WoW Forever")):
+        needs, builds, order = generated(client)[0]["situations"], store["clients"].get(client, {}), []
+        newest = builds[max(builds, key=build_key)]["done"] if builds else {}
+        for place, all_ in needs.items():
+            missing = [g for g in GROUPS if place in groups[g].split() and not all(n in newest.get(g, {}).get(place, {}) for n in all_)]
+            if missing:
+                order.append((-sum(r[0] == client and r[8] == place and r[5] in ("none", "old") for r in rows), place, missing))
+        out += [f"### {label}", "", "| What to do | Open questions | Wanted from |", "| :--- | :--- | :--- |"]
+        out += [f"| {tour[place]['title']}{' (with other players)' if tour[place].get('together') else ''} | {-n} | {', '.join(missing)} |" for n, place, missing in sorted(order)]
+        out.append("")
+    return "\n".join(out)
+
+
+def page(store, write=False):
+    """Whether docs/journal.md shows what is wanted now. With write, make it so."""
+    text = PAGE.read_text(encoding="utf-8")
+    start, end = "<!-- wanted: written by tools/journal.py -->\n", "<!-- /wanted -->"
+    fresh = text[:text.index(start) + len(start)] + "\n" + wanted(store) + text[text.index(end):]
+    if write and fresh != text:
+        with open(PAGE, "w", encoding="utf-8", newline="\n") as f:
+            f.write(fresh)
+    return fresh == text
+
+
+def pack(path, out=print):
+    """One zip for a tester: the addon, the tours as text to import, and the page."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted((ROOT / "tools/ctprobe/CTJournal").iterdir()):
+            z.writestr(f"CTJournal/{f.name}", f.read_bytes())
+        for group in (*GROUPS, "together"):
+            plan = ct.load_yaml(str(ROOT / f"plans/journal-{group}.yaml"))
+            z.writestr(f"tours/{group}.txt", ct.encode(ct.merge_sections(plan)))
+        z.writestr("READ-ME.md", re.sub(r"\n!\[.*?\n---\n", "", PAGE.read_text(encoding="utf-8"), flags=re.S))
+    out(f"built {path}")
+
+
 def add(files, keep=KEEP, store_path=STORE, texts=False, out=print):
     store, status = open_store(store_path), 0
     for path in files:
         try:
+            if os.path.exists(path) and os.path.getsize(path) > LARGEST:
+                raise Refused("larger than the probe can write")
             db = table(ct.sv_json(path)).get("CTJournalDB")
             sessions, done, left_out, dropped = clean(db, texts)
         except (OSError, ValueError, RecursionError) as err:
@@ -412,6 +460,8 @@ def add(files, keep=KEEP, store_path=STORE, texts=False, out=print):
             out("  %d texts left out that the game's data does not hold (%s). Read them in %s, delete it after that." % (
                 sum(map(len, left_out.values())), ", ".join(f"{n} {len(t)}" for n, t in sorted(left_out.items())), review))
     write_store(store, store_path)
+    if Path(store_path) == STORE:
+        page(store, write=True)
     return status
 
 
@@ -470,12 +520,19 @@ def main(argv=None):
     d.add_argument("client", choices=CLIENTS)
     d.add_argument("old")
     d.add_argument("new")
+    k = sub.add_parser("pack")
+    k.add_argument("--out", default=str(ROOT / "build/CTJournal.zip"))
+    sub.add_parser("page")
     args = p.parse_args(argv)
     try:
         if args.command == "add":
             return add(args.files, args.keep, args.store, args.texts)
         if args.command == "report":
             report(open_store(args.store), args.client)
+        elif args.command == "pack":
+            pack(args.out)
+        elif args.command == "page":
+            page(open_store(STORE), write=True)
         elif args.command == "ask":
             ask(args.name, args.keep)
         else:

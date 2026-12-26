@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -226,6 +227,40 @@ class Files(unittest.TestCase):
         db["sessions"][0]["calls"]["GetCoinTextureString"] = [{"args": {"n": 1, "1": 7357}, "returns": {"n": 1, "1": ""}}]  # not the probe's own call
         db["sessions"][0]["episodes"][0].update(before={"money": 7357}, after={"money": 7357})
         self.assertNotIn("7357", json.dumps(store_of(db)))
+
+    def test_a_shared_file_with_a_name_a_realm_and_chat_is_cleaned(self):
+        """The whole way from a Lua file that somebody sent."""
+        lua = 'CTJournalDB = { format = 1, owner = "Zorblat", sessions = { { client = "era", build = "%s", character = 5, level = 60, note = "Zorblat-Farrealm", calls = { UnitName = { ' \
+              '{ args = { n = 1, "player" }, returns = { n = 2, "Zorblat", "Farrealm" } } } }, events = { CHAT_MSG_SAY = { count = 1, rows = { { args = { n = 2, "meet me", "Zorblat-Farrealm" } } } } } } } }\n' % OLD
+        said = []
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "good.lua").write_text(lua, encoding="utf-8")
+            Path(tmp, "bad.lua").write_text("os.exit(1) CTJournalDB = {", encoding="utf-8")
+            Path(tmp, "large.lua").write_text(lua, encoding="utf-8")
+            with mock.patch.object(journal.os.path, "getsize", side_effect=lambda p: 10 ** 9 if "large" in str(p) else 10):
+                self.assertEqual(journal.add([Path(tmp, n) for n in ("good.lua", "bad.lua", "large.lua")], Path(tmp, "keep"), Path(tmp, "s.json"), out=said.append), 1)
+            kept = Path(tmp, "s.json").read_text(encoding="utf-8") + "".join(p.read_text(encoding="utf-8") for p in Path(tmp, "keep").glob("*.json"))
+        self.assertIn("UnitName", kept)
+        self.assertNotRegex(kept + " ".join(said), "(?i)zorblat|farrealm|meet me")
+        self.assertEqual(sum("refused" in line for line in said), 2)
+
+    def test_the_page_shows_what_is_wanted_now(self):
+        self.assertTrue(journal.page(journal.open_store(journal.STORE)), "run python tools/journal.py page")
+        db = saved()
+        db["done"][OLD]["high"]["login"]["PLAYER_ENTERING_WORLD"] = 60
+        before, after = journal.wanted(store_of()), journal.wanted(store_of(db))
+        self.assertRegex(before, r"Let the journal read \| \d+ \| new, low, high")
+        self.assertRegex(after, r"Let the journal read \| \d+ \| new, low \|")
+
+    def test_the_package_holds_the_addon_the_tours_and_the_page(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal.pack(Path(tmp, "x", "j.zip"), out=str)
+            with zipfile.ZipFile(Path(tmp, "x", "j.zip")) as z:
+                names = set(z.namelist())
+                self.assertLessEqual({"CTJournal/Journal.lua", "CTJournal/JournalList.lua", "CTJournal/CTJournal_Vanilla.toc", "CTJournal/CTJournal_Camelot.toc", "READ-ME.md"}, names)
+                for group in (*journal.GROUPS, "together"):
+                    self.assertTrue(z.read(f"tours/{group}.txt").startswith(b"!CT1!"), group)
+                self.assertNotIn("banner.png", z.read("READ-ME.md").decode())
 
     def test_a_damaged_row_gives_nothing_and_is_counted(self):
         db = saved(calls={"UnitClass": [{"args": {"n": "x"}, "returns": {"n": 1}}, {"args": {"n": 0}}, 5], "Nonsense": []}, events={"BAG_UPDATE": {}, "BAG_CLOSED": {"count": 3, "rows": [{}]}},
