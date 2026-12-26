@@ -56,6 +56,11 @@ for _, client in ipairs({ "era", "forever" }) do
         log = {}
         f:GetScript("OnMouseUp")(f); f:GetScript("OnMouseDown")(f)
         T.same(log, { "A up", "B up", "type up", "type down", "B down" })
+        log = {}
+        H.xmlWidget({ type = "Frame", name = "CTHolder", children = {
+            { type = "Frame", parentKey = "Child", intrinsicType = "CTType", inherits = "CTTemplateA, CTTemplateB" } } })
+        T.same(log, { "type load", "B load", "A load" }, "a child in an XML file")
+        T.ok(CTHolder.Child, "the child")
     end)
 
     with("a frame that gets a new parent comes last there", function()
