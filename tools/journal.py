@@ -184,6 +184,8 @@ class Cleaner:
     def call(self, r, name):
         r, flag = table(r), self.lists["reads"][name][1]
         own = r.get("own") is True
+        if flag == "o" and not own:
+            return None
         args = self.args(r.get("args"), name, "" if own else flag)
         got = {"error": True} if table(r.get("returns")).get("error") is True else self.result(r.get("returns"), name, flag)
         return args and got and {"args": args, "at": self.place(r), "level": level_of(r.get("level")), "own": own, **got}
@@ -203,8 +205,11 @@ class Cleaner:
             got = f.get("event") in self.lists["events"] and self.result(f.get("args"), f["event"], self.lists["events"][f["event"]][1])
             if got:
                 follow.append({"event": f["event"], "after": number(f.get("after")), "frame": number(f.get("frame")), "same": f.get("same") is True, **got})
-        return args and {"action": name, "args": args, "level": level_of(e.get("level")), "before": self.state(e.get("before")), "beforeAge": number(e.get("beforeAge")),
-                         "after": self.state(e.get("after")), "cut": e.get("cut") is True, "ended": e.get("ended") == "logout",
+        before, after = self.state(e.get("before")), self.state(e.get("after"))
+        if before.get("money") != 0:  # then the other one is not a change during the action
+            before.pop("money", None)
+            after.pop("money", None)
+        return args and {"action": name, "args": args, "level": level_of(e.get("level")), "before": before, "beforeAge": number(e.get("beforeAge")), "after": after, "cut": e.get("cut") is True, "ended": e.get("ended") == "logout",
                          "with": [w for w in rows_of(e.get("with")) if w in self.lists["watch"]], "follow": follow}
 
     def frame(self, f):

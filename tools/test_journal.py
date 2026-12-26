@@ -62,7 +62,7 @@ class Lists(unittest.TestCase):
     def test_what_can_name_a_person_saves_types_only(self):
         rules = gen_journal.load(gen_journal.RULES)
         reads, actions, events = (gen_journal.policy(rules[g]) for g in ("reads", "actions", "events"))
-        for name in ("UnitName", "GetRealmName", "GetGuildInfo", "GetGuildRosterInfo", "GetMoney", "GetAuctionItemInfo", "GetActionText", "GetMacroInfo", "GetStablePetInfo", "C_CVar.GetCVar",
+        for name in ("UnitName", "GetActionInfo", "GetFactionInfo", "C_Reputation.GetFactionDataByIndex", "GetRealmName", "GetGuildInfo", "GetGuildRosterInfo", "GetMoney", "GetAuctionItemInfo", "GetActionText", "GetMacroInfo", "GetStablePetInfo", "C_CVar.GetCVar",
                      "GetInboxHeaderInfo", "GetRaidRosterInfo", "GetPlayerInfoByGUID", "GetBattlefieldScore", "BNGetFriendInfo", "GetTradeSkillListLink"):
             self.assertEqual(reads[name], "t", name)
         for name in ("SendChatMessage", "SendMail", "C_BattleNet.SendWhisper", "C_PartyInfo.InviteUnit", "GuildInvite", "SetSendMailMoney", "JoinChannelByName"):
@@ -101,6 +101,11 @@ class Lists(unittest.TestCase):
                     for name in need.split("|"):
                         if name != "SELL" and not re.fullmatch(r"[A-Z][A-Z0-9_]+", name):
                             self.assertIn(name, watched, line)
+            events = {e.split("|")[0] for e in gen_journal.lists(rules, evidence.read_list(), client)[2]}
+            for line in gen_journal.situations(rules, client, exists):  # each one leaves a row
+                for name in re.split("[ |]", line.split("=")[1]):
+                    if name != "SELL":
+                        self.assertTrue(name in events or events & set(rules["results"].get(name, "").split()), name)
         self.assertLessEqual(set(" ".join(rules["groups"][g] for g in journal.GROUPS).split()), set(rules["situations"]))
 
 
@@ -111,7 +116,7 @@ class Play(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             code = ct.main(["test", str(PROBE / "CTJournal"), "--tests", str(PROBE / "journal")])
         self.assertEqual(code, 0, out.getvalue())
-        self.assertIn("52 passed, 0 failed", out.getvalue())
+        self.assertIn("58 passed, 0 failed", out.getvalue())
 
     def test_one_file_fills_the_rows_that_it_can(self):
         for client in ("era", "forever"):
@@ -212,6 +217,12 @@ class Files(unittest.TestCase):
             self.assertIn("UnitClass", journal.load(Path(tmp) / "s.json")["clients"]["era"][OLD]["calls"])
         self.assertEqual(sum("refused" in line for line in said), len(tops) - 1)
         self.assertLess(len(json.dumps(journal.clean(saved(calls={"UnitClass": [{"args": {"n": 0}, "returns": {"n": 1, "1": deep}}]}))[0])), 5000)
+
+    def test_the_sum_of_money_does_not_pass(self):
+        db = saved()
+        db["sessions"][0]["calls"]["GetCoinTextureString"] = [{"args": {"n": 1, "1": 7357}, "returns": {"n": 1, "1": ""}}]  # not the probe's own call
+        db["sessions"][0]["episodes"][0].update(before={"money": 7357}, after={"money": 7357})
+        self.assertNotIn("7357", json.dumps(store_of(db)))
 
     def test_a_damaged_row_gives_nothing_and_is_counted(self):
         db = saved(calls={"UnitClass": [{"args": {"n": "x"}, "returns": {"n": 1}}, {"args": {"n": 0}}, 5], "Nonsense": []}, events={"BAG_UPDATE": {}, "BAG_CLOSED": {"count": 3, "rows": [{}]}},
