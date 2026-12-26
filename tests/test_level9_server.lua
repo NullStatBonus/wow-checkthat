@@ -249,9 +249,11 @@ both("tokens still on their way can pay", { delay = 1 }, function(ctx)
 end)
 
 both("spent currency stays spent after a reload", true, function(ctx)
-    ctx.character(shop({ currencies = { list = { { id = 55, name = "Marks", count = 2 } } },
-        merchant = { name = "Test vendor", items = { { id = 44, costs = { { currencyID = 55, count = 2 } } } } } }))
+    local vendor = { name = "Test vendor", items = { { id = 44, costs = { { currencyID = 55, count = 2 } } } } }
+    ctx.character(shop({ currencies = { list = { { id = 55, name = "Marks", count = 2 } } }, merchant = vendor }))
     BuyMerchantItem(1); ctx.settle(); ctx.reload()
+    T.eq(GetMerchantNumItems(), 0) -- a reload closes the vendor
+    ctx.character({ merchant = vendor })
     BuyMerchantItem(1); ctx.settle()
     T.eq(row(ctx).result, "not-enough-tokens"); T.eq(C_Item.GetItemCount(44), 1)
 end)
@@ -260,7 +262,7 @@ both("another character does not lose the purchase of the first", { delay = 1 },
     ctx.character(shop())
     BuyMerchantItem(1); ctx.advance(0.6)
     ctx.reload({ character = { name = "Second", realm = "Here" } })
-    T.eq(row(ctx).result, "bought"); T.eq(GetMoney(), 100); T.eq(stock(), 0)
+    T.eq(row(ctx).result, "bought"); T.eq(GetMoney(), 100); T.eq(ctx.server.act("Other", "buy", { item = 42 }), "sold-out")
     ctx.reload({ character = { name = "Tester", realm = "Realm" } })
     T.eq(GetMoney(), 90); T.eq(C_Item.GetItemCount(42), 1)
 end, { character = { name = "Tester", realm = "Realm" } })

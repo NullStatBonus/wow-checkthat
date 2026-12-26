@@ -29,6 +29,7 @@ test("both clients: the specialization is 1, with no points and with points in t
             assert(C_SpecializationInfo.GetSpecialization() == 1 and (not GetPrimaryTalentTree or GetPrimaryTalentTree() == 1))
             ctx.character({ talents = { selectedSpec = 2, primaryTree = 2, tabs = { { name = "A" }, { name = "B" } } } })
             assert(C_SpecializationInfo.GetSpecialization() == 2, "a test can still name another one")
+            assert(C_SpecializationInfo.GetSpecialization(false, true) == 1, "the pet does not take the player's")
             return true
         end, client), "returned [true]")
     end
@@ -45,6 +46,36 @@ test("Forever: hidden range values, restrictions and unit comparison", function(
         assert(select("#", UnitIsUnit(1, 2)) == 0 and UnitIsUnit(1, 1) == false and UnitIsUnit("player", "player") == true)
         return true
     end, W.FOREVER), "returned [true]")
+end)
+
+test("Forever: the raid frames read the hidden range values and fade a member out of range", function()
+    T.eq(W.ok(9, function(ctx)
+        ctx.character({ group = { members = { { name = "Ann", outOfRange = true }, { name = "Bob" } } } })
+        local function outside(unit)
+            local f = { displayedUnit = unit, unit = unit, optionTable = { fadeOutOfRange = true } }
+            pcall(CompactUnitFrame_UpdateInRange, f) -- a frame without art: the icons that follow are not tested here
+            return f.outOfRange
+        end
+        assert(outside("party1") == true and outside("party2") == false, tostring(outside("party1")))
+        assert(issecretvalue(UnitInRange("party1")))
+        return true
+    end, W.FOREVER), "returned [true]")
+end)
+
+test("both clients: a restart closes the vendor for its functions too, and unlocks the mail draft", function()
+    for _, client in ipairs({ W.ERA, W.FOREVER }) do
+        T.eq(W.ok(9, function(ctx)
+            for _, how in ipairs({ "reload", "quit", "crash" }) do
+                ctx.character({ merchant = { name = "Vendor", canRepair = true, items = { { id = 44, price = 1, name = "Water" } } }, mail = { open = true, sendShowing = true, openingAll = true } })
+                assert(CanMerchantRepair() and GetMerchantNumItems() == 1, "open before " .. how)
+                ctx[how]()
+                local mail = ctx.character().mail
+                assert(not CanMerchantRepair() and GetMerchantNumItems() == 0, "vendor after " .. how)
+                assert(not mail.open and not mail.sendShowing and not mail.openingAll, "mail after " .. how)
+            end
+            return true
+        end, client), "returned [true]")
+    end
 end)
 
 test("Forever: tables and values of systems that nobody uses", function()

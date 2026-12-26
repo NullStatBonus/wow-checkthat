@@ -2020,6 +2020,17 @@ return function(env)
         local function secureCaller(info)
             return not st.taintedExec and info ~= nil and info.source:find("Interface/AddOns/Blizzard_", 1, true) ~= nil
         end
+        -- True when Blizzard's code, or our copy of it for the raid frames, called the game function that asks. Our own layers do not count.
+        function st.blizzardCaller()
+            for level = 3, 9 do
+                local info = debug.getinfo(level, "S")
+                if not info then return false end
+                local source = info.source
+                if secureCaller(info) or source:find("fake_compact", 1, true) then return true end
+                if info.what ~= "C" and not source:find("tests/fake_", 1, true) and not source:find("tests/harness.lua", 1, true) then return false end
+            end
+            return false
+        end
         local function block(name, reason)
             st.blockedActions = st.blockedActions or {}
             st.blockedActions[#st.blockedActions + 1] = { action = name, restriction = reason }

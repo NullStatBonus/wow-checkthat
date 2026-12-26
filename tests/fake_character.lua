@@ -6443,6 +6443,7 @@ return function(env)
         local r, k = unitRec(u)
         if client == "forever" then -- both values are hidden from addons, in and out of a group and for a unit that is not there (measured)
             local known = r and (k == "player" or entryOf(u)) and true or false
+            if st.blizzardCaller and st.blizzardCaller() then return known and not r.outOfRange, known end -- the game's own raid frames read them
             return d.secretwrap(known and not r.outOfRange, known)
         end
         if k == "player" then local grouped = client == "forever" or _G.IsInGroup and _G.IsInGroup() or false; return grouped, grouped end -- false without a group (measured on Era)
@@ -18043,8 +18044,8 @@ return function(env)
 
     -- Secrets (wiki: Secret values; Blizzard_APIDocumentationGenerated SecretPredicate documentation). The classic clients have no
     -- secret restrictions, so every predicate answers false there. On the other client a restriction is active when the secrets area
-    -- says so: { all = true } or a flag per predicate name ({ auras = true, cooldowns = true, identity = true, ... }). The fake client
-    -- hands an addon no secret value (issecretvalue stays false), which is what an unrestricted client does.
+    -- says so: { all = true } or a flag per predicate name ({ auras = true, cooldowns = true, identity = true, ... }). Some answers, such
+    -- as UnitInRange, are secret on Forever whatever this area says. Without a restriction the others stay plain.
     -- RolesetSystem and Blizzard_UIModeManager pass blocklist first. Empty arrays clear each filter.
     if st.frames and prior("C_Roleset.ApplyRolesetFilters") then
         local blocked, allowed = {}, {}
@@ -18967,7 +18968,7 @@ return function(env)
                 local tr = traits()
                 local slot = copy(list(tr.pvpTalentSlots)[index])
                 if not slot then
-                    if tr.pvpTalentSlots == nil and type(index) == "number" and index >= 0 and index < 5 then return { enabled = false, level = 0, availableTalentIDs = {} } end -- 0 to 2 measured, large numbers answer nothing
+                    if tr.pvpTalentSlots == nil and type(index) == "number" and (index == 0 or index == 1 or index == 2) then return { enabled = false, level = 0, availableTalentIDs = {} } end -- measured; a large number answers nothing
                     return nil
                 end
                 if slot.enabled == nil and slot.level then slot.enabled = (S.player.level or level) >= slot.level end
@@ -23561,10 +23562,8 @@ return function(env)
             local panel = st.ensureMerchantHost and st.ensureMerchantHost()
             -- A reload restores fixture data before the stock host opens. An
             -- explicit merchant snapshot must open that still-hidden host.
-            -- The game closes its windows at a reload and a logout, so the first snapshot of a new client opens the vendor.
-            ev(present and st.merchantShown and (not panel or panel:IsShown()) and "MERCHANT_UPDATE" or "MERCHANT_SHOW")
-            if st.loggedIn ~= false then st.merchantShown = true end -- the state that a reload puts back opens nothing
-        elseif present then st.merchantShown = nil; ev("MERCHANT_CLOSED") end
+            ev(present and (not panel or panel:IsShown()) and "MERCHANT_UPDATE" or "MERCHANT_SHOW")
+        elseif present then ev("MERCHANT_CLOSED") end
     end
     function fires.loot(v, old)
         if v.handle and v.handle == old.handle then
@@ -24582,13 +24581,22 @@ return function(env)
         st.syncCamera()
         return copy(S)
     end
+    -- The game closes these windows at a reload, a logout and a crash. The new client starts without them and fires nothing.
+    function api.closeWindows()
+        S.merchant = nil
+        if S.trainer then S.trainer.open = false end
+        local box = S.mail
+        if box then
+            box.open, box.sendShowing, box.checking, box.openingAll = false, false, nil, nil
+            if box.draft then box.draft.lockedItem = nil end -- the draft's texts stay
+        end
+    end
     function api.forReload()
         st.server.sync()
         local seen, ids = {}, setmetatable({}, { __mode = "k" })
         local snapshot = copy(S, seen)
         clearRequests(snapshot)
         snapshot.player.factionRequest = nil
-        for _, window in ipairs({ "mail", "trainer" }) do if snapshot[window] then snapshot[window].open = false end end -- closed by the game
         if snapshot.discord then snapshot.discord.authRefreshRequested = nil end
         if snapshot.pvp then
             snapshot.pvp.ratedQueueRequest, snapshot.pvp.spectateRequest = nil, nil

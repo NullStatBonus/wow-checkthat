@@ -319,7 +319,7 @@ return function(env)
     -- 1 with and without points, wherever they are (measured on both clients), unless the state names another one.
     def("C_SpecializationInfo.GetSpecialization", function(inspect, pet)
         local character = st.character.state()
-        if pet and character.pet and character.pet.selectedSpec then return character.pet.selectedSpec end
+        if pet then return character.pet and character.pet.selectedSpec or 1 end -- never the player's
         local talents = character.talents
         if talents and talents.selectedSpec then return talents.selectedSpec end
         return 1

@@ -1293,7 +1293,6 @@ local function run(spec, opts)
                 state.currencies, state.trainer = liveChar.currencies, liveChar.trainer
                 if previous and not switched and st.capi and previous.capi then st.capi.get().bank = previous.capi.get().bank end
             end
-            if state.trainer then state.trainer.open = false end -- the game closes the window; a declared trainer comes back closed
             -- The delayed server queue belongs to the old client. An unsent draft can be retried.
             if state.mail and state.mail.draft then state.mail.draft.pending = nil end
             if state.mail then state.mail.pendingCommands = nil end
@@ -1302,6 +1301,7 @@ local function run(spec, opts)
             if state.location and liveChar.location then state.location.maps = liveChar.location.maps end
             for _, key in ipairs({ "level", "xp", "xpMax" }) do state.player[key] = liveChar.player[key] end
         end
+        if previous and l9 then st.character.closeWindows() end
         plainCreate = _G.CreateFrame
         -- What the shared fake client lacked: a record of the events a frame registered.
         local unitOrder = setmetatable({}, { __mode = "k" }) -- level 7: the units of a unit event, in the order they were named
