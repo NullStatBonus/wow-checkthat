@@ -1289,9 +1289,13 @@ local function run(spec, opts)
             state.money, state.bags, state.equipment = liveChar.money, liveChar.bags, liveChar.equipment
             st.itemGUIDs = itemGUIDs
             state.mail, state.loot = liveChar.mail, liveChar.loot
-            if spec.server then state.currencies = liveChar.currencies end -- a purchase can spend them
+            if spec.server then -- what the server sold stays sold
+                state.currencies, state.trainer = liveChar.currencies, liveChar.trainer
+                if previous and not switched and st.capi and previous.capi then st.capi.get().bank = previous.capi.get().bank end
+            end
             -- The delayed server queue belongs to the old client. An unsent draft can be retried.
             if state.mail and state.mail.draft then state.mail.draft.pending = nil end
+            if state.mail then state.mail.pendingCommands = nil end
             state.quests, state.questgiver = liveChar.quests, liveChar.questgiver
             -- Fixture replay would start the POI countdown again at reload time.
             if state.location and liveChar.location then state.location.maps = liveChar.location.maps end

@@ -912,17 +912,20 @@ end)
 | `train` | `BuyTrainerService` | `learned` | `not-available`, `not-enough-money`, `not-your-trainer`, `trainer-unreachable` |
 | `bankslot` | `PurchaseSlot` (Era) | `bought` | `all-owned`, `not-enough-money`, `not-a-banker` |
 | `banktab` | `C_Bank.PurchaseBankTab` (Forever) | `bought` | `no-next-tab`, `not-enough-money`, `not-a-banker` |
-| `mailsend` | `SendMail` | `sent` | `recipient-not-found`, `to-self`, `not-enough-money`, `wrong-faction`, `recipient-full`, `mailbox-unreachable` |
+| `mailsend` | `SendMail` | `sent` | `recipient-not-found`, `to-self`, `not-enough-money`, `wrong-faction`, `recipient-full`, `bad-attachment`, `mailbox-unreachable` |
 | `mailtake` | `TakeInboxItem`, `TakeInboxMoney`, `AutoLootMailItem` | `taken` | `no-such-mail`, `not-enough-money`, `cannot-store`, `money-cap`, `mailbox-unreachable` |
 | `maildelete`, `mailreturn` | `DeleteInboxItem`, `ReturnInboxItem` | `deleted`, `returned` | `no-such-mail`, `mailbox-unreachable`, and `cod-mail` for a delete |
 | `loot` | `LootSlot`, `ConfirmLootSlot` | `taken` | `already-taken`, `cannot-store`, `too-far`, `not-allowed` |
 | `questaccept` | `AcceptQuest` | `accepted` | `already-on`, `log-full`, `prereq`, `cannot-store`, `not-offered`, `out-of-reach` |
 | `questabandon` | `AbandonQuest` | `abandoned` | `not-on-quest` |
-| `questreward` | `GetQuestReward` | `rewarded` | `not-on-quest`, `not-complete`, `cannot-store`, `giver-unreachable` |
+| `questreward` | `GetQuestReward` | `rewarded` | `not-on-quest`, `not-complete`, `missing-items`, `not-enough-money`, `cannot-store`, `giver-unreachable` |
 | `gossip` | `C_GossipInfo.SelectOption` | `chosen` | `bad-choice`, `code-missing`, `npc-unreachable`, and `not-enough-money` on Forever |
 | `taxi` | `TakeTaxiNode` | `flying` | `busy`, `not-visited`, `not-enough-money`, `flight-master-unreachable` |
 
 - **Gossip.** Give an option `opens` with the state it leads to, as `ctx.character` takes it: `{ gossipOptionID = 5, name = "Shop", opens = { merchant = {...} } }`. The window opens with the reply. `coded = true` needs a code, and `cost` is money on Forever.
+- **Quests.** A turn-in needs the quest in `quests`, not only at the giver. Its objectives must be done.
+- **A lost or limited mail request** keeps the mailbox busy until a reload.
+- **Not modeled:** the gold limit, and the buy-back list after the merchant window closes.
 - **Only `buy` can be shared** with another player through `ctx.server.act`.
 - **Limited stock** belongs to the vendor (its `guid` or `name`), not to the window. Vendors without either share one stock, so name them. Set `numAvailable`, and `restock` in seconds to fill it again.
 - A request has no timeout, and closing the window does not cancel it. The same request twice is two purchases. A reload, a logout or a change of character does not stop a request that is on its way, and each character keeps what it bought.

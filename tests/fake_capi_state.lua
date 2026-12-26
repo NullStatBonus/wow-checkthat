@@ -5896,6 +5896,7 @@ return function(env)
     do
         S.bank = {}
         capi.areas.bank = function(v)
+            if st.server.on then st.server.quietly(st.server.catchUp) end
             local open = S.bank.open == true
             S.bank = v == false and {} or copy(v)
             if open == (S.bank.open == true) then return {} end
@@ -5939,12 +5940,11 @@ return function(env)
                 ["not-enough-money"] = "ERR_BANKSLOT_INSUFFICIENT_FUNDS" }
             st.server.define("bankslot", { -- tools/server-rules/bank.md, Buy space
                 failures = { ["not-a-banker"] = true, ["all-owned"] = true, ["not-enough-money"] = true },
-                done = "bought",
+                done = "bought", dead = "not-a-banker",
                 stage = function(v)
-                    local purchased = d.GetNumBankSlots() + (v.bankSlots or 0)
+                    local purchased = d.GetNumBankSlots() + st.server.kit.pending("bankslot")
                     local cost = slotCost(purchased)
                     if purchased >= (S.bank.maxSlots or rawget(_G, "NUM_BANKBAGSLOTS") or 6) or not cost then return "all-owned" end
-                    v.bankSlots = (v.bankSlots or 0) + 1
                     return st.server.kit.pay(v, cost)
                 end,
                 commit = function() S.bank.purchasedSlots = d.GetNumBankSlots() + 1 end,
@@ -6037,17 +6037,17 @@ return function(env)
         end)
         st.server.define("banktab", { -- tools/server-rules/bank.md, Buy space, Forever: each failure is silent
             failures = { ["not-a-banker"] = true, ["no-next-tab"] = true, ["not-enough-money"] = true },
-            done = "bought",
+            done = "bought", dead = "not-a-banker",
             stage = function(v, p)
-                v.bankTabs = v.bankTabs or {}
-                local o = not v.bankTabs[p.kind] and offer(p.kind)
-                if not o or not o.tab or not o.tab.ID then return "no-next-tab" end
-                for _, tab in ipairs(tabs(p.kind)) do if tab.ID == o.tab.ID then return "no-next-tab" end end
-                v.bankTabs[p.kind] = o
+                local owned = #(p.bank.tabs or {}) + st.server.kit.pending("banktab", function(q) return q.kind == p.kind end)
+                local o = p.bank.canPurchase ~= false and (p.bank.offers or {})[owned + 1]
+                if not o or not o.tab or not o.tab.ID or not o.tabCost or p.bank.maxTabs and owned >= p.bank.maxTabs then return "no-next-tab" end
+                for _, tab in ipairs(p.bank.tabs or {}) do if tab.ID == o.tab.ID then return "no-next-tab" end end
+                p.offer = o
                 return st.server.kit.pay(v, o.tabCost)
             end,
-            commit = function(p, v)
-                local b, c, o = S.bank[p.kind], C(), v.bankTabs[p.kind]
+            commit = function(p)
+                local b, c, o = p.bank, C(), p.offer
                 b.tabs = b.tabs or {}
                 b.tabs[#b.tabs + 1] = copy(o.tab)
                 if not c.bags[o.tab.ID] then c.bags[o.tab.ID] = { size = o.size or 0, slots = {} } end
@@ -6056,7 +6056,7 @@ return function(env)
         })
         api("PurchaseBankTab", function(k)
             if st.server.on then
-                if S.bank[k] then st.server.send("banktab", { kind = k }, { bank = k }) end
+                if S.bank[k] and d["C_Bank.CanPurchaseBankTab"](k) then st.server.send("banktab", { kind = k, bank = S.bank[k] }, { bank = k }) end
                 return
             end
             local b, c, o = S.bank[k], C(), offer(k)
@@ -8325,8 +8325,8 @@ return function(env)
         local function sell(c, bag, slot, item, junk, cursor, endTradeTimer)
             local merchant = c.merchant
             if st.server.on then
-                st.server.send("sell", { bag = bag, slot = slot, item = item, cursor = cursor, endTradeTimer = endTradeTimer },
-                    { bag = bag, slot = slot, item = item.id, count = item.count })
+                st.server.send("sell", { bag = bag, slot = slot, item = item, count = cursor and cursor.split, cursor = cursor, endTradeTimer = endTradeTimer },
+                    { bag = bag, slot = slot, item = item.id, count = cursor and cursor.split or item.count })
                 return
             end
             local function commit()
@@ -8626,6 +8626,7 @@ return function(env)
         local q, i = questById(qs.abandonID or qs.selectedQuestID)
         if q and q.canAbandon ~= false then
             qs.abandonID = 0
+            if st.server.on then st.server.send("questabandon", { quest = q }, { quest = q.id }) return end
             st.character.removeQuest(i)
             fire("QUEST_REMOVED", q.id, q.isReplayQuest == true)
             fire("QUEST_LOG_UPDATE")

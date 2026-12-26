@@ -96,24 +96,39 @@ function M.new(st)
         if not f then error("the offline server has no flow " .. tostring(kind), 0) end
         return f
     end
-    -- A flow of one player: { failures, check(p), stage(v, p), accepted(p), commit(p, v), say(p), shown(p), failed(p, result), done = name }.
-    -- stage puts the whole change into a view and returns the reason when it cannot. The server uses it to decide and the client to show, so
-    -- both always agree. p.accepted says that the server did it: from then on stage must not refuse because a window closed or an item moved.
-    -- commit changes what is not a slot, money or a currency, and runs before any event. The rest fire events.
+    -- A flow of one player: { failures, check(p), stage(v, p), accepted(p), commit(p), done = name, dead = name }, and what the client says:
+    -- replied(p), say(p), announce(p), events(p, v), shown(p), failed(p, result).
+    -- stage decides once, on the server, against what the player has then. It makes the change on a view and returns the reason when it cannot.
+    -- The view records what was taken and given, and that same record reaches the client later. So nothing the player does before the reply can
+    -- undo an accepted request. stage and accepted keep in p what commit needs. commit changes what is not a slot, money or a currency.
+    -- It runs before any event. dead is the result for a dead player.
     function srv.define(kind, flow)
         local function call(name, ...) if flow[name] then return flow[name](...) end end
         srv.flows[kind] = flow
         function flow.handle(p, forced)
-            local result = forced or call("check", p) or flow.stage(srv.truth(), p)
-            if result then return result, function() call("replied", p); call("failed", p, result) end end
-            p.accepted = true
+            local world, v = srv.world, srv.truth()
+            local before = v.money
+            v.did = { spent = {}, took = {}, gave = {} }
+            local player = st.character.state().player
+            local dead = flow.dead and (player.dead or player.ghost) and flow.dead or nil
+            local result = forced or dead or call("check", p) or flow.stage(v, p)
+            if result then
+                local known = world.accepted or 0
+                return result, function()
+                    call("replied", p)
+                    srv.catchUp(known) -- the answer of the server brings the true state too
+                    call("failed", p, result)
+                end
+            end
+            v.did.money = v.money - before
+            p.accepted, world.accepted = true, (world.accepted or 0) + 1
+            local debt = { flow = flow, kind = kind, p = p, effect = v.did, number = world.accepted }
             call("accepted", p)
-            local debt = { flow = flow, p = p }
             srv.owe(debt)
             return flow.done or "done", function()
                 call("replied", p)
                 call("say", p)
-                srv.catchUp(debt)
+                srv.catchUp(debt.number)
                 call("shown", p)
             end
         end
@@ -184,12 +199,12 @@ function M.new(st)
     -- What the server did and the client does not show yet, in the order the server handled it. apply() shows it and returns false when
     -- something of it still waits, such as an item without room.
     function srv.owe(debt) srv.owed[#srv.owed + 1] = debt end
-    -- Shows what the server did, up to one debt or all of it. The older models call it first: their answer brings the true state too.
+    -- Shows what the server did, up to one accepted request or all of it. The older models call it first: their answer brings the true state too.
     function srv.catchUp(last)
         if not srv.on or srv.staging then return end
         for _, debt in ipairs({ unpack(srv.owed) }) do
+            if last and debt.number > last then break end
             if not debt.done then debt.done = srv.applyDebt(debt) end
-            if debt == last then break end
         end
         for i = #srv.owed, 1, -1 do if srv.owed[i].done then table.remove(srv.owed, i) end end
     end

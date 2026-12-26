@@ -1049,13 +1049,12 @@ return function(env)
     end)
     st.server.define("train", { -- tools/server-rules/trainer.md, Learn
         failures = { ["trainer-unreachable"] = true, ["not-your-trainer"] = true, ["not-available"] = true, ["not-enough-money"] = true },
-        done = "learned",
+        done = "learned", dead = "trainer-unreachable",
         stage = function(v, p)
-            v.learned = v.learned or {}
-            if p.service.category ~= "available" or v.learned[p.service] then return "not-available" end
-            v.learned[p.service] = true
+            if p.service.category ~= "available" or st.server.gone[p.service] then return "not-available" end
             return st.server.kit.pay(v, p.service.cost or 0)
         end,
+        accepted = function(p) st.server.gone[p.service] = true end,
         commit = function(p) p.service.category = "used" end,
         events = function() fire("TRAINER_UPDATE") end,
         failed = function(_, result) if result == "not-enough-money" then st.server.sayError("ERR_NOT_ENOUGH_MONEY") end end,
