@@ -4,6 +4,8 @@ local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local Runner = W.Runner or dofile("tools/entry_runner.lua")
 local ERA, FOREVER = "tests/fixtures/MockAddon/Hook.toc", "tests/fixtures/MockAddon/MockAddon_Camelot.toc"
 
+-- Blizzard's own windows close the vendor when the mailbox opens or the player dies, so a few states exist only without them.
+local BLIZZARD = H.uiSourceDir("era") or H.uiSourceDir("forever")
 local EVENTS = { "CHAT_MSG_LOOT", "PLAYER_MONEY", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "MERCHANT_UPDATE", "UI_ERROR_MESSAGE",
     "UPDATE_INVENTORY_DURABILITY", "TRAINER_UPDATE", "PLAYERBANKBAGSLOTS_CHANGED", "BANK_TABS_CHANGED",
     "MAIL_SUCCESS", "MAIL_FAILED", "MAIL_SEND_SUCCESS", "LOOT_SLOT_CLEARED", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN", "QUEST_FINISHED",
@@ -249,6 +251,7 @@ both("race: a sold stack is split, or goes into a letter", { delay = 1 }, functi
     ctx.character(shop({ bags = { [0] = { size = 3, slots = { { id = 42, count = 3, maxStack = 10, sellPrice = 5 } } } } }))
     use(0, 1); ctx.advance(0.6); C_Container.SplitContainerItem(0, 1, 1); C_Container.PickupContainerItem(0, 2); ctx.settle()
     T.eq(GetMoney(), 115); T.eq(C_Item.GetItemCount(42), 0); T.eq(select(4, GetBuybackItemInfo(1)), 3)
+    if BLIZZARD then return end
     ctx.character(shop({ mail = { open = true, draft = { price = 30 } } }))
     use(0, 1); ctx.advance(0.6); SetSendMailShowing(true); C_Container.PickupContainerItem(0, 1); ClickSendMailItemButton(1); T.eq(HasSendMailItem(1), true); ctx.settle()
     ClearSendMail(); T.eq(GetMoney(), 115); T.eq(HasSendMailItem(1), false); T.eq(C_Item.GetItemCount(42), 0)
@@ -289,7 +292,8 @@ both("sell: part of a stack, and a stack that grew", { delay = 1 }, function(ctx
         merchant = { name = "V", items = { { id = 42, price = 4, maxStack = 10 } } } }))
     BuyMerchantItem(1); use(0, 1); ctx.settle(); T.eq(row(ctx).result, "sold"); T.eq(GetMoney(), 116); T.eq(C_Item.GetItemCount(42), 0)
 end)
-both("a dead player cannot trade with an NPC", true, function(ctx)
+both("a dead player cannot trade with an NPC", { delay = 1 }, function(ctx)
+    if BLIZZARD then return end
     ctx.character(shop({ player = { dead = true } })); use(0, 1); ctx.settle(); T.eq(row(ctx).result, "vendor-unreachable"); T.eq(C_Item.GetItemCount(42), 3)
 end)
 both("a reload keeps what the trainer and the bank sold", true, function(ctx)
