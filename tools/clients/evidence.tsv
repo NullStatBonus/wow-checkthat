@@ -404,19 +404,19 @@ era	api	GetPlayerFacing	8	ours	read	M15 journal shapes values	1.15.9.71313 unkno
 era	api	GetPlayerInfoByGUID	15	ours	read	journal values	1.15.9.71313	units	alone	-
 era	api	GetPowerRegen	3	ours	read	journal values	1.15.9.71313	character	alone	-
 era	api	GetPowerRegenForPowerType	2	ours	none	-	-	character	review	-
-era	api	GetPrimaryTalentTree	5	ours	read	journal values	1.15.9.71313	talents	alone	-
+era	api	GetPrimaryTalentTree	5	ours	match	journal values	1.15.9.71313	talents	alone	-
 era	api	GetProfessionInfo	4	ours	idle	journal shapes values	1.15.9.71313 unknown	craft	alone	-
 era	api	GetProfessions	4	ours	idle	journal shapes values	1.15.9.71313 unknown	craft	alone	-
 era	api	GetQuestDifficultyColor	7	ours	read	journal	1.15.9.71313	quest	review	-
 era	api	GetQuestID	6	ours	read	journal shapes values	1.15.9.71313 unknown	quest	alone	-
 era	api	GetQuestIDFromLogIndex	2	blizzard	blizzard-open	-	-	quest	review	GetQuestLogTitle
-era	api	GetQuestIndexForWatch	4	ours	read	journal values	1.15.9.71313	quest	alone	-
+era	api	GetQuestIndexForWatch	4	ours	match	journal values	1.15.9.71313	quest	alone	-
 era	api	GetQuestItemInfo	4	ours	read	journal	1.15.9.71313	quest	alone	-
 era	api	GetQuestItemLink	10	ours	read	journal shapes values	1.15.9.71313 unknown	quest	alone	-
 era	api	GetQuestLink	2	ours	idle	journal shapes values	1.15.9.71313 unknown	quest	alone	-
 era	api	GetQuestLogChoiceInfo	2	ours	none	-	-	quest	review	-
 era	api	GetQuestLogCompletionText	2	ours	none	-	-	quest	review	-
-era	api	GetQuestLogIndexByID	3	ours	read	journal values	1.15.9.71313	quest	alone	-
+era	api	GetQuestLogIndexByID	3	ours	match	journal values	1.15.9.71313	quest	alone	-
 era	api	GetQuestLogItemLink	11	ours	idle	journal shapes values	1.15.9.71313 unknown	quest	alone	-
 era	api	GetQuestLogLeaderBoard	7	ours	read	journal shapes values	1.15.9.71313 unknown	quest	alone	-
 era	api	GetQuestLogPushable	2	ours	read	journal	1.15.9.71313	quest	review	-
@@ -1297,7 +1297,7 @@ era	cApi	C_Secrets.ShouldUnitSpellCastingBeSecret	2	ours	none	-	-	spells	review	
 era	cApi	C_SettingsUtil.OpenSettingsPanel	10	ours	none	-	-	probe	player	-
 era	cApi	C_SpecializationInfo.GetActiveSpecGroup	6	ours	match	journal values	1.15.9.71313	talents	alone	-
 era	cApi	C_SpecializationInfo.GetNumSpecializationsForClassID	4	ours	match	journal values	1.15.9.71313	talents	alone	-
-era	cApi	C_SpecializationInfo.GetSpecialization	16	ours	read	journal values	1.15.9.71313	talents	alone	-
+era	cApi	C_SpecializationInfo.GetSpecialization	16	ours	match	journal values	1.15.9.71313	talents	alone	-
 era	cApi	C_SpecializationInfo.GetSpecializationInfo	12	data	read	journal values	1.15.9.71313	talents	alone	-
 era	cApi	C_SpecializationInfo.GetTalentInfo	7	data	none	-	-	talents	alone	-
 era	cApi	C_SpecializationInfo.SetActiveSpecGroup	2	ours	none	-	-	talents	player	-

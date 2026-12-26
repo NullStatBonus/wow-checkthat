@@ -2300,21 +2300,20 @@ test("specialization inventory: Forever pet specialization is isolated and fires
     end, FOREVER), "returned [1|2|1|12|1|PET_SPECIALIZATION_CHANGED]")
 end)
 
-test("bar-capi: the specialization is the talent tree with the most points, the group comes from the state", function()
+test("bar-capi: the specialization is 1 wherever the points are, the group comes from the state", function()
     T.eq(withState(9, function(ctx, st)
         local idle = J(C_SpecializationInfo.GetSpecialization(), C_SpecializationInfo.GetSpecializationInfo(1))
         ctx.character({ talents = { tabs = { { name = "Arms", icon = 111, talents = { { name = "a", rank = 3, maxRank = 5 } } },
             { name = "Fury", icon = 222, talents = { { name = "b", rank = 3, maxRank = 5 } } } } } })
-        local tie = C_SpecializationInfo.GetSpecialization() -- equal points: the first tree
-        ctx.character({ talents = { tabs = { { name = "Arms", icon = 111, talents = { { name = "a", rank = 1, maxRank = 5 } } },
+        local tie = C_SpecializationInfo.GetSpecialization()        ctx.character({ talents = { tabs = { { name = "Arms", icon = 111, talents = { { name = "a", rank = 1, maxRank = 5 } } },
             { name = "Fury", icon = 222, talents = { { name = "b", rank = 3, maxRank = 5 } } } } } })
         local spec = C_SpecializationInfo.GetSpecialization()
-        local id, name, _, icon = C_SpecializationInfo.GetSpecializationInfo(spec)
+        local id, name, _, icon = C_SpecializationInfo.GetSpecializationInfo(2)
         local group = J(C_SpecializationInfo.GetActiveSpecGroup(), GetNumSpecGroups())
         local events = st.capi.set({ specGroup = 2, numSpecGroups = 2 })
         return idle .. "#" .. J(tie, spec, id, name, icon, group, C_SpecializationInfo.GetActiveSpecGroup(), GetNumSpecGroups(), events[1][1],
             C_SpecializationInfo.GetNumSpecializationsForClassID(1), C_SpecializationInfo.GetNumSpecializationsForClassID(11))
-    end, FOREVER), "returned [nil|0|nil|nil|nil|nil|nil|0|nil|0|true#1|2|2|Fury|222|1|1|2|2|ACTIVE_TALENT_GROUP_CHANGED|1|1]") -- gap S6: Forever 1.60.1 has one specialization for each class that exists
+    end, FOREVER), "returned [1|0|nil|nil|nil|nil|nil|0|nil|0|true#1|1|2|Fury|222|1|1|2|2|ACTIVE_TALENT_GROUP_CHANGED|1|1]") -- gap S6: Forever 1.60.1 has one specialization for each class that exists
 end)
 
 test("bar-capi: aura sounds and private aura anchors keep what is added and answer ids", function()

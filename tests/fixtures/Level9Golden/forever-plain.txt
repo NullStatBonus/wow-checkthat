@@ -3737,8 +3737,8 @@ R UIFrameFlashStop	6ef25aab
 R UIParentLoadAddOn	13f17199
 R UiMapPoint.CreateFromCoordinates	aca1b662
 R UnitFramePortrait_Update	d43a81e1
-R UnitFrameUtil.GetArenaOpponentSpecDisplayInfo	16d9dc91
-R UnitFrameUtil.UpdateArenaOpponentSpecDisplay	35079b7f
+R UnitFrameUtil.GetArenaOpponentSpecDisplayInfo	2a1e952d
+R UnitFrameUtil.UpdateArenaOpponentSpecDisplay	91c84658
 R UnitFrameUtil.UpdateUnitFrameRoleIcon	ab7f92cb
 R UnitFrameUtil.UpdateUnitPvPIndicator	eb649d6e
 R UnitFrame_OnEnter	05a479c4

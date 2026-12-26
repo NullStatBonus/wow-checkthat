@@ -332,7 +332,7 @@ test("feat/l9-v17-consumers: new measured values answer by exact template, the f
     T.eq(ok(9, function() local id, name, _, icon, role = GetSpecializationInfoForClassID(7, 1); return id, name, icon, role, GetSpecializationInfoForClassID(8, 1) end),
         "returned [9001, Fixture Spec, 135000, DAMAGER]")
     T.eq(ok(9, function() local f = CreateFromMixins(SecondsFormatterMixin); f:Init(0, 2); return f:Format(93), f:Format(93, 2), f:Format(5, 2) end),
-        "returned [1m 33s, 1m 33s, 5 Secs]")
+        "returned [1m 33s, 1m 33s, 5 |4Sec:Secs;]")
     -- 3600 s left at server time 1000000: the reset is at 1003600; a day apart from there
     T.eq(ok(9, function()
         local now = 1000600
@@ -529,7 +529,7 @@ test("feat/bar-final: the specialization role comes from the class, the tab's ow
             { name = "Protection", role = "TANK", talents = { { name = "c", rank = 5, maxRank = 5 } } } } } })
         return J(fresh, GetSpecializationRole(), GetTalentGroupRole(1), GetTalentGroupRole(2), GetNumSpecializations())
     end
-    T.eq(final(f, ERA), "returned [DAMAGER|TANK|0|TANK|TANK|nil|0]") -- Era answers 0 (measured)
+    T.eq(final(f, ERA), "returned [DAMAGER|TANK|0|DAMAGER|TANK|nil|0]") -- Era answers 0, and its specialization is always 1 (measured)
     T.eq(final(function() return GetNumSpecializations() end, FOREVER), "returned [1]") -- gap S6: one specialization for a Warrior on Forever 1.60.1 (measured)
 end)
 

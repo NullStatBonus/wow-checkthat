@@ -9509,6 +9509,7 @@ return function(env)
     def("C_PlayerInfo.GetPlayerMythicPlusRatingSummary", function(u)
         local r = type(u) == "string" and u:lower() == "player" and CM().rating
         if r then local o = copy(r); o.currentSeasonScore = o.currentSeasonScore or 0; o.runs = o.runs or {}; return o end
+        if client == "forever" and type(u) == "string" and _G.UnitExists(u) then return { currentSeasonScore = 0, runs = {} } end -- measured for the player, others and nameplates
     end)
     -- MythicPlusInfoDocumentation: season availability is distinct from a challenge in progress.
     def("C_MythicPlus.IsMythicPlusActive", function() return CM().mythicPlusActive == true end)

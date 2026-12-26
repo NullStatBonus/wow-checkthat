@@ -3775,11 +3775,11 @@ M L	1146 f439c68a
 M M	12206 e421440b
 M N	1411 42258c26
 M O	4942 3c34555d
-M P	3973 4897f58d
+M P	3974 7d8f2ed6
 M Q	3025 18f99c2c
 M R	1824 e8d2bb53
-M S	10100 e1445b32
-M T	2770 c731a045
+M S	10101 3f47e722
+M T	2771 b836ee3c
 M U	6705 05798dbf
 M V	1142 6c8a15d2
 M W	1483 de134b91
@@ -3962,8 +3962,8 @@ R UIFrameFlashStop	de6fe1a3
 R UIParentLoadAddOn	13f17199
 R UiMapPoint.CreateFromCoordinates	a55d2fb7
 R UnitFramePortrait_Update	ca66217c
-R UnitFrameUtil.GetArenaOpponentSpecDisplayInfo	8b61a2c0
-R UnitFrameUtil.UpdateArenaOpponentSpecDisplay	d91a85d0
+R UnitFrameUtil.GetArenaOpponentSpecDisplayInfo	b695e5f2
+R UnitFrameUtil.UpdateArenaOpponentSpecDisplay	d73353cb
 R UnitFrameUtil.UpdateUnitFrameRoleIcon	27c08a00
 R UnitFrameUtil.UpdateUnitPvPIndicator	860fda01
 R UnitFrame_OnEnter	ce9153ad

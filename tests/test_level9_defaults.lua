@@ -3021,13 +3021,13 @@ test("level 9 bar-api: unit flags, absorbs, range, interact distance, threat and
                 { name = "Bob", class = "MAGE", guid = "Player-0000-0000BEEF" } } } })
         local _, _, _, _, _, name = GetPlayerInfoByGUID("Player-0000-0000BEEF")
         return table.concat({ J(UnitIsTapDenied("target"), UnitIsFeignDeath("target"), UnitIsTapDenied("party1"), UnitGetTotalAbsorbs("target"), UnitGetTotalHealAbsorbs("target")),
-            J(UnitInRange("party1"), UnitInRange("party2"), UnitInRange("player"), UnitInRange("target")),
+            J(issecretvalue(UnitInRange("party1")), issecretvalue(UnitInRange("party2")), issecretvalue(UnitInRange("player")), issecretvalue(UnitInRange("target"))),
             J(CheckInteractDistance("target", 1), CheckInteractDistance("target", 3), UnitDistanceSquared("target"), UnitDistanceSquared("focus")),
             J(UnitDetailedThreatSituation("target")), J(UnitDetailedThreatSituation("party1")), J(GetThreatStatusColor(3)),
             J(UnitCreatureFamily("target"), UnitPVPName("party1"), UnitHealthMissing("party1"), UnitInVehicle("party1"), UnitHasVehicleUI("party2")),
             J(GetPartyAssignment("MAINTANK", "party1"), GetPartyAssignment("MAINTANK", "party2"), GetPartyAssignment("MAINASSIST", "party1"), GetReadyCheckStatus("party1")),
             J(name, select(2, GetPlayerInfoByGUID("Player-0000-0000BEEF")), GetPlayerInfoByGUID("nope"), UnitNameFromGUID and UnitNameFromGUID("Player-0000-0000BEEF")) }, "#")
-    end, FOREVER), "returned [true|true|false|40|5#false|true|true|false|false#true|false|400|0|false#true|3|100|90|1234#nil#1|0|0#Wolf|Anna|70|true|false#true|false|false|ready#Bob|MAGE|nil|Bob]")
+    end, FOREVER), "returned [true|true|false|40|5#true|true|true|true#true|false|400|0|false#true|3|100|90|1234#nil#1|0|0#Wolf|Anna|70|true|false#true|false|false|ready#Bob|MAGE|nil|Bob]")
 end)
 
 for _, toc in ipairs({ ERA, FOREVER }) do
@@ -5449,7 +5449,7 @@ do
     test("level 9 bar2: the group finder and challenge mode answer from their areas", function()
         T.eq(ok(9, function(ctx)
             local idle = J(nz(C_LFGList.GetActivityInfoTable(5)), nz(C_LFGList.GetSearchResultInfo(1)), nz(C_ChallengeMode.GetActiveChallengeMapID()),
-                C_ChallengeMode.IsChallengeModeActive(), #C_ChallengeMode.GetMapTable(), nz(C_PlayerInfo.GetPlayerMythicPlusRatingSummary("player")))
+                C_ChallengeMode.IsChallengeModeActive(), #C_ChallengeMode.GetMapTable(), C_PlayerInfo.GetPlayerMythicPlusRatingSummary("player").currentSeasonScore) -- a score of 0 (measured)
             ctx.character({ lfg = { activities = { [5] = { fullName = "Dungeon", shortName = "Dg", categoryID = 2 } },
                 results = { { searchResultID = 3, name = "Group", numMembers = 4, activityIDs = { 5 } } } },
                 challenge = { active = 375, maps = { { id = 375, name = "Mists", timeLimit = 1800, texture = 5 }, { id = 376, name = "Necrotic" } }, rating = { currentSeasonScore = 1500 } } })
@@ -5458,7 +5458,7 @@ do
                 C_LFGList.GetSearchResultInfo(3).isDelisted, nz(C_LFGList.GetSearchResultInfo(4)), C_ChallengeMode.GetActiveChallengeMapID(), C_ChallengeMode.IsChallengeModeActive(),
                 table.concat(C_ChallengeMode.GetMapTable(), ","), nm, id, limit, tex, bg, map, C_PlayerInfo.GetPlayerMythicPlusRatingSummary("player").currentSeasonScore,
                 #C_PlayerInfo.GetPlayerMythicPlusRatingSummary("player").runs)
-        end, FOREVER), "returned [nil|nil|nil|false|0|nil#Dungeon|false|4|false|nil|375|true|375,376|Mists|375|1800|5|0|0|1500|0]")
+        end, FOREVER), "returned [nil|nil|nil|false|0|0#Dungeon|false|4|false|nil|375|true|375,376|Mists|375|1800|5|0|0|1500|0]")
     end)
 
     test("level 9 bar2: secrets are never restricted on the classic client, and follow the secrets area on the other", function()
@@ -5470,7 +5470,7 @@ do
             ctx.character({ secrets = { all = true } })
             return idle .. "#" .. a .. "#" .. J(C_Secrets.ShouldUnitIdentityBeSecret(), C_Secrets.CanCompareUnitTokens())
         end
-        T.eq(ok(9, f, FOREVER), "returned [false|false|2#true|true|false|true|1|2|0|false#true|false]")
+        T.eq(ok(9, f, FOREVER), "returned [false|true|2#true|true|false|true|1|2|0|false#true|false]")
         T.eq(ok(9, f, ERA), "returned [false|false|0#false|false|false|false|0|0|0|false#false|true]")
     end)
 

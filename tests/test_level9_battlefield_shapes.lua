@@ -11,7 +11,7 @@ end
 test("Era battlefield getters preserve idle and populated tuple positions", function()
     W.ok(9, function(ctx)
         sameTuple({ n = 15, "none", nil, 0, 0, 0, 0, false, false, false }, GetBattlefieldStatus(1))
-        sameTuple({ n = 14, nil, nil, 0, 0, 0, 0, 0, 0, [12] = 0, [13] = 0, [14] = 0 }, GetBattlefieldScore(1))
+        sameTuple({ n = 14, 0, nil, 0, 0, 0, 0, 0, 0, [12] = 0, [13] = 0, [14] = 0 }, GetBattlefieldScore(1))
         ctx.character({ pvp = {
             queues = { { status = "queued", mapName = "Warsong Gulch", instanceID = 7, minLevel = 10,
                 maxLevel = 19, teamSize = 10, registeredMatch = true, eligibleInQueue = true,

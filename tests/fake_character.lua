@@ -542,11 +542,11 @@ return function(env)
     end
 
     -- ===== records =====
-    -- I20: Forever Mage and Rogue link fields match their recorded first specialization IDs.
+    -- I20 and the journal: the link fields of Forever match the first specialization of the class. Other classes are not measured.
     function env.itemLink(id, name, quality)
         local colour = client == "forever" and ("nIQ%d:"):format(quality) or (QUAL[quality] or QUAL[1])
         local playerLevel = (S and S.player and S.player.level) or level
-        local spec = S and S.player and S.player.class == "ROGUE" and 1488 or 1482
+        local spec = S and S.player and ({ HUNTER = 1485, ROGUE = 1488, SHAMAN = 1489 })[S.player.class] or 1482
         return ("|c%s|Hitem:%d::::::::%d%s|h[%s]|h|r"):format(colour, id, playerLevel,
             client == "forever" and (":" .. spec .. ":::::::::") or "::::::::::", name)
     end
@@ -842,7 +842,7 @@ return function(env)
     local function realm(name) return (lower(name) or ""):gsub("[%s%-']", "") end
     d.UnitIsUnit = function(a, b, ...)
         if type(a) == "number" and type(b) == "number" and select("#", ...) == 0
-            and st.measuredMiss and st.measuredMiss("UnitIsUnit", a, b) then return end
+            and (client == "forever" and a ~= b or st.measuredMiss and st.measuredMiss("UnitIsUnit", a, b)) then return end
         if same(a, b) then return true end
         -- READY_CHECK carries the initiator's group name instead of a unit
         -- token. Preserve token resolution and reject a different realm.
@@ -2298,7 +2298,10 @@ return function(env)
         end
         return info
     end
-    d.GetQuestLogIndexByID = function(id) return questRow((byId(id))) or 0 end
+    d.GetQuestLogIndexByID = function(id)
+        if client == "era" and id == 0 then return (_G.GetNumQuestLogEntries()) + 1 end -- the first empty row (measured)
+        return questRow((byId(id))) or 0
+    end
     d["C_QuestLog.GetLogIndexForQuestID"] = function(id) return questRow((byId(id))) end
     d["C_QuestLog.GetTitleForQuestID"] = function(id) local _, q = byId(id); return q and q.title end
     d["C_QuestLog.IsOnQuest"] = function(id) return (byId(id)) ~= nil end
@@ -2387,6 +2390,8 @@ return function(env)
             end
             table.sort(out, closer)
             table.sort(others, closer)
+        elseif client == "era" and not order and not S.quests.watchMap then -- the row further down comes first, before anybody sorts (measured)
+            table.sort(out, function(i, j) return i > j end)
         end
         for _, i in ipairs(others) do out[#out + 1] = i end
         if not order then return out end
@@ -2690,7 +2695,7 @@ return function(env)
     end
     local talentPoints = {}
     function talentPoints.spent(t) local n = 0; for _, x in ipairs(t.talents or {}) do n = n + (x.rank or 0) end; return n end
-    function talentPoints.highestTree(tabs)
+    function talentPoints.highestTree(tabs) -- for the role of a talent group. The specialization itself is always 1 (GetPrimaryTalentTree)
         local best, bestN = nil, 0
         for i, tab in ipairs(tabs or {}) do
             local n = talentPoints.spent(tab)
@@ -2827,7 +2832,7 @@ return function(env)
         local talent = spec and spec.talents and spec.talents[talentIndex]
         return env.inferredTuple("GetInspectTalent", talent and talent.inspectResult, ...)
     end
-    d.GetTalentLink = function(i, j) local t = tab(i); local x = t and t.talents and t.talents[j]; if x and x.id then return ("|cff4e96f7|Htalent:%d:%d|h[%s]|h|r"):format(x.id, x.rank or 0, talentName(x)) end end
+    d.GetTalentLink = function(i, j) local t = tab(i); local x = t and t.talents and t.talents[j]; if x and x.id then return ("|cff4e96f7|Htalent:%d:%d|h[%s]|h|r"):format(x.id, (x.rank or 0) - 1, talentName(x)) end end -- -1 without a point (measured by length)
     d.GetUnspentTalentPoints = function(inspect, pet, group)
         if inspect then return 0 end
         local _, t = trees(pet, group)
@@ -6436,6 +6441,10 @@ return function(env)
     -- CheckInteractDistance: 1 inspect 28 yd, 2 trade 11.11, 3 duel 9.9, 4 follow 28) and the squared distance (wiki: API UnitDistanceSquared).
     d.UnitInRange = function(u)
         local r, k = unitRec(u)
+        if client == "forever" then -- both values are hidden from addons, in and out of a group and for a unit that is not there (measured)
+            local known = r and (k == "player" or entryOf(u)) and true or false
+            return d.secretwrap(known and not r.outOfRange, known)
+        end
         if k == "player" then local grouped = client == "forever" or _G.IsInGroup and _G.IsInGroup() or false; return grouped, grouped end -- false without a group (measured on Era)
         if r and entryOf(u) then return not r.outOfRange, true end
         return false, false
@@ -6506,6 +6515,14 @@ return function(env)
             local t = mobThreat(r, mob)
             return t and t.percentageOfLead
         end)
+        if client == "era" then -- 0 for a mob that is there, also when the unit is not there (measured)
+            local lead = d.UnitThreatPercentageOfLead
+            d.UnitThreatPercentageOfLead = function(u, mob)
+                local n = lead(u, mob)
+                if n == nil and unitRec(mob) then return 0 end
+                return n
+            end
+        end
         d.UnitDetailedThreatSituation = function(u, mob)
             local r = unitRec(u)
             local t = r and r.threatDetail
@@ -9920,7 +9937,7 @@ return function(env)
         if spell == nil then return end
         local s = bookSpell(spell)
         if client == "era" then return s and not st.missingSpell(s.id) and s.name or "", nil end -- Era has no spell links (measured)
-        if s then return ("|cff71d5ff|Hspell:%d:0|h[%s]|h|r"):format(s.id, s.name), s.id end
+        if s then return st.spellLink(s.id, s), s.id end
     end
     d.GetSpellSubtext = function(spell)
         if spell == nil then return end
@@ -10224,11 +10241,9 @@ return function(env)
     -- ===== talent groups (wiki: API GetNumTalentGroups, GetActiveTalentGroup; one group unless the state says more) =====
     -- The talent groups (talents.groups, talents.activeGroup) are the spec groups of st.capi (tests/fake_capi.lua), one store: api.set passes them on.
     d.GetPrimaryTalentTree = function(inspect, pet, group)
-        if inspect then return end
-        local tabs, state = trees(pet, group)
-        if not state then return end
-        if state.primaryTree then return state.primaryTree end
-        return talentPoints.highestTree(tabs)
+        local _, state = trees(pet, group)
+        if not inspect and state and state.primaryTree then return state.primaryTree end
+        return 1 -- without points and with the only point in the second tab, also for an inspected unit (measured)
     end
     if client == "era" then
         -- The pinned Cata TalentUI uses the preview tree before committing the active group.
@@ -12756,7 +12771,7 @@ return function(env)
                     s.raceName or s.race, s.className or s.class, s.classToken, s.damageDone, s.healingDone,
                     s.rating, s.ratingChange, s.preMatchMMR or s.prematchMMR, s.mmrChange, s.talentSpec, s.honorLevel
             end
-            if not s then return nil, nil, 0, 0, 0, 0, 0, 0, nil, nil, nil, 0, 0, 0 end
+            if not s then return 0, nil, 0, 0, 0, 0, 0, 0, nil, nil, nil, 0, 0, 0 end -- the first one is a number too (measured, only its type)
             return s.name, s.killingBlows or 0, s.honorableKills or 0, s.deaths or 0, s.honorGained or 0,
                 s.faction or 0, s.rank or 0, s.race, s.class, s.classToken, s.damageDone or 0,
                 s.healingDone or 0, s.ratingChange or 0, s.prematchMMR or 0
@@ -18066,10 +18081,12 @@ return function(env)
     for name, flag in pairs(SECRET_FLAG) do def("C_Secrets." .. name, function() return restricted(flag) end) end
     def("C_Secrets.HasSecretRestrictions", function()
         if client == "forever" and st.loggedIn == false then return true end -- H12, before PLAYER_LOGIN
-        if client == "era" or type(S.secrets) ~= "table" then return false end
-        return next(S.secrets) ~= nil
+        return client == "forever" -- always, also when none of the predicates restricts anything (measured)
     end)
-    def("C_Secrets.CanCompareUnitTokens", function() return not restricted("identity") end)
+    def("C_Secrets.CanCompareUnitTokens", function(_, a, b)
+        if client == "forever" and type(a) == "number" and type(b) == "number" and a ~= b then return false end -- two different things that are no units (measured)
+        return not restricted("identity")
+    end)
     local function secrecy(kind) -- SecrecyLevel: 0 never, 1 always, 2 contextually (the restriction decides)
         return function(_, id)
             local s = type(S.secrets) == "table" and S.secrets[kind] or nil
@@ -18949,7 +18966,10 @@ return function(env)
             spec("GetPvpTalentSlotInfo", function(index)
                 local tr = traits()
                 local slot = copy(list(tr.pvpTalentSlots)[index])
-                if not slot then return nil end
+                if not slot then
+                    if tr.pvpTalentSlots == nil and type(index) == "number" and index >= 0 and index < 5 then return { enabled = false, level = 0, availableTalentIDs = {} } end -- 0 to 2 measured, large numbers answer nothing
+                    return nil
+                end
                 if slot.enabled == nil and slot.level then slot.enabled = (S.player.level or level) >= slot.level end
                 slot.selectedTalentID = selectedPvpTalent(index)
                 return slot
@@ -23541,8 +23561,10 @@ return function(env)
             local panel = st.ensureMerchantHost and st.ensureMerchantHost()
             -- A reload restores fixture data before the stock host opens. An
             -- explicit merchant snapshot must open that still-hidden host.
-            ev(present and (not panel or panel:IsShown()) and "MERCHANT_UPDATE" or "MERCHANT_SHOW")
-        elseif present then ev("MERCHANT_CLOSED") end
+            -- The game closes its windows at a reload and a logout, so the first snapshot of a new client opens the vendor.
+            ev(present and st.merchantShown and (not panel or panel:IsShown()) and "MERCHANT_UPDATE" or "MERCHANT_SHOW")
+            if st.loggedIn ~= false then st.merchantShown = true end -- the state that a reload puts back opens nothing
+        elseif present then st.merchantShown = nil; ev("MERCHANT_CLOSED") end
     end
     function fires.loot(v, old)
         if v.handle and v.handle == old.handle then
@@ -24566,6 +24588,7 @@ return function(env)
         local snapshot = copy(S, seen)
         clearRequests(snapshot)
         snapshot.player.factionRequest = nil
+        for _, window in ipairs({ "mail", "trainer" }) do if snapshot[window] then snapshot[window].open = false end end -- closed by the game
         if snapshot.discord then snapshot.discord.authRefreshRequested = nil end
         if snapshot.pvp then
             snapshot.pvp.ratedQueueRequest, snapshot.pvp.spectateRequest = nil, nil

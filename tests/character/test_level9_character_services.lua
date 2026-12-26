@@ -5219,7 +5219,8 @@ for _, toc in ipairs({ ERA, FOREVER }) do
             group.members = { group.members[2], ann }
             ann.outOfRange, ann.otherParty = true, true
             ctx.character({ group = group })
-            assert(not UnitInRange("party2") and UnitInOtherParty("party2"))
+            local near = UnitInRange("party2")
+            assert((issecretvalue(near) or near == false) and UnitInOtherParty("party2")) -- Forever hides the value (measured)
             ctx.character({ group = group })
             ann.outOfRange, ann.otherParty = nil, nil
             ctx.character({ group = group })

@@ -805,7 +805,8 @@ return function(env)
         if type(i) == "number" then return i end
         return call("C_SpecializationInfo.GetSpecialization") or call("GetPrimaryTalentTree")
     end
-    def("GetSpecializationRole", function(index)
+    def("GetSpecializationRole", function(index, inspect)
+        if client == "forever" and inspect then return 0 end -- measured
         local i = specIndex(index)
         if not i then return nil end
         local tab = tabs()[i]
@@ -828,7 +829,14 @@ return function(env)
     def("GetTalentGroupRole", function(group)
         local g = tonumber(group)
         if g and g ~= (call("GetActiveTalentGroup") or 1) then return nil end
-        return call("GetSpecializationRole")
+        local best, most = nil, 0
+        for i, tab in ipairs(tabs()) do
+            local n = 0
+            for _, x in ipairs(tab.talents or {}) do n = n + (x.rank or 0) end
+            if n > most then best, most = i, n end
+        end
+        local s = S()
+        return call("GetSpecializationRole", s and s.talents and s.talents.selectedSpec or best)
     end)
     -- wiki: API GetTalentInfoByID(talentID [, specGroup]): found in the tabs by the talent's id; nothing for an id the state lacks.
     def("GetTalentInfoByID", function(id)
@@ -2112,7 +2120,8 @@ return function(env)
     def("C_ArtifactUI.IsEquippedArtifactDisabled", function()
         local s = S()
         local main = s and s.equipment and s.equipment[16]
-        return type(main) == "table" and main.artifactDisabled == true
+        if type(main) ~= "table" or main.artifactDisabled == nil then return client == "forever" end -- true without an artifact (measured on Forever)
+        return main.artifactDisabled == true
     end)
     -- OverrideActionBar wires pitch button presses and releases to native requests.
     -- Record the request without changing aim or simulated input state.
