@@ -255,7 +255,7 @@ local isWindow = {}
 for _, where in pairs(WINDOWS) do isWindow[where] = true end
 local places, turn = {}, 0 -- the open windows, with the order in which they opened
 local window, here = "", "" -- the newest window, and one text for it and combat
-local fresh = {}            -- rows of this frame that had no window yet: the game's own window reads before the journal hears that it opened
+local fresh = {}            -- reads of this frame that had no window yet: the game's own window reads before the journal hears that it opened
 local snap                  -- the state a moment ago
 local frameNo, frameAt = 0, nil
 local function place(event)
@@ -263,7 +263,7 @@ local function place(event)
         turn = turn + 1
         if not places[WINDOWS[event]] then frameAt = frameAt or { now() + 0.5, 1 } end
         places[WINDOWS[event]] = turn
-        for _, row in ipairs(fresh) do row.at = row.at or WINDOWS[event] end
+        for _, move in ipairs(fresh) do move(WINDOWS[event]) end
         fresh = {}
     elseif CLOSES[event] then places[CLOSES[event]] = nil
     elseif event == "PLAYER_LEAVING_WORLD" then places = {} end
@@ -272,16 +272,14 @@ local function place(event)
     here = window .. ((event == "PLAYER_REGEN_DISABLED" or event ~= "PLAYER_REGEN_ENABLED" and InCombatLockdown()) and "+combat" or "")
 end
 local function where() return InCombatLockdown() and "combat" or window ~= "" and window or nil end
-local startMoney
--- The state beside an action. Money is the change since the login, never the sum.
+-- The state beside an action. The sum of money in it is never saved: begin and close make it the change during the action.
 local function state()
     local money, free = try(GetMoney), 0
-    startMoney = startMoney or money
     for bag = 0, 4 do free = free + (tonumber((try(C_Container and C_Container.GetContainerNumFreeSlots, bag))) or 0) end
     local open = {}
     for name in pairs(places) do open[#open + 1] = name end
     table.sort(open)
-    local s = { at = table.concat(open, " "), money = money and money - startMoney, free = free, level = try(UnitLevel, "player"),
+    local s = { at = table.concat(open, " "), money = money, free = free, level = try(UnitLevel, "player"),
         xp = try(UnitXP, "player"), combat = try(InCombatLockdown), dead = try(UnitIsDeadOrGhost, "player"),
         map = try(C_Map and C_Map.GetBestMapForUnit, "player"), group = try(GetNumGroupMembers), instance = select(2, try(IsInInstance)),
         resting = try(IsResting), mounted = try(IsMounted), swimming = try(IsSwimming), stealth = try(IsStealthed), form = try(GetShapeshiftForm),
@@ -393,7 +391,13 @@ local function note(row, own, args, result)
     known[key], known.count = true, known.count + 1
     session.calls[row.name] = session.calls[row.name] or {}
     table.insert(session.calls[row.name], e)
-    if not at then fresh[#fresh + 1] = e end
+    if not at and not own then fresh[#fresh + 1] = function(place)
+        local rows, moved = session.calls[row.name], short(signature(a) .. signature(r) .. place)
+        if known[moved] then -- noted in this window before
+            known.count = known.count - 1
+            for i = #rows, 1, -1 do if rows[i] == e then table.remove(rows, i) end end
+        else known[moved], e.at, e.key = true, place, moved end
+    end end
 end
 local function again(row, ...)
     local known = seen.calls[row.name]
@@ -413,7 +417,7 @@ local function again(row, ...)
     if tried <= 4 or tried % 32 == 0 then note(row, false, args, pack(pcall(row.fn, ...))) end
 end
 local function repeatCall(row, ...)
-    if busy or not session or stopped then return end
+    if busy or not session or stopped or row.name:find("IsItemInRange") and InCombatLockdown() then return end -- the game blocks that one in combat
     local looks = row.looks[here] or 0
     if looks >= LOOKS then return end
     row.looks[here] = looks + 1
@@ -479,7 +483,11 @@ local function begin(name, flag, ...)
     if stopped or #episodes >= 8 or (seen.episodes[name] or 0) >= (isNeeded(name) and 2 or 1) * EPISODES then return end
     notePrivate()
     seen.episodes[name] = (seen.episodes[name] or 0) + 1
-    local e = { row = { action = name, args = encodeArgs(flag, pack(...)), before = snap and snap.state or state(), beforeAge = snap and math.floor((now() - snap.at) * 1000 + 0.5) / 1000 or nil,
+    local before = {}
+    for k, v in pairs(snap and snap.state or state()) do before[k] = v end
+    local money = before.money
+    before.money = money and 0
+    local e = { money = money, row = { action = name, args = encodeArgs(flag, pack(...)), before = before, beforeAge = snap and math.floor((now() - snap.at) * 1000 + 0.5) / 1000 or nil,
         follow = {}, level = UnitLevel("player") }, start = now(), frame = frameNo }
     for _, other in ipairs(episodes) do -- their results can mix
         other.row.with = other.row.with or {}; e.row.with = e.row.with or {}
@@ -496,10 +504,11 @@ local function follow(event, args)
 end
 local function close(e, why)
     e.row.after, e.row.ended = state(), why
+    e.row.after.money = e.money and e.row.after.money and e.row.after.money - e.money
     if not room(e.row) then return end
     table.insert(session.episodes, e.row)
-    if #e.row.follow == 0 then return end -- nothing happened, so it answers no need
-    reach(e.row.action)
+    local results = " " .. (ns.results[e.row.action] or "") .. " "
+    for _, f in ipairs(e.row.follow) do if results:find(" " .. f.event .. " ", 1, true) then reach(e.row.action) break end end
     if e.row.action == "C_Container.UseContainerItem" or e.row.action == "SellCursorItem" then
         for _, f in ipairs(e.row.follow) do if f.event == "PLAYER_MONEY" and e.row.before.at:find("vendor", 1, true) then reach("SELL") break end end
     end
@@ -526,7 +535,6 @@ local function noteRow(name, args, limit)
     if not room(row) then return end
     known[key], known.count = true, known.count + 1
     table.insert(e.rows, row)
-    if not row.at then fresh[#fresh + 1] = row end
 end
 local function noteEvent(event, r)
     if ns.noisy[event] then -- one row for each kind of combat log line, with the values and without the names

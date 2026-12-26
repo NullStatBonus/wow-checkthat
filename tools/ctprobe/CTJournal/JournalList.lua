@@ -222,7 +222,7 @@ C_QuestLog.IsQuestFlaggedCompleted|quest|c|0;1
 C_QuestLog.ShouldShowQuestRewards|quest|c|-
 C_Reputation.GetFactionParagonInfo|empty|c|
 C_Reputation.GetGuildFactionData|guild|t|-;0
-C_Reputation.GetWatchedFactionData|character|c|-;0
+C_Reputation.GetWatchedFactionData|character|t|-;0
 C_Reputation.IsFactionParagonForCurrentPlayer|empty|c|
 C_Reputation.IsMajorFaction|empty|c|
 C_RestrictedActions.GetAddOnRestrictionState|login||
@@ -325,7 +325,7 @@ GetAchievementLink|empty|t|-;0
 GetAchievementNumCriteria|empty|t|-;0
 GetActionCharges|spells||1;2
 GetActionCooldown|spells||1;2
-GetActionInfo|spells||1;2
+GetActionInfo|spells|t|1;2
 GetActionLossOfControlCooldown|auras||0;1
 GetActionTexture|spells|c|1;2
 GetActiveTalentGroup|talents|c|-;0
@@ -395,8 +395,8 @@ GetEclipseDirection|empty||-
 GetExpansionLevel|probe||-;0
 GetExpertisePercent|character||-;0
 GetExpertise|character||-;0
-GetFactionInfoByID|character|c|0;1
-GetFactionInfo|character|c|0;1
+GetFactionInfoByID|character|t|0;1
+GetFactionInfo|character|t|0;1
 GetFileIDFromPath|probe|t|0;1
 GetFlyoutInfo|spells|c|
 GetFlyoutSlotInfo|spells|c|
@@ -1033,8 +1033,10 @@ ADDON_LOADED|login|t
 ADDON_RESTRICTION_STATE_CHANGED|login|
 ARENA_OPPONENT_UPDATE|battleground|
 ARENA_PREP_OPPONENT_SPECIALIZATIONS|talents|
+AUCTION_HOUSE_BROWSE_RESULTS_UPDATED|auction|
 AUCTION_HOUSE_CLOSED|auction|
 AUCTION_HOUSE_SHOW|auction|
+AUCTION_ITEM_LIST_UPDATE|auction|
 AZERITE_ESSENCE_UPDATE|empty|
 AZERITE_ITEM_EXPERIENCE_CHANGED|empty|
 BAG_CONTAINER_UPDATE|bags|
@@ -1117,6 +1119,7 @@ DAMAGE_METER_RESET|instance|
 DISABLE_XP_GAIN|character|
 DISPLAY_EVENT_TOASTS|login|
 DISPLAY_SIZE_CHANGED|probe|
+DUEL_FINISHED|battleground|
 ECLIPSE_DIRECTION_CHANGE|empty|
 EDIT_MODE_LAYOUTS_UPDATED|login|t
 ENABLE_XP_GAIN|character|
@@ -1165,11 +1168,15 @@ ITEM_TEXT_BEGIN|gossip|
 ITEM_TEXT_READY|gossip|
 ITEM_UNLOCKED|bags|
 LEARNED_SPELL_IN_SKILL_LINE|craft|
+LFG_LIST_ACTIVE_ENTRY_UPDATE|finder|t
+LFG_LIST_SEARCH_RESULTS_RECEIVED|finder|t
+LFG_LIST_SEARCH_RESULT_UPDATED|finder|t
 LFG_PROPOSAL_DONE|finder|
 LFG_PROPOSAL_FAILED|finder|
 LFG_PROPOSAL_SHOW|finder|
 LFG_PROPOSAL_SUCCEEDED|finder|
 LFG_ROLE_CHECK_SHOW|finder|
+LFG_UPDATE|finder|
 LOADING_SCREEN_DISABLED|login|
 LOADING_SCREEN_ENABLED|login|
 LOOT_CLOSED|loot|
@@ -1182,7 +1189,10 @@ LOOT_SLOT_CLEARED|loot|
 LOSS_OF_CONTROL_ADDED|auras|
 LOSS_OF_CONTROL_UPDATE|auras|
 MAIL_CLOSED|mail|
+MAIL_FAILED|mail|
+MAIL_SEND_SUCCESS|mail|
 MAIL_SHOW|mail|
+MAIL_SUCCESS|mail|
 MAP_EXPLORATION_UPDATED|map|
 MASTERY_UPDATE|talents|
 MERCHANT_CLOSED|vendor|
@@ -1424,6 +1434,7 @@ VARIABLES_LOADED|login|
 VEHICLE_UPDATE|vehicle|
 WEAPON_ENCHANT_CHANGED|auras|
 WEAPON_SLOT_CHANGED|character|
+WHO_LIST_UPDATE|friends|t
 ZONE_CHANGED_INDOORS|map|
 ZONE_CHANGED_NEW_AREA|map|
 ZONE_CHANGED|map|
@@ -2522,12 +2533,12 @@ C_QuestLog.IsQuestFlaggedCompleted|quest|c|1;2
 C_QuestLog.ReadyForTurnIn|quest|c|
 C_QuestLog.ShouldShowQuestRewards|quest|c|-
 C_QuestLog.UnitIsRelatedToActiveQuest|quest|c|
-C_Reputation.GetFactionDataByID|character|c|1;2
-C_Reputation.GetFactionDataByIndex|character|c|1;2
+C_Reputation.GetFactionDataByID|character|t|1;2
+C_Reputation.GetFactionDataByIndex|character|t|1;2
 C_Reputation.GetFactionParagonInfo|empty|c|
 C_Reputation.GetGuildFactionData|guild|t|-;1
 C_Reputation.GetNumFactions|character|c|-
-C_Reputation.GetWatchedFactionData|character|c|-;1
+C_Reputation.GetWatchedFactionData|character|t|-;1
 C_Reputation.IsFactionParagonForCurrentPlayer|empty|c|
 C_Reputation.IsMajorFaction|empty|c|
 C_RestrictedActions.GetAddOnRestrictionState|login||
@@ -2664,7 +2675,7 @@ GetAchievementNumCriteria|empty|t|1;2
 GetActionCharges|spells||1;2
 GetActionCooldown|spells||1;2
 GetActionCount|spells||1;2
-GetActionInfo|spells||1;2
+GetActionInfo|spells|t|1;2
 GetActionLossOfControlCooldown|auras||1;2
 GetActionTexture|spells|c|1;2
 GetActionText|spells|t|1;2
@@ -3338,6 +3349,7 @@ ARENA_CROWD_CONTROL_SPELL_UPDATE|battleground|
 ARENA_OPPONENT_UPDATE|battleground|
 ARENA_PREP_OPPONENT_SPECIALIZATIONS|talents|
 ARTIFACT_XP_UPDATE|empty|
+AUCTION_HOUSE_BROWSE_RESULTS_UPDATED|auction|
 AUCTION_HOUSE_CLOSED|auction|
 AUCTION_HOUSE_SHOW|auction|
 AZERITE_ESSENCE_UPDATE|empty|
@@ -3427,6 +3439,7 @@ DAMAGE_METER_RESET|instance|
 DISABLE_XP_GAIN|character|
 DISPLAY_EVENT_TOASTS|login|
 DISPLAY_SIZE_CHANGED|probe|
+DUEL_FINISHED|battleground|
 ECLIPSE_DIRECTION_CHANGE|empty|
 EDIT_MODE_LAYOUTS_UPDATED|login|t
 ENABLE_XP_GAIN|character|
@@ -3477,12 +3490,16 @@ ITEM_TEXT_BEGIN|gossip|
 ITEM_TEXT_READY|gossip|
 ITEM_UNLOCKED|bags|
 LEARNED_SPELL_IN_SKILL_LINE|craft|
+LFG_LIST_ACTIVE_ENTRY_UPDATE|finder|t
+LFG_LIST_SEARCH_RESULTS_RECEIVED|finder|t
+LFG_LIST_SEARCH_RESULT_UPDATED|finder|t
 LFG_PROPOSAL_DONE|finder|
 LFG_PROPOSAL_FAILED|finder|
 LFG_PROPOSAL_SHOW|finder|
 LFG_PROPOSAL_SUCCEEDED|finder|
 LFG_QUEUE_STATUS_UPDATE|finder|
 LFG_ROLE_CHECK_SHOW|finder|
+LFG_UPDATE|finder|
 LOADING_SCREEN_DISABLED|login|
 LOADING_SCREEN_ENABLED|login|
 LOOT_CLOSED|loot|
@@ -3495,8 +3512,11 @@ LOSS_OF_CONTROL_ADDED|auras|
 LOSS_OF_CONTROL_UPDATE|auras|
 LUA_WARNING|probe|t
 MAIL_CLOSED|mail|
+MAIL_FAILED|mail|
 MAIL_INBOX_UPDATE|mail|
+MAIL_SEND_SUCCESS|mail|
 MAIL_SHOW|mail|
+MAIL_SUCCESS|mail|
 MAJOR_FACTION_RENOWN_LEVEL_CHANGED|empty|
 MAJOR_FACTION_UNLOCKED|empty|
 MAP_EXPLORATION_UPDATED|map|
@@ -3638,6 +3658,7 @@ TAXIMAP_OPENED|taxi|
 TIME_PLAYED_MSG|login|t
 TRACKED_HOUSE_CHANGED|empty|t
 TRADE_CLOSED|trade|
+TRADE_SHOW|trade|
 TRADE_SKILL_CLOSE|craft|
 TRADE_SKILL_SHOW|craft|
 TRAINER_CLOSED|trainer|
@@ -3750,6 +3771,7 @@ VOICE_CHAT_CHANNEL_MEMBER_SPEAKING_STATE_CHANGED|chat|t
 WAR_MODE_STATUS_UPDATE|battleground|
 WEAPON_ENCHANT_CHANGED|auras|
 WEAPON_SLOT_CHANGED|character|
+WHO_LIST_UPDATE|friends|t
 ZONE_CHANGED_INDOORS|map|
 ZONE_CHANGED_NEW_AREA|map|
 ZONE_CHANGED|map|
@@ -4453,6 +4475,18 @@ ns.groups = {
   new = { login = true, quest = true, gossip = true, loot = true, vendor = true, repair = true, bags = true, combat = true, spells = true, auras = true, units = true, character = true, map = true, input = true },
   low = { login = true, pet = true, vendor = true, repair = true, trainer = true, bank = true, mail = true, auction = true, craft = true, quest = true, gossip = true, taxi = true, loot = true, bags = true, group = true, trade = true, guild = true, friends = true, chat = true, finder = true, talents = true, spells = true, auras = true, combat = true, units = true, character = true, map = true, input = true },
   high = { login = true, pet = true, vendor = true, repair = true, trainer = true, bank = true, mail = true, auction = true, craft = true, quest = true, gossip = true, taxi = true, loot = true, bags = true, battleground = true, group = true, finder = true, trade = true, guild = true, friends = true, chat = true, instance = true, talents = true, spells = true, auras = true, combat = true, units = true, character = true, map = true, vehicle = true, input = true },
+}
+-- An action answers its need only when one of these events follows it.
+ns.results = {
+  BuyMerchantItem = "PLAYER_MONEY BAG_UPDATE_DELAYED UI_ERROR_MESSAGE",
+  BuybackItem = "PLAYER_MONEY BAG_UPDATE_DELAYED UI_ERROR_MESSAGE",
+  RepairAllItems = "PLAYER_MONEY UPDATE_INVENTORY_DURABILITY UI_ERROR_MESSAGE",
+  BuyTrainerService = "PLAYER_MONEY TRAINER_UPDATE SKILL_LINES_CHANGED LEARNED_SPELL_IN_SKILL_LINE UI_ERROR_MESSAGE",
+  SendMail = "MAIL_SEND_SUCCESS MAIL_FAILED PLAYER_MONEY UI_ERROR_MESSAGE",
+  TakeInboxItem = "MAIL_SUCCESS MAIL_FAILED BAG_UPDATE_DELAYED UI_ERROR_MESSAGE",
+  TakeInboxMoney = "MAIL_SUCCESS MAIL_FAILED PLAYER_MONEY",
+  AutoLootMailItem = "MAIL_SUCCESS MAIL_FAILED PLAYER_MONEY BAG_UPDATE_DELAYED UI_ERROR_MESSAGE",
+  TakeTaxiNode = "PLAYER_CONTROL_LOST UI_ERROR_MESSAGE",
 }
 ns.words = { ["CANCELABLE"] = true, ["HARMFUL"] = true, ["HARMFUL|PLAYER"] = true, ["HARMFUL|RAID"] = true, ["HELPFUL"] = true, ["HELPFUL|PLAYER"] = true, ["HELPFUL|RAID"] = true, ["LEFT"] = true, ["LeftButton"] = true, ["NOT_CANCELABLE"] = true, ["PLAYER"] = true, ["RAID"] = true, ["RIGHT"] = true, ["RightButton"] = true, ["Sound_EnableAllSound"] = true, ["TOPLEFT"] = true, ["available"] = true, ["bidder"] = true, ["choice"] = true, ["enUS"] = true, ["list"] = true, ["owner"] = true, ["pet"] = true, ["player"] = true, ["required"] = true, ["reward"] = true, ["scriptErrors"] = true, ["target"] = true, ["uiScale"] = true, ["unavailable"] = true, ["useUiScale"] = true, ["used"] = true, ["vendor"] = true }
 ns.noisy = { COMBAT_LOG_EVENT = true, COMBAT_LOG_EVENT_UNFILTERED = true }

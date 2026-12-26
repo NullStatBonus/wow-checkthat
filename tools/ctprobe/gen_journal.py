@@ -79,6 +79,15 @@ def lists(rules, rows, client):
                 undecided += [name] * (name not in may)
             elif place not in rules["noActionSituations"] and not no_action.search(name):
                 watch[name] = place
+    # The events that answer a need or show the result of an action, also those that fewer families use: no credit without a saved row.
+    known, listed = load(ROOT / f"tools/events/{client}.json")["events"], {e.split("|")[0] for e in events}
+    wanted = [(n, place) for place, needs in rules["situations"].items() for need in needs for n in need.split("|")]
+    wanted += [(e, place) for n, place in wanted for e in rules["results"].get(n, "").split()]
+    for name, place in wanted:
+        if name in known and name not in listed and name not in rules["skipEvents"][client].split():
+            listed.add(name)
+            events.append("%s|%s|%s" % (name, place, hear.get(name, "t")))
+            undecided += [name] * (name not in hear)
     # The actions of the one-player flows, also those that fewer families call: the server sheets need what follows them.
     census = load(ROOT / f"tools/clients/{client}.json")
     exists = set(census["functions"]) | {f"{ns}.{f}" for ns, fs in census["namespaces"].items() for f in fs}
@@ -131,6 +140,8 @@ def render():
     out += ["  %s = %s," % (k, json.dumps(text[k])) for k in rules["situations"]]
     out += ["}", "ns.groups = {"]
     out += ["  %s = { %s }," % (g, ", ".join(f"{p} = true" for p in rules["groups"][g].split())) for g in ("new", "low", "high")]
+    out += ["}", "-- An action answers its need only when one of these events follows it.", "ns.results = {"]
+    out += ["  %s = %s," % (n, json.dumps(events)) for n, events in rules["results"].items() if n != "note"]
     out += ["}", "ns.words = { %s }" % ", ".join("[%s] = true" % json.dumps(w) for w in words(rules, rows)),
             "ns.noisy = { %s }" % ", ".join("%s = true" % n for n in rules["noisyEvents"].split())]
     return "\n".join(out) + "\n"

@@ -33,7 +33,7 @@ ct.test("it starts by itself, reads its safe list and says what is wanted", { le
     ctx.eq(CTJournalDB.format, 1); ctx.eq(s.build, build()); ctx.eq(s.client, ct.client); ctx.eq(s.character, CTJournalMe.id); ctx.eq(s.group, "high")
     ctx.ok(s.events.PLAYER_LOGIN, "the login event is noted"); ctx.eq(row("UnitClass", "player").returns.n, 3); ctx.eq(row("UnitClass", "player").own, true)
     ctx.ok(said(ctx, "situations are noted for this character and version"), "the login line")
-    ctx.eq(CTJournal.Done("login"), true); ctx.eq(CTJournal.Done("vendor"), false); ctx.eq(CTJournalDB.status.login, true); ctx.eq(CTJournalDB.status.vendor, nil)
+    ctx.eq(CTJournal.Done("login"), true); ctx.eq(CTJournal.Done("vendor"), false); ctx.eq(CTJournalDB.status.version, 1); ctx.eq(CTJournalDB.status.login, true); ctx.eq(CTJournalDB.status.vendor, nil)
     ctx.eq(CTJournal.Build, build()); ctx.eq(CTJournal.Session(), s); ctx.eq(type(CTJournal.Report), "function")
     ctx.eq(s.problems, nil)
     ctx.assertClean()
@@ -64,6 +64,26 @@ end)
 ct.test("an action without any result answers no need", { level = 9 }, function(ctx)
     ctx.advance(60); BuybackItem(1); ctx.advance(5)
     ctx.eq(#last().episodes[1].follow, 0); ctx.eq((CTJournalDB.done[build()].high.vendor or {}).BuybackItem, nil)
+end)
+
+ct.test("a result of something else gives no credit, and money from nothing is not the sum", { level = 9 }, function(ctx)
+    ctx.character(shop(0)); ctx.quit(); ctx.advance(60); ctx.character(shop(0)); ctx.advance(2)
+    ctx.fire("MERCHANT_SHOW"); ctx.character({ money = 7357 }); ctx.advance(1)
+    BuybackItem(1); ctx.fire("GLOBAL_MOUSE_UP", "LeftButton"); ctx.advance(4)
+    local e = last().episodes[#last().episodes]
+    ctx.eq(e.action, "BuybackItem"); ctx.ok(#e.follow > 0, "the click is noted"); ctx.eq((CTJournalDB.done[build()].high.vendor or {}).BuybackItem, nil)
+    ctx.eq(e.after.money, 0); walk(CTJournalDB, function(v) ctx.ok(v ~= 7357, "the sum of money is not saved") end)
+end)
+
+ct.test("a situation is noted only with a row", { level = 9 }, function(ctx)
+    ctx.advance(5); ctx.fire("DUEL_FINISHED"); ctx.advance(1)
+    ctx.eq(CTJournalDB.status.battleground, true); ctx.eq(#last().events.DUEL_FINISHED.rows, 1)
+end)
+
+ct.test("a set name and the guild among the factions are not saved", { level = 9, mocks = { GetActionInfo = { returns = { "equipmentset", "TANKBOB" } }, GetGuildInfo = { returns = {} },
+    GetFactionInfo = ct.client == "era" and { returns = { "Zqx Raiders", "" } } or nil,
+    ["C_Reputation.GetFactionDataByIndex"] = ct.client == "forever" and { returns = { { name = "Zqx Raiders", factionID = 1 } } } or nil } }, function(ctx)
+    ctx.advance(60); GetActionInfo(1); ctx.advance(1); never(ctx, { "tankbob", "zqx" })
 end)
 
 ct.test("a read that somebody else makes is repeated and noted once", { level = 9 }, function(ctx)
@@ -226,6 +246,10 @@ ct.test("a read just before the window event belongs to the window", { level = 9
     ctx.advance(60)
     C_Item.GetItemCount(4242); ctx.fire("MERCHANT_SHOW")
     ctx.eq(row("C_Item.GetItemCount", 4242).at, "vendor")
+    ctx.fire("MERCHANT_CLOSED"); ctx.advance(1); C_Item.GetItemCount(4242); ctx.fire("MERCHANT_SHOW"); ctx.advance(1)
+    local rows = 0
+    for _, r in ipairs(last().calls["C_Item.GetItemCount"]) do if r.args[1] == 4242 then rows = rows + 1 end end
+    ctx.eq(rows, 1, "the same answer in the same window is one row")
 end)
 
 ct.test("windows are noted while events keep coming", { level = 9 }, function(ctx)
