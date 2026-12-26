@@ -269,7 +269,9 @@ class Files(unittest.TestCase):
         sessions, _, _, dropped = journal.clean(db)
         self.assertEqual(len(sessions), 1)
         self.assertEqual(dropped, 11)
-        with mock.patch.object(evidence, "journal", return_value=store_of(db)["clients"]["era"]):
+        store = store_of(db)["clients"]["era"]
+        store[OLD]["events"]["BAG_CLOSED"] = store[OLD]["frames"]["MerchantFrame"] = []  # an empty list in the store counts for nothing either
+        with mock.patch.object(evidence, "journal", return_value=store):
             found, frames = evidence.readings("era"), evidence.seen_frames("era")
         self.assertFalse([n for n in ("UnitClass", "BAG_UPDATE", "BAG_CLOSED") if OLD in found.get(n, {})])
         self.assertNotIn(OLD, frames.get("MerchantFrame", ()))
