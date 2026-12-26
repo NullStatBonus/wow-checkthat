@@ -1681,11 +1681,12 @@ function M.load(st, folder, client, env, late)
             local addon, at
             local function pass(ok, ...)
                 if ok then return ... end
-                -- The addon's own error goes on to the caller, as in the game (#1154).
-                if not late or addon then addon = nil; error((...), 0) end
+                local own, where = addon, at
+                addon, at = nil, nil
+                -- The addon's own error goes on to the caller, as in the game (#1154). So does one without a place: endless recursion left no
+                -- stack to find it, and nobody can say that it is Blizzard's.
+                if not late or own or st.errorSite and not where then error((...), 0) end
                 -- Error text and call arguments can contain private UI data: report only the place.
-                local where = at
-                at = nil
                 if st.onUIFailure then st.onUIFailure(path, where, (...)) end -- the text is for our own tests, never for a report
             end
             local function locate(err)
@@ -1694,7 +1695,7 @@ function M.load(st, folder, client, env, late)
             end
             if trace then
                 local function traceback(err)
-                    ioerr:write("TRACE ", path, os.getenv("UIS_TRACE") == "2" and " :: " .. tostring(err) or "", "\n", dbgtb("", 2), "\n")
+                    ioerr:write("TRACE ", path, "\n", dbgtb("", 2), "\n")
                     return locate(err)
                 end
                 value = function(...) return pass(xpcall(inner, traceback, ...)) end

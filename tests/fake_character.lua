@@ -4803,7 +4803,8 @@ return function(env)
         local f = rawget(_G, "GetCVar")
         if type(f) ~= "function" then return nil end
         local ok, v = pcall(f, name)
-        return ok and v or nil
+        if ok then return v end
+        return nil
     end
     local function physical()
         local s = S.screen or {}

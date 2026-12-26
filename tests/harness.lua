@@ -795,6 +795,7 @@ function H.eventScript(f,ev,fn)
     local map=W[f] and W[f].intrinsicScripts
     local hook=map and map[ev]
     if not hook or fn==hook.combined then return fn end
+    hook.own=fn
     if not fn then hook.combined=hook.run
     elseif hook.pre then hook.combined=function(...) hook.run(...) return fn(...) end
     else hook.combined=function(...) fn(...) return hook.run(...) end end
@@ -5504,25 +5505,26 @@ function H.applyTemplates(frames, f, templates, onLoads)
                 local mark = onLoads.intrinsic
                 local inherit = s.inherit
                 local key = frames.l9 and (tostring(s.handler) .. "\0") or nil
-                if def.intrinsic and key and frames.eventTypes and frames.eventTypes[def.name] and s.handler~="OnLoad" then
+                local kept = key and s.handler ~= "OnLoad" and W[f] and W[f].intrinsicScripts and W[f].intrinsicScripts[s.handler]
+                if def.intrinsic and key and s.handler~="OnLoad" then
                     local state=ws(f)
                     state.intrinsicScripts=state.intrinsicScripts or {}
                     state.intrinsicScripts[s.handler]={run=fn,pre=s.intrinsicOrder=="precall",combined=fn}
-                elseif def.intrinsic and key then
-                    mark[f] = mark[f] or {}
-                    mark[f][s.handler] = { fn = fn, pre = s.intrinsicOrder == "precall" }
-                    if s.handler ~= "OnLoad" then inherit = nil end
-                elseif key and mark[f] and mark[f][s.handler] then
-                    -- Two templates can both define the handler. The built-in part stays, and only the frame's own part is replaced or joined.
-                    local m = mark[f][s.handler]
-                    local builtin, before, now = m.fn, m.own, fn
-                    local own = now
+                elseif def.intrinsic and key then mark[f] = { fn = fn }
+                elseif kept and inherit then
+                    -- H.eventScript adds the built-in part again, so only the frame's own part joins.
+                    local before, now = kept.own, fn
+                    if before and inherit == "prepend" then fn = function(...) before(...); return now(...) end
+                    elseif before then fn = function(...) now(...); return before(...) end end
+                    inherit = nil
+                elseif key and s.handler == "OnLoad" and mark[f] then
+                    -- Two templates can both have an OnLoad. The built-in one stays first, and only the frame's own is replaced or joined.
+                    local m, now = mark[f], fn
+                    local builtin, before, own = m.fn, m.own, now
                     if before and inherit == "prepend" then own = function(...) before(...); return now(...) end
                     elseif before and inherit == "append" then own = function(...) now(...); return before(...) end end
-                    m.own, inherit = own, nil
-                    if s.handler == "OnLoad" then onLoads.fn[f] = function(...) builtin(...); return own(...) end; fn = nil
-                    elseif m.pre then fn = function(...) builtin(...); return own(...) end; f.scripts[s.handler] = nil
-                    else fn = function(...) own(...); return builtin(...) end; f.scripts[s.handler] = nil end
+                    m.own, inherit, fn = own, nil, nil
+                    onLoads.fn[f] = function(...) builtin(...); return own(...) end
                 end
                 if not fn then -- chained into the OnLoad already queued
                 elseif s.handler == "OnLoad" then

@@ -188,11 +188,9 @@ function ZzRejected() seterrorhandler(5) end
             T.same(r.emptyCalls, { { name = "AddonList_HasAnyChanged", count = 1, uiSourceError = true,
                 at = "Interface/AddOns/Blizzard_Channels/Panel.lua:2" } })
         end)
-        test(client .. ": the Blizzard files that do not load are listed and the list does not grow", function()
+        test(client .. ": every Blizzard file loads at level 10", function()
             local r = run(10, source, function() end)
-            local want = { "Blizzard_EditMode/Shared/EditModePresetLayoutsManager.lua", "Blizzard_EditMode/Shared/EditModeSettingDisplayInfo.lua" }
-            if client == "forever" then want[3] = "Blizzard_FrameXMLBase/Mainline/IconDataProviderOverrides.lua" end
-            T.same(r.uiSourceNotLoaded, want)
+            T.same(r.uiSourceNotLoaded or {}, {})
         end)
     end
 end

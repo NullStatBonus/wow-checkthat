@@ -444,6 +444,7 @@ I blizzard-ui EditModeObjectiveTrackerSystemMixin	11 4c6d4382
 I blizzard-ui EditModePersonalResourceDisplaySystemMixin	17 461c8f5f
 I blizzard-ui EditModePetFrameSystemMixin	2 b50009f1
 I blizzard-ui EditModePlayerFrameSystemMixin	2 0d4d9821
+I blizzard-ui EditModePresetLayoutManager	11 8f952111
 I blizzard-ui EditModeSettingCheckboxMixin	4 e0f586a6
 I blizzard-ui EditModeSettingDropdownMixin	4 9911be14
 I blizzard-ui EditModeSettingSliderMixin	22 abd82b50
@@ -1840,7 +1841,6 @@ I fake_blizzard.lua DataProviderMixin	53 8f9b047f
 I fake_blizzard.lua DebugBarManager	7 5f27d3b6
 I fake_blizzard.lua DeselectableRadioButtonGroupMixin	42 49f2de2c
 I fake_blizzard.lua DropdownButtonMixin	2 20e0ff6c
-I fake_blizzard.lua EditModePresetLayoutManager	11 8f952111
 I fake_blizzard.lua EditModeUtil	3 818d2b52
 I fake_blizzard.lua EventRegistry	2 2c6829dc
 I fake_blizzard.lua EventUtil	7 dfb872cf
@@ -2567,14 +2567,14 @@ R tCompare	50725114
 R window GameMenuFrame	7594f92c
 R window SettingsPanel	c2c58d75
 T !	17 a03f57e4
-T A	79 b6555c6f
+T A	79 068c16ea
 T B	94 fc6628e4
 T C	301 33bd2f6e
 T D	89 d6350684
 T E	106 a5d7cbdb
 T F	75 e7d4a116
 T G	270 4f329715
-T H	51 e72cc464
+T H	51 25975913
 T I	52 ec1145a5
 T K	4 6ee44eca
 T L	75 95154002
@@ -2584,10 +2584,10 @@ T O	51 7a00b07f
 T P	156 eb5a50e2
 T Q	99 c98f97a1
 T R	91 ca51ef77
-T S	412 76438e69
-T T	167 604aae69
-T U	193 d2c7f19b
-T V	40 2eaa30a6
+T S	412 d830b757
+T T	167 944c08ad
+T U	193 a3190d93
+T V	40 b3b15d21
 T W	63 42c35c84
 T Y	1 10820db6
 T Z	4 1f864ddc
