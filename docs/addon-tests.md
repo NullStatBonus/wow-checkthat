@@ -221,6 +221,7 @@ Pass a table as the optional second argument to `ct.test`.
 | `failOnError` | Per-test error-handler policy at level 9. Verification forces it on. |
 | `scenario` | Nonempty ID mapped to required assertion labels and optional event deliveries in a [scenario manifest](#require-specific-outcomes). |
 | `predicts` | Nonempty list of plan step IDs for `ct drift --tests ADDON` and [verification](verification.md). |
+| `server` | With `true` or a table, requests go through the [shared server](#shared-server). |
 | `delayedServer` | With `true`, supported server-bound changes queue until `ctx.settle()` or a positive `ctx.advance(seconds)`. |
 
 ```lua
@@ -878,6 +879,36 @@ Forever accepts `guild.bank.bonusDepositMoney` in copper. On Era, supply `pvp.in
 At level 9, seed `ctx.character({ quests = ... })` with a quest ID, title, `rewards` and `choices`. Supply item IDs or item tables with fields such as `id`, `count`, `quality`, `usable` and `link`. Pass a quest ID for reward reads, or use the current selection. A log index can identify a header. Test with different IDs and indices to expose mix-ups. See [quest contracts](contracts.md#character-and-c_-state-models) for limits on turn-in and watches.
 
 For a turn-in, give `questgiver.active` the same ID as the logged quest. The active record can override the rewards. Call `SelectActiveQuest(1)` and `GetQuestReward(choiceIndex)`, then `ctx.settle()` if using `delayedServer`. Set `maxStack` on items without a recorded stack limit. Set `player.level` below `player.maxLevel` to test XP. A full bag leaves the transaction open. A same-character reload keeps a completed payout and makes it visible during addon initialization.
+
+### Shared server
+
+At level 9 and above, the option `server = true` sends requests to a server that has its own state. A reply comes later, on the clock of the test. Use it to test an addon that must not trust its first request. It answers purchases from a vendor now. Other requests work as before.
+
+```lua
+ct.test("a sold-out item costs nothing", { server = { delay = 0.4 } }, function(ctx)
+    ctx.character({ money = 100, bags = { [0] = { size = 16, slots = {} } },
+        merchant = { name = "Test vendor", items = { { id = 42, name = "Test arrow", price = 10, numAvailable = 1 } } } })
+    BuyMerchantItem(1)
+    ctx.server.act("Other", "buy", { item = 42 }) -- another player is faster
+    ctx.settle()
+    ctx.eq(GetMoney(), 100, "money after a purchase that failed")
+    ctx.eq(ctx.server.log()[1].result, "sold-out", "the server's answer")
+end)
+```
+
+- **Options.** `delay` is the time from request to reply in seconds, or `{ least, most }`. The default is 0.1. `seed` is a whole number that sets the delays of a range, so each run is equal. `limits = { buy = { count = 1, seconds = 5 } }` makes the server ignore requests above that rate.
+- **`ctx.advance(seconds)`** moves the clock and delivers the replies that are due. **`ctx.settle()`** delivers all of them at once.
+- **`ctx.server.plan("buy", plan)`** changes the next request. `{ fail = "cannot-store" }` forces that failure. `{ drop = true }` loses the reply after the server did its work. `{ delay = 4 }` makes one reply late, so a later one can overtake it. Each call covers one request.
+- **`ctx.server.act(name, "buy", { item = id, count = n })`** is a purchase by another player from the vendor you opened last. Add `vendor` for another one. It returns the result. Your client hears nothing of it.
+- **`ctx.server.log()`** lists each request with `kind`, `by`, `args`, `result` and `state`: `sent`, `handled` (the server did it), `heard` (the client knows it), `lost` or `ignored`.
+- **Results of a purchase:** `bought`, `sold-out`, `not-enough-money`, `not-enough-tokens`, `cannot-store`, `reputation-too-low`, `bad-quantity`, `vendor-unreachable`, `not-sold-here`, `player-dead` and `over-limit`.
+- **Limited stock** belongs to the vendor (its `guid` or `name`), not to the window. Vendors without either share one stock, so name them. Set `numAvailable`, and `restock` in seconds to fill it again.
+- A request has no timeout, and closing the window does not cancel it. The same request twice is two purchases. A reload, a logout or a change of character does not stop a request that is on its way, and each character keeps what it bought.
+- Money and items change in the order the server handled the requests. An item without room in the bags waits until there is some.
+- After a lost reply or a request over the limit, a dragged merchant item stays on the cursor.
+- After a lost reply, `ctx.reload()` shows the true money and items. So does the next reply, or any other trade with the server.
+
+The rules come from [sheets in plain words](https://github.com/NullStatBonus/wow-checkthat/tree/main/tools/server-rules), not from recordings of the live game. So a test that uses them cannot raise confidence above PARTIAL. The order of the events is assumed.
 
 ### Settings and map providers
 
@@ -2189,7 +2220,7 @@ With local client source, restart the test process after you change source files
 - **`ctx.entry` ambiguity.** `ctx.entry` returns `nil` both when an entry is missing and when it returns nothing. Check the boolean return value of `CheckThat.Entry(...)` to confirm registration succeeded.
 - **Sandbox boundaries.** Your test function runs with Lua's standard libraries (`io`, `os`, `require`, etc.). Addon code invoked by `ctx.fire`, `ctx.advance`, `ctx.slash`, and `ctx.reload` runs in the restricted WoW environment without those libraries. A function you call directly from a test (such as `SlashCmdList["HELLOCT"]()`) runs with the test's libraries.
 - **Trust.** `ct test` executes your addon and test Lua with your user permissions. Only run it on code you trust.
-- **Stability.** `ct test`, `ct.API` (`10` adds `savedVariablesFile`, `ctx.quit`, `ctx.crash` and `ctx.savedText`; `9` adds optional `ctx.capture`; `8` adds explicit spellcast outcomes, `ctx.itemTextColors` and `ctx.namedTextColors`, `7`: `delayedServer`, `scenario`, `ctx.settle()`, `--confidence-min`; `6`: behavioral UI primitives `ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`; `5`: `predicts` option for `ct drift`; `4`: `failOnError` option; `3`: `ctx.character` and the `state` option; `2`: `ctx.addonSent` and the `level` option; `1` before), `ct.test`, `ct.client`, `ct.interface`, and every `ctx` field are stable: future releases only add to them.
+- **Stability.** `ct test`, `ct.API` (`11` adds `server` and `ctx.server`; `10` adds `savedVariablesFile`, `ctx.quit`, `ctx.crash` and `ctx.savedText`; `9` adds optional `ctx.capture`; `8` adds explicit spellcast outcomes, `ctx.itemTextColors` and `ctx.namedTextColors`, `7`: `delayedServer`, `scenario`, `ctx.settle()`, `--confidence-min`; `6`: behavioral UI primitives `ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`; `5`: `predicts` option for `ct drift`; `4`: `failOnError` option; `3`: `ctx.character` and the `state` option; `2`: `ctx.addonSent` and the `level` option; `1` before), `ct.test`, `ct.client`, `ct.interface`, and every `ctx` field are stable: future releases only add to them.
 - **Interactions.** Reports count calls to `ctx.moveCursor`, `click`, `hover`, `leave`, `type`, `key`, `drag`, `scroll`, `settle`, `slash` and `entry`, including attempts that raise. Switching hover targets counts once. Use named assertions to verify results.
 - **Confidence audit.** Pass `--confidence` (and optionally `--confidence-min HIGH|PARTIAL|LOW`) to `ct test` to print and gate on a per-client behavioral confidence verdict (`UNTESTED`, `LOW`, `PARTIAL`, `HIGH`) showing scenarios, interactions, unmodeled stubs, typed and chosen defaults, mock matches and misses, guessed keys, nil reads, and handled errors. **What this result covers** gives a level for each type of claim. The threshold uses the overall level. See [What each kind of test can prove](coverage.md#what-each-kind-of-test-can-prove).
 - **Durability alerts.** Set `ctx.character({ equipment = { [16] = { id = 123, pendingAlertStatus = 1 } } })`. Call `UpdateInventoryAlertStatus()` to apply all pending values once. Read the main hand with `GetInventoryAlertStatus(9)`. Use 0 for clear, 1 for warning and 2 for critical. Zero durability still forces 2. A repair clears pending warnings on repaired items.

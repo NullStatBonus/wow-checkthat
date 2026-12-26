@@ -8305,7 +8305,7 @@ return function(env)
                 fire("BAG_UPDATE_DELAYED")
                 fire("MERCHANT_UPDATE")
             end
-            if st.delayedServer and st.serverQueue then st.serverQueue[#st.serverQueue + 1] = commit else commit() end
+            st.server.change(commit)
         end
         def("SellCursorItem", function()
             local c = C()

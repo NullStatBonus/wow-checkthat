@@ -2392,6 +2392,34 @@ end)
                     self.assertEqual(report["confidence"][client].get("chosenDefaults", []), sorted(expected))
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_shared_server_answers_cannot_score_high(self):
+        folder = self.folder({"Core.lua": "local _, ns = ...\nfunction ns.buy() BuyMerchantItem(1) end\n", "tests/test_server.lua": """
+local ct = ...
+local function shop(ctx)
+    ctx.character({money=100, bags={[0]={size=4,slots={}}}, merchant={name="Shop", items={{id=9000001, price=80, sellPrice=7, numAvailable=1}}}})
+end
+ct.test("plain", function(ctx) shop(ctx); ctx.ns.buy(); ctx.settle(); ctx.eq(GetMoney(), 20, "money") end)
+ct.test("buy", { server = true }, function(ctx) shop(ctx); ctx.ns.buy(); ctx.settle(); ctx.eq(GetMoney(), 20, "money") end)
+ct.test("other", { server = true }, function(ctx)
+    shop(ctx); ctx.server.act("Other", "buy", { item = 9000001 }); ctx.settle(); ctx.eq(GetMoney(), 100, "money")
+end)
+"""}, bare=True)
+        for case in ("plain", "buy", "other"):
+            with self.subTest(case=case):
+                code, out, err = self.run_test(folder, "--name", case, "--confidence", "--format", "json")
+                self.assertEqual(code, 0, err + out)
+                for client in ct.CLIENT_ALIAS:
+                    row = json.loads(out)["confidence"][client]
+                    self.assertEqual(row.get("chosenDefaults", []), [] if case == "plain" else ["serverRules.buy"])
+                    if case != "plain":
+                        self.assertNotEqual(row["level"], "HIGH")
+        wrong = self.folder({"Core.lua": "", "tests/test_server.lua": 'local ct = ...\nct.test("bad", { server = { dealy = 1 } }, function() end)\n'}, bare=True)
+        code, out, err = self.run_test(wrong)
+        self.assertNotEqual(code, 0)
+        self.assertIn("server has an unknown key dealy", out + err)
+        self.assertNotIn("the addon did not load", out + err)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_chosen_answers_lower_confidence_only_when_the_addon_uses_them(self):
         folder = self.folder({
             "Core.lua": """
@@ -4026,7 +4054,7 @@ end)
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL  forever  tests/test_a_raises.lua: the test file raised", out); self.assertIn("setup broke", out)
         self.assertIn("tests/test_b_empty.lua: the test file registers no test (ct.test)", out)
-        self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError, predicts, delayedServer, scenario or savedVariablesFile)", out)
+        self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError, predicts, delayedServer, scenario, savedVariablesFile or server)", out)
         self.assertIn('checkThat is "early", "late", "missing" or { api = n }, got sometimes', out)
         self.assertIn("test: 1 passed, 4 failed", out, "the other files still ran")
 
