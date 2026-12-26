@@ -83,14 +83,14 @@ def follows(names, heard):
 
 
 def matches(order, episode, slack=6):
-    """The first and the last frame of the episode that hold the order, or None."""
+    """Each place of the episode that holds the order: its first and its last frame."""
     grouped = []
     for x in episode["follow"]:
         if grouped and grouped[-1][0] == x["frame"]:
             grouped[-1][2].append(x["event"])
         else:
             grouped.append([x["frame"], x["after"] * 1000, [x["event"]]])
-    want = frames(order["events"])
+    want, places = frames(order["events"]), []
     for start, group in enumerate(grouped):
         if not follows(want[0][1], group[2]):
             continue
@@ -106,8 +106,8 @@ def matches(order, episode, slack=6):
                 good = False
                 break
         if good:
-            return group[0], grouped[at][0]
-    return None
+            places.append((group[0], grouped[at][0]))
+    return places
 
 
 # Episodes that hold more events than one request explains. Each has its reason, and only these events may be missing.
@@ -119,11 +119,13 @@ MORE = {
 
 
 def left_out(order, episode):
-    """Events of the flow that the recording has in or between the frames of the order, and the order does not name."""
-    span = matches(order, episode)
-    heard = [x["event"] for x in episode["follow"] if span[0] <= x["frame"] <= span[1] and x["event"] in TOLD[order["flow"]] and not x.get("same")]
+    """Events of the flow that the recording has in or between the frames of the order, and the order does not name. At the best place."""
     named = [event for _, names in frames(order["events"]) for event in names]
-    return {event for event in heard if heard.count(event) > named.count(event)}
+    found = []
+    for first, last in matches(order, episode):
+        heard = [x["event"] for x in episode["follow"] if first <= x["frame"] <= last and x["event"] in TOLD[order["flow"]] and not x.get("same")]
+        found.append({event for event in heard if heard.count(event) > named.count(event)})
+    return min(found, key=len)
 
 
 class Orders(unittest.TestCase):
