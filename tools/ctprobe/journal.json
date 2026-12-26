@@ -1,0 +1,328 @@
+{
+ "note": "What tools/ctprobe/CTJournal may read, watch and save (#1133). tools/ctprobe/gen_journal.py turns it and tools/clients/evidence.tsv into JournalList.lua and fails on a name that nobody decided about. Review each name on its own: a read must change nothing, open nothing and ask the server for nothing.",
+ "skip": {
+  "acts": "C_EncounterTimeline.CancelAllScriptEvents C_EncounterTimeline.CancelEditModeEvents C_EncounterTimeline.CancelScriptEvent C_EventToastManager.GetNextToastToDisplay GetQuestReward UnitSetRole UnitPopup_OpenMenu UnitPowerBarAlt_SetUp UnitFrame_OnEnter UnitFrame_SetUnit UnitFramePortrait_Update",
+  "returns frames or live objects": "C_ChatBubbles.GetAllChatBubbles GetAppropriateTooltip C_Spell.GetSpellCooldownDuration C_Spell.GetSpellLossOfControlCooldownDuration C_EncounterTimeline.GetEventTimer",
+  "only the clock": "GetTime GetTimePreciseSec",
+  "written in Lua by Blizzard, or by the player's settings": "GetClassColor GetClassAtlas GetMoneyString GetRaidProfileFlattenedOptions GetCollapsingStarCost GetDisplayedInviteType GetLatestThreeSenders GetGameMessageInfo GetSpecializationInfoForSpecID GetTexCoordsByGrid InGuildParty",
+  "watched as an action or not worth a read": "CheckInteractDistance",
+  "too long an answer to keep": "ConsoleGetAllCommands GetMacroIcons GetMacroItemIcons"
+ },
+ "alsoRead": "LootSlotHasItem PetHasActionBar CursorHasItem SpellCanTargetUnit SpellIsTargeting TaxiNodeGetType HaveQuestData C_Spell.SpellHasRange C_QuestLog.ReadyForTurnIn C_UnitAuras.AuraIsPrivate C_Container.ContainerIDToInventoryID C_IncomingSummon.IncomingSummonStatus GetNumLootItems CastingInfo FlyoutHasSpell C_Item.ItemHasRange CombatLogGetCurrentEventInfo",
+ "typeOnly": "^(BN|C_BattleNet|C_FriendList|C_Club|C_VoiceChat)|Guild|Realm|Channel|Macro|Friend|Ignore|^GetMoney$|DepositedMoney|TradeMoney|AddOnInfo|AddOnMetadata|AddOnDependencies|Petition|AutoComplete|Profile|LootHistory|^UnitGUID$|GUIDFrom|BindLocation|PlayedTime|TooltipInfo|LFGList|Achievement",
+ "content": "Merchant|Buyback|Trainer(Service)?|ItemInfo|ItemName|ItemLink|ItemSpell|ItemSubClass|ItemClass|Quest|Gossip|Spell(Info|Name|Link|Subtext|Texture|Book)|FindBaseSpell|SkillLine|TradeSkill|Craft|LootSlot|LootRollItem|Talent|Faction|Currency|TaxiNode|ZoneText|MapInfo|ClassInfo|RaceInfo|^Unit(Class|Race|CreatureType|CreatureFamily|FactionGroup)|InventoryItem|ContainerItem|Aura|Buff|EJ_|Encounter|Flyout|ActionText|StablePetInfo|ItemTextGetMaterial",
+ "notActions": "^(Toggle|SetItemButton|TargetNearest|Update|Cursor|Show|Hide|SetPortrait|SetCursor|ResetCursor)|^(?!C_|EJ_)[A-Za-z]+_|^C_(UnitAuras|EncounterTimeline|EncounterEvents|NamePlate|NamePlateManager|ActionBar|AddOns|UI|VoiceChat|DamageMeter)\\.|LoadItemData|LoadQuestByID|LoadSpellData|RangeCheck|SetSortBags|Autosort|InsertItemsLeft|LockItem|UnlockItem|HighlightText|CreateUnitHeal|LoggingCombat|DressUp|SetSelection|SetQuestWatch",
+ "noActionSituations": [
+  "probe",
+  "login",
+  "sound",
+  "input",
+  "empty",
+  "windows"
+ ],
+ "noisyEvents": "COMBAT_LOG_EVENT COMBAT_LOG_EVENT_UNFILTERED",
+ "privateEvents": "^(CHAT_MSG|BN_|CLUB_|GUILD|FRIENDLIST|WHO_|IGNORELIST|AUTOCOMPLETE|VOICE|INITIAL_CLUBS|PETITION|CALENDAR|PLAYER_GUILD|LUA_WARNING|ADDON_LOADED|ADDON_ACTION|ADDONS_UNLOADING|CONSOLE_MESSAGE|CVAR_UPDATE|MACRO)|INVITE|SUMMON|DUEL_REQUESTED|TIME_PLAYED",
+ "situations": {
+  "login": [
+   "PLAYER_LOGIN",
+   "PLAYER_ENTERING_WORLD"
+  ],
+  "pet": [
+   "UNIT_PET"
+  ],
+  "vendor": [
+   "MERCHANT_SHOW",
+   "BuyMerchantItem",
+   "SELL",
+   "BuybackItem",
+   "RepairAllItems"
+  ],
+  "trainer": [
+   "TRAINER_SHOW",
+   "BuyTrainerService"
+  ],
+  "bank": [
+   "BANKFRAME_OPENED"
+  ],
+  "mail": [
+   "MAIL_SHOW",
+   "SendMail",
+   "TakeInboxItem|TakeInboxMoney|AutoLootMailItem"
+  ],
+  "auction": [
+   "AUCTION_HOUSE_SHOW",
+   "AUCTION_ITEM_LIST_UPDATE|AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"
+  ],
+  "craft": [
+   "TRADE_SKILL_SHOW|CRAFT_SHOW"
+  ],
+  "quest": [
+   "QUEST_DETAIL",
+   "QUEST_ACCEPTED",
+   "QUEST_TURNED_IN"
+  ],
+  "gossip": [
+   "GOSSIP_SHOW"
+  ],
+  "taxi": [
+   "TAXIMAP_OPENED",
+   "TakeTaxiNode"
+  ],
+  "loot": [
+   "LOOT_OPENED",
+   "LOOT_SLOT_CLEARED"
+  ],
+  "bags": [
+   "ITEM_LOCK_CHANGED"
+  ],
+  "battleground": [
+   "PLAYER_ENTERING_BATTLEGROUND|DUEL_FINISHED"
+  ],
+  "group": [
+   "GROUP_JOINED",
+   "GROUP_LEFT"
+  ],
+  "finder": [
+   "LFG_LIST_SEARCH_RESULTS_RECEIVED|LFG_LIST_SEARCH_RESULT_UPDATED|LFG_LIST_ACTIVE_ENTRY_UPDATE|LFG_UPDATE"
+  ],
+  "trade": [
+   "TRADE_SHOW",
+   "TRADE_CLOSED"
+  ],
+  "guild": [
+   "GUILD_ROSTER_UPDATE"
+  ],
+  "friends": [
+   "WHO_LIST_UPDATE|FRIENDLIST_UPDATE"
+  ],
+  "chat": [
+   "CHAT_MSG_SAY|CHAT_MSG_PARTY|CHAT_MSG_GUILD|CHAT_MSG_WHISPER"
+  ],
+  "instance": [
+   "ENCOUNTER_START",
+   "ENCOUNTER_END"
+  ],
+  "talents": [
+   "CHARACTER_POINTS_CHANGED|PLAYER_TALENT_UPDATE|TRAIT_CONFIG_UPDATED"
+  ],
+  "spells": [
+   "UNIT_SPELLCAST_SUCCEEDED",
+   "UNIT_SPELLCAST_FAILED|UNIT_SPELLCAST_INTERRUPTED",
+   "SPELL_UPDATE_COOLDOWN"
+  ],
+  "auras": [
+   "UNIT_AURA"
+  ],
+  "combat": [
+   "PLAYER_REGEN_DISABLED",
+   "PLAYER_REGEN_ENABLED",
+   "PLAYER_DEAD"
+  ],
+  "units": [
+   "PLAYER_TARGET_CHANGED",
+   "INSPECT_READY"
+  ],
+  "character": [
+   "PLAYER_EQUIPMENT_CHANGED",
+   "PLAYER_XP_UPDATE"
+  ],
+  "map": [
+   "ZONE_CHANGED_NEW_AREA",
+   "PLAYER_UPDATE_RESTING"
+  ],
+  "vehicle": [
+   "PLAYER_MOUNT_DISPLAY_CHANGED"
+  ],
+  "input": [
+   "MODIFIER_STATE_CHANGED"
+  ]
+ },
+ "flows": {
+  "BuyMerchantItem": "vendor",
+  "BuybackItem": "vendor",
+  "RepairAllItems": "vendor",
+  "SellCursorItem": "vendor",
+  "C_MerchantFrame.SellAllJunkItems": "vendor",
+  "C_Container.UseContainerItem": "vendor",
+  "C_Container.ShowContainerSellCursor": "vendor",
+  "BuyTrainerService": "trainer",
+  "PurchaseSlot": "bank",
+  "C_Bank.PurchaseBankTab": "bank",
+  "C_Bank.DepositMoney": "bank",
+  "C_Bank.WithdrawMoney": "bank",
+  "C_Bank.AutoDepositItemsIntoBank": "bank",
+  "SendMail": "mail",
+  "TakeInboxItem": "mail",
+  "TakeInboxMoney": "mail",
+  "AutoLootMailItem": "mail",
+  "DeleteInboxItem": "mail",
+  "ReturnInboxItem": "mail",
+  "ClickSendMailItemButton": "mail",
+  "SetSendMailMoney": "mail",
+  "SetSendMailCOD": "mail",
+  "CheckInbox": "mail",
+  "GetInboxText": "mail",
+  "TakeInboxTextItem": "mail",
+  "LootSlot": "loot",
+  "ConfirmLootSlot": "loot",
+  "CloseLoot": "loot",
+  "RollOnLoot": "loot",
+  "GiveMasterLoot": "loot",
+  "AcceptQuest": "quest",
+  "DeclineQuest": "quest",
+  "CompleteQuest": "quest",
+  "GetQuestReward": "quest",
+  "AbandonQuest": "quest",
+  "C_QuestLog.AbandonQuest": "quest",
+  "QuestLogPushQuest": "quest",
+  "ConfirmAcceptQuest": "quest",
+  "C_GossipInfo.SelectOption": "gossip",
+  "C_GossipInfo.SelectOptionByIndex": "gossip",
+  "C_GossipInfo.SelectAvailableQuest": "gossip",
+  "C_GossipInfo.SelectActiveQuest": "gossip",
+  "C_GossipInfo.CloseGossip": "gossip",
+  "ConfirmBinder": "gossip",
+  "C_PlayerInteractionManager.ConfirmationInteraction": "gossip",
+  "TakeTaxiNode": "taxi",
+  "CloseTaxiMap": "taxi",
+  "QueryAuctionItems": "auction",
+  "PlaceAuctionBid": "auction",
+  "PostAuction": "auction",
+  "CancelAuction": "auction",
+  "C_AuctionHouse.SendBrowseQuery": "auction",
+  "C_AuctionHouse.SendSearchQuery": "auction",
+  "C_AuctionHouse.PostItem": "auction",
+  "C_AuctionHouse.PostCommodity": "auction",
+  "C_AuctionHouse.PlaceBid": "auction",
+  "C_AuctionHouse.StartCommoditiesPurchase": "auction",
+  "C_AuctionHouse.ConfirmCommoditiesPurchase": "auction",
+  "C_AuctionHouse.CancelAuction": "auction",
+  "InitiateTrade": "trade",
+  "AcceptTrade": "trade",
+  "CancelTrade": "trade",
+  "CancelTradeAccept": "trade",
+  "ClickTradeButton": "trade",
+  "SetTradeMoney": "trade",
+  "AddTradeMoney": "trade",
+  "C_TradeInfo.SetTradeMoney": "trade",
+  "InviteUnit": "group",
+  "C_PartyInfo.InviteUnit": "group",
+  "AcceptGroup": "group",
+  "DeclineGroup": "group",
+  "LeaveParty": "group",
+  "C_PartyInfo.LeaveParty": "group",
+  "UninviteUnit": "group",
+  "PromoteToLeader": "group",
+  "DoReadyCheck": "group",
+  "ConfirmReadyCheck": "group",
+  "SetRaidTarget": "group",
+  "ConvertToRaid": "group",
+  "C_PartyInfo.ConvertToRaid": "group",
+  "GuildInvite": "guild",
+  "C_GuildInfo.Invite": "guild",
+  "AcceptGuild": "guild",
+  "DeclineGuild": "guild",
+  "GuildLeave": "guild",
+  "C_GuildInfo.Leave": "guild",
+  "GuildRoster": "guild",
+  "C_GuildInfo.GuildRoster": "guild",
+  "GuildSetMOTD": "guild",
+  "C_GuildInfo.SetMOTD": "guild",
+  "DepositGuildBankMoney": "guild",
+  "WithdrawGuildBankMoney": "guild",
+  "StartDuel": "battleground",
+  "AcceptDuel": "battleground",
+  "CancelDuel": "battleground",
+  "JoinBattlefield": "battleground",
+  "AcceptBattlefieldPort": "battleground",
+  "LeaveBattlefield": "battleground",
+  "DoCraft": "craft",
+  "DoTradeSkill": "craft",
+  "C_TradeSkillUI.CraftRecipe": "craft",
+  "LearnTalent": "talents",
+  "ConfirmTalentWipe": "talents",
+  "C_ClassTalents.CommitConfig": "talents",
+  "C_Traits.PurchaseRank": "talents",
+  "CastSpellByName": "spells",
+  "CastSpellByID": "spells",
+  "CastSpell": "spells",
+  "UseAction": "spells",
+  "SpellStopCasting": "spells",
+  "SpellStopTargeting": "spells",
+  "CancelUnitBuff": "spells",
+  "CancelShapeshiftForm": "spells",
+  "RepopMe": "combat",
+  "RetrieveCorpse": "combat",
+  "AcceptResurrect": "combat",
+  "DeclineResurrect": "combat",
+  "StartAttack": "combat",
+  "StopAttack": "combat",
+  "AttackTarget": "combat",
+  "TargetUnit": "units",
+  "ClearTarget": "units",
+  "NotifyInspect": "units",
+  "ClearInspectPlayer": "units",
+  "FollowUnit": "units",
+  "PetAttack": "pet",
+  "PetFollow": "pet",
+  "PetWait": "pet",
+  "PetDismiss": "pet",
+  "PetAbandon": "pet",
+  "ClickStablePet": "pet",
+  "BuyStableSlot": "pet",
+  "CastPetAction": "pet",
+  "C_Container.PickupContainerItem": "bags",
+  "C_Container.SplitContainerItem": "bags",
+  "PickupInventoryItem": "bags",
+  "AutoEquipCursorItem": "bags",
+  "EquipCursorItem": "bags",
+  "C_Item.EquipItemByName": "bags",
+  "DeleteCursorItem": "bags",
+  "ClearCursor": "bags",
+  "C_Container.SortBags": "bags",
+  "SendChatMessage": "chat",
+  "C_ChatInfo.SendChatMessage": "chat",
+  "C_ChatInfo.SendAddonMessage": "chat",
+  "JoinTemporaryChannel": "chat",
+  "LeaveChannelByName": "chat",
+  "DoEmote": "chat",
+  "C_LFGList.Search": "finder",
+  "C_LFGList.CreateListing": "finder",
+  "C_LFGList.ApplyToGroup": "finder",
+  "C_LFGList.RemoveListing": "finder",
+  "JoinLFG": "finder",
+  "LeaveLFG": "finder",
+  "Dismount": "vehicle",
+  "VehicleExit": "vehicle"
+ },
+ "reviewed": "BNGetFriendGameAccountInfo BNGetFriendIndex BNGetFriendInfo BNGetFriendInfoByID BNGetGameAccountInfo BNGetInfo BNGetNumFriendGameAccounts BNGetNumFriends C_ActionBar.FindAssistedCombatActionButtons C_ActionBar.GetActionBarPage C_ActionBar.GetActionText C_ActionBar.GetActionUseCount C_ActionBar.GetBonusBarOffset C_ActionBar.GetMultiCastBarIndex C_ActionBar.GetSpell C_ActionBar.GetTempShapeshiftBarIndex C_ActionBar.HasAssistedCombatActionButtons C_ActionBar.HasExtraActionBar C_ActionBar.HasOverrideActionBar C_ActionBar.IsAttackAction C_ActionBar.IsAutoRepeatAction C_ActionBar.IsCurrentAction C_ActionBar.IsEquippedAction C_ActionBar.IsUsableAction C_AddOnProfiler.GetAddOnMetric C_AddOnProfiler.GetOverallMetric C_AddOns.GetAddOnDependencies C_AddOns.GetAddOnMetadata C_AddOns.IsAddOnLoadable C_AddOns.IsAddOnLoaded C_AlliedRaces.GetRaceInfoByID C_AreaPoiInfo.GetAreaPOIInfo C_ArtifactUI.IsEquippedArtifactMaxed C_AssistedCombat.GetActionSpell C_AssistedCombat.IsAvailable C_BattleNet.GetAccountInfoByID C_BattleNet.GetFriendAccountInfo C_BattleNet.GetFriendGameAccountInfo C_BattleNet.GetFriendNumGameAccounts C_BattleNet.GetGameAccountInfoByGUID C_BattleNet.GetGameAccountInfoByID C_ChallengeMode.CanUseKeystoneInCurrentMap C_ChallengeMode.GetChallengeCompletionInfo C_ChallengeMode.GetDeathCount C_ChallengeMode.GetGuildLeaders C_ChallengeMode.GetKeystoneLevelRarityColor C_ChallengeMode.GetMapScoreInfo C_ChallengeMode.GetPowerLevelDamageHealthMod C_ChallengeMode.GetSpecificDungeonScoreRarityColor C_ChatInfo.GetChannelRulesetForChannelID C_ChatInfo.InChatMessagingLockdown C_ChatInfo.IsAddonMessagePrefixRegistered C_ChatInfo.IsTimerunningPlayer C_ClassTalents.GetStarterBuildActive C_CombatLog.GetCurrentEventInfo C_CombatText.GetCurrentEventInfo C_Container.GetBackpackAutosortDisabled C_Container.GetBagSlotFlag C_Container.GetBankAutosortDisabled C_Container.GetInsertItemsLeftToRight C_Container.GetSortBagsRightToLeft C_CooldownViewer.GetCooldownViewerCategorySet C_Covenants.GetActiveCovenantID C_CurrencyInfo.GetCoinIcon C_CurrencyInfo.GetCurrencyListLink C_DamageMeter.GetCombatSessionFromID C_DamageMeter.GetCombatSessionFromType C_DamageMeter.IsDamageMeterAvailable C_DateAndTime.GetWeeklyResetStartTime C_DeathInfo.GetCorpseMapPosition C_EditMode.GetAccountSettings C_EncounterEvents.GetEventColor C_EncounterEvents.GetEventInfo C_EncounterEvents.GetEventList C_EncounterEvents.GetEventSound C_EncounterEvents.HasEventInfo C_EncounterJournal.GetLootInfoByIndex C_EncounterJournal.GetSectionIconFlags C_EncounterTimeline.GetCurrentTime C_EncounterTimeline.GetEventCountBySource C_EncounterTimeline.GetEventHighlightTime C_EncounterTimeline.GetEventTimeElapsed C_EncounterTimeline.GetEventTrack C_EncounterTimeline.GetSortedEventList C_EncounterTimeline.GetTrackInfo C_EncounterTimeline.GetTrackList C_EncounterTimeline.GetTrackMaxEventDuration C_EncounterTimeline.GetTrackType C_EncounterTimeline.HasAnyEvents C_EncounterTimeline.HasPausedEvents C_EncounterTimeline.HasVisibleEvents C_EncounterTimeline.IsEventBlocked C_EncounterTimeline.IsFeatureEnabled C_Engraving.GetRuneCategories C_Engraving.GetRunesForCategory C_Engraving.IsRuneEquipped C_EquipmentSet.GetEquipmentSetID C_EquipmentSet.GetItemLocations C_FriendList.GetFriendInfo C_FriendList.GetFriendInfoByIndex C_FriendList.GetNumFriends C_FriendList.GetNumOnlineFriends C_FriendList.IsFriend C_Garrison.GetFollowerInfo C_GuildInfo.GetMOTD C_Housing.GetTrackedHouseGuid C_InstanceEncounter.IsEncounterLimitingResurrections C_InstanceEncounter.ShouldShowTimelineForEncounter C_IslandsQueue.GetIslandsWeeklyQuestID C_Item.CanItemTransmogAppearance C_Item.CanViewItemPowers C_Item.DoesItemContainSpec C_Item.DoesItemMatchBonusTreeReplacement C_Item.DoesItemMatchTargetEnchantingSpell C_Item.DoesItemMatchTrackJump C_Item.GetAppliedItemTransmogInfo C_Item.GetBaseItemTransmogInfo C_Item.GetCurrentItemTransmogInfo C_Item.GetFirstTriggeredSpellForItem C_Item.GetItemChildInfo C_Item.GetItemConversionOutputIcon C_Item.GetItemCreationContext C_Item.GetItemGUID C_Item.GetItemGemID C_Item.GetItemID C_Item.GetItemInventorySlotInfo C_Item.GetItemInventorySlotKey C_Item.GetItemInventoryType C_Item.GetItemInventoryTypeByID C_Item.GetItemLearnTransmogSet C_Item.GetItemLocation C_Item.GetItemMaxStackSize C_Item.GetItemMaxStackSizeByID C_Item.GetItemName C_Item.GetItemNumAddedSockets C_Item.GetItemNumSockets C_Item.GetItemQuality C_Item.GetItemSpecInfo C_Item.GetItemStatDelta C_Item.GetItemUniqueness C_Item.GetItemUniquenessByID C_Item.GetLimitedCurrencyItemInfo C_Item.GetSetBonusesForSpecializationByItemID C_Item.GetStackCount C_Item.GetWeaponEnchantInfo C_Item.IsAnimaItemByID C_Item.IsArtifactPowerItem C_Item.IsCorruptedItem C_Item.IsCurioItem C_Item.IsDressableItemByID C_Item.IsEquippedItemType C_Item.IsHarmfulItem C_Item.IsHelpfulItem C_Item.IsItemConduit C_Item.IsItemConvertibleAndValidForPlayer C_Item.IsItemCorrupted C_Item.IsItemCorruptionRelated C_Item.IsItemCorruptionResistant C_Item.IsItemDataCached C_Item.IsItemDataCachedByID C_Item.IsItemGUIDInInventory C_Item.IsItemSpecificToPlayerClass C_LFGList.GetSearchResultPlayerInfo C_LevelLink.IsActionLocked C_LootHistory.GetSortedInfoForDrop C_MajorFactions.GetMajorFactionData C_MajorFactions.HasMaximumRenown C_Map.GetMapArtID C_Map.GetMapPosFromWorldPos C_Map.GetUserWaypointPositionForMap C_Map.HasUserWaypoint C_Minimap.GetPOITextureCoords C_MountJournal.GetMountIDs C_MountJournal.GetMountInfoExtraByID C_MythicPlus.GetOwnedKeystoneMapID C_NamePlate.GetNamePlateSize C_Navigation.GetDistance C_PaperDollInfo.GetInventorySlotInfo C_PaperDollInfo.GetTemporaryEnchantmentInfo C_PetBattles.GetBreedQuality C_PetBattles.GetPetType C_PetInfo.GetPetLoyalty C_PetJournal.GetPetInfoBySpeciesID C_PlayerChoice.GetCurrentPlayerChoiceInfo C_PlayerInfo.GetGlidingInfo C_PlayerInfo.IsPlayerInChromieTime C_PvP.GetActiveMatchState C_PvP.GetHonorRewardInfo C_PvP.GetMatchPVPStatColumns C_PvP.GetWarModeRewardBonus C_PvP.IsActiveBattlefield C_PvP.IsWarModeActive C_QuestLog.CanAbandonQuest C_QuestLog.GetNumQuestObjectives C_QuestLog.GetNumQuestWatches C_QuestLog.GetQuestIDForLogIndex C_QuestLog.GetRequiredMoney C_QuestLog.GetTrivialRange C_QuestLog.ShouldShowQuestRewards C_QuestLog.UnitIsRelatedToActiveQuest C_Reputation.GetFactionDataByIndex C_Reputation.GetFactionParagonInfo C_Reputation.GetNumFactions C_Reputation.IsFactionParagonForCurrentPlayer C_Reputation.IsMajorFaction C_RestrictedActions.GetAddOnRestrictionState C_ScenarioInfo.GetScenarioInfo C_Secrets.GetSpellCooldownSecrecy C_Secrets.ShouldSpellAuraBeSecret C_Secrets.ShouldUnitSpellCastingBeSecret C_SkillInfo.GetNumSkillLines C_SkillInfo.GetSkillLineInfo C_Soulbinds.GetActiveSoulbindID C_Soulbinds.GetSoulbindData C_Spell.GetSpellDisplayCount C_Spell.GetSpellLossOfControlCooldown C_Spell.IsConsumableSpell C_SpellBook.FindBaseSpellByID C_SpellBook.IsSpellBookItemPassive C_StableInfo.GetStablePetInfo C_StringUtil.GetDefaultAbbreviationBreakpoints C_SuperTrack.GetSuperTrackedQuestID C_SuperTrack.IsSuperTrackingUserWaypoint C_TaskQuest.GetQuestsOnMap C_Texture.GetAtlasElements C_TooltipInfo.GetInventoryItem C_ToyBox.IsToyUsable C_TradeSkillUI.GetRecipeInfo C_Traits.GetLoadoutSerializationVersion C_Traits.GetTreeHash C_UIWidgetManager.GetIconAndTextWidgetVisualizationInfo C_UIWidgetManager.GetScenarioHeaderDelvesWidgetVisualizationInfo C_UnitAuras.GetAuraBaseDuration C_UnitAuras.GetCooldownAuraBySpellID C_VoiceChat.GetMemberGUID CanSendAuctionQuery EJ_GetCreatureInfo EJ_GetCurrentTier EJ_GetEncounterInfo EJ_GetEncounterInfoByIndex EJ_GetInstanceByIndex EJ_GetInstanceForMap EJ_GetInstanceInfo EJ_GetNumLoot EJ_GetNumTiers EJ_GetTierInfo FindBaseSpellByID GetAbandonQuestName GetActionCount GetActionText GetActionTexture GetAddOnCPUUsage GetAddOnMemoryUsage GetAuctionItemInfo GetAutoCompleteRealms GetAutoQuestPopUp GetAvoidance GetBattlefieldArenaFaction GetBattlegroundInfo GetBuildInfo GetBuybackItemInfo GetCallPetSpellInfo GetCameraZoom GetClassicExpansionLevel GetClientDisplayExpansionLevel GetCraftCooldown GetCraftDescription GetCraftIcon GetCraftNumMade GetCraftSelectionIndex GetCraftSpellFocus GetCreatureDifficultyColor GetCurrencyListInfo GetCurrencyListSize GetCurrentRegion GetCurrentRegionName GetCursorPosition GetDungeonDifficultyID GetEclipseDirection GetGuildBankWithdrawMoney GetGuildInfo GetItemGem GetItemInfo GetItemSpell GetKeyRingSize GetLFGDungeonRewards GetLFGMode GetLFGProposal GetLFGRandomDungeonInfo GetLocale GetMacroIndexByName GetMacroInfo GetMasterLootCandidate GetMaxBattlefieldID GetMaxCombatRatingBonus GetMerchantItemInfo GetMerchantItemLink GetMerchantNumItems GetNormalizedRealmName GetNumAuctionItems GetNumAutoQuestPopUps GetNumBuybackItems GetNumFactions GetNumQuestItems GetNumQuestLogChoices GetNumQuestLogRewards GetNumRandomDungeons GetNumSavedWorldBosses GetNumTrainerServices GetPVPTimer GetPetActionsUsable GetPetHappiness GetPowerRegenForPowerType GetQuestDifficultyColor GetQuestLogChoiceInfo GetQuestLogCompletionText GetQuestLogPushable GetQuestLogQuestText GetQuestLogRewardInfo GetQuestMoneyToGet GetQuestObjectiveInfo GetQuestResetTime GetQuestTagInfo GetRangedHitModifier GetRealmID GetRealmName GetRelativeDifficultyColor GetSavedWorldBossInfo GetSpecializationSystem GetSpeed GetStablePetInfo GetTalentPrereqs GetTalentTierInfo GetTrackedAchievements GetTradeSkillCooldown GetTradeSkillDescription GetTradeSkillIcon GetTradeSkillListLink GetTradeSkillNumMade GetTradeSkillRecipeLink GetTradeSkillTools GetTrainerServiceCost GetTrainerServiceInfo GetTrainerServiceTypeFilter GetUnitName GetUnitPowerBarStringsByID HasAction HasExtraActionBar HasOverrideActionBar InCinematic InCombatLockdown IsActionInRange IsAltKeyDown IsBetaBuild IsConsumableAction IsControlKeyDown IsEncounterInProgress IsEquippedAction IsFishingLoot IsInActiveWorldPVP IsInCinematicScene IsIndoors IsKeyDown IsLeftAltKeyDown IsLeftControlKeyDown IsLeftShiftKeyDown IsLoggedIn IsModifierKeyDown IsPartyLFG IsPetAttackAction IsPublicTestClient IsRightAltKeyDown IsRightControlKeyDown IsRightShiftKeyDown IsShiftKeyDown IsStackableAction IsTestBuild IsTradeSkillLinked IsUsableAction IsVeteranTrialAccount NumTaxiNodes PlayerHasToy PlayerIsTimerunning UnitCanCooperate UnitCharacterPoints UnitClass UnitClassFromGUID UnitFactionGroup UnitFullName UnitInOtherParty UnitIsHumanPlayer UnitIsMinion UnitIsOwnerOrControllerOfUnit UnitIsPlayerControlledOrGroupMember UnitIsPossessed UnitIsRaidOfficer UnitIsTrivial UnitLeadsAnyGroup UnitName UnitNameFromGUID UnitNameUnmodified UnitNameplateShowsWidgetsOnly UnitPVPName UnitPartialPower UnitRace UnitRealmRelationship UnitSpellTargetName UnitTreatAsPlayerForDisplay UnitVehicleSeatCount UnitVehicleSeatInfo",
+ "again": {
+  "note": "Situations to ask for again because Blizzard's code around them changed in the last patch. tools/journal.py patch lists them.",
+  "era": "",
+  "forever": ""
+ },
+ "skipEvents": {
+  "note": "The game does not let addons listen to these.",
+  "era": "",
+  "forever": "COMBAT_LOG_EVENT COMBAT_LOG_EVENT_UNFILTERED"
+ },
+ "arguments": {
+  "note": "Own argument lists for reads that the game never answered before, reviewed by hand. - is a call without arguments. @ asks only while the situation goes on. item, link and location stand for the first item in the bags.",
+  "-": "BNGetNumFriends C_ActionBar.GetActionBarPage C_ActionBar.GetBonusBarOffset C_ActionBar.GetMultiCastBarIndex C_ActionBar.GetTempShapeshiftBarIndex C_ActionBar.HasAssistedCombatActionButtons C_ActionBar.HasExtraActionBar C_ActionBar.HasOverrideActionBar C_AssistedCombat.IsAvailable C_AssistedCombat.GetActionSpell C_AzeriteItem.IsAzeriteItemEnabled C_ChallengeMode.CanUseKeystoneInCurrentMap C_ChallengeMode.GetChallengeCompletionInfo C_ChallengeMode.GetDeathCount C_ChatInfo.InChatMessagingLockdown C_ClassTalents.GetStarterBuildActive C_Container.GetBackpackAutosortDisabled C_Container.GetBankAutosortDisabled C_Container.GetInsertItemsLeftToRight C_Container.GetSortBagsRightToLeft C_Covenants.GetActiveCovenantID C_DamageMeter.IsDamageMeterAvailable C_DateAndTime.GetWeeklyResetStartTime C_EditMode.GetAccountSettings C_EncounterEvents.GetEventList C_EncounterTimeline.GetCurrentTime C_EncounterTimeline.GetEventHighlightTime C_EncounterTimeline.GetSortedEventList C_EncounterTimeline.GetTrackList C_EncounterTimeline.HasAnyEvents C_EncounterTimeline.HasPausedEvents C_EncounterTimeline.HasVisibleEvents C_EncounterTimeline.IsFeatureEnabled C_Engraving.GetRuneCategories C_FriendList.GetNumFriends C_FriendList.GetNumOnlineFriends C_Housing.GetTrackedHouseGuid C_InstanceEncounter.IsEncounterLimitingResurrections C_InstanceEncounter.ShouldShowTimelineForEncounter C_IslandsQueue.GetIslandsWeeklyQuestID C_Item.GetWeaponEnchantInfo C_Map.HasUserWaypoint C_MountJournal.GetMountIDs C_MythicPlus.GetOwnedKeystoneMapID C_NamePlate.GetNamePlateSize C_Navigation.GetDistance C_PaperDollInfo.GetTemporaryEnchantmentInfo C_PetInfo.GetPetLoyalty C_PlayerInfo.GetGlidingInfo C_PvP.GetActiveMatchState C_PvP.GetMatchPVPStatColumns C_PvP.GetWarModeRewardBonus C_PvP.IsActiveBattlefield C_PvP.IsWarModeActive C_QuestLog.GetNumQuestWatches C_QuestLog.GetTrivialRange C_QuestLog.ShouldShowQuestRewards C_Reputation.GetNumFactions C_ScenarioInfo.GetScenarioInfo C_SkillInfo.GetNumSkillLines C_Soulbinds.GetActiveSoulbindID C_StringUtil.GetDefaultAbbreviationBreakpoints C_SuperTrack.GetSuperTrackedQuestID C_SuperTrack.IsSuperTrackingUserWaypoint C_Traits.GetLoadoutSerializationVersion CanSendAuctionQuery CastingInfo CursorHasItem EJ_GetCurrentTier EJ_GetNumTiers GetAvoidance GetBattlefieldArenaFaction GetBuildInfo GetCameraZoom GetClassicExpansionLevel GetClientDisplayExpansionLevel GetCurrencyListSize GetCurrentRegion GetCurrentRegionName GetCursorPosition GetDungeonDifficultyID GetEclipseDirection GetKeyRingSize GetLFGProposal GetLocale GetMaxBattlefieldID GetMoney GetNormalizedRealmName GetNumAutoQuestPopUps GetNumFactions GetNumLanguages GetNumQuestLogChoices GetNumQuestLogRewards GetNumRandomDungeons GetNumSavedWorldBosses GetNumSpecGroups GetPetActionsUsable GetPetHappiness GetPVPTimer GetQuestResetTime GetQuestsCompleted GetRangedHitModifier GetRealmID GetRealmName GetSpecializationSystem HasExtraActionBar HasNewMail HasOverrideActionBar InCinematic InCombatLockdown IsAltKeyDown IsBetaBuild IsControlKeyDown IsEncounterInProgress IsFishingLoot IsInActiveWorldPVP IsInCinematicScene IsIndoors IsLeftAltKeyDown IsLeftControlKeyDown IsLeftShiftKeyDown IsLoggedIn IsModifierKeyDown IsPartyLFG IsPublicTestClient IsRightAltKeyDown IsRightControlKeyDown IsRightShiftKeyDown IsShiftKeyDown IsTestBuild IsVeteranTrialAccount PetHasActionBar PlayerIsTimerunning SpellIsTargeting UnitCharacterPoints",
+  "player;target": "C_IncomingSummon.IncomingSummonStatus GetSpeed GetUnitName GetUnitPowerBarStringsByID UnitClass UnitFactionGroup UnitFullName UnitGetTotalAbsorbs UnitGetTotalHealAbsorbs UnitHealth UnitHealthMissing UnitHealthPercent UnitInOtherParty UnitIsHumanPlayer UnitIsMinion UnitIsPlayerControlledOrGroupMember UnitIsPossessed UnitIsRaidOfficer UnitIsTrivial UnitLeadsAnyGroup UnitName UnitNameplateShowsWidgetsOnly UnitNameUnmodified UnitPartialPower UnitPVPName UnitRace UnitRealmRelationship UnitSpellTargetName UnitTreatAsPlayerForDisplay UnitVehicleSeatCount GetGuildInfo",
+  "player,target;target,player": "UnitCanCooperate UnitGetDetailedHealPrediction",
+  "guid:player": "UnitClassFromGUID UnitNameFromGUID",
+  "1;2": "C_ActionBar.GetActionText C_ActionBar.GetActionUseCount C_ActionBar.GetSpell C_ActionBar.IsAttackAction C_ActionBar.IsAutoRepeatAction C_ActionBar.IsCurrentAction C_ActionBar.IsEquippedAction C_ActionBar.IsUsableAction GetActionCount GetActionText GetActionTexture HasAction IsActionInRange IsConsumableAction IsEquippedAction IsStackableAction IsUsableAction GetLanguageByIndex GetFactionInfo C_Reputation.GetFactionDataByIndex GetCurrencyListInfo C_SkillInfo.GetSkillLineInfo GetMirrorTimerProgress IsPetAttackAction GetPetActionSlotUsable C_QuestLog.GetQuestIDForLogIndex GetInventorySlotInfo",
+  "20;60": "GetQuestDifficultyColor GetCreatureDifficultyColor GetRelativeDifficultyColor",
+  "item;link": "GetItemInfo GetItemSpell C_Item.GetItemInventoryTypeByID C_Item.GetItemMaxStackSizeByID C_Item.IsItemDataCachedByID C_Item.IsHarmfulItem C_Item.IsHelpfulItem C_Item.IsDressableItemByID C_Item.ItemHasRange C_Item.GetItemUniquenessByID C_Item.GetFirstTriggeredSpellForItem C_Item.IsCurioItem C_Item.IsArtifactPowerItem C_Item.IsAnimaItemByID C_Item.GetItemSpecInfo C_Item.IsItemSpecificToPlayerClass C_Item.GetItemNumSockets PlayerHasToy",
+  "location": "C_Item.DoesItemExist C_Item.GetCurrentItemLevel C_Item.GetItemGUID C_Item.GetItemIcon C_Item.GetItemLink C_Item.IsBound C_Item.IsLocked C_Item.CanScrapItem C_Item.GetItemID C_Item.GetItemInventoryType C_Item.GetItemMaxStackSize C_Item.GetItemName C_Item.GetItemQuality C_Item.GetStackCount C_Item.IsItemDataCached C_Item.IsBoundToAccountUntilEquip C_Item.GetItemUniqueness",
+  "@-": "GetMerchantNumItems GetNumBuybackItems GetNumTrainerServices GetInboxNumItems NumTaxiNodes GetCraftSelectionIndex GetAbandonQuestName GetQuestMoneyToGet GetTradeSkillListLink IsTradeSkillLinked CanGuildBankRepair GetGuildBankWithdrawMoney GetCurrentGuildBankTab",
+  "@1;@2;@3": "GetMerchantItemInfo GetMerchantItemLink GetBuybackItemInfo GetTrainerServiceInfo GetTrainerServiceCost GetInboxHeaderInfo TaxiNodeGetType GetCraftIcon GetCraftDescription GetCraftNumMade GetCraftCooldown GetCraftSpellFocus GetTradeSkillIcon GetTradeSkillCooldown GetTradeSkillDescription GetTradeSkillNumMade GetTradeSkillRecipeLink GetTradeSkillTools LootSlotHasItem GetRaidRosterInfo GetStablePetInfo C_StableInfo.GetStablePetInfo",
+  "@1,1;@2,1": "GetInboxItem",
+  "@available;@unavailable;@used": "GetTrainerServiceTypeFilter",
+  "@choice;@reward;@required": "GetNumQuestItems",
+  "@choice,1;@reward,1;@required,1": "GetQuestItemInfo",
+  "@list;@bidder;@owner": "GetNumAuctionItems",
+  "@list,1;@list,2;@owner,1": "GetAuctionItemInfo"
+ }
+}

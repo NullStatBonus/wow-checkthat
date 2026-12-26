@@ -1,5 +1,7 @@
 # CTProbe
 
+**To refresh the evidence after a patch, use [CTJournal](../../docs/maintaining.md#the-lasting-probe).** It starts by itself and needs no commands. The commands below stay for single measurements.
+
 **Do not run the withdrawn 485-query inventory.** A native call crashed Classic Era build 71313. The restored inventory uses the earlier 352 queries. No repeat capture is requested. See [inventory safety](../../docs/maintaining.md#single-session-inventory).
 
 A development addon that calls the game and saves what it answers. Plan authors use `/ctp record <call>` to record a call their addon reads, for offline mocks ([Record your own calls](../../docs/offline-and-recordings.md#record-what-your-addon-needs)). The maintainer also uses it to measure the client behaviour that `tests/harness.lua` models; those results go in `docs/contracts.md` and `tools/recordings/`.

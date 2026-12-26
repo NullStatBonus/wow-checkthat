@@ -126,14 +126,29 @@ def readings(client):
         for name, row in profile.get("v", {}).get("events", {}).items():
             if row["count"]:
                 add(name, profile["sourceBuild"], "P9", True)
+    for build, noted in journal(client).items():  # tools/journal.py. A text or a type without its value counts as an empty answer
+        for name, rows in noted["calls"].items():
+            for row in rows:
+                if not row.get("error"):
+                    add(name, build, "journal", any(not empty(v) for v in row["v"] if not isinstance(v, dict) or v.get("t")))
+        for name, rows in noted["events"].items():
+            add(name, build, "journal", True)
     for build, name, before, value, _ in widget_readings(client, gaps):
         add("Frame." + name, build, "W23", not empty(value) or before not in (None, value))
     return out
 
 
+def journal(client):
+    """{build: what the lasting probe noted} (tools/journal.py)."""
+    return load("tools/clients/journal.json")["clients"].get(client, {}) if (ROOT / "tools/clients/journal.json").exists() else {}
+
+
 def seen_frames(client):
-    """{frame name: builds} of the frames that the probe found in the game (W13)."""
+    """{frame name: builds} of the frames that the probe found in the game (W13, and the journal)."""
     out = {}
+    for build, noted in journal(client).items():
+        for name in noted["frames"]:
+            out.setdefault(name, set()).add(build)
     for profile in load("tools/clients/measured-gaps.json")["clients"][client]["gaps"].get("W13", {}).values():
         for name in profile.get("v", {}).get("frames", {}):
             out.setdefault(name, set()).add(profile["sourceBuild"])
