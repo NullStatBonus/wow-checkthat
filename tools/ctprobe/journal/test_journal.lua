@@ -40,7 +40,7 @@ ct.test("it starts by itself, reads its safe list and says what is wanted", { le
 end)
 
 ct.test("a purchase becomes one episode, with the state before it, its events in order and money only as a change", { level = 9, server = { delay = 1 } }, function(ctx)
-    ctx.character(shop(5000)); ctx.quit(); ctx.advance(60); ctx.character(shop(5000)); ctx.advance(2)
+    ctx.character({ money = 5000 }); ctx.quit(); ctx.advance(60); ctx.character(shop(5000)); ctx.advance(2)
     BuyMerchantItem(1); ctx.advance(0.5); BuyMerchantItem(1); ctx.advance(8)
     local e, f = last().episodes[1], last().episodes[2]
     ctx.eq(e.action, "BuyMerchantItem"); ctx.eq(e.args[1], 1); ctx.eq(e.before.at, "vendor"); ctx.ok(e.beforeAge <= 0.6, "the age of the state")
