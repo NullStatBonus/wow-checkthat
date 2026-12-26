@@ -34,7 +34,15 @@ local function quest() return { id = 900, title = "Test hunt", complete = true, 
 local function onLog() return C_QuestLog.IsOnQuest(900) == true end
 
 -- Each flow: the start, the request and what the end must be.
+local function graveyard(more)
+    local p = { level = 5, health = 100, maxHealth = 100 }
+    for k, v in pairs(more or {}) do p[k] = v end
+    return { player = p, location = { mapID = 1, x = 0.5, y = 0.5, corpse = p.ghost and { mapID = 1, x = 0.5, y = 0.5, inRange = true } or nil } }
+end
 local FLOWS = {
+    death = { graveyard(), function(ctx) ctx.server.happen("death") end, function() return UnitIsDead("player") and not UnitIsGhost("player") and UnitHealth("player") == 0 end },
+    release = { graveyard({ dead = true, health = 0 }), function() RepopMe() end, function() return UnitIsGhost("player") and UnitHealth("player") == 1 end },
+    corpse = { graveyard({ ghost = true, health = 1 }), function() RetrieveCorpse() end, function() return not UnitIsDeadOrGhost("player") and UnitHealth("player") == 50 end },
     buy = { { money = 100, bags = empty(), merchant = { name = "V", items = { { id = 42, name = "Pelt", price = 10 } } } },
         function() BuyMerchantItem(1) end, function() return GetMoney() == 90 and count(42) == 1 end },
     sell = { { money = 100, merchant = { name = "V", items = {} }, bags = bags(0, { { id = 42, name = "Pelt", count = 3, sellPrice = 5 } }) },
@@ -104,8 +112,8 @@ for _, client in ipairs({ "era", "forever" }) do
                     if open then got[#got + 1] = ("%d %s"):format(math.floor((GetTime() - from - 1) * 1000 + 0.5), event) end
                 end)
                 from, open = GetTime(), true
-                flow[2]()
-                for _ = 1, 1500 do ctx.advance(0.001) end
+                flow[2](ctx)
+                for _ = 1, 2000 do ctx.advance(0.001) end
                 T.eq(table.concat(got, ", "), table.concat(want, ", "))
                 T.eq(o.name == "money" and GetMoney() == 107 or flow[3](), true, "the end state")
                 local row = ctx.server.log()[1]
@@ -223,6 +231,68 @@ run("forever", "more bags than the recording had are all told, before BAG_UPDATE
     BuyMerchantItem(1); ctx.settle()
     T.eq(count(42), 3); T.eq(table.concat(got, " "), "0 -1 1 2 BAG_UPDATE_DELAYED")
 end)
+
+-- Death. Two of the three recorded deaths on Era had a second PLAYER_DEAD, 584 and 779 ms after the first one.
+for order, late in pairs({ ["dead-twice-584ms"] = 584, ["dead-twice-779ms"] = 779 }) do
+    run("era", "the second PLAYER_DEAD of one death changes nothing: " .. order, function(ctx)
+        ctx.character(graveyard()); ctx.character({ equipment = { [5] = { id = 5, durability = 50, maxDurability = 50 } } })
+        ctx.server.plan("death", { order = order })
+        local got, from = {}, GetTime()
+        on("PLAYER_DEAD UPDATE_INVENTORY_DURABILITY", function(event)
+            got[#got + 1] = ("%d %s %d %d"):format(math.floor((GetTime() - from - 1) * 1000 + 0.5), event, UnitHealth("player"), (GetInventoryItemDurability(5)))
+        end)
+        ctx.server.happen("death", { by = "creature" })
+        for _ = 1, 2000 do ctx.advance(0.001) end
+        T.eq(table.concat(got, ", "), ("0 PLAYER_DEAD 0 45, 0 UPDATE_INVENTORY_DURABILITY 0 45, %d PLAYER_DEAD 0 45"):format(late))
+    end)
+end
+test("event orders: era a second PLAYER_DEAD that comes too early fails the check", function()
+    local ok = play("era", function(ctx)
+        ctx.character(graveyard()); ctx.server.plan("death", { order = "dead-twice-584ms" })
+        local n = 0
+        on("PLAYER_DEAD", function() n = n + 1 end)
+        ctx.server.happen("death"); ctx.advance(1.5); T.eq(n, 1); ctx.advance(0.1); T.eq(n, 2)
+    end, function(M) M.orders.era.death[2].events = "0 PLAYER_DEAD | 84 PLAYER_DEAD" end)
+    T.eq(ok, false)
+end)
+run("era", "a release before the second PLAYER_DEAD ends the death", function(ctx)
+    ctx.character(graveyard()); ctx.server.plan("death", { order = "dead-twice-779ms" }); ctx.server.plan("release", { delay = 0.1 })
+    local got = {}
+    on("PLAYER_DEAD PLAYER_ALIVE PLAYER_UNGHOST", function(event) got[#got + 1] = event .. (UnitIsGhost("player") and " ghost" or " body") end)
+    ctx.server.happen("death"); ctx.advance(1.2); RepopMe(); ctx.settle()
+    T.eq(table.concat(got, ", "), "PLAYER_DEAD body, PLAYER_ALIVE ghost")
+end)
+for _, client in ipairs({ "era", "forever" }) do
+    run(client, "death, release and corpse: each step and each refusal", function(ctx)
+        ctx.character(graveyard())
+        local function last() local log = ctx.server.log(); return log[#log].result end
+        local got = {}
+        on("PLAYER_DEAD PLAYER_ALIVE PLAYER_UNGHOST", function(event) got[#got + 1] = event end)
+        RepopMe(); T.eq(#ctx.server.log(), 0) -- alive: the client asks nothing
+        ctx.server.happen("death"); ctx.settle(); T.eq(last(), "died")
+        ctx.server.happen("death"); ctx.settle(); T.eq(last(), "already-dead")
+        RetrieveCorpse(); T.eq(#ctx.server.log(), 2) -- not a ghost yet
+        RepopMe(); RepopMe(); T.eq(UnitIsGhost("player"), false); ctx.settle()
+        T.eq(ctx.server.log()[3].result, "released"); T.eq(last(), "not-dead"); T.eq(UnitIsGhost("player"), true)
+        T.eq(math.floor(GetCorpseRecoveryDelay() + 0.5), 30)
+        RetrieveCorpse(); ctx.settle(); T.eq(last(), "too-soon"); T.eq(UnitIsGhost("player"), true)
+        ctx.advance(31); RetrieveCorpse(); ctx.settle(); T.eq(last(), "too-far") -- the ghost stands at the graveyard
+        ctx.character({ location = { mapID = 1, x = 0.5, y = 0.5, corpse = { mapID = 1, x = 0.5, y = 0.5, inRange = true } } })
+        RetrieveCorpse(); ctx.settle(); T.eq(last(), "revived"); T.eq(UnitIsDeadOrGhost("player"), false); T.eq(UnitHealth("player"), 50)
+        T.eq(table.concat(got, " "), "PLAYER_DEAD PLAYER_ALIVE PLAYER_UNGHOST")
+        -- A second death soon after the first one makes the wait longer.
+        ctx.server.happen("death"); ctx.settle(); RepopMe(); ctx.settle(); T.eq(math.floor(GetCorpseRecoveryDelay() + 0.5), 60)
+        for _, kind in ipairs({ "death", "release", "corpse" }) do T.eq(#ctx.server.orders(kind) > 0, client == "forever" or kind == "death", kind) end
+    end)
+    run(client, "death stops a cast, closes the loot window and drops a resurrection offer", function(ctx)
+        ctx.character(graveyard()); ctx.character({ loot = { { id = 50, name = "Shell", count = 1 } }, casting = { player = { name = "Bolt", spellID = 9, startTime = GetTime(), duration = 5 } } })
+        local got = {}
+        on("LOOT_CLOSED UNIT_SPELLCAST_STOP PLAYER_DEAD", function(event) got[event] = (got[event] or 0) + 1 end)
+        ctx.server.happen("death"); ctx.settle()
+        T.eq(got.LOOT_CLOSED, 1); T.eq(got.UNIT_SPELLCAST_STOP, 1); T.eq(got.PLAYER_DEAD, 1); T.eq((UnitCastingInfo("player")), nil)
+        T.raises(function() ctx.server.happen("buy") end, "buy starts with the player. The server alone starts: death")
+    end)
+end
 
 -- Replies that overlap.
 run("forever", "a purchase before late loot money cannot make money", function(ctx)

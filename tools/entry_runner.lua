@@ -2159,6 +2159,11 @@ local function run(spec, opts)
                     if not ok then error("ctx.server.act: " .. tostring(result), 2) end
                     return result
                 end,
+                happen = function(kind, args)
+                    if not l9 then error("ctx.server needs offline level 9", 2) end
+                    local ok, result = pcall(cur.st.server.happen, kind, args)
+                    if not ok then error("ctx.server.happen: " .. tostring(result), 2) end
+                end,
                 orders = function(kind)
                     if not l9 then error("ctx.server needs offline level 9", 2) end
                     local ok, result = pcall(cur.st.server.orders, kind)

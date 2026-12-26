@@ -98,9 +98,9 @@ Rank sizes in points: hated 36000, hostile 3000, unfriendly 3000, neutral 3000, 
 | Combat end: `PLAYER_IN_COMBAT_CHANGED`, then `PLAYER_REGEN_ENABLED`, same frame. Lockdown already false. | game (contracts.md) |
 | Damage: `UNIT_HEALTH`, `COMBAT_LOG_EVENT_UNFILTERED` (read with `CombatLogGetCurrentEventInfo`) | documented; order assumed |
 | Swing errors: `UI_ERROR_MESSAGE` ("too far away", "facing the wrong way") | assumed |
-| Death: `PLAYER_DEAD` | documented [W2] |
-| Release: `PLAYER_ALIVE` (while now a ghost: `UnitIsGhost` true) | documented [W3] |
-| Back to life after release (corpse, spell, healer): `PLAYER_UNGHOST` | documented [W4] |
+| Death: `PLAYER_DEAD`. Era can send it a second time 0.6 to 0.8 s later. The second one changes nothing. | documented [W2]; game, earlier build (`tests/fake_orders.lua`) |
+| Release: `PLAYER_ALIVE` (while now a ghost: `UnitIsGhost` true). Forever: then `PLAYER_FLAGS_CHANGED` twice, `UNIT_HEALTH`, same frame. | documented [W3]; game on Forever (`tests/fake_orders.lua`) |
+| Back to life after release (corpse, spell, healer): `PLAYER_UNGHOST`. Forever, at the corpse: `PLAYER_FLAGS_CHANGED` before it, `UNIT_HEALTH` after it, same frame. | documented [W4]; game on Forever (`tests/fake_orders.lua`) |
 | Accept a spell before release: `PLAYER_ALIVE`, no `PLAYER_UNGHOST` | documented [W3][W4] |
 | Offer: `RESURRECT_REQUEST(name)` | documented [W5] |
 | Near own corpse: `CORPSE_IN_RANGE` | documented (Blizzard UI) |

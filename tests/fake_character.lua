@@ -8497,7 +8497,8 @@ return function(env)
             return indefinite or left > 0, left, indefinite
         end
         d.CannotBeResurrected = function() return S.player.cannotBeResurrected == true end
-        local function revive(health)
+        -- tell = false: the caller fires the events.
+        local function revive(health, tell)
             local p = S.player
             if d.CannotBeResurrected() then return end
             local ghost, choices = p.ghost, p.selfResurrectOptions
@@ -8506,6 +8507,7 @@ return function(env)
             local inRange = p.areaHealAt ~= nil
             p.areaHealAt, p.areaHealPending = nil, nil
             loc().corpse, loc().deathRelease = nil, nil
+            if tell == false then return end
             if inRange then fire("AREA_SPIRIT_HEALER_OUT_OF_RANGE") end
             fire(ghost and "PLAYER_UNGHOST" or "PLAYER_ALIVE")
             fire("UNIT_HEALTH", "player")
@@ -8550,6 +8552,10 @@ return function(env)
             if row and (not (row.timer or row.sickness) or d.GetCorpseRecoveryDelay() == 0) then revive() end
         end
         d.RetrieveCorpse = function()
+            if st.server.on then
+                if S.player.ghost then st.server.send("corpse", {}, {}) end
+                return
+            end
             if S.player.ghost and loc().corpse and d.GetCorpseRecoveryDelay() == 0 then revive() end
         end
         -- GameDialogDefsUtil rechecks the complete choice just before use.
@@ -8566,10 +8572,103 @@ return function(env)
                 end
             end
         end
+        -- Death, release and the way back (tools/server-rules/combat.md). The refusals say nothing in the game.
+        st.server.define("death", {
+            failures = { ["already-dead"] = true },
+            done = "died",
+            at = "PLAYER_DEAD",
+            world = function(args)
+                if type(args) ~= "table" then error("a death is a table such as { by = \"creature\" }", 0) end
+                for k in pairs(args) do if k ~= "by" then error("a death has an unknown key " .. tostring(k) .. " (by)", 0) end end
+                if args.by ~= nil and args.by ~= "creature" and args.by ~= "player" then error("a death is by \"creature\" or \"player\"", 0) end
+                return { by = args.by or "creature" }
+            end,
+            stage = function() if S.player.dead or S.player.ghost then return "already-dead" end end,
+            commit = function(p)
+                local world, me = st.server.world, S.player
+                me.dead, me.ghost, me.health, me.resurrectOffer = true, false, 0, nil
+                -- The wait at the corpse: 30 s, then 60 s and 120 s when the deaths follow each other. Each death adds 5 minutes, up to 15.
+                local left = math.max(0, (world.deathsUntil or 0) - now())
+                p.wait = ({ 30, 60, 120 })[math.min(3, math.ceil(left / 300) + 1)]
+                world.reclaimWait, world.deathsUntil = p.wait, now() + math.min(900, left + 300)
+                if p.by ~= "creature" then return end
+                for _, it in pairs(S.equipment) do
+                    if it.maxDurability and it.maxDurability > 0 then
+                        it.durability = math.max(0, (it.durability or it.maxDurability) - math.max(1, math.floor(it.maxDurability / 10)))
+                        p.worn = true
+                    end
+                end
+            end,
+            over = function() return not S.player.dead end,
+            events = function(p)
+                fire("UNIT_HEALTH", "player")
+                if client == "era" then fire("UNIT_HEALTH_FREQUENT", "player") end
+                if S.casting and S.casting.player then d.SpellStopCasting() end
+                if S.loot then d.CloseLoot() end
+                st.tellDeath(fire)
+                if p.worn then fire("UPDATE_INVENTORY_DURABILITY") end
+            end,
+        })
+        st.server.define("release", {
+            failures = { ["not-dead"] = true, ["no-release"] = true },
+            done = "released",
+            at = "PLAYER_ALIVE",
+            stage = function()
+                if not S.player.dead or st.server.kit.pending("release") > 0 then return "not-dead" end
+                if d.HasNoReleaseAura() then return "no-release" end
+            end,
+            commit = function()
+                local me, here = S.player, loc()
+                me.dead, me.ghost, me.health = false, true, 1
+                -- The corpse stays, and the ghost goes to a graveyard. A test that placed the corpse itself keeps its own.
+                if not here.corpse then
+                    here.corpse = { mapID = here.mapID, x = here.x, y = here.y, inRange = false, recoverAt = now() + (st.server.world.reclaimWait or 30) }
+                end
+            end,
+            events = function()
+                fire("PLAYER_ALIVE")
+                if client == "forever" then fire("PLAYER_FLAGS_CHANGED", "player") end
+                fire("UNIT_HEALTH", "player")
+                if client == "era" then fire("UNIT_HEALTH_FREQUENT", "player") end
+            end,
+        })
+        st.server.define("corpse", {
+            failures = { ["not-a-ghost"] = true, ["no-corpse"] = true, ["too-soon"] = true, ["too-far"] = true },
+            done = "revived",
+            at = "PLAYER_UNGHOST",
+            stage = function()
+                local corpse = loc().corpse
+                if not S.player.ghost or st.server.kit.pending("corpse") > 0 then return "not-a-ghost" end
+                if not corpse then return "no-corpse" end
+                if d.GetCorpseRecoveryDelay() > 0 then return "too-soon" end
+                if corpse.inRange == false then return "too-far" end
+            end,
+            commit = function() revive(math.floor((S.player.maxHealth or 100) / 2), false) end,
+            events = function()
+                if client == "forever" then fire("PLAYER_FLAGS_CHANGED", "player") end
+                fire("PLAYER_UNGHOST")
+                fire("UNIT_HEALTH", "player")
+                if client == "era" then fire("UNIT_HEALTH_FREQUENT", "player") end
+            end,
+        })
+    end
+    -- What the client tells of the player's death.
+    function st.tellDeath(ev)
+        local guid = d.UnitGUID("player")
+        if st.recordCombatLog and _G.CombatLogGetCurrentEventInfo and not _G.C_CombatLog.IsCombatLogRestricted() then
+            local flags = _G.Enum.CombatLogObject
+            local mine = flags.AffiliationMine + flags.ReactionFriendly + flags.ControlPlayer + flags.TypePlayer
+            st.combatLog = { now(), "UNIT_DIED", false, nil, nil, flags.None, 0, guid, d.UnitName("player"), mine, 0, n = 11 }
+            st.recordCombatLog(st.combatLog, ev)
+            ev("COMBAT_LOG_EVENT_UNFILTERED")
+        end
+        ev("UNIT_DIED", guid)
+        ev("PLAYER_DEAD")
     end
     d.RepopMe = function()
         if not S.player.dead or d.HasNoReleaseAura() then return end
         if _G.C_InstanceEncounter.IsEncounterSuppressingRelease() then return end
+        if st.server.on then return st.server.send("release", {}, {}) end
         S.player.dead, S.player.ghost = false, true
         fire("PLAYER_ALIVE") -- Release Spirit fires PLAYER_ALIVE
     end
@@ -22684,17 +22783,7 @@ return function(env)
         if (v.absorb or 0) ~= (old.absorb or 0) then ev("UNIT_ABSORB_AMOUNT_CHANGED", "player") end
         if (v.healAbsorb or 0) ~= (old.healAbsorb or 0) then ev("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "player") end
         if (v.incomingHeal or 0) ~= (old.incomingHeal or 0) then ev("UNIT_HEAL_PREDICTION", "player") end
-        if v.dead and not old.dead then
-            if st.recordCombatLog and _G.CombatLogGetCurrentEventInfo and not _G.C_CombatLog.IsCombatLogRestricted() then
-                local flags = _G.Enum.CombatLogObject
-                local mine = flags.AffiliationMine + flags.ReactionFriendly + flags.ControlPlayer + flags.TypePlayer
-                st.combatLog = { now(), "UNIT_DIED", false, nil, nil, flags.None, 0, guid, d.UnitName("player"), mine, 0, n = 11 }
-                st.recordCombatLog(st.combatLog, ev)
-                ev("COMBAT_LOG_EVENT_UNFILTERED")
-            end
-            ev("UNIT_DIED", guid)
-            ev("PLAYER_DEAD")
-        end
+        if v.dead and not old.dead then st.tellDeath(ev) end
         if old.ghost and not v.ghost and not v.dead then ev("PLAYER_UNGHOST") end
         if (v.dead or v.ghost) and v.skinnedHasFreeRepop ~= nil
             and v.skinnedHasFreeRepop ~= old.skinnedHasFreeRepop then

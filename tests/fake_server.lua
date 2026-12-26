@@ -8,7 +8,7 @@
 -- st.server.world outlives a reload or a new login (the runner hands it to the next client): stock, waiting plans, limits and the log.
 local M = {}
 local KINDS = { buy = true, sell = true, buyback = true, repair = true, train = true, bankslot = true, banktab = true, loot = true, questreward = true,
-    mailtake = true, maildelete = true, mailreturn = true, mailsend = true, questaccept = true, questabandon = true, taxi = true, gossip = true }
+    death = true, release = true, corpse = true, mailtake = true, maildelete = true, mailreturn = true, mailsend = true, questaccept = true, questabandon = true, taxi = true, gossip = true }
 local function number(v) return type(v) == "number" and v >= 0 and v < math.huge end
 -- What is wrong with the server option of a test, or nil:
 -- true, or { delay = seconds or { least, most }, seed = n, limits = { [flow] = { count =, seconds = } } }
@@ -187,6 +187,7 @@ function M.new(st, client, orders)
         local function run(i)
             local fire, heard = st.fireEvent, {}
             if not fire then return end -- the client is closing: srv.sync brings the state
+            if i > last and f.over and f.over(p) then return end
             st.fireEvent = function(...) heard[#heard + 1] = { inside = srv.kit.inside(), n = select("#", ...), ... } end
             local ok, err = pcall(function()
                 if i == 1 then
@@ -271,11 +272,11 @@ function M.new(st, client, orders)
         return false
     end
     -- shown is what the log says of the request. The log keeps "the server did it" (handled) apart from "the client heard of it" (heard).
-    function srv.send(kind, args, shown)
+    function srv.send(kind, args, shown, by)
         local f = flow(kind)
         if srv.onUse then srv.onUse(kind) end
         local plan = srv.world.planned[kind] and table.remove(srv.world.planned[kind], 1) or {}
-        local row = { kind = kind, by = "player", args = shown, sent = st.now, state = "sent", source = "server rules" }
+        local row = { kind = kind, by = by or "player", args = shown, sent = st.now, state = "sent", source = "server rules" }
         table.insert(srv.world.log, row)
         if limited(kind) then row.result, row.state = "over-limit", "ignored" return end
         local delay = plan.delay or latency()
@@ -299,6 +300,20 @@ function M.new(st, client, orders)
         for event, times in (recorded and recorded.asked or ""):gmatch("([%u_]+)%*?(%d*)") do
             for _ = 1, tonumber(times) or 1 do say(event) end
         end
+    end
+    -- What the server starts by itself, such as a death. ctx.server.plan can plan it like a request.
+    function srv.happen(kind, args)
+        local f = flow(kind)
+        if not f.world then
+            local names = {}
+            for name, x in pairs(srv.flows) do if x.world then names[#names + 1] = name end end
+            table.sort(names)
+            error(kind .. " starts with the player. The server alone starts: " .. table.concat(names, ", "), 0)
+        end
+        args = f.world(args or {})
+        local shown = {}
+        for k, v in pairs(args) do shown[k] = v end
+        srv.send(kind, args, shown, "server")
     end
     -- Another player's request. It reaches the server at once. The player's own client hears nothing of it.
     function srv.act(who, kind, args)

@@ -901,6 +901,7 @@ end)
 - **`ctx.server.plan("buy", plan)`** changes the next request. `{ fail = "cannot-store" }` forces that failure. `{ drop = true }` loses the reply after the server did its work. `{ delay = 4 }` makes one reply late, so a later one can overtake it. `{ order = "money-late" }` picks a recorded order of the events. Each call covers one request.
 - **`ctx.server.orders("questreward")`** lists the recorded orders of a flow on this client, the default first. Each has `name`, `events`, `build`, `from` and `kind` (`game` or `earlier build`). Run your test once for each name, because the game does not promise one order.
 - **`ctx.server.act(name, "buy", { item = id, count = n })`** is a purchase by another player from the vendor you opened last. Add `vendor` for another one. It returns the result. Your client hears nothing of it.
+- **`ctx.server.happen("death", { by = "creature" })`** starts what the server alone starts. `by = "player"` costs no durability. Plan its order with `ctx.server.plan("death", { order = "dead-twice-584ms" })`: one death can send `PLAYER_DEAD` twice, so do not count deaths by the event.
 - **`ctx.server.log()`** lists each request with `kind`, `by`, `args`, `result` and `state`: `sent`, `handled` (the server did it), `heard` (the client knows it), `lost` or `ignored`.
 - **Failures.** `{ fail = name }` takes a name from the table. A request over the limit gets `over-limit`.
 
@@ -942,8 +943,8 @@ The order, the waits and the repeats of the events come from recordings where th
 
 | Client | Flows with recorded orders |
 |---|---|
-| WoW Forever | `buy`, `sell`, `buyback`, `repair`, `train`, `mailtake`, `mailsend`, `questaccept`, `questreward`, `loot`, `taxi` |
-| Classic Era | `sell`, `buyback`, `questreward`, `loot` |
+| WoW Forever | `death`, `release`, `corpse`, `buy`, `sell`, `buyback`, `repair`, `train`, `mailtake`, `mailsend`, `questaccept`, `questreward`, `loot`, `taxi` |
+| Classic Era | `death`, `sell`, `buyback`, `questreward`, `loot` |
 
 ```lua
 for _, order in ipairs({ "experience-late", "removed-first" }) do
@@ -959,6 +960,7 @@ end
 - Money comes as a total. A later reply that brings money also brings the money that an earlier reply still waits for, and `PLAYER_MONEY` fires once.
 - `frames` is `recorded` when the source numbered its frames, and `inferred` when it gives times only.
 - A change of the backpack sends `BAG_UPDATE` for bag 0 and then for container -1 (Era: -2). The other bags send one.
+- After `RepopMe()` the ghost is at a graveyard. `RetrieveCorpse()` answers `too-far` until your test places the player: `ctx.character({ location = { corpse = { inRange = true } } })`.
 - A failed request, a lost reply and a flow without a recording use an assumed order.
 
 ### Settings and map providers

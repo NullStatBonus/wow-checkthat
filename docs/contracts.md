@@ -384,6 +384,9 @@ On both pins, Timer.lua:161 uses a missing countdown initiator for encounter can
 - **Times.** A recorded frame has one time, because `GetTime()` does not change inside a frame. The journal's times inside a frame (up to 50 ms apart) are the time that the client worked. The simulator does not replay them as a wait. The rows of build 70862 have no frames and keep each time.
 - **`LOOT_SLOT_CLEARED`** comes once or twice for each slot on Forever and once on Era. Taking the last thing sends `LOOT_CLOSED` twice on both.
 - **`QUEST_REMOVED`** came after `QUEST_TURNED_IN` in every exact-build recording. It came before it in two of three turn-ins of build 70862. Both are valid orders.
+- **One death can send `PLAYER_DEAD` twice.** Two of three deaths in a published Era log did (build 1.15.9.70003, 584 and 779 ms apart), the one Forever death did not (1.60.1.70170). The log is from LibClassicSwingTimerAPI, commit `4312a585eaa12c036d784d27f915f1ab6232002a`. Only event names, times and line numbers were taken.
+- **Release and corpse.** Forever 1.60.1.71619 sent `PLAYER_ALIVE`, `PLAYER_FLAGS_CHANGED` twice and `UNIT_HEALTH` in one frame after a release. After the corpse it sent `PLAYER_FLAGS_CHANGED`, `PLAYER_UNGHOST`, `UNIT_HEALTH`. One recording each. Era has no recording of either request.
+- **Open events.** `tools/clients/open-event-evidence.tsv` lists declarations, sightings, traces and replayed orders in separate columns, with the publication and the build of each row.
 - **Not recorded.** No source read a game function between two events. The simulator changes money, items, experience and the quest log right before the first event that tells of them. This is inferred.
 
 ## Level 9 `C_*` data collected in game (gap S9)

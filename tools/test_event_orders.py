@@ -12,7 +12,7 @@ import re
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ORDER = re.compile(r'\{ name = "([\w-]+)", from = "([\w-]+)", (?:episode = (\d+)|rows = \{ "([^"]+)", (\d+), (\d+), (\d+) \}),'
+ORDER = re.compile(r'\{ name = "([\w-]+)", from = "([\w-]+)", (?:episode = (\d+)|rows = \{ "([^"]+)", (\d+), (\d+), (\d+) \}|lines = \{ (\d+), (\d+), (\d+) \}),'
                    r'(?: asked = "([^"]+)",)?\s+events = "([^"]+)" \}')
 # The events that an order must account for. This list does not come from the orders: an event of the recording that an order leaves out is an error.
 GOODS = {"PLAYER_MONEY", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "CHAT_MSG_LOOT", "ITEM_PUSH", "BAG_NEW_ITEMS_UPDATED"}
@@ -28,6 +28,9 @@ TOLD = {
     "questreward": GOODS | QUEST,
     "questaccept": {"QUEST_ACCEPTED", "QUEST_LOG_UPDATE", "QUEST_FINISHED"},
     "loot": GOODS | {"LOOT_READY", "LOOT_OPENED", "LOOT_SLOT_CLEARED", "LOOT_CLOSED"},
+    "death": {"PLAYER_DEAD"},
+    "release": {"PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_FLAGS_CHANGED", "UNIT_HEALTH"},
+    "corpse": {"PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_FLAGS_CHANGED", "UNIT_HEALTH"},
     "taxi": {"PLAYER_MONEY", "TAXIMAP_CLOSED", "PLAYER_CONTROL_LOST"},
 }
 # Rows of ForeverAPI's timeline, complete and as they are there: position, ms, event. So these two run without the file.
@@ -38,13 +41,20 @@ ROWS = {
         (104, 3039, "MAIL_INBOX_UPDATE"), (105, 3039, "MAIL_SUCCESS"), (106, 3039, "ITEM_PUSH"), (107, 3039, "CHAT_MSG_LOOT"),
         (108, 3039, "BAG_NEW_ITEMS_UPDATED"), (109, 3084, "BAG_UPDATE"), (110, 3085, "BAG_UPDATE"), (111, 3086, "BAG_UPDATE_DELAYED")],
 }
+# Lines of LibClassicSwingTimerAPI's logs: (source, session): (line, ms since the session began, event), from the death to the release.
+LINES = {
+    ("era-70003", 2): [(870, 743080, "PLAYER_DEAD"), (874, 743080, "PLAYER_REGEN_ENABLED"), (878, 745996, "PLAYER_ALIVE")],
+    ("era-70003", 8): [(1315, 198203, "PLAYER_DEAD"), (1319, 198203, "PLAYER_REGEN_ENABLED"), (1320, 198787, "PLAYER_DEAD"), (1325, 202725, "PLAYER_ALIVE")],
+    ("era-70003", 10): [(1504, 46323, "PLAYER_DEAD"), (1508, 46323, "PLAYER_REGEN_ENABLED"), (1509, 47102, "PLAYER_DEAD"), (1514, 50140, "PLAYER_ALIVE")],
+    ("forever-70170", 2): [(79, 21478, "PLAYER_DEAD"), (83, 21478, "PLAYER_REGEN_ENABLED"), (84, 24606, "PLAYER_ALIVE")],
+}
 CLIENT = {"forever-71619": ("forever", "1.60.1.71619"), "era-71313": ("era", "1.15.9.71313")}
 
 
 def orders():
     with open(os.path.join(ROOT, "tests", "fake_orders.lua"), encoding="utf-8") as f:
         text = f.read()
-    keys = ("name", "from", "episode", "scenario", "window", "first", "last", "asked", "events")
+    keys = ("name", "from", "episode", "scenario", "window", "first", "last", "session", "line", "until", "asked", "events")
     out = []
     for m in ORDER.finditer(text):
         flow = re.findall(r"\n        (\w+) = \{\n", text[:m.start()])[-1]
@@ -210,6 +220,18 @@ class Orders(unittest.TestCase):
         self.assertEqual(sorted(o["name"] for o in kept), ["bags-45ms", "update-between"])
         for o in kept:
             self.assertEqual(differences(o, [row[1:] for row in ROWS[row_key(o)]]), [], o["name"])
+
+    def test_the_kept_lines_have_the_orders(self):
+        kept = [o for o in self.orders if o["session"]]
+        self.assertEqual({(o["from"], int(o["session"])) for o in kept}, set(LINES))
+        for o in kept:
+            lines = LINES[o["from"], int(o["session"])]
+            self.assertEqual((lines[0][0], lines[-1][0]), (int(o["line"]), int(o["until"])), o["name"])
+            self.assertEqual(differences(o, [row[1:] for row in lines]), [], o["name"])
+        twice = next(o for o in kept if o["name"] == "dead-twice-584ms")
+        rows = [row[1:] for row in LINES["era-70003", 8]]
+        for bad in ("0 PLAYER_DEAD", "0 PLAYER_DEAD | 779 PLAYER_DEAD", "0 PLAYER_DEAD*2"):
+            self.assertNotEqual(differences(dict(twice, events=bad), rows), [], bad)
 
     def test_an_order_without_a_recorded_event_fails(self):
         o = next(o for o in self.orders if o["name"] == "update-between")
