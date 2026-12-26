@@ -144,9 +144,9 @@ Payloads differ [G2]:
 | Step | Events in order | Source |
 |---|---|---|
 | Open a giver | `GOSSIP_SHOW` or `QUEST_GREETING`; then `QUEST_DETAIL`, `QUEST_PROGRESS` or `QUEST_COMPLETE` | documented; `GOSSIP_SHOW` and quest lists recorded in game (I13) |
-| Accept | `QUEST_ACCEPTED`, `QUEST_LOG_UPDATE`, "Quest accepted: name", `QUEST_FINISHED` | names documented; order assumed |
+| Accept | Forever (game): `QUEST_FINISHED` at the request, then `QUEST_ACCEPTED`, `QUEST_LOG_UPDATE` with the reply. Era: `QUEST_FINISHED` last | game on Forever (`tests/fake_orders.lua`); order assumed on Era |
 | Progress | UI info "name slain: x/y" or "name: x/y", `QUEST_WATCH_UPDATE(questID)`, `UNIT_QUEST_LOG_CHANGED("player")`, `QUEST_LOG_UPDATE`; at the last one "(Complete)" | names documented; order assumed |
-| Turn in | `QUEST_TURNED_IN`, `QUEST_REMOVED`, money and XP and loot messages, `PLAYER_MONEY`, `QUEST_LOG_UPDATE`, `QUEST_FINISHED` | names documented [W]; order assumed |
+| Turn in | `QUEST_REMOVED` comes before or after `QUEST_TURNED_IN`. Six orders are recorded on Forever and one on Era. Money, experience and items can come in other frames than both | game (`tests/fake_orders.lua`) |
 | Turn-in refused | `UI_ERROR_MESSAGE`; the reward page stays or shows again (ForeverCore does not send it again for full bags) | assumed |
 | Accept refused | `UI_ERROR_MESSAGE` (log full, already on, requirements), `QUEST_FINISHED` | assumed |
 | Abandon | `QUEST_REMOVED`, bag updates, `QUEST_LOG_UPDATE` | assumed |

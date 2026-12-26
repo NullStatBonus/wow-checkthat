@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""The recorded orders of tests/fake_orders.lua against their recordings.
+
+An order from tools/clients/journal.json must occur in the episode it names: same frames, same sequence, same time after the first
+frame. An order from ForeverAPI's timeline is compared with that file when CT_FOREVERAPI_TIMELINE names a copy (the file is not in
+this repository: its licence covers only part of it, and only event names and times were taken).
+"""
+import gzip
+import json
+import os
+import re
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ORDER = re.compile(r'\{ name = "([\w-]+)", from = "([\w-]+)", (?:episode = (\d+)|rows = \{ "([^"]+)", (\d+), (\d+), (\d+) \}),'
+                   r'(?: asked = "([^"]+)",)?\s+events = "([^"]+)" \}')
+# The events that an order must account for. This list does not come from the orders: an event of the recording that an order leaves out is an error.
+GOODS = {"PLAYER_MONEY", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "CHAT_MSG_LOOT", "ITEM_PUSH", "BAG_NEW_ITEMS_UPDATED"}
+QUEST = {"QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_FINISHED", "QUEST_LOG_UPDATE", "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP", "PLAYER_LEVEL_CHANGED", "UNIT_LEVEL"}
+TOLD = {
+    "buy": GOODS | {"MERCHANT_UPDATE"},
+    "sell": GOODS | {"MERCHANT_UPDATE"},
+    "buyback": GOODS | {"MERCHANT_UPDATE"},
+    "repair": {"PLAYER_MONEY", "MERCHANT_UPDATE", "UPDATE_INVENTORY_DURABILITY", "UPDATE_INVENTORY_ALERTS"},
+    "train": {"PLAYER_MONEY", "TRAINER_UPDATE", "SPELLS_CHANGED"},
+    "mailtake": GOODS | {"MAIL_INBOX_UPDATE", "MAIL_SUCCESS", "MAIL_FAILED"},
+    "mailsend": GOODS | {"MAIL_SEND_SUCCESS", "MAIL_SUCCESS", "MAIL_FAILED"},
+    "questreward": GOODS | QUEST,
+    "questaccept": {"QUEST_ACCEPTED", "QUEST_LOG_UPDATE", "QUEST_FINISHED"},
+    "loot": GOODS | {"LOOT_READY", "LOOT_OPENED", "LOOT_SLOT_CLEARED", "LOOT_CLOSED"},
+    "taxi": {"PLAYER_MONEY", "TAXIMAP_CLOSED", "PLAYER_CONTROL_LOST"},
+}
+# Rows of ForeverAPI's timeline, complete and as they are there: position, ms, event. So these two run without the file.
+ROWS = {
+    ("vendor open", 2, 96, 108): [(96, 1225, "PLAYER_MONEY")] + [(n, 1225, "PLAYER_EQUIPED_SPELLS_CHANGED") for n in range(97, 105)] + [
+        (105, 1228, "BAG_UPDATE"), (106, 1230, "BAG_UPDATE"), (107, 1230, "MERCHANT_UPDATE"), (108, 1232, "BAG_UPDATE_DELAYED")],
+    ("mailbox open", 3, 104, 111): [
+        (104, 3039, "MAIL_INBOX_UPDATE"), (105, 3039, "MAIL_SUCCESS"), (106, 3039, "ITEM_PUSH"), (107, 3039, "CHAT_MSG_LOOT"),
+        (108, 3039, "BAG_NEW_ITEMS_UPDATED"), (109, 3084, "BAG_UPDATE"), (110, 3085, "BAG_UPDATE"), (111, 3086, "BAG_UPDATE_DELAYED")],
+}
+CLIENT = {"forever-71619": ("forever", "1.60.1.71619"), "era-71313": ("era", "1.15.9.71313")}
+
+
+def orders():
+    with open(os.path.join(ROOT, "tests", "fake_orders.lua"), encoding="utf-8") as f:
+        text = f.read()
+    keys = ("name", "from", "episode", "scenario", "window", "first", "last", "asked", "events")
+    out = []
+    for m in ORDER.finditer(text):
+        flow = re.findall(r"\n        (\w+) = \{\n", text[:m.start()])[-1]
+        out.append(dict(zip(keys, m.groups("")), flow=flow))
+    return out, text
+
+
+def differences(order, rows):
+    """What the order says and what the rows (ms, event) hold of the events that its flow must account for."""
+    want = [(ms, event) for ms, event in ((ms - rows[0][0], event) for ms, event in rows) if event in TOLD[order["flow"]]]
+    have = [(ms, event) for ms, names in frames(order["events"]) for event in names]
+    return [] if want == have else [("recorded", want), ("order", have)]
+
+
+def row_key(order):
+    return order["scenario"], int(order["window"]), int(order["first"]), int(order["last"])
+
+
+def frames(text):
+    """[(ms, [event, ...])] with each repeat written out."""
+    out = []
+    for part in text.split("|"):
+        at, *words = part.split()
+        names = []
+        for word in words:
+            event, times = re.fullmatch(r"\+?([A-Z_]+)\??(?:\*(\d+))?", word).groups()
+            names += [event] * int(times or 1)
+        out.append((int(at), names))
+    return out
+
+
+def follows(names, heard):
+    """The names occur in heard in this sequence."""
+    rest = iter(heard)
+    return all(any(name == x for x in rest) for name in names)
+
+
+def matches(order, episode, slack=1):
+    """Each place of the episode that holds the order: its first and its last frame. slack is for the rounding of the times."""
+    grouped = {}
+    for x in episode["follow"]:
+        grouped.setdefault(x["frame"], (x["after"] * 1000, []))[1].append(x["event"])
+    grouped = sorted((at, number, names) for number, (at, names) in grouped.items())
+    want, places = frames(order["events"]), []
+    for zero, first, names in grouped:
+        last = first if follows(want[0][1], names) else None
+        for ms, events in want[1:]:
+            last = None if last is None else next((n for at, n, heard in grouped if n > last and abs(at - zero - ms) <= slack and follows(events, heard)), None)
+        if last is not None:
+            places.append((first, last))
+    return places
+
+
+# When the frames of a reply start, in ms after the first one. Read from the recordings by hand, so an order cannot shorten its own check.
+STARTS = {
+    ("forever", "train", "money-late"): (0, 129),
+    ("forever", "buy", "money-late"): (0, 103),
+    ("forever", "mailtake", "bags-late"): (0, 157),
+    ("forever", "mailsend", "money-late"): (0, 189),
+    ("forever", "questreward", "experience-late"): (0, 42, 143, 151, 204),
+    ("forever", "questreward", "experience-first"): (0, 19, 114, 198),
+    ("forever", "questreward", "finished-first"): (0, 59, 93, 226),
+    ("forever", "loot", "slot-first"): (0, 119),
+    ("forever", "loot", "window-closes"): (0, 58),
+    ("forever", "loot", "money"): (0, 218),
+    ("era", "questreward", "removed-last"): (0, 185),
+}  # every other order is one frame
+# Episodes that hold more events than one request explains: how many more of each, and why.
+MORE = {
+    ("train", "money-late"): {"TRAINER_UPDATE": 5},  # a profession teaches several spells, and each one sends the event
+    ("mailsend", "together"): {"BAG_UPDATE": 4},  # the letter had eight attachments
+    ("loot", "money"): {"CHAT_MSG_LOOT": 2, "LOOT_CLOSED": 2, "LOOT_OPENED": 1, "LOOT_SLOT_CLEARED": 3},  # other slots are taken before the money arrives
+}
+
+
+def left_out(order, episode):
+    """How many more events of the flow the recording has, in and between the frames of the order, than the order names. At the best place."""
+    named = [event for _, names in frames(order["events"]) for event in names]
+    found = []
+    for first, last in matches(order, episode):
+        heard = [x["event"] for x in episode["follow"] if first <= x["frame"] <= last and x["event"] in TOLD[order["flow"]]
+                 and not (order["asked"] and x.get("same"))]
+        found.append({event: heard.count(event) - named.count(event) for event in sorted(set(heard)) if heard.count(event) > named.count(event)})
+    return min(found, key=lambda more: sum(more.values()))
+
+
+class Orders(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.orders, cls.text = orders()
+        with open(os.path.join(ROOT, "tools", "clients", "journal.json"), encoding="utf-8") as f:
+            cls.journal = json.load(f)["clients"]
+
+    def test_every_order_is_read(self):
+        self.assertEqual(len(self.orders), self.text.count("events = \""))
+
+    def test_the_recordings_have_the_orders(self):
+        seen = 0
+        for o in self.orders:
+            if o["from"] in CLIENT:
+                client, build = CLIENT[o["from"]]
+                episode = self.journal[client][build]["episodes"][int(o["episode"])]
+                self.assertEqual(tuple(ms for ms, _ in frames(o["events"])), STARTS.get((client, o["flow"], o["name"]), (0,)), (o["flow"], o["name"]))
+                self.assertTrue(matches(o, episode), (o, [(round(x["after"] * 1000), x["frame"], x["event"]) for x in episode["follow"][:60]]))
+                self.assertEqual(left_out(o, episode), MORE.get((o["flow"], o["name"]), {}), (o["flow"], o["name"]))
+                if o["asked"]:
+                    same = [x["event"] for x in episode["follow"] if x.get("same")]
+                    self.assertTrue(follows(frames("0 " + o["asked"])[0][1], same), o)
+                seen += 1
+        self.assertGreater(seen, 20)
+
+    def test_an_order_without_an_event_of_the_episode_fails(self):
+        o = next(o for o in self.orders if o["name"] == "money-between" and o["flow"] == "train")
+        episode = self.journal["forever"]["1.60.1.71619"]["episodes"][int(o["episode"])]
+        without = dict(o, events=o["events"].replace(" PLAYER_MONEY", ""))
+        self.assertEqual(left_out(without, episode), {"PLAYER_MONEY": 1})
+
+    def test_each_event_of_each_order_is_checked(self):
+        for o in self.orders:
+            if o["from"] not in CLIENT:
+                continue
+            client, build = CLIENT[o["from"]]
+            episode = self.journal[client][build]["episodes"][int(o["episode"])]
+            words = o["events"].split()
+            for i, word in enumerate(words):
+                if word == "|" or word.isdigit():
+                    continue
+                less = dict(o, events=" ".join(words[:i] + words[i + 1:]))
+                if any(not names for _, names in frames(less["events"])):
+                    continue  # an empty frame: test_the_recordings_have_the_orders compares the frames with STARTS
+                found = matches(less, episode)
+                self.assertFalse(found and left_out(less, episode) == MORE.get((o["flow"], o["name"]), {}), (o["flow"], o["name"], i, word))
+
+    def test_an_order_without_its_last_frame_or_with_another_time_fails(self):
+        o = next(o for o in self.orders if o["name"] == "money-late" and o["flow"] == "buy")
+        episode = self.journal["forever"]["1.60.1.71619"]["episodes"][int(o["episode"])]
+        self.assertIn(" | 103 PLAYER_MONEY", o["events"])
+        self.assertNotEqual((0,), STARTS["forever", "buy", "money-late"])  # what is left without the last frame
+        for bad in ("150", "106", "100"):
+            self.assertEqual(matches(dict(o, events=o["events"].replace("103", bad)), episode), [], bad)
+
+    def test_a_wrong_order_does_not_match(self):
+        o = next(o for o in self.orders if o["name"] == "removed-last")
+        episode = self.journal["era"]["1.15.9.71313"]["episodes"][int(o["episode"])]
+        for good, bad in (("QUEST_TURNED_IN QUEST_FINISHED", "QUEST_FINISHED QUEST_TURNED_IN"), ("185", "120"), ("QUEST_FINISHED ", "QUEST_FINISHED*2 ")):
+            self.assertIn(good, o["events"])
+            self.assertFalse(matches(dict(o, events=o["events"].replace(good, bad, 1)), episode), bad)
+
+    def test_the_second_bag_update_belongs_to_bag_0(self):
+        for client, second in (("era", -2), ("forever", -1)):
+            for build in self.journal[client].values():
+                for episode in build["episodes"]:
+                    bags = [x["v"][0] for x in episode["follow"] if x["event"] == "BAG_UPDATE" and x.get("v")]
+                    for i, bag in enumerate(bags):
+                        after = bags[i + 1] if i + 1 < len(bags) else None
+                        if bag == 0 and after is not None:
+                            self.assertEqual(after, second)
+                        elif bag > 0:
+                            self.assertNotEqual(after, second)
+
+    def test_the_kept_rows_have_the_orders(self):
+        kept = [o for o in self.orders if o["scenario"] and row_key(o) in ROWS]
+        self.assertEqual(sorted(o["name"] for o in kept), ["bags-45ms", "update-between"])
+        for o in kept:
+            self.assertEqual(differences(o, [row[1:] for row in ROWS[row_key(o)]]), [], o["name"])
+
+    def test_an_order_without_a_recorded_event_fails(self):
+        o = next(o for o in self.orders if o["name"] == "update-between")
+        rows = [row[1:] for row in ROWS["vendor open", 2, 96, 108]]
+        for good, bad in ((" MERCHANT_UPDATE", ""), (" | 3 BAG_UPDATE", ""), ("5 BAG_UPDATE MERCHANT_UPDATE", "5 MERCHANT_UPDATE BAG_UPDATE"), ("| 7", "| 6")):
+            self.assertIn(good, o["events"])
+            self.assertNotEqual(differences(dict(o, events=o["events"].replace(good, bad)), rows), [], (good, bad))
+
+    @unittest.skipUnless(os.environ.get("CT_FOREVERAPI_TIMELINE"), "CT_FOREVERAPI_TIMELINE names no file")
+    def test_the_timeline_has_the_orders(self):
+        with gzip.open(os.environ["CT_FOREVERAPI_TIMELINE"], "rt", encoding="utf-8") as f:
+            traces = json.load(f)["traces"]
+        for o in self.orders:
+            if o["from"] != "forever-70862":
+                continue
+            scenario, window, first, last = row_key(o)
+            events = traces[scenario][window - 1]["events"][first - 1:last]
+            self.assertEqual(differences(o, [(row[0], row[1]) for row in events]), [], o["name"])
+            if row_key(o) in ROWS:
+                self.assertEqual([(first + i, row[0], row[1]) for i, row in enumerate(events)], ROWS[row_key(o)])
+
+
+if __name__ == "__main__":
+    unittest.main()

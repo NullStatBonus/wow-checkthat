@@ -8971,8 +8971,22 @@ return function(env)
                 if v.waiting then v.waiting[#v.waiting + 1] = whole; return true end
                 return false
             end
-            if v.did then table.insert(v.did.gave, { item = whole, bag = bag, slot = at }) end
+            if v.did then
+                local into = {} -- the bags it went to
+                for id = 0, 4 do
+                    for slot, item in pairs(v.changes[id] or {}) do if not before[id] or before[id][slot] ~= item then into[#into + 1] = id break end end
+                end
+                table.insert(v.did.gave, { item = whole, bag = bag, slot = at, into = into })
+            end
             return true
+        end
+        -- What the client hears of the items that a request gave: one push for each bag, and with text a line in the chat for each item.
+        local function pushed(p, one, many)
+            for _, g in ipairs(p.gave) do
+                for _, bag in ipairs(g.into) do fire("ITEM_PUSH", bag == 0 and 0 or _G.C_Container.ContainerIDToInventoryID(bag), g.item.texture) end
+                local name = g.item.link or g.item.name or ""
+                fire("CHAT_MSG_LOOT", chatPayload(st, client, g.item.count > 1 and many:format(name, g.item.count) or one:format(name)))
+            end
         end
         -- How many requests of this kind the server did and the client does not show yet. test narrows it.
         local function pending(kind, test)
@@ -8982,7 +8996,18 @@ return function(env)
             end
             return n
         end
-        srv.kit = { look = look, give = give, pay = pay, remove = remove, pending = pending }
+        -- What the client answers only inside an event (see CloseLoot), for an event that is told later.
+        local function inside()
+            local flag = S.closingClearedSlot
+            return flag and function(fn)
+                local previous = S.closingClearedSlot
+                S.closingClearedSlot = flag
+                local ok, err = pcall(fn)
+                S.closingClearedSlot = previous
+                if not ok then error(err, 0) end
+            end
+        end
+        srv.kit = { inside = inside, look = look, give = give, pay = pay, remove = remove, pending = pending, pushed = pushed }
         -- Makes the changes of one accepted request on a view. It never refuses: the server decided already.
         local function apply(v, effect)
             for _, t in ipairs(effect.took) do remove(v, t.id, t.count, t.item) end
@@ -9017,6 +9042,24 @@ return function(env)
         function srv.applyDebt(debt)
             local v, p, first = newView(), debt.p, not debt.charged
             v.waiting = {}
+            -- The server sends the total, not the difference. So money that an older request still waits for comes with it.
+            if first and debt.effect.money ~= 0 then
+                for _, older in ipairs(srv.owed) do
+                    if older.number < debt.number and not older.charged then v.money, older.effect.money = v.money + older.effect.money, 0 end
+                end
+            end
+            -- The server took a thing that an older request still brings. So that thing comes first.
+            for _, t in ipairs(first and debt.effect.took or {}) do
+                for _, older in ipairs(srv.owed) do
+                    if older.number < debt.number and not older.charged then
+                        local later = {}
+                        for _, g in ipairs(older.effect.gave) do
+                            if g.item.id == t.id then give(v, g.item, g.bag, g.slot) else later[#later + 1] = g end
+                        end
+                        older.effect.gave = later
+                    end
+                end
+            end
             if first then apply(v, debt.effect) else for _, item in ipairs(debt.waiting) do give(v, item) end end
             debt.waiting, debt.charged = v.waiting, true
             local money, detached = v.money ~= S.money, false
@@ -9039,7 +9082,9 @@ return function(env)
                 if n and not c.header then c.count = math.max(0, (c.count or 0) - n); spent[#spent + 1] = { c, n } end
             end
             if S.trade and (S.trade.playerMoney or 0) > S.money then S.trade.playerMoney = S.money end
+            local parts = first and debt.flow.parts or {}
             if first and debt.flow.commit then debt.flow.commit(p) end
+            for _, part in ipairs(parts) do part.commit(p) end
             checkCursor()
             if first and debt.flow.announce then debt.flow.announce(p) end
             if money then fire("PLAYER_MONEY") end
@@ -9047,7 +9092,8 @@ return function(env)
             for slot in pairs(v.worn) do fire("PLAYER_EQUIPMENT_CHANGED", slot, true) end
             if detached then fire("MAIL_SEND_INFO_UPDATE") end
             purchase.events(v.changes)
-            if first and debt.flow.events then debt.flow.events(p, v) end
+            for _, part in ipairs(parts) do part.events(p) end
+            if first and debt.flow.events then debt.flow.events(p) end
             return #debt.waiting == 0
         end
         -- Rows, letters and loot that are gone for good once the server gave them away. The client can show them a little longer.
@@ -9059,6 +9105,7 @@ return function(env)
         local failures = {}
         for name in pairs(ERRORS) do failures[name] = true end
         srv.define("buy", {
+            at = "MERCHANT_UPDATE",
             failures = failures,
             done = "bought",
             start = purchase.refresh,
@@ -9116,6 +9163,7 @@ return function(env)
         local SELL = { ["vendor-unreachable"] = "ERR_VENDOR_TOO_FAR", ["vendor-will-not-buy"] = "ERR_VENDOR_DOESNT_BUY",
             ["item-gone"] = "ERR_ITEM_NOT_FOUND", ["no-value"] = "ERR_VENDOR_NOT_INTERESTED" }
         srv.define("sell", {
+            at = "MERCHANT_UPDATE",
             failures = { ["vendor-unreachable"] = true, ["vendor-will-not-buy"] = true, ["item-gone"] = true, ["no-value"] = true },
             done = "sold", dead = "vendor-unreachable",
             stage = function(v, p)
@@ -9151,6 +9199,7 @@ return function(env)
         local BUYBACK = { ["vendor-unreachable"] = "ERR_VENDOR_TOO_FAR", ["empty-slot"] = "ERR_ITEM_NOT_FOUND",
             ["not-enough-money"] = "ERR_NOT_ENOUGH_MONEY", ["cannot-store"] = "ERR_INV_FULL" }
         srv.define("buyback", {
+            at = "MERCHANT_UPDATE",
             failures = { ["vendor-unreachable"] = true, ["empty-slot"] = true, ["not-enough-money"] = true, ["cannot-store"] = true },
             done = "bought", dead = "vendor-unreachable",
             stage = function(v, p)
@@ -11141,10 +11190,10 @@ return function(env)
             if count >= (_G.C_QuestLog.GetMaxNumQuestsCanAccept() or 20) then return "log-full" end
             if q.startItem and not st.server.kit.give(v, itemOf(q.startItem)) then return "cannot-store" end
         end,
-        events = function(p) acceptQuest(p.quest, p.giver) end,
+        events = function(p) acceptQuest(p.quest, p.giver, p.asked) end,
         failed = function(p, result)
             st.server.sayError(p.finished and client == "forever" and "ERR_QUEST_ALREADY_DONE" or ACCEPT[result])
-            fire("QUEST_FINISHED")
+            if not p.asked then fire("QUEST_FINISHED") end
         end,
     })
     st.server.define("questabandon", {
@@ -11175,14 +11224,15 @@ return function(env)
         if not q or not g then return end
         if st.server.on then st.server.send("questaccept", { quest = q, giver = g }, { quest = q.id }) else acceptQuest(q, g) end
     end
-    function acceptQuest(q, g)
+    function acceptQuest(q, g, told)
         for i, x in ipairs(g.available or {}) do if x == q then table.remove(g.available, i); break end end
         local logged = copy(q)
         logged.level, logged.objectives = q.level or level, logged.objectives or {}
         S.quests[#S.quests + 1] = logged
         if g.current == q then g.current = nil end
         if client == "era" then fire("QUEST_ACCEPTED", #S.quests, q.id) else fire("QUEST_ACCEPTED", q.id) end
-        fire("QUEST_LOG_UPDATE"); fire("QUEST_FINISHED")
+        fire("QUEST_LOG_UPDATE")
+        if not told then fire("QUEST_FINISHED") end
     end
     end
     d.CompleteQuest = function() local q = current(); if q and q.completable ~= false then fire("QUEST_COMPLETE") end end
@@ -11232,7 +11282,13 @@ return function(env)
             end
         end
         local function bagEvents(changes)
-            for bag = 0, 4 do if changes[bag] then fire("BAG_UPDATE", bag) end end
+            for bag = 0, 4 do
+                if changes[bag] then
+                    fire("BAG_UPDATE", bag)
+                    -- Recorded 209 of 209 times on Forever 1.60.1.71619 and 73 of 73 on Era 1.15.9.71313: a second one follows bag 0, and no other bag.
+                    if bag == 0 and st.server.on then fire("BAG_UPDATE", client == "era" and -2 or -1) end
+                end
+            end
             if next(changes) then fire("BAG_UPDATE_DELAYED") end
         end
         purchase.place, purchase.commit, purchase.events = place, commitBags, bagEvents
@@ -11393,6 +11449,7 @@ return function(env)
             events = function(p)
                 fire("MAIL_INBOX_UPDATE")
                 if p.item then fire("MAIL_SUCCESS", itemOf(p.item).id) else fire("MAIL_SUCCESS") end
+                st.server.kit.pushed(p, _G.LOOT_ITEM_PUSHED_SELF, _G.LOOT_ITEM_PUSHED_SELF_MULTIPLE)
             end,
             replied = mailReplied, failed = mailFailed,
         })
@@ -11708,8 +11765,8 @@ return function(env)
                 fire("MAIL_SEND_SUCCESS")
             end)
         end
-        -- What a turn-in changes besides money and bags. Returns what its events say.
-        local function finishQuest(q, g)
+        -- The experience of a turn-in. Returns what its events say. With ask it changes nothing.
+        local function gainXP(q, ask)
             local player = S.player
             local start, cap = player.level or level, player.maxLevel or 60
             local earned = start < cap and (q.rewardXP or 0) or 0
@@ -11720,11 +11777,15 @@ return function(env)
                 if cost <= 0 or xp < cost then break end
                 xp, lvl = xp - cost, lvl + 1
             end
-            if earned > 0 then player.xp = lvl == cap and 0 or xp end
-            if lvl ~= start then
+            if earned > 0 and not ask then player.xp = lvl == cap and 0 or xp end
+            if lvl ~= start and not ask then
                 player.level, player.xpMax = lvl, nil
                 env.refreshItemLinks()
             end
+            return { q = q, start = start, level = lvl, earned = earned, money = money }
+        end
+        -- The quest leaves the log and the list of its giver.
+        local function finishQuest(q, g)
             for i, x in ipairs(g.active or {}) do if x == q then table.remove(g.active, i); break end end
             local idx = byId(q.id)
             if idx then removeQuest(idx) end
@@ -11734,7 +11795,6 @@ return function(env)
                 S.quests.dailyCompleted = d.GetDailyQuestsCompleted() + 1
             end
             if g.current == q then g.current = nil end
-            return { q = q, start = start, level = lvl, earned = earned, money = money }
         end
         local function levelEvents(r)
             for l = r.start + 1, r.level do
@@ -11752,7 +11812,8 @@ return function(env)
                 if not place(changes, reward) then fire("UI_ERROR_MESSAGE", 0, "Inventory is full."); return end
             end
             if choice and not place(changes, choice) then fire("UI_ERROR_MESSAGE", 0, "Inventory is full."); return end
-            local done = finishQuest(q, g)
+            local done = gainXP(q)
+            finishQuest(q, g)
             if done.money > 0 then S.money = (S.money or 0) + done.money end
             commitBags(changes)
             if done.money > 0 then fire("PLAYER_MONEY") end
@@ -11790,8 +11851,10 @@ return function(env)
                 for _, reward in ipairs(q.rewards or {}) do if not kit.give(v, itemOf(reward)) then return "cannot-store" end end
                 v.money = v.money + (q.rewardMoney or 0)
             end,
+            at = "QUEST_REMOVED",
+            parts = { { event = "PLAYER_XP_UPDATE", commit = function(p) p.result = gainXP(p.quest) end, events = function(p) levelEvents(p.result) end } },
             commit = function(p)
-                p.result = finishQuest(p.quest, p.giver)
+                finishQuest(p.quest, p.giver)
                 for i, x in ipairs(S.quests) do -- a quest without an ID
                     if not x.header and st.server.questKey(x) == st.server.questKey(p.quest) then removeQuest(i) break end
                 end
@@ -11799,11 +11862,12 @@ return function(env)
             announce = function(p)
                 local id = p.quest.id
                 if not id then return end
-                fire("QUEST_TURNED_IN", id, p.result.earned, p.result.money)
+                local result = p.result or gainXP(p.quest, true)
+                fire("QUEST_TURNED_IN", id, result.earned, result.money)
                 if client == "era" then fire("QUEST_REMOVED", id) else fire("QUEST_REMOVED", id, p.logged.isReplayQuest == true) end
             end,
             events = function(p)
-                levelEvents(p.result)
+                st.server.kit.pushed(p, _G.LOOT_ITEM_PUSHED_SELF, _G.LOOT_ITEM_PUSHED_SELF_MULTIPLE)
                 fire("QUEST_LOG_UPDATE")
                 fire("QUEST_FINISHED")
             end,
@@ -11882,14 +11946,15 @@ return function(env)
                 S.loot[p.slot] = { looted = true }
                 if S.loot.masterSlot == p.slot then S.loot.masterSlot = nil end
             end,
-            events = function(p, v)
-                if not p.thing.money then
-                    local icon = itemOf(p.thing).texture
-                    for bag = 0, 4 do
-                        if v.changes[bag] then fire("ITEM_PUSH", bag == 0 and 0 or _G.C_Container.ContainerIDToInventoryID(bag), icon) end
-                    end
+            events = function(p)
+                if p.open then
+                    fire("LOOT_SLOT_CLEARED", p.slot)
+                    -- The last thing closes the window (recorded on both clients).
+                    local left
+                    for _, x in ipairs(S.loot or {}) do left = left or not x.looted end
+                    if S.loot and not left then d.CloseLoot() end
                 end
-                if p.open then fire("LOOT_SLOT_CLEARED", p.slot) end
+                st.server.kit.pushed(p, _G.LOOT_ITEM_SELF, _G.LOOT_ITEM_SELF_MULTIPLE)
             end,
             failed = function(_, result) st.server.sayError(LOOT[result]) end,
         })

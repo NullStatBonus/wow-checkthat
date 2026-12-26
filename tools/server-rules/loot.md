@@ -125,7 +125,7 @@ The threshold is an item quality. The usual default is uncommon (green); assumed
 | Step | Events | Source |
 |---|---|---|
 | Window opens | `LOOT_READY(autoloot)`, `LOOT_OPENED(autoloot, isFromItem)` | game (I9, one Forever 71427 capture) |
-| Slot taken | `LOOT_SLOT_CLEARED(slot)`, then bag events and `CHAT_MSG_LOOT` | `LOOT_SLOT_CLEARED` game; rest assumed |
+| Slot taken | Forever: `LOOT_SLOT_CLEARED(slot)` once or twice, then `CHAT_MSG_LOOT` and the bag events 43 to 119 ms later. The last thing closes the window: `LOOT_CLOSED` twice. Era: the bag events first, `LOOT_SLOT_CLEARED` once | game (`tests/fake_orders.lua`) |
 | Stack count changes | `LOOT_SLOT_CHANGED(slot)` | documented name |
 | Window closes | `LOOT_CLOSED` | game |
 | Money | `PLAYER_MONEY`, `CHAT_MSG_MONEY` | assumed |

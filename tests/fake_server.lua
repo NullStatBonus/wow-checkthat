@@ -1,7 +1,9 @@
 -- The shared offline server (#1137): requests, rules, replies, delays and failures, on the virtual clock. The rules come from the plain-word
--- sheets in tools/server-rules, never from the source of an emulator. "The server did it" and "the client heard of it" are two steps: the
+-- sheets in tools/server-rules. The logic of an emulator can guide a rule, but its code is never copied or translated. "The server did it" and "the client heard of it" are two steps: the
 -- server keeps its own stock, and what it owes the client waits in a list until it arrives. The client's money and bags change in the order the server
 -- handled the requests, so a reply can be late, lost or overtaken, and money and items are neither lost nor doubled.
+-- What the client hears of an accepted request comes in a recorded order when there is one (tests/fake_orders.lua). Money, items, experience and the
+-- quest log change in the frame of their own event. No recording shows what a function answers between two events of one frame.
 -- Without the `server` option of a test only the old queue of delayedServer works, as before.
 -- st.server.world outlives a reload or a new login (the runner hands it to the next client): stock, waiting plans, limits and the log.
 local M = {}
@@ -29,7 +31,7 @@ function M.problem(o)
         end
     end
 end
-function M.new(st)
+function M.new(st, client, orders)
     local srv = { on = false, steps = {}, owed = {}, flows = {} }
     st.serverQueue = st.serverQueue or {}
     -- A change that the older models send: at once, or with delayedServer when the test settles.
@@ -37,6 +39,8 @@ function M.new(st)
         local function run() srv.catchUp(); fn() end
         if st.delayedServer then st.serverQueue[#st.serverQueue + 1] = run else run() end
     end
+    -- When a test settles, the clock stands still and the steps run early. What a step starts still counts from the time of that step.
+    local function now() return math.max(st.now, srv.time or 0) end
     -- One step at a time of the clock. It runs from the clock, or earlier when the test settles. Two steps due together keep their order.
     local function at(due, fn)
         st.seq = st.seq + 1
@@ -46,7 +50,11 @@ function M.new(st)
         function step.run()
             for i, s in ipairs(srv.steps) do if s == step then table.remove(srv.steps, i) break end end
             for i, t in ipairs(st.queue) do if t == timer then table.remove(st.queue, i) break end end
-            return fn()
+            local time = srv.time
+            srv.time = due
+            local ok, err = pcall(fn)
+            srv.time = time
+            if not ok then error(err, 0) end
         end
         timer.fn = step.run
         srv.steps[#srv.steps + 1] = step
@@ -97,7 +105,8 @@ function M.new(st)
         return f
     end
     -- A flow of one player: { failures, check(p), stage(v, p), accepted(p), commit(p), done = name, dead = name }, and what the client says:
-    -- replied(p), say(p), announce(p), events(p, v), shown(p), failed(p, result).
+    -- replied(p), say(p), announce(p), events(p), shown(p), failed(p, result).
+    -- at is the event that tells of commit. parts = { { event =, commit(p), events(p) } } are changes with an event of their own.
     -- stage decides once, on the server, against what the player has then. It makes the change on a view and returns the reason when it cannot.
     -- The view records what was taken and given, and that same record reaches the client later. So nothing the player does before the reply can
     -- undo an accepted request. stage and accepted keep in p what commit needs. commit changes what is not a slot, money or a currency.
@@ -120,7 +129,7 @@ function M.new(st)
                     call("failed", p, result)
                 end
             end
-            v.did.money = v.money - before
+            v.did.money, p.gave = v.money - before, v.did.gave
             p.accepted, world.accepted = true, (world.accepted or 0) + 1
             local debt = { flow = flow, kind = kind, p = p, effect = v.did, number = world.accepted }
             call("accepted", p)
@@ -130,15 +139,109 @@ function M.new(st)
                 call("say", p)
                 srv.catchUp(debt.number)
                 call("shown", p)
-            end
+            end, debt
         end
     end
-    -- For the next request of this kind: { fail = name }, { drop = true } or { delay = seconds }. Plans wait in line, one for each request.
+    -- The recorded orders of a flow on this client: { { name =, from =, build =, kind =, events = } }. The first one is the default.
+    function srv.orders(kind)
+        flow(kind)
+        local list = {}
+        for i, o in ipairs(orders.orders[client][kind] or {}) do
+            local source = orders.sources[o.from]
+            list[i] = { name = o.name, from = source.at, build = source.build, kind = source.kind, asked = o.asked, events = o.events,
+                frames = source.frames, state = orders.visibility.evidence }
+        end
+        return list
+    end
+    local function order(kind, name)
+        for i, o in ipairs(orders.orders[client][kind] or {}) do if o.name == name or not name and i == 1 then return o end end
+    end
+    local function say(event) if st.fireEvent then st.fireEvent(event) end end
+    -- Splits what the server owes for one request by the frame that tells the client of it: money with PLAYER_MONEY, items with BAG_UPDATE, the
+    -- parts of the flow with their own event, and the rest with flow.at. Until then the client's functions give the old answer.
+    local function split(debt, frames)
+        local f, effect, parts = debt.flow, debt.effect, {}
+        local function part(event, kind, some, does)
+            local e = { money = some.money or 0, took = some.took or {}, gave = some.gave or {}, spent = some.spent or {} }
+            parts[#parts + 1] = { kind = kind, flow = does, p = debt.p, number = debt.number, effect = e, frame = orders.frameOf(client, frames, event) }
+        end
+        part(f.at, debt.kind, { spent = effect.spent }, { commit = f.commit })
+        for _, x in ipairs(f.parts or {}) do part(x.event, "part", {}, x) end
+        if effect.money ~= 0 then part("PLAYER_MONEY", "part", { money = effect.money }, {}) end
+        if #effect.took + #effect.gave > 0 then part("BAG_UPDATE", "part", { took = effect.took, gave = effect.gave }, {}) end
+        for i, d in ipairs(srv.owed) do
+            if d == debt then
+                table.remove(srv.owed, i)
+                for n, x in ipairs(parts) do table.insert(srv.owed, i + n - 1, x) end
+                break
+            end
+        end
+        return parts
+    end
+    -- An accepted request reaches the client in a recorded order, frame by frame. Before the events of a frame its part of the change is made.
+    local function deliver(recorded, debt)
+        local f, p, start = debt.flow, debt.p, now()
+        local function call(name) if f[name] then f[name](p) end end
+        local frames = orders.parse(recorded.events)
+        local parts, last = split(debt, frames), orders.frameOf(client, frames, f.at)
+        local function run(i)
+            local fire, heard = st.fireEvent, {}
+            if not fire then return end -- the client is closing: srv.sync brings the state
+            st.fireEvent = function(...) heard[#heard + 1] = { inside = srv.kit.inside(), n = select("#", ...), ... } end
+            local ok, err = pcall(function()
+                if i == 1 then
+                    call("replied")
+                    call("say")
+                    srv.catchUp(debt.number - 1)
+                end
+                for _, part in ipairs(parts) do
+                    if part.frame == i then
+                        part.frame = nil
+                        if not part.done then part.done = srv.applyDebt(part) end
+                    end
+                end
+                srv.forget()
+                if i == 1 then call("announce"); call("events") end
+                if i == last then call("shown") end
+            end)
+            st.fireEvent = fire
+            if not ok then error(err, 0) end
+            orders.add(client, frames, i, heard, recorded.asked)
+            local before
+            for _, step in ipairs(frames[i]) do
+                local sent = step.sent or step.added and before and { { event = { step.event, n = 1 } } } or {}
+                before = #sent > 0
+                local count, tell = 0, st.fireEvent
+                if not tell then return end
+                -- A stock window can answer the event with the same event. The recording counts that one as a repeat too.
+                local function counted(event, ...)
+                    if event == step.event then count = count + 1 end
+                    return tell(event, ...)
+                end
+                st.fireEvent = counted
+                local fine, problem = pcall(function()
+                    for n, x in ipairs(sent) do
+                        x.event.done = true
+                        local function send() counted(unpack(x.event, 1, x.event.n)) end
+                        if not x.again or count < n then if x.event.inside then x.event.inside(send) else send() end end
+                    end
+                end)
+                if st.fireEvent == counted then st.fireEvent = tell end
+                if not fine then error(problem, 0) end
+            end
+        end
+        for i = 2, #frames do at(start + frames[i].at / 1000, function() run(i) end) end
+        run(1)
+    end
+    -- For the next request of this kind: { fail = name }, { drop = true }, { delay = seconds } or { order = name of a recorded order }.
+    -- Plans wait in line, one for each request.
     function srv.plan(kind, plan)
         local f = flow(kind)
         if type(plan) ~= "table" then error("a plan is a table such as { drop = true }", 0) end
         for k in pairs(plan) do
-            if k ~= "fail" and k ~= "drop" and k ~= "delay" then error("a plan has an unknown key " .. tostring(k) .. " (fail, drop or delay)", 0) end
+            if k ~= "fail" and k ~= "drop" and k ~= "delay" and k ~= "order" then
+                error("a plan has an unknown key " .. tostring(k) .. " (fail, drop, delay or order)", 0)
+            end
         end
         if plan.fail ~= nil and not f.failures[plan.fail] then
             local names = {}
@@ -148,9 +251,14 @@ function M.new(st)
         end
         if plan.drop ~= nil and type(plan.drop) ~= "boolean" then error("a plan's drop is true or false", 0) end
         if plan.delay ~= nil and not number(plan.delay) then error("a plan's delay is seconds", 0) end
+        if plan.order ~= nil and not (type(plan.order) == "string" and order(kind, plan.order)) then
+            local names = {}
+            for i, o in ipairs(srv.orders(kind)) do names[i] = o.name end
+            error(("%s has no recorded order %s on %s. Use one of: %s"):format(kind, tostring(plan.order), client, #names > 0 and table.concat(names, ", ") or "none"), 0)
+        end
         local planned = srv.world.planned
         planned[kind] = planned[kind] or {}
-        table.insert(planned[kind], { fail = plan.fail, drop = plan.drop, delay = plan.delay })
+        table.insert(planned[kind], { fail = plan.fail, drop = plan.drop, delay = plan.delay, order = plan.order })
     end
     local function limited(kind)
         local limit = srv.limits[kind]
@@ -171,17 +279,26 @@ function M.new(st)
         table.insert(srv.world.log, row)
         if limited(kind) then row.result, row.state = "over-limit", "ignored" return end
         local delay = plan.delay or latency()
-        local due = st.now + delay
+        local due, recorded = now() + delay, order(kind, plan.order)
+        args.asked = recorded ~= nil and recorded.asked ~= nil -- the client already told what it tells at the request
         at(due - delay / 2, function()
-            local reply
-            row.result, reply = f.handle(args, plan.fail)
+            local reply, debt
+            row.result, reply, debt = f.handle(args, plan.fail)
             row.handled, row.state = st.now, "handled"
             if plan.drop then row.state = "lost" return end
             at(due, function()
                 row.heard, row.state = st.now, "heard"
-                if reply then reply() end
+                if not reply then return end
+                -- A debt that is done came with another answer. Then the client heard of it already.
+                if not recorded or not debt or debt.done or debt.charged or not st.fireEvent then return reply() end
+                row.order, row.orderFrom = recorded.name, orders.sources[recorded.from].kind .. " " .. orders.sources[recorded.from].build
+                deliver(recorded, debt)
             end)
         end)
+        -- After the request is on its way: a callback can send the next one.
+        for event, times in (recorded and recorded.asked or ""):gmatch("([%u_]+)%*?(%d*)") do
+            for _ = 1, tonumber(times) or 1 do say(event) end
+        end
     end
     -- Another player's request. It reaches the server at once. The player's own client hears nothing of it.
     function srv.act(who, kind, args)
@@ -204,17 +321,19 @@ function M.new(st)
         if not srv.on or srv.staging then return end
         for _, debt in ipairs({ unpack(srv.owed) }) do
             if last and debt.number > last then break end
-            if not debt.done then debt.done = srv.applyDebt(debt) end
+            -- A part that waits for its frame comes with that frame, unless the older models need the true state now.
+            if not debt.done and not (last and debt.frame) then debt.done = srv.applyDebt(debt) end
         end
-        for i = #srv.owed, 1, -1 do if srv.owed[i].done then table.remove(srv.owed, i) end end
+        srv.forget()
     end
+    function srv.forget() for i = #srv.owed, 1, -1 do if srv.owed[i].done then table.remove(srv.owed, i) end end end
     -- An item that found no room waits until there is some.
     function srv.retry()
         if not srv.on then return end
         for _, debt in ipairs({ unpack(srv.owed) }) do
             if debt.charged and not debt.done then debt.done = srv.applyDebt(debt) end
         end
-        for i = #srv.owed, 1, -1 do if srv.owed[i].done then table.remove(srv.owed, i) end end
+        srv.forget()
     end
     -- fn with no event: the client is closing, or a test sets the character.
     function srv.quietly(fn)

@@ -18,7 +18,8 @@ Where the sources disagree, the sheet names both. The code picks one and says wh
 The emulators are GPL programs and CheckThat is MIT. These rules keep them apart.
 
 - A sheet describes behavior in our own words. It holds no code, comments, data tables or quest text from a source.
-- The person or agent that reads an emulator writes sheets only. The one that writes CheckThat code reads the sheets only.
+- An emulator's logic can guide our rules, failures and state changes. Write CheckThat's code new from that logic. Never copy or translate its code.
+- An emulator does not show in which order the game client tells an addon of a change. Take that order from a recording of the client only.
 - Tests use small invented vendors, quests and items.
 - Never connect a game client to an emulator. Never record network traffic.
 

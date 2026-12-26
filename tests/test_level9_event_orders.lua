@@ -1,0 +1,364 @@
+-- The recorded orders of server replies (#1130, tests/fake_orders.lua): the events come in each order that the game showed, with its repeats and
+-- its waits, and a callback reads the state of its own moment.
+local _, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+local Runner = W.Runner or dofile("tools/entry_runner.lua")
+local orders = dofile("tests/fake_orders.lua")
+local TOC = { era = "tests/fixtures/MockAddon/Hook.toc", forever = "tests/fixtures/MockAddon/MockAddon_Camelot.toc" }
+
+-- broken changes the loaded orders first: a planted fault, to prove that a check can fail.
+local function play(client, fn, broken)
+    local ok, err
+    local spec = { toc = TOC[client], level = 9, server = { delay = 1 }, steps = { { hook = "t" } } }
+    local r = Runner.run(spec, { hooks = { t = function(ctx) ok, err = pcall(fn, ctx); return true end }, eventOrders = broken })
+    if ok == nil then error("the test did not run: " .. tostring(r.steps[#r.steps].detail), 0) end
+    return ok, err
+end
+local function run(client, name, fn)
+    test("event orders: " .. client .. " " .. name, function()
+        local ok, err = play(client, fn)
+        if not ok then error(err, 0) end
+    end)
+end
+-- Calls fn(event, ...) for each of these events.
+local function on(events, fn)
+    local f = CreateFrame("Frame")
+    for event in events:gmatch("[%u_]+") do f:RegisterEvent(event) end
+    f:SetScript("OnEvent", function(_, ...) fn(...) end)
+end
+local function count(id) return C_Item.GetItemCount(id) end
+-- The thing of a flow goes into the backpack, or into bag 1 when the recording has a single BAG_UPDATE: only bag 0 has a second one.
+local function bags(bag, slots) return bag == 0 and { [0] = { size = 4, slots = slots or {} } } or { [0] = { size = 0, slots = {} }, [1] = { size = 4, slots = slots or {} } } end
+local function empty() return bags(0) end
+local function quest() return { id = 900, title = "Test hunt", complete = true, rewardMoney = 40, rewardXP = 100, rewards = { { id = 61, name = "Prize" } } } end
+local function onLog() return C_QuestLog.IsOnQuest(900) == true end
+
+-- Each flow: the start, the request and what the end must be.
+local FLOWS = {
+    buy = { { money = 100, bags = empty(), merchant = { name = "V", items = { { id = 42, name = "Pelt", price = 10 } } } },
+        function() BuyMerchantItem(1) end, function() return GetMoney() == 90 and count(42) == 1 end },
+    sell = { { money = 100, merchant = { name = "V", items = {} }, bags = bags(0, { { id = 42, name = "Pelt", count = 3, sellPrice = 5 } }) },
+        function() C_Container.UseContainerItem(C_Container.GetContainerItemID(0, 1) and 0 or 1, 1) end, function() return GetMoney() == 115 and count(42) == 0 end },
+    buyback = { { money = 100, bags = empty(), merchant = { name = "V", items = {}, buyback = { { item = { id = 42, name = "Pelt", count = 1 }, price = 10 } } } },
+        function() BuybackItem(1) end, function() return GetMoney() == 90 and count(42) == 1 and GetNumBuybackItems() == 0 end },
+    repair = { { money = 100, merchant = { name = "V", canRepair = true, items = {} }, equipment = { [5] = { id = 5, durability = 9, maxDurability = 10, repairCost = 20 } } },
+        function() RepairAllItems() end, function() return GetMoney() == 80 and GetInventoryItemDurability(5) == 10 end },
+    train = { { money = 100, trainer = { open = true, services = { { name = "Fire", category = "available", cost = 60 } } } },
+        function() BuyTrainerService(1) end, function() return GetMoney() == 40 end },
+    mailtake = { { money = 100, bags = empty(), mail = { open = true, { items = { { id = 60, name = "Gift" } } } } },
+        function() TakeInboxItem(1, 1) end, function() return count(60) == 1 end },
+    mailsend = { { money = 100, bags = { [0] = { size = 2, slots = { { id = 42, name = "Pelt", count = 1 } } } }, mail = { open = true, draft = { price = 30 } } },
+        function() SetSendMailShowing(true); C_Container.PickupContainerItem(0, 1); ClickSendMailItemButton(1); SendMail("Friend", "Hi", "") end,
+        function() return GetMoney() == 70 and count(42) == 0 end },
+    questaccept = { { questgiver = { available = { { id = 900, title = "Test hunt" } } } },
+        function() SelectAvailableQuest(1); AcceptQuest() end, onLog },
+    questreward = { { money = 100, player = { level = 5, xp = 0 }, bags = empty(), quests = { quest() }, questgiver = { active = { quest() } } },
+        function() SelectActiveQuest(1); GetQuestReward() end,
+        function() return GetMoney() == 140 and count(61) == 1 and UnitXP("player") == 100 and not onLog() and C_QuestLog.IsQuestFlaggedCompleted(900) end },
+    loot = { { money = 100, bags = empty(), loot = { { id = 50, name = "Shell", count = 1 } } },
+        function() LootSlot(1) end, function() return count(50) == 1 end },
+    taxi = { { money = 100, location = { mapID = 1, taxiMapID = 1, maps = { [1] = { taxiNodes = { { slotIndex = 1, type = "CURRENT", name = "A" },
+            { slotIndex = 2, type = "REACHABLE", name = "B", cost = 60 } } } } } },
+        function() TakeTaxiNode(2) end, function() return GetMoney() == 40 and UnitOnTaxi("player") end },
+}
+-- A window with one thing left closes, with two it stays open. Money has no item message.
+local SHELF = { ["slot-first"] = { { id = 50, name = "Shell", count = 1 }, { id = 51, name = "Claw", count = 1 } }, money = { { money = 7 }, { id = 51, name = "Claw", count = 1 } } }
+-- The model takes an attached item out of the bags before the letter is sent (#1168). So those events do not come with the reply.
+local ABSENT = { mailsend = { BAG_UPDATE = true, BAG_UPDATE_DELAYED = true } }
+
+for _, client in ipairs({ "era", "forever" }) do
+    for kind, list in pairs(orders.orders[client]) do
+        for _, o in ipairs(list) do
+            run(client, kind .. " " .. o.name .. ": every event, repeat and wait of the recording", function(ctx)
+                local flow, want, names = FLOWS[kind], {}, {}
+                for times in ((o.asked or ""):gmatch("[%u_*%d]+")) do
+                    local event, n = times:match("([%u_]+)%*?(%d*)")
+                    for _ = 1, tonumber(n) or 1 do want[#want + 1] = "-1000 " .. event end
+                    names[event] = true
+                end
+                local told = true
+                for _, frame in ipairs(orders.parse(o.events)) do
+                    for _, step in ipairs(frame) do
+                        -- These flows give one thing, so the messages of a second thing do not come.
+                        if not step.added then told = step.event == "BAG_UPDATE" or not step.optional end
+                        if told and not (ABSENT[kind] or {})[step.event] then
+                            names[step.event] = true
+                            for _ = 1, step.times do want[#want + 1] = frame.at .. " " .. step.event end
+                        end
+                    end
+                end
+                local list = {}
+                for event in pairs(names) do list[#list + 1] = event end
+                local updates = 0
+                for _, frame in ipairs(orders.parse(o.events)) do for _, step in ipairs(frame) do
+                    if step.event == "BAG_UPDATE" then updates = updates + 1 end
+                end end
+                local start = {}
+                for k, v in pairs(flow[1]) do start[k] = v end
+                if start.bags and updates == 1 and not ABSENT[kind] then start.bags = bags(1, start.bags[0].slots) end
+                ctx.character(start)
+                if kind == "loot" and SHELF[o.name] then ctx.character({ loot = SHELF[o.name] }) end
+                ctx.server.plan(kind, { order = o.name })
+                local got, from, open = {}, nil, false
+                on(table.concat(list, " "), function(event)
+                    if open then got[#got + 1] = ("%d %s"):format(math.floor((GetTime() - from - 1) * 1000 + 0.5), event) end
+                end)
+                from, open = GetTime(), true
+                flow[2]()
+                for _ = 1, 1500 do ctx.advance(0.001) end
+                T.eq(table.concat(got, ", "), table.concat(want, ", "))
+                T.eq(o.name == "money" and GetMoney() == 107 or flow[3](), true, "the end state")
+                local row = ctx.server.log()[1]
+                T.eq(row.order, o.name)
+                T.eq(row.orderFrom, orders.sources[o.from].kind .. " " .. orders.sources[o.from].build)
+            end)
+        end
+    end
+end
+
+-- What a callback reads. A part of the change that the client did not hear of yet still has its old value.
+local function seen(ctx, kind, order, events, read)
+    local out, last = {}, nil
+    ctx.character(FLOWS[kind][1])
+    ctx.server.plan(kind, { order = order })
+    on(events, function(event)
+        local text = event .. " " .. read()
+        if text ~= last then out[#out + 1] = text end -- the repeats read the same
+        last = text
+    end)
+    FLOWS[kind][2](); ctx.settle()
+    T.eq(FLOWS[kind][3](), true, "the end state")
+    return table.concat(out, ", ")
+end
+local function purse(id) return function() return GetMoney() .. "/" .. count(id) end end
+run("forever", "state: the goods are there before the money goes", function(ctx)
+    T.eq(seen(ctx, "buy", "money-late", "BAG_UPDATE PLAYER_MONEY", purse(42)), "BAG_UPDATE 100/1, PLAYER_MONEY 90/1")
+end)
+run("forever", "state: both have changed when they come in one frame", function(ctx)
+    T.eq(seen(ctx, "buy", "goods-first", "BAG_UPDATE PLAYER_MONEY", purse(42)), "BAG_UPDATE 90/1, PLAYER_MONEY 90/1")
+end)
+run("forever", "state: MAIL_SUCCESS comes before the item is in the bags", function(ctx)
+    T.eq(seen(ctx, "mailtake", "bags-late", "MAIL_SUCCESS BAG_UPDATE", purse(60)), "MAIL_SUCCESS 100/0, BAG_UPDATE 100/1")
+end)
+run("forever", "state: a sent letter still costs nothing at MAIL_SEND_SUCCESS", function(ctx)
+    T.eq(seen(ctx, "mailsend", "money-late", "MAIL_SEND_SUCCESS PLAYER_MONEY", GetMoney), "MAIL_SEND_SUCCESS 100, PLAYER_MONEY 70")
+end)
+run("forever", "state: a cleared loot slot is empty before the item is in the bags", function(ctx)
+    T.eq(seen(ctx, "loot", "slot-first", "LOOT_SLOT_CLEARED BAG_UPDATE", function() return tostring(LootSlotHasItem(1)) .. "/" .. count(50) end),
+        "LOOT_SLOT_CLEARED false/0, BAG_UPDATE false/1")
+end)
+local function questState() return ("%s/%d/%d/%d"):format(onLog() and "log" or "off", GetMoney(), UnitXP("player"), count(61)) end
+local QUEST = "QUEST_TURNED_IN PLAYER_XP_UPDATE BAG_UPDATE QUEST_REMOVED"
+run("forever", "state: a quest stays on the log from QUEST_TURNED_IN to QUEST_REMOVED", function(ctx)
+    T.eq(seen(ctx, "questreward", "experience-late", QUEST, questState),
+        "QUEST_TURNED_IN log/100/0/0, PLAYER_XP_UPDATE log/140/100/1, BAG_UPDATE log/140/100/1, QUEST_REMOVED off/140/100/1")
+end)
+run("forever", "state: QUEST_REMOVED before QUEST_TURNED_IN", function(ctx)
+    T.eq(seen(ctx, "questreward", "removed-first", QUEST, questState),
+        "PLAYER_XP_UPDATE log/140/100/0, QUEST_REMOVED off/140/100/0, BAG_UPDATE off/140/100/1, QUEST_TURNED_IN off/140/100/1, BAG_UPDATE off/140/100/1")
+end)
+run("era", "state: Era ends a quest in two frames", function(ctx)
+    T.eq(seen(ctx, "questreward", "removed-last", QUEST, questState), "QUEST_TURNED_IN log/100/0/0, "
+        .. "BAG_UPDATE off/140/100/1, QUEST_REMOVED off/140/100/1, PLAYER_XP_UPDATE off/140/100/1, BAG_UPDATE off/140/100/1")
+end)
+
+-- Two different rewards go into two bags of one slot each. Each bag is told once before anything is told again, at the places of the recording.
+local function twoBags(ctx)
+    local q = quest(); q.rewards = { { id = 61, name = "Prize" }, { id = 62, name = "Token" } }
+    ctx.character({ money = 100, player = { level = 5, xp = 0 }, bags = { [0] = { size = 1, slots = {} }, [1] = { size = 1, slots = {} } },
+        quests = { q }, questgiver = { active = { q } } })
+    ctx.server.plan("questreward", { order = "removed-last" })
+    local got = {}
+    on("BAG_UPDATE BAG_UPDATE_DELAYED QUEST_REMOVED PLAYER_XP_UPDATE", function(event, bag)
+        got[#got + 1] = event == "BAG_UPDATE" and ("BAG_UPDATE(%d) %d/%d"):format(bag, count(61), count(62)) or event
+    end)
+    SelectActiveQuest(1); GetQuestReward(); ctx.settle()
+    T.eq(table.concat(got, ", "), "BAG_UPDATE(0) 1/1, BAG_UPDATE(-2) 1/1, QUEST_REMOVED, PLAYER_XP_UPDATE, BAG_UPDATE(1) 1/1, BAG_UPDATE_DELAYED")
+    T.eq(C_Container.GetContainerItemID(0, 1), 61); T.eq(C_Container.GetContainerItemID(1, 1), 62)
+end
+run("era", "each bag of a turn-in is told once, and the second one at the second place", twoBags)
+test("event orders: era the last bag told twice fails the check", function()
+    local ok, err = play("era", twoBags, function(M)
+        local add = M.add
+        M.add = function(client, frames, ...) -- the old fault: the first place tells every bag, a later one the last bag again
+            add(client, frames, ...)
+            local first, all = nil, frames.told.BAG_UPDATE
+            for _, frame in ipairs(frames) do for _, step in ipairs(frame) do
+                if step.event == "BAG_UPDATE" and step.sent then
+                    step.sent = first and { { event = all[#all] } } or { { event = all[1] }, { event = all[2] }, { event = all[3] } }
+                    first = true
+                end
+            end end
+        end
+    end)
+    T.eq(ok, false); T.eq(tostring(err):find("BAG_UPDATE(1) 1/1, BAG_UPDATE(1) 1/1, QUEST_REMOVED", 1, true) ~= nil, true, tostring(err))
+end)
+run("forever", "each of four rewards has its messages at the recorded places", function(ctx)
+    local q = quest(); q.rewards = {}
+    for i = 1, 4 do q.rewards[i] = { id = 60 + i, name = "Prize " .. i } end
+    ctx.character({ money = 100, player = { level = 5, xp = 0 }, bags = { [0] = { size = 6, slots = {} } }, quests = { q }, questgiver = { active = { q } } })
+    ctx.server.plan("questreward", { order = "removed-just-before" })
+    local got, from = {}, nil
+    on("ITEM_PUSH CHAT_MSG_LOOT", function(event, text)
+        got[#got + 1] = ("%d %s"):format(math.floor((GetTime() - from - 1) * 1000 + 0.5), event == "ITEM_PUSH" and event or text:match("Prize %d") or "?")
+    end)
+    from = GetTime(); SelectActiveQuest(1); GetQuestReward()
+    for _ = 1, 1500 do ctx.advance(0.001) end
+    T.eq(table.concat(got, ", "), "28 ITEM_PUSH, 29 Prize 1, 29 ITEM_PUSH, 30 Prize 2, 30 ITEM_PUSH, 30 Prize 3, 30 ITEM_PUSH, 30 Prize 4")
+end)
+run("era", "one bag that the recording updates twice is told twice", function(ctx)
+    ctx.character(FLOWS.questreward[1])
+    ctx.server.plan("questreward", { order = "removed-last" })
+    local got = {}
+    on("BAG_UPDATE QUEST_REMOVED", function(event, bag) got[#got + 1] = event == "BAG_UPDATE" and bag or event end)
+    SelectActiveQuest(1); GetQuestReward(); ctx.settle()
+    T.eq(table.concat(got, " "), "0 -2 QUEST_REMOVED 0 -2") -- the bag IDs of the recording, episode 25
+end)
+run("forever", "more bags than the recording had are all told, before BAG_UPDATE_DELAYED", function(ctx)
+    ctx.character({ money = 100, merchant = { name = "V", items = { { id = 42, name = "Pelt", price = 1, quantity = 3, maxStack = 1 } } },
+        bags = { [0] = { size = 1, slots = {} }, [1] = { size = 1, slots = {} }, [2] = { size = 1, slots = {} } } })
+    ctx.server.plan("buy", { order = "goods-first" })
+    local got = {}
+    on("BAG_UPDATE BAG_UPDATE_DELAYED", function(event, bag) got[#got + 1] = event == "BAG_UPDATE" and bag or event end)
+    BuyMerchantItem(1); ctx.settle()
+    T.eq(count(42), 3); T.eq(table.concat(got, " "), "0 -1 1 2 BAG_UPDATE_DELAYED")
+end)
+
+-- Replies that overlap.
+run("forever", "a purchase before late loot money cannot make money", function(ctx)
+    ctx.character({ money = 5, merchant = { name = "V", items = { { id = 42, name = "Pelt", price = 10, quantity = 1 } } }, bags = empty(), loot = { { money = 7 } } })
+    ctx.server.plan("loot", { order = "money" })
+    ctx.server.plan("buy", { order = "money-first", delay = 0.01 })
+    local seen = {}
+    on("PLAYER_MONEY", function() seen[#seen + 1] = GetMoney() end)
+    LootSlot(1); ctx.advance(1.01)
+    T.eq(GetMoney(), 5) -- the money of the loot comes 218 ms after the slot
+    BuyMerchantItem(1); ctx.advance(2)
+    T.eq(GetMoney(), 2); T.eq(count(42), 1); T.eq(table.concat(seen, " "), "2")
+end)
+run("forever", "an item that is still on its way is spent once", function(ctx)
+    ctx.character({ money = 100, bags = empty(), loot = { { id = 60, name = "Token", count = 1 } },
+        merchant = { name = "V", items = { { id = 42, name = "Pelt", price = 0, extendedCost = true, costs = { { id = 60, count = 1, link = "item:60" } } } } } })
+    ctx.server.plan("loot", { order = "slot-first" }); ctx.server.plan("buy", { delay = 0.05 })
+    LootSlot(1); ctx.advance(1.05); T.eq(count(60), 0) -- the bags change 119 ms after the slot
+    BuyMerchantItem(1); ctx.settle()
+    T.eq(ctx.server.log()[2].result, "bought"); T.eq(count(60), 0); T.eq(count(42), 1)
+end)
+run("forever", "a refused accept closes the page once", function(ctx)
+    ctx.character(FLOWS.questaccept[1]); SelectAvailableQuest(1); ctx.server.plan("questaccept", { fail = "log-full" })
+    local n = 0
+    on("QUEST_FINISHED", function() n = n + 1 end)
+    AcceptQuest(); ctx.settle(); T.eq(n, 2)
+end)
+run("forever", "a request from inside a request event is handled second", function(ctx)
+    ctx.character(FLOWS.questaccept[1]); SelectAvailableQuest(1)
+    ctx.character({ money = 100, merchant = { name = "V", items = { { id = 42, name = "Pelt", price = 10, quantity = 1 } } }, bags = empty() })
+    local once
+    on("QUEST_FINISHED", function() if not once then once = true; BuyMerchantItem(1) end end)
+    AcceptQuest(); ctx.settle()
+    local rows = ctx.server.log()
+    T.eq(#rows, 2); T.eq(rows[1].kind .. " " .. rows[2].kind, "questaccept buy"); T.eq(rows[1].result .. " " .. rows[2].result, "accepted bought")
+end)
+for _, wait in ipairs({ "advance", "settle" }) do
+    run("forever", "two replies that overlap keep their order with ctx." .. wait, function(ctx)
+        ctx.character({ money = 100, merchant = { name = "V", items = { { id = 42, name = "Pelt", price = 10, quantity = 1 } } }, bags = empty() })
+        ctx.server.plan("buy", { order = "money-late" })
+        ctx.server.plan("buy", { order = "money-first", delay = 1.05 })
+        local seen = {}
+        on("PLAYER_MONEY", function() seen[#seen + 1] = GetMoney() .. "/" .. count(42) end)
+        BuyMerchantItem(1); BuyMerchantItem(1)
+        if wait == "advance" then ctx.advance(2) else ctx.settle() end
+        -- The second reply brings the true total, so the late money of the first one has nothing new to tell.
+        T.eq(table.concat(seen, " "), "80/2")
+    end)
+end
+run("forever", "the window still counts its single slot inside LOOT_CLOSED", function(ctx)
+    ctx.character(FLOWS.loot[1])
+    ctx.character({ loot = { { id = 51, name = "Claw", count = 1 } } })
+    ctx.server.plan("loot", { order = "window-closes" })
+    local seen = {}
+    on("LOOT_CLOSED", function() seen[#seen + 1] = GetNumLootItems() end)
+    LootSlot(1); ctx.settle()
+    T.eq(table.concat(seen, " "), "1 1"); T.eq(GetNumLootItems(), 0) -- measured in game: gap I9
+end)
+
+-- ForeverAPI, timeline of 1.60.1.70862, scenario "mailbox open", window 3, positions 104 to 111. The offsets are the source's own.
+local MAILBOX_3 = { { 3039, "MAIL_INBOX_UPDATE" }, { 3039, "MAIL_SUCCESS" }, { 3039, "ITEM_PUSH" }, { 3039, "CHAT_MSG_LOOT" }, { 3039, "BAG_NEW_ITEMS_UPDATED" },
+    { 3084, "BAG_UPDATE" }, { 3085, "BAG_UPDATE" }, { 3086, "BAG_UPDATE_DELAYED" } }
+local function mailbox3(ctx)
+    ctx.character(FLOWS.mailtake[1])
+    ctx.server.plan("mailtake", { order = "bags-45ms" })
+    local got, want, zero = {}, {}, nil
+    on("MAIL_INBOX_UPDATE MAIL_SUCCESS ITEM_PUSH CHAT_MSG_LOOT BAG_NEW_ITEMS_UPDATED BAG_UPDATE BAG_UPDATE_DELAYED", function(event)
+        zero = zero or GetTime()
+        got[#got + 1] = ("+%d %s %d"):format(math.floor((GetTime() - zero) * 1000 + 0.5), event, count(60))
+    end)
+    -- The rule "with-event", which the source does not measure: the item is in the bags from the first BAG_UPDATE on.
+    for i, e in ipairs(MAILBOX_3) do want[i] = ("+%d %s %d"):format(e[1] - 3039, e[2], e[1] >= 3084 and 1 or 0) end
+    T.eq(count(60), 0)
+    TakeInboxItem(1, 1); ctx.advance(1.5)
+    T.eq(table.concat(got, ", "), table.concat(want, ", "))
+end
+run("forever", "mailbox window 3, positions 104 to 111, with the state of each callback", mailbox3)
+-- The same check against a broken simulator.
+local function fails(name, fn, text, broken)
+    test("event orders: forever " .. name .. " fails the check", function()
+        local ok, err = play("forever", fn, broken)
+        T.eq(ok, false); T.eq(tostring(err):find(text, 1, true) ~= nil, true, tostring(err))
+    end)
+end
+fails("an early state change", mailbox3, "+0 MAIL_INBOX_UPDATE 1", function(M) M.frameOf = function() return 1 end end)
+local function edited(kind, name, from, to)
+    return function(M)
+        for _, o in ipairs(M.orders.forever[kind]) do
+            if o.name == name then
+                local a, b = o.events:find(from, 1, true)
+                o.events = o.events:sub(1, a - 1) .. to .. o.events:sub(b + 1)
+            end
+        end
+    end
+end
+fails("a lost second BAG_UPDATE", mailbox3, "+45 BAG_UPDATE 1, +47 BAG_UPDATE_DELAYED 1\"", edited("mailtake", "bags-45ms", " | 46 BAG_UPDATE", ""))
+fails("a rounded offset", mailbox3, "+45 BAG_UPDATE 1, +45 BAG_UPDATE 1", edited("mailtake", "bags-45ms", "| 46 BAG_UPDATE", "BAG_UPDATE"))
+fails("the wrong place of MAIL_SUCCESS", mailbox3, "+0 MAIL_SUCCESS 0, +0 MAIL_INBOX_UPDATE 0", edited("mailtake", "bags-45ms", "MAIL_INBOX_UPDATE MAIL_SUCCESS", "MAIL_SUCCESS MAIL_INBOX_UPDATE"))
+
+-- Between two frames of one reply the player goes on.
+run("forever", "race: the server knows the price before the client does", function(ctx)
+    ctx.character({ money = 15, bags = empty(), merchant = { name = "V", items = { { id = 42, name = "Pelt", price = 10 } } } })
+    ctx.server.plan("buy", { order = "money-late" })
+    local again
+    on("BAG_UPDATE", function() if not again then again = GetMoney(); BuyMerchantItem(1) end end)
+    BuyMerchantItem(1); ctx.settle()
+    T.eq(again, 15); T.eq(ctx.server.log()[2].result, "not-enough-money"); T.eq(GetMoney(), 5); T.eq(count(42), 1)
+end)
+run("forever", "race: a quest between its two events cannot be turned in again", function(ctx)
+    ctx.character(FLOWS.questreward[1]); SelectActiveQuest(1)
+    ctx.server.plan("questreward", { order = "experience-late" }); ctx.server.plan("questreward", { delay = 0 })
+    on("QUEST_TURNED_IN", function() GetQuestReward() end)
+    GetQuestReward(); ctx.settle()
+    T.eq(ctx.server.log()[2].result, "not-on-quest"); T.eq(GetMoney(), 140); T.eq(UnitXP("player"), 100)
+end)
+run("forever", "race: a reload between two frames keeps the whole change", function(ctx)
+    ctx.character(FLOWS.buy[1]); ctx.server.plan("buy", { order = "money-late" })
+    BuyMerchantItem(1); ctx.advance(1.05); T.eq(purse(42)(), "100/1")
+    ctx.reload(); T.eq(purse(42)(), "90/1"); ctx.settle(); T.eq(purse(42)(), "90/1")
+end)
+run("forever", "race: two replies overlap and nothing is lost or doubled", function(ctx)
+    ctx.character(FLOWS.buy[1])
+    ctx.server.plan("buy", { order = "money-late" }); ctx.server.plan("buy", { order = "money-first", delay = 1.05 })
+    BuyMerchantItem(1); BuyMerchantItem(1)
+    ctx.advance(1.06); T.eq(purse(42)(), "80/2"); ctx.settle(); T.eq(purse(42)(), "80/2")
+end)
+run("forever", "a failure and a lost reply have no recorded order", function(ctx)
+    ctx.character(FLOWS.buy[1]); ctx.server.plan("buy", { fail = "sold-out" }); ctx.server.plan("buy", { drop = true })
+    BuyMerchantItem(1); BuyMerchantItem(1); ctx.settle()
+    T.eq(ctx.server.log()[1].order, nil); T.eq(ctx.server.log()[2].order, nil); T.eq(GetMoney(), 100)
+end)
+run("forever", "the list names each order and where it comes from", function(ctx)
+    local list = ctx.server.orders("questreward")
+    T.eq(#list, 6); T.eq(list[1].name, "experience-late"); T.eq(list[1].kind, "game"); T.eq(list[6].kind, "earlier build")
+    T.eq(list[1].frames, "recorded"); T.eq(list[6].frames, "inferred"); T.eq(list[1].state, "inferred"); T.eq(list[6].state, "inferred")
+    T.eq(#ctx.server.orders("gossip"), 0)
+    T.raises(function() ctx.server.plan("buy", { order = "sideways" }) end, "buy has no recorded order sideways on forever. Use one of: goods-first, money-first, money-late")
+end)
+finish()

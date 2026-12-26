@@ -898,7 +898,8 @@ end)
 
 - **Options.** `delay` is the time from request to reply in seconds, or `{ least, most }`. The default is 0.1. `seed` is a whole number that sets the delays of a range, so each run is equal. `limits = { buy = { count = 1, seconds = 5 } }` makes the server ignore requests above that rate.
 - **`ctx.advance(seconds)`** moves the clock and delivers the replies that are due. **`ctx.settle()`** delivers all of them at once.
-- **`ctx.server.plan("buy", plan)`** changes the next request. `{ fail = "cannot-store" }` forces that failure. `{ drop = true }` loses the reply after the server did its work. `{ delay = 4 }` makes one reply late, so a later one can overtake it. Each call covers one request.
+- **`ctx.server.plan("buy", plan)`** changes the next request. `{ fail = "cannot-store" }` forces that failure. `{ drop = true }` loses the reply after the server did its work. `{ delay = 4 }` makes one reply late, so a later one can overtake it. `{ order = "money-late" }` picks a recorded order of the events. Each call covers one request.
+- **`ctx.server.orders("questreward")`** lists the recorded orders of a flow on this client, the default first. Each has `name`, `events`, `build`, `from` and `kind` (`game` or `earlier build`). Run your test once for each name, because the game does not promise one order.
 - **`ctx.server.act(name, "buy", { item = id, count = n })`** is a purchase by another player from the vendor you opened last. Add `vendor` for another one. It returns the result. Your client hears nothing of it.
 - **`ctx.server.log()`** lists each request with `kind`, `by`, `args`, `result` and `state`: `sent`, `handled` (the server did it), `heard` (the client knows it), `lost` or `ignored`.
 - **Failures.** `{ fail = name }` takes a name from the table. A request over the limit gets `over-limit`.
@@ -933,7 +934,32 @@ end)
 - After a lost reply or a request over the limit, a dragged merchant item stays on the cursor.
 - After a lost reply, `ctx.reload()` shows the true money and items. So does the next reply, or any other trade with the server.
 
-The rules come from [sheets in plain words](https://github.com/NullStatBonus/wow-checkthat/tree/main/tools/server-rules), not from recordings of the live game. So a test that uses them cannot raise confidence above PARTIAL. The order of the events is assumed.
+The rules come from [sheets in plain words](https://github.com/NullStatBonus/wow-checkthat/tree/main/tools/server-rules), not from recordings of the live game. So a test that uses them cannot raise confidence above PARTIAL.
+
+#### Order of the events
+
+The order, the waits and the repeats of the events come from recordings where there is one:
+
+| Client | Flows with recorded orders |
+|---|---|
+| WoW Forever | `buy`, `sell`, `buyback`, `repair`, `train`, `mailtake`, `mailsend`, `questaccept`, `questreward`, `loot`, `taxi` |
+| Classic Era | `sell`, `buyback`, `questreward`, `loot` |
+
+```lua
+for _, order in ipairs({ "experience-late", "removed-first" }) do
+    ct.test("counts a turn-in once: " .. order, { level = 9, server = true }, function(ctx)
+        -- give the player the quest, then:
+        ctx.server.plan("questreward", { order = order })
+    end)
+end
+```
+
+- Events of one reply can come more than 200 ms apart. `ctx.advance(seconds)` stops between them. `ctx.settle()` delivers all of them.
+- **State in a callback is inferred.** Money, items, experience and the quest log change right before the first event that tells of them. In `mailtake`, `MAIL_SUCCESS` comes while the item is not in the bags yet. No recording read the game's functions between the events, so `state` is `inferred` in `ctx.server.orders`.
+- Money comes as a total. A later reply that brings money also brings the money that an earlier reply still waits for, and `PLAYER_MONEY` fires once.
+- `frames` is `recorded` when the source numbered its frames, and `inferred` when it gives times only.
+- A change of the backpack sends `BAG_UPDATE` for bag 0 and then for container -1 (Era: -2). The other bags send one.
+- A failed request, a lost reply and a flow without a recording use an assumed order.
 
 ### Settings and map providers
 

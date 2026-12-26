@@ -146,9 +146,9 @@ Opening a letter (`GetInboxText`) marks it read [W6]. vmangos also cuts its rema
 |---|---|---|
 | Open mailbox | `MAIL_SHOW` | documented [B1] |
 | Inbox arrives | `MAIL_INBOX_UPDATE` | documented [W1][B1] |
-| Send succeeds | `MAIL_SEND_SUCCESS`, UI info "Mail sent." (ERR_MAIL_SENT), `PLAYER_MONEY`, bag updates | `MAIL_SEND_SUCCESS` documented; the rest and their order assumed |
+| Send succeeds | Forever (game): `MAIL_SEND_SUCCESS`, `MAIL_SUCCESS`, then `PLAYER_MONEY` and the bag updates in the same frame or 189 ms later. The simulator still takes the item out of the bag before the reply (#1168). Era: order assumed | game on Forever (`tests/fake_orders.lua`) |
 | Send fails | `UI_ERROR_MESSAGE` with the string, then `MAIL_FAILED` | `MAIL_FAILED` documented [W4]; order assumed |
-| Take or delete succeeds | `MAIL_SUCCESS(itemID?)`, `MAIL_INBOX_UPDATE`; `CLOSE_INBOX_ITEM(index)` when the open letter goes away | names and payloads documented [B3]; order assumed |
+| Take succeeds | Forever (game): `MAIL_INBOX_UPDATE`, `MAIL_SUCCESS(itemID?)`, item message, then the bag updates 2 to 157 ms later. A delete also has `CLOSE_INBOX_ITEM(index)` when the open letter goes away. Era: order assumed | game on Forever (`tests/fake_orders.lua`); names and payloads documented [B3] |
 | Take item fails | `MAIL_FAILED(itemID?)` and the error text | documented: the stock Open All skips that item ID on `MAIL_FAILED` [B1] |
 | Money or items change | `PLAYER_MONEY`, `BAG_UPDATE`, `BAG_UPDATE_DELAYED` | assumed |
 | New mail arrives | `UPDATE_PENDING_MAIL` | name documented [B3]; timing assumed |

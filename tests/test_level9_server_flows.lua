@@ -38,6 +38,8 @@ local function both(name, server, fn, clients)
         end)
     end
 end
+-- The game's order differs by client where a recording gives it (tests/fake_orders.lua). era is also the order that no recording confirms yet.
+local function order(era, forever) return WOW_PROJECT_ID == WOW_PROJECT_CLASSIC and era or forever end
 local function row(ctx, n) local log = ctx.server.log(); return log[n or #log] end
 
 local use = function(bag, slot) C_Container.UseContainerItem(bag, slot) end
@@ -48,7 +50,7 @@ both("sell: the item goes and the money comes with the reply", { delay = 1 }, fu
     T.eq(row(ctx).result, "sold"); T.eq(GetMoney(), 100); T.eq(C_Item.GetItemCount(42), 3)
     ctx.settle()
     T.eq(GetMoney(), 115); T.eq(C_Item.GetItemCount(42), 0); T.eq(GetNumBuybackItems(), 1)
-    T.eq(heard(), "PLAYER_MONEY BAG_UPDATE BAG_UPDATE_DELAYED MERCHANT_UPDATE")
+    T.eq(heard(), order("PLAYER_MONEY BAG_UPDATE BAG_UPDATE BAG_UPDATE BAG_UPDATE BAG_UPDATE_DELAYED MERCHANT_UPDATE", "PLAYER_MONEY MERCHANT_UPDATE BAG_UPDATE BAG_UPDATE BAG_UPDATE_DELAYED"))
 end)
 
 both("sell: the same item twice, and an item without value", { delay = 1 }, function(ctx, heard, listen)
@@ -87,7 +89,8 @@ both("repair: one payment, and nothing is left for a second", { delay = 1 }, fun
     RepairAllItems(); RepairAllItems(); ctx.settle()
     T.eq(row(ctx, 1).result, "repaired"); T.eq(row(ctx, 2).result, "nothing-to-repair"); T.eq(GetMoney(), 40)
     T.eq((GetInventoryItemDurability(1)), 10)
-    T.eq(heard(), "PLAYER_MONEY UPDATE_INVENTORY_DURABILITY MERCHANT_UPDATE")
+    T.eq(heard(), order("PLAYER_MONEY UPDATE_INVENTORY_DURABILITY MERCHANT_UPDATE",
+        ("UPDATE_INVENTORY_DURABILITY "):rep(7) .. "PLAYER_MONEY MERCHANT_UPDATE" .. (" UPDATE_INVENTORY_DURABILITY"):rep(10)))
 end)
 both("repair: Era repairs what the money allows", true, function(ctx)
     ctx.character(shop({ money = 30, equipment = GEAR })); RepairAllItems(); ctx.settle()
@@ -103,7 +106,7 @@ both("train: learned once and paid once", { delay = 1 }, function(ctx, heard, li
     ctx.character(shop(school(60))); listen()
     BuyTrainerService(1); BuyTrainerService(1); BuyTrainerService(2); ctx.settle()
     T.eq(row(ctx, 1).result, "learned"); T.eq(row(ctx, 2).result, "not-available"); T.eq(row(ctx, 3).result, "not-available")
-    T.eq(GetMoney(), 40); T.eq(heard(), "PLAYER_MONEY TRAINER_UPDATE")
+    T.eq(GetMoney(), 40); T.eq(heard(), order("PLAYER_MONEY TRAINER_UPDATE", "TRAINER_UPDATE TRAINER_UPDATE PLAYER_MONEY TRAINER_UPDATE"))
 end)
 both("train: too little money", true, function(ctx, heard, listen)
     ctx.character(shop(school(160))); listen(); BuyTrainerService(1); ctx.settle()
@@ -132,7 +135,10 @@ both("mail: an attachment with a price is taken and paid once", { delay = 1 }, f
     TakeInboxItem(1, 1); TakeInboxItem(1, 1); T.eq(C_Mail.IsCommandPending(), true); ctx.settle()
     T.eq(row(ctx, 1).result, "taken"); T.eq(row(ctx, 2).result, "no-such-mail"); T.eq(C_Mail.IsCommandPending(), false)
     T.eq(GetMoney(), 70); T.eq(C_Item.GetItemCount(60), 1)
-    T.eq(heard(), "PLAYER_MONEY BAG_UPDATE BAG_UPDATE_DELAYED MAIL_SUCCESS UI_ERROR_MESSAGE:" .. ERR_MAIL_DATABASE_ERROR .. " MAIL_FAILED")
+    local refused = " UI_ERROR_MESSAGE:" .. ERR_MAIL_DATABASE_ERROR .. " MAIL_FAILED"
+    -- Forever: the second answer comes before the bags of the first one, which follow after 157 ms.
+    T.eq(heard(), order("PLAYER_MONEY BAG_UPDATE BAG_UPDATE BAG_UPDATE_DELAYED MAIL_SUCCESS CHAT_MSG_LOOT" .. refused,
+        "PLAYER_MONEY MAIL_SUCCESS CHAT_MSG_LOOT" .. refused .. " BAG_UPDATE BAG_UPDATE BAG_UPDATE_DELAYED"))
 end)
 both("mail: full bags and too little money leave the letter as it was", true, function(ctx)
     ctx.character(post({ cod = 30, items = { { id = 60 } } })); TakeInboxItem(1, 1); ctx.settle()
@@ -160,7 +166,7 @@ both("mail: a refused letter stays and costs nothing", true, function(ctx, heard
     ctx.character(shop({ mail = { open = true, draft = { price = 30 } } })); listen()
     ctx.server.plan("mailsend", { fail = "recipient-not-found" }); SendMail("Nobody", "Hi", ""); ctx.settle()
     T.eq(GetMoney(), 100); T.eq(heard(), "UI_ERROR_MESSAGE:" .. ERR_MAIL_TARGET_NOT_FOUND .. " MAIL_FAILED")
-    SendMail("Friend", "Hi", ""); ctx.settle(); T.eq(GetMoney(), 70); T.eq(heard(), "MAIL_SEND_SUCCESS PLAYER_MONEY")
+    SendMail("Friend", "Hi", ""); ctx.settle(); T.eq(GetMoney(), 70); T.eq(heard(), order("MAIL_SEND_SUCCESS PLAYER_MONEY", "MAIL_SEND_SUCCESS MAIL_SUCCESS PLAYER_MONEY"))
 end)
 
 both("loot: taken once, also when the window closes first", { delay = 1 }, function(ctx)
@@ -226,7 +232,7 @@ both("flight: paid once, and too little money stays on the ground", { delay = 1 
     ctx.character(shop({ location = map(60) })); listen()
     TakeTaxiNode(2); TakeTaxiNode(2); ctx.settle()
     T.eq(row(ctx, 1).result, "flying"); T.eq(row(ctx, 2).result, "flight-master-unreachable"); T.eq(GetMoney(), 40); T.eq(UnitOnTaxi("player"), true)
-    T.eq(heard():match("^PLAYER_MONEY TAXIMAP_CLOSED PLAYER_CONTROL_LOST") ~= nil, true)
+    T.eq(heard():match(order("^PLAYER_MONEY TAXIMAP_CLOSED PLAYER_CONTROL_LOST", "^PLAYER_CONTROL_LOST PLAYER_MONEY TAXIMAP_CLOSED")) ~= nil, true)
     ctx.character(shop({ location = map(600) })); TakeTaxiNode(2); ctx.settle()
     T.eq(row(ctx).result, "not-enough-money"); T.eq(UnitOnTaxi("player"), false)
 end)
@@ -332,7 +338,7 @@ both("quest: an abandoned quest pays nothing and can be taken again", { delay = 
 end)
 both("quest: a turned-in quest is off the log for the next request", { delay = 1 }, function(ctx, heard, listen)
     ctx.character(atGiver()); SelectActiveQuest(1); listen(); GetQuestReward(); abandon(); ctx.settle()
-    T.eq(row(ctx).result, "not-on-quest"); T.eq(heard():match("^QUEST_TURNED_IN QUEST_REMOVED PLAYER_MONEY") ~= nil, true)
+    T.eq(row(ctx).result, "not-on-quest"); T.eq(heard():match(order("^QUEST_TURNED_IN QUEST_FINISHED .-QUEST_REMOVED", "^QUEST_TURNED_IN PLAYER_MONEY .-QUEST_REMOVED")) ~= nil, true)
     ctx.character({ questgiver = { active = { quest() } } }); SelectActiveQuest(1); GetQuestReward(); ctx.settle()
     T.eq(row(ctx).result, "not-on-quest"); T.eq(GetMoney(), 140)
 end)

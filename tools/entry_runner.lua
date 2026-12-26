@@ -634,6 +634,10 @@ local function run(spec, opts)
     local jns = {}
     assert(hostLoadfile(root .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
     local _, _, _, _, H = harnessChunk(root .. "/tests/harness.lua")(hostRequire)()
+    if opts and opts.eventOrders then -- CheckThat's own tests plant a fault in the recorded orders
+        local load = H.eventOrders
+        H.eventOrders = function() local M = load(); opts.eventOrders(M); return M end
+    end
     if opts.visual then
         H.visual = opts.visual
         H.visualXML = hostLoadfile(root .. "/tests/fake_xml.lua")("visual")
@@ -2153,6 +2157,12 @@ local function run(spec, opts)
                     if not l9 then error("ctx.server needs offline level 9", 2) end
                     local ok, result = pcall(cur.st.server.act, who, kind, args)
                     if not ok then error("ctx.server.act: " .. tostring(result), 2) end
+                    return result
+                end,
+                orders = function(kind)
+                    if not l9 then error("ctx.server needs offline level 9", 2) end
+                    local ok, result = pcall(cur.st.server.orders, kind)
+                    if not ok then error("ctx.server.orders: " .. tostring(result), 2) end
                     return result
                 end,
                 log = function()
