@@ -92,6 +92,19 @@ class Lists(unittest.TestCase):
         self.assertFalse([k for k in own if "0" in k.lstrip("@").split(",")], "slot 0 can crash the game (#844)")
         self.assertNotIn("COMBAT_LOG_EVENT", " ".join(gen_journal.lists(rules, rows, "forever")[2]))
 
+    def test_the_probe_only_listens_on_classic_era(self):
+        """One of its reads crashed 1.15.9.71313, and pcall cannot catch that. Where it does read, the crash report must name the call."""
+        lists, probe = gen_journal.render(), (PROBE / "CTJournal/Journal.lua").read_text(encoding="utf-8")
+        era, forever = lists[lists.index("\n  era = {"):lists.index("\n  forever = {")], lists[lists.index("\n  forever = {"):]
+        self.assertIn("listens = true", era)
+        self.assertNotRegex(era, r"login=.*READS")
+        self.assertNotIn("listens = true", forever)
+        self.assertRegex(forever, r"login=.*READS")
+        calls = list(re.finditer(r"pcall\(row\.fn", probe))
+        self.assertEqual(len(calls), 2)
+        for call in calls:
+            self.assertIn("local reading = ", probe[probe.rindex("local function", 0, call.start()):call.start()])
+
     def test_every_need_of_a_situation_can_happen(self):
         rules = gen_journal.load(gen_journal.RULES)
         for client in ("era", "forever"):
@@ -120,7 +133,7 @@ class Play(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             code = ct.main(["test", str(PROBE / "CTJournal"), "--tests", str(PROBE / "journal")])
         self.assertEqual(code, 0, out.getvalue())
-        self.assertIn("66 passed, 0 failed", out.getvalue())
+        self.assertIn("52 passed, 0 failed", out.getvalue())
 
     def test_one_file_fills_the_rows_that_it_can(self):
         for client in ("era", "forever"):
@@ -138,14 +151,18 @@ class Play(unittest.TestCase):
                 templated = {r.split("|")[0] for r in gen_journal.lists(rules, rows, client)[0] if re.search(r"[|;](-|player|item|location|\d[\d,]*)(;|$)", r)
                              or "|vendor|" in r and not r.endswith("|")} - {"GetItemStats"}
                 missing = templated - set(first["calls"])
-                self.assertFalse(missing, "own reads without a row")
+                if client in rules["listenOnly"]:
+                    self.assertEqual((first["calls"], second["calls"], first["frames"]), ({}, {}, {}), "it only listens")
+                    self.assertEqual(sorted(first["done"]["high"]["login"]), ["PLAYER_ENTERING_WORLD", "PLAYER_LOGIN"])
+                else:
+                    self.assertFalse(missing, "own reads without a row")
                 self.assertEqual([e["action"] for e in first["episodes"]], ["BuyMerchantItem", "C_Container.UseContainerItem"])
                 self.assertIn("PLAYER_MONEY", [f["event"] for f in first["episodes"][0]["follow"]])
                 self.assertEqual(sorted(first["done"]["high"]["vendor"]), ["BuyMerchantItem", "MERCHANT_SHOW", "SELL"])
-                # The newer build answers UnitClass with fewer values. Both stay, and the report shows it.
-                self.assertEqual({r["n"] for r in first["calls"]["UnitClass"] if r["args"]["v"] == ["player"]}, {3})
-                self.assertIn(2, {r["n"] for r in second["calls"]["UnitClass"]})
-                self.assertTrue([d for d in journal.differences(builds) if d.startswith("UnitClass(player)") and "2 values" in d and "3 values" in d])
+                if client not in rules["listenOnly"]:  # The newer build answers UnitClass with fewer values. Both stay, and the report shows it.
+                    self.assertEqual({r["n"] for r in first["calls"]["UnitClass"] if r["args"]["v"] == ["player"]}, {3})
+                    self.assertIn(2, {r["n"] for r in second["calls"]["UnitClass"]})
+                    self.assertTrue([d for d in journal.differences(builds) if d.startswith("UnitClass(player)") and "2 values" in d and "3 values" in d])
                 self.assertEqual(first["episodes"][0]["before"]["at"], "vendor")
                 before = store.read_text(encoding="utf-8")
                 journal.add([path], Path(tmp) / "keep", store, out=said.append)
@@ -250,16 +267,29 @@ class Files(unittest.TestCase):
 
     def test_the_page_shows_what_is_wanted_now(self):
         self.assertTrue(journal.page(journal.open_store(journal.STORE)), "run python tools/journal.py page")
+        now, heard = journal.load(journal.ROOT / "tools/clients/era.json")["build"], journal.generated("era")[0]["events"]
+        # Two events that nobody has noted yet, so that a new recording in the repository does not change this test
+        open_ = [r for r in evidence.read_list() if r[0] == "era" and r[1] == "events" and r[5] == "none" and r[2] in heard]
+        place = next(p for p in ("group", "spells", "quest", "chat") if sum(r[8] == p for r in open_) >= 2)
+        two, title = [r[2] for r in open_ if r[8] == place][:2], re.escape(gen_journal.load(gen_journal.RULES)["tour"][place]["title"])
+
         def high(build):
             db = saved(build=build)
-            db["done"] = {build: {"high": {"login": {"PLAYER_LOGIN": 60, "PLAYER_ENTERING_WORLD": 60, "READS": 60}}}}
-            db["sessions"][0]["events"]["PLAYER_ENTERING_WORLD"] = db["sessions"][0]["events"]["PLAYER_LOGIN"]
+            db["done"] = {build: {"high": {"login": {"PLAYER_LOGIN": 60, "PLAYER_ENTERING_WORLD": 60}}}}
+            events = db["sessions"][0]["events"]
+            for name in ("PLAYER_ENTERING_WORLD", *two):
+                events[name] = events["PLAYER_LOGIN"]
             return journal.wanted(store_of(db))
-        now, before = journal.load(journal.ROOT / "tools/clients/era.json")["build"], journal.wanted(store_of())
+        before = journal.wanted(store_of())
         self.assertRegex(before, r"Let the journal read \| \d+ \| new, low, high")
+        names = journal.generated("era")[0]  # only what the probe can still note there: no answers of functions and no windows
+        still = [r for r in evidence.read_list() if r[0] == "era" and r[8] == "login" and r[5] in ("none", "old") and now not in r[7].split()]
+        noted, reads = (sum(r[2] in {n for k in keys for n in names[k]} for r in still) for keys in (("watch", "events"), ("reads", "frames")))
+        self.assertGreater(reads, 0, "there is something to leave out")
+        self.assertIn(f"Let the journal read | {noted} |", before)
         self.assertRegex(high(now), r"Let the journal read \| \d+ \| new, low \|")
         self.assertEqual(high(OLD), before, "an older version answers nothing for this one")
-        count = [int(re.search(r"Let the journal read \| (\d+)", page)[1]) for page in (before, high(now))]
+        count = [int(re.search(title + r"[^|]*\| (\d+)", page)[1]) for page in (before, high(now))]
         self.assertEqual(count[0] - count[1], 2, "the two noted events are no longer open")
 
     def test_a_need_without_a_row_is_not_believed(self):
@@ -319,7 +349,7 @@ class Files(unittest.TestCase):
         journal.report(store_of(saved()), out=said.append)
         text = "\n".join(said)
         self.assertIn("era 1.15.9.70000: 1 characters (Troll MAGE, level 60)", text)
-        self.assertRegex(text, r"high character\n    noted: -\n    partly, still wanted: login \(PLAYER_ENTERING_WORLD, READS\)\n    wanted: pet, vendor, repair, trainer")
+        self.assertRegex(text, r"high character\n    noted: -\n    partly, still wanted: login \(PLAYER_ENTERING_WORLD\)\n    wanted: pet, vendor, repair, trainer")
         self.assertRegex(text, r"new character\n    noted: -\n    partly, still wanted: -\n    wanted: login, vendor, repair, quest")
         self.assertIn("forever: nothing noted yet", text)
 

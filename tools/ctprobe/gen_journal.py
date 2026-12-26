@@ -105,7 +105,7 @@ def situations(rules, client, exists):
     for place, needs in rules["situations"].items():
         kept = []
         for need in needs:
-            names = [n for n in need.split("|") if n in OWN_NEEDS or n in (known if re.fullmatch(r"[A-Z][A-Z0-9_]+", n) else exists)]
+            names = [n for n in need.split("|") if n in OWN_NEEDS and (n != "READS" or client not in rules["listenOnly"]) or n in (known if re.fullmatch(r"[A-Z][A-Z0-9_]+", n) else exists)]
             if names:
                 kept.append("|".join(names))
         if kept:
@@ -128,6 +128,7 @@ def render():
     out = ["-- Written by tools/ctprobe/gen_journal.py from tools/clients/evidence.tsv and tools/ctprobe/journal.json. Do not edit by hand.",
            "-- reads: name|situation|policy|argument lists (- is none, @ only while the window is open). watch: name|situation|policy, only listened to.",
            "-- events: name|situation|policy. Policy t saves types only, c keeps the game's own texts, o counts only the journal's own calls.",
+           "-- listens: no own reads and no repeated ones on this client. The reads stay listed for the import.",
            "-- situations: what has to happen once on each build. groups: what each group of characters is asked for.",
            "local _, ns = ...", "ns.lists = {"]
     text = load(ROOT / "tools/clients/situations.json")["situations"]
@@ -135,6 +136,8 @@ def render():
         out.append("  %s = {" % client)
         for key, items in (("reads", reads), ("watch", watch), ("events", events), ("frames", frames), ("situations", situations(rules, client, exists))):
             out.append("    %s = [[\n%s\n]]," % (key, "\n".join(items)))
+        if client in rules["listenOnly"]:
+            out.append("    listens = true,")
         out.append("    again = { %s }," % ", ".join(f"{name} = true" for name in rules["again"][client].split()))
         out.append("  },")
     out += ["}", "ns.situationText = {"]

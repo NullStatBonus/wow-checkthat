@@ -28,7 +28,7 @@ sections:
     auto: true
     async: true
     assertions:
-    - { kind: state, probe: global-value, name: CTJournalDB, path: status.version, op: eq, value: 1, label: "The journal is version 1" }
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.version, op: eq, value: 2, label: "The journal is version 2" }
 - id: part1
   title: "Part 1"
   requires: [loaded]

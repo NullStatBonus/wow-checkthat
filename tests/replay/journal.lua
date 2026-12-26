@@ -8,7 +8,7 @@ return setmetatable({}, { __index = function(_, key)
             local name = id:match("^j%.(%w+)$")
             local before = R.App.AutoSettle()
             assert(not before, id .. " waits until it is noted")
-            db.status[name] = name == "version" and 1 or true
+            db.status[name] = name == "version" and 2 or true
             local a = R.App.AutoSettle()
             assert(a and a.verdict == "pass", id .. " passes: " .. tostring(a and a.verdict))
         end

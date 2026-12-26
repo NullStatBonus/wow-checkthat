@@ -1,12 +1,16 @@
 -- CTJournal (#1133): one lasting probe. It starts by itself, notes how the game answers during normal play and says what is still wanted.
 -- It never buys, sells, sends, deletes or changes anything: it listens to events, listens to calls that the game's windows and the player
 -- make, and repeats only reads that a person reviewed (tools/ctprobe/journal.json).
+-- Where lists.listens is set (Classic Era) it makes and repeats no read at all, because one of them crashed the game (1.15.9.71313). There it
+-- notes events, actions and their arguments. What it still calls there: build, language, class, race, level, combat and clock, whether death is
+-- for ever, the payload of the combat log event, the names around the player, which it needs to leave them out of the file, and the two checks
+-- for a hidden value (issecretvalue, canaccesstable).
 -- What may be saved is decided for each name in that file, never by a pattern. Names, realms, guilds, chat and money are never saved.
 -- CTJournalDB = { format, characters = { [id] = { class, race } }, sessions = { {...}, ... }, status = { [situation] = true },
 --   done = { [build] = { [group] = { [situation] = { [need] = level } } } }, prints, changed = { [build] = { [situation] = ... } } }.
 -- A session is one login or reload and is never changed later. tools/journal.py reads it. CTJournalMe.id is a random number for this character.
 local _, ns = ...
-local FORMAT, VERSION = 1, 1
+local FORMAT, VERSION = 1, 2
 local ROWS, EPISODES = 12, 6             -- different answers kept for each call, and episodes for each action, on one build
 local EVENT_ROWS = 12                    -- different rows for each event and build; the rest is counted
 local WARN, STOP = 6e6, 12e6             -- characters of saved text, estimated
@@ -274,11 +278,12 @@ end
 local function where() return InCombatLockdown() and "combat" or window ~= "" and window or nil end
 -- The state beside an action. The sum of money in it is never saved: begin and close make it the change during the action.
 local function state()
-    local money, free = try(GetMoney), 0
-    for bag = 0, 4 do free = free + (tonumber((try(C_Container and C_Container.GetContainerNumFreeSlots, bag))) or 0) end
     local open = {}
     for name in pairs(places) do open[#open + 1] = name end
     table.sort(open)
+    if lists.listens then return { at = table.concat(open, " "), level = UnitLevel("player"), combat = InCombatLockdown() or nil } end
+    local money, free = try(GetMoney), 0
+    for bag = 0, 4 do free = free + (tonumber((try(C_Container and C_Container.GetContainerNumFreeSlots, bag))) or 0) end
     local s = { at = table.concat(open, " "), money = money, free = free, level = try(UnitLevel, "player"),
         xp = try(UnitXP, "player"), combat = try(InCombatLockdown), dead = try(UnitIsDeadOrGhost, "player"),
         map = try(C_Map and C_Map.GetBestMapForUnit, "player"), group = try(GetNumGroupMembers), instance = select(2, try(IsInInstance)),
@@ -416,6 +421,7 @@ local function again(row, ...)
     -- A call that comes again and again with the same answer must not cost time in each frame.
     local tried = (row.tried[id] or 0) + 1
     row.tried[id] = tried
+    local reading = row.name -- for the crash report of the game, as in readNext
     if tried <= 4 or tried % 32 == 0 then note(row, false, args, pack(pcall(row.fn, ...))) end
 end
 local function repeatCall(row, ...)
@@ -445,6 +451,7 @@ local function argument(word)
 end
 local queue, queued, asked = {}, {}, {}
 local function ask(row, there)
+    if lists.listens then return end
     for _, t in ipairs(row.templates) do
         local bound = t:sub(1, 1) == "@"
         if not bound or there then
@@ -461,6 +468,7 @@ end
 local function drop(job) queued[job.id] = nil; asked[job.row.place] = nil end -- so a later visit asks again
 local function readNext()
     local job = table.remove(queue, 1)
+    local reading = job.row.name .. "(" .. job.words .. ")" -- a crash of the game cannot be caught, but its report shows the texts of this function
     local row, args = job.row, { n = 0 }
     if not row.fn then return end
     if job.bound and not places[row.place] then drop(job) return end
@@ -555,6 +563,7 @@ end
 local frames, listed = {}, { UIParent = true }
 for name in lists.frames:gmatch("[^\n]+") do frames[#frames + 1] = name; listed[name] = true end
 local function noteFrames(from, count)
+    if lists.listens then return end
     for i = from, math.min(#frames, from + count - 1) do
         local name = frames[i]
         local f = not seen.frames[name] and rawget(_G, name)
@@ -582,7 +591,7 @@ local function hook()
         row.fn = fn -- the game's own function, from before the hook
         if fn then
             exists(row.name, row.place)
-            if row.flag ~= "o" then pcall(hooksecurefunc, owner, key, function(...) repeatCall(row, ...) end) end
+            if row.flag ~= "o" and not lists.listens then pcall(hooksecurefunc, owner, key, function(...) repeatCall(row, ...) end) end
         end
     end
     for line in lists.watch:gmatch("[^\n]+") do
