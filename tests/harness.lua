@@ -896,6 +896,7 @@ local REAL = {
             if new then new[#new + 1] = self; ix.kids[p] = new end
             ix.moved = ix.moved or {}; ix.moved[self] = ws(self).childOrder
             ix.at[self] = p or false
+            if not p then ix.roots[self] = true elseif ix.at[p] == nil then ix.roots[p] = true end
         elseif ix and not seen and from ~= p then rawset(fr, "childIndex", nil) end
         if seen and before ~= H.visible(self) then H.notifyVisibility(fr, self, not before) end
     end,
@@ -1614,15 +1615,19 @@ function H.noteGuess(frames, self, k)
 end
 -- The frames of a parent come from an index built once and grown with the frame list (a walk over a large tree scanned the whole list
 -- for every frame); SetParent moves a frame in it, or drops it for a region.
-local function indexedChildren(frames, self, regions, shownOnly)
+local function frameIndex(frames)
     local ix = rawget(frames, "childIndex")
-    if not ix then ix = { n = 0, kids = {}, at = {} }; rawset(frames, "childIndex", ix) end -- at: the parent each frame is listed under
+    -- at: the parent each frame is listed under. pos: its place in the frame list. roots: frames without a parent, and parents outside the list.
+    if not ix then ix = { n = 0, kids = {}, at = {}, pos = {}, roots = {} }; rawset(frames, "childIndex", ix) end
     for i = ix.n + 1, #frames do
         local w = W[frames[i]]
         ix.at[frames[i]] = w and w.parent or false
+        ix.pos[frames[i]] = i
+        if not (w and w.parent) then ix.roots[frames[i]] = true end
         if w and w.parent ~= nil then
             local l = ix.kids[w.parent]
             if not l then l = {}; ix.kids[w.parent] = l end
+            if ix.at[w.parent] == nil then ix.roots[w.parent] = true end
             local at, order = #l + 1, w.childOrder or i
             while ix.moved and at > 1 and ix.moved[l[at - 1]] and ix.moved[l[at - 1]] > order do at = at - 1 end
             if w.childOrder then ix.moved = ix.moved or {}; ix.moved[frames[i]] = order end
@@ -1630,7 +1635,25 @@ local function indexedChildren(frames, self, regions, shownOnly)
         end
     end
     ix.n = #frames
-    local out = {}
+    return ix
+end
+-- The frames that are shown with all their parents, each with its place in the frame list. A login has tens of thousands of hidden frames,
+-- so this walks down from the roots and leaves a hidden branch at its top.
+function H.shownFrames(frames)
+    local ix, out, seen = frameIndex(frames), {}, {}
+    local function walk(f)
+        if seen[f] or not rawget(f, "shown") then return end
+        seen[f] = true
+        if ix.pos[f] then out[f] = ix.pos[f] end
+        for _, c in ipairs(ix.kids[f] or {}) do if W[c] and W[c].parent == f then walk(c) end end
+    end
+    for f in pairs(ix.roots) do
+        if type(f) == "table" and not (W[f] and W[f].parent) then walk(f) end
+    end
+    return out
+end
+local function indexedChildren(frames, self, regions, shownOnly)
+    local ix, out = frameIndex(frames), {}
     for _, f in ipairs(ix.kids[self] or {}) do
         -- The flattened template census includes nested keys. Only real XML children belong in the traversal.
         if W[f] and not W[f].censusPlaceholder and not H.guessedKeys[f] and W[f].parent == self
@@ -5963,7 +5986,7 @@ function H.dropReplaced(frames, parent)
                     held = {}
                     for _, v in next, parent do
                         held[v] = true
-                        if type(v) == "table" and not rawget(v, "_frames8") then for _, x in next, v do held[x] = true end end
+                        if type(v) == "table" and not rawget(v, "_frames8") then for _, x in ipairs(v) do held[x] = true end end -- a parentArray
                     end
                 end
                 if name or not held[c] then

@@ -2258,26 +2258,20 @@ local function scrolledAway(f, x, y)
     end
 end
 function M.framesAt(list, x, y, includePassive)
-    local hits, seen = {}, {}
-    -- With a whole login screen most of the frames are hidden, and a method call on each is slow: ask each parent only once.
-    local function mayShow(f)
-        if type(f) ~= "table" then return true end
-        local known = seen[f]
-        if known == nil then
-            seen[f] = false -- a parent chain that loops back
-            known = rawget(f, "shown") and mayShow(W[f] and W[f].parent) and true or false
-            seen[f] = known
-        end
-        return known
-    end
-    for i, f in ipairs(list or {}) do
-        if type(f) == "table" and rawget(f, "shown") and mayShow(f) and f ~= rawget(_G, "UIParent") then
+    local hits = {}
+    local function look(f, i)
+        if type(f) == "table" and f ~= rawget(_G, "UIParent") then
             local ok, on = pcall(function() return (includePassive or f:IsMouseEnabled()) and f:IsVisible() end)
             local r = ok and on and rectOf(f)
             if holds(r, x, y) and not scrolledAway(f, x, y) then
                 hits[#hits + 1] = hitInfo(f,i)
             end
         end
+    end
+    if list and list == frameList then
+        for f, i in pairs(H.shownFrames(list)) do look(f, i) end
+    else
+        for i, f in ipairs(list or {}) do look(f, i) end
     end
     sortHits(hits)
     local out = {}
