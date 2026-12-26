@@ -27,6 +27,13 @@ for _, entry in ipairs(W.BOTH) do
             T.ok(top() == later, "moved to another parent")
             button:SetParent(later); button:Show(); later:Hide()
             T.ok(top() ~= button and top() ~= later, "a branch that moved with its child")
+            local scroll, page = CreateFrame("ScrollFrame", nil, UIParent), big(outer)
+            scroll:SetAllPoints(UIParent)
+            T.ok(top() == page, "before it is a scroll child")
+            scroll:SetScrollChild(page)
+            T.ok(top() == page, "as a scroll child")
+            scroll:Hide()
+            T.ok(top() ~= page, "under a hidden scroll frame")
         end, entry[2])
     end)
 end

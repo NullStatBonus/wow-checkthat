@@ -889,15 +889,7 @@ local REAL = {
             ws(self).childOrder = #fr + fr.moved * 1e-6
         end
         ws(self).parent = p
-        local ix = fr and rawget(fr, "childIndex")
-        if ix and seen and ix.at[self] ~= nil then -- move the one frame: with a whole login screen, a new index for each move takes minutes
-            local old, new = ix.kids[ix.at[self]], p ~= nil and (ix.kids[p] or {}) or nil
-            for i, child in ipairs(old or {}) do if child == self then table.remove(old, i) break end end
-            if new then new[#new + 1] = self; ix.kids[p] = new end
-            ix.moved = ix.moved or {}; ix.moved[self] = ws(self).childOrder
-            ix.at[self] = p or false
-            if not p then ix.roots[self] = true elseif ix.at[p] == nil then ix.roots[p] = true end
-        elseif ix and not seen and from ~= p then rawset(fr, "childIndex", nil) end
+        if from ~= p then H.moveInIndex(fr, self, p, seen) end
         if seen and before ~= H.visible(self) then H.notifyVisibility(fr, self, not before) end
     end,
     -- level 7: attribute names are case-insensitive and SetAttribute runs OnAttributeChanged (setAttr, above)
@@ -1613,6 +1605,19 @@ function H.noteGuess(frames, self, k)
     end
     return label
 end
+-- Moves one frame in the index below: with a whole login screen, a new index for each move takes minutes. A region drops the index.
+function H.moveInIndex(frames, self, p, isFrame)
+    local ix = frames and rawget(frames, "childIndex")
+    if not ix then return end
+    if not isFrame then rawset(frames, "childIndex", nil) return end
+    if ix.at[self] == nil then return end -- it joins with its new parent when the index grows
+    local old, new = ix.kids[ix.at[self]], p ~= nil and (ix.kids[p] or {}) or nil
+    for i, child in ipairs(old or {}) do if child == self then table.remove(old, i) break end end
+    if new then new[#new + 1] = self; ix.kids[p] = new end
+    ix.moved = ix.moved or {}; ix.moved[self] = ws(self).childOrder
+    ix.at[self] = p or false
+    if not p then ix.roots[self] = true elseif ix.at[p] == nil then ix.roots[p] = true end
+end
 -- The frames of a parent come from an index built once and grown with the frame list (a walk over a large tree scanned the whole list
 -- for every frame); SetParent moves a frame in it, or drops it for a region.
 local function frameIndex(frames)
@@ -1647,8 +1652,14 @@ function H.shownFrames(frames)
         if ix.pos[f] then out[f] = ix.pos[f] end
         for _, c in ipairs(ix.kids[f] or {}) do if W[c] and W[c].parent == f then walk(c) end end
     end
+    -- A parent outside the list can have parents of its own, and a test can give a parent that is no frame. Such a value hides nothing.
+    local function shownAbove(f, depth)
+        return type(f) ~= "table" or depth > 100 or rawget(f, "shown") and shownAbove(W[f] and W[f].parent, depth + 1)
+    end
     for f in pairs(ix.roots) do
-        if type(f) == "table" and not (W[f] and W[f].parent) then walk(f) end
+        if type(f) ~= "table" then
+            for _, c in ipairs(ix.kids[f] or {}) do if W[c] and W[c].parent == f then walk(c) end end
+        elseif (not ix.pos[f] or not (W[f] and W[f].parent)) and shownAbove(W[f] and W[f].parent, 0) then walk(f) end
     end
     return out
 end
@@ -1838,7 +1849,10 @@ local REAL8 = {
     GetTexture = function(self) return W[self] and W[self].texture end,
     SetScrollChild = function(self, c)
         ws(self).scrollChild = c
-        if type(c) == "table" then ws(c).parent = self end
+        if type(c) == "table" and ws(c).parent ~= self then
+            ws(c).parent = self
+            H.moveInIndex(rawget(c, "_frames8"), c, self, false)
+        end
         local fr = rawget(self, "_frames8")
         if fr and fr.l9 then H.state9.scrollChildSet(self, c) end
     end,
@@ -5984,7 +5998,7 @@ function H.dropReplaced(frames, parent)
                     held = {}
                     for _, v in next, parent do
                         held[v] = true
-                        if type(v) == "table" and v ~= frames and not rawget(v, "_frames8") then for _, x in ipairs(v) do held[x] = true end end -- a parentArray
+                        if type(v) == "table" and v ~= frames and not rawget(v, "_frames8") then for _, x in next, v do held[x] = true end end
                     end
                 end
                 if name or not held[c] then
