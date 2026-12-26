@@ -120,7 +120,7 @@ class Play(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             code = ct.main(["test", str(PROBE / "CTJournal"), "--tests", str(PROBE / "journal")])
         self.assertEqual(code, 0, out.getvalue())
-        self.assertIn("64 passed, 0 failed", out.getvalue())
+        self.assertIn("66 passed, 0 failed", out.getvalue())
 
     def test_one_file_fills_the_rows_that_it_can(self):
         for client in ("era", "forever"):

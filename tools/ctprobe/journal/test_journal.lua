@@ -61,6 +61,14 @@ ct.test("before is the state before the call, and an event during the call is ma
     ctx.eq(e.follow[1].event, "BAG_UPDATE"); ctx.eq(e.follow[1].same, true); ctx.eq(e.follow[2].same, nil)
 end)
 
+ct.test("an event after a long frame is not a result", { level = 9, mocks = { GetTimePreciseSec = { returns = { 1 } } } }, function(ctx)
+    local function clock(t) ctx.mock("GetTimePreciseSec", { returns = { t } }) end
+    ctx.advance(1); clock(100); ctx.advance(0.1)
+    BuybackItem(1); clock(101); ctx.fire("BAG_UPDATE", 1); clock(105); ctx.fire("BAG_UPDATE", 2); ctx.advance(0.1)
+    local e = last().episodes[1]
+    ctx.eq(#e.follow, 1); ctx.eq(e.follow[1].args[1], 1); ctx.eq(e.follow[1].after, 1)
+end)
+
 ct.test("an action without any result answers no need", { level = 9 }, function(ctx)
     ctx.advance(60); BuybackItem(1); ctx.advance(5)
     ctx.eq(#last().episodes[1].follow, 0); ctx.eq((CTJournalDB.done[build()].high.vendor or {}).BuybackItem, nil)
@@ -153,7 +161,7 @@ ct.test("money, sellers, macro names and typed settings are not saved", { level 
 end)
 
 ct.test("a text of the game with the player's name in it is not saved, and an identifier keeps only its kind", { level = 9,
-    mocks = { ["C_Item.GetItemSpell"] = { returns = { "Water of Zorblat", 5 } }, ["C_Item.GetItemSubClassInfo"] = { returns = { "Plain water" } } } }, function(ctx)
+    mocks = { ["C_Item.GetItemSpell"] = { returns = { "Water of Zorblat", 5 } }, ["C_Item.GetItemSubClassInfo"] = { returns = { "Plain water", "Item-77-0-0000BEEF" } } } }, function(ctx)
     ctx.character({ player = { name = "Zorblat", realm = "Quuxrealm" } }); ctx.reload(); ctx.advance(60)
     C_Item.GetItemCount("Item-77-0-0000BEEF"); C_Item.GetItemCount("Zqxbob-77-0-0000BEEF")
     local kinds = {}
@@ -161,6 +169,7 @@ ct.test("a text of the game with the player's name in it is not saved, and an id
     ctx.eq(table.concat(kinds, " "), "Item len")
     C_Item.GetItemSpell(900042); C_Item.GetItemSubClassInfo(97, 1)
     ctx.eq(row("C_Item.GetItemSpell", 900042).returns[1].len, 16); ctx.eq(row("C_Item.GetItemSubClassInfo", 97).returns[1], "Plain water")
+    ctx.eq(row("C_Item.GetItemSubClassInfo", 97).returns[2].guid, "Item")
     never(ctx, { "Zorblat", "BEEF", "zqx" })
 end)
 
@@ -184,6 +193,8 @@ ct.test("a hidden value is never touched", { level = 9 }, function(ctx)
     local real = issecretvalue
     issecretvalue = function(v) return v == "Zqxhidden" end
     ctx.mock("UnitXPMax", { returns = { "Zqxhidden", 5 } }); ctx.mock("GetRealmName", { returns = { "Zqxhidden" } })
+    ctx.mock("IsInInstance", { returns = { true, "Zqxhidden" } }); ctx.advance(1); BuybackItem(1); ctx.fire("BAG_UPDATE", 0); ctx.advance(4)
+    ctx.eq(#last().episodes, 1); ctx.eq(last().episodes[1].before.instance, nil)
     C_Item.GetItemCount("Zqxhidden"); ctx.fire("UNIT_SPELLCAST_SENT", "player", "Zqxhidden", "Cast-3-0-0-0-1-0000000001", 133); ctx.advance(3)
     local sent = last().events.UNIT_SPELLCAST_SENT.rows[1].args
     issecretvalue = real
@@ -271,6 +282,9 @@ ct.test("a read just before the window event belongs to the window", { level = 9
     local rows = 0
     for _, r in ipairs(last().calls["C_Item.GetItemCount"]) do if r.args[1] == 4242 then rows = rows + 1 end end
     ctx.eq(rows, 1, "the same answer in the same window is one row")
+    C_Item.GetItemCount(4343); ctx.fire("MERCHANT_CLOSED"); ctx.advance(1); C_Item.GetItemCount(4343); ctx.fire("MERCHANT_SHOW"); ctx.advance(1); rows = 0
+    for _, r in ipairs(last().calls["C_Item.GetItemCount"]) do if r.args[1] == 4343 then rows = rows + 1 end end
+    ctx.eq(rows, 1, "also when the window had it first")
 end)
 
 ct.test("windows are noted while events keep coming", { level = 9 }, function(ctx)
