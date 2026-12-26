@@ -307,7 +307,14 @@ local function chatPayload(client, text, channel, index, line)
     local payload = { text, msg.name or "", msg.language or "", title, msg.playerName2 or "", "", c.zoneChannelID or 0,
         index or 0, c.name or "", msg.languageID or 0, msg.lineID or c.lineID or 0, msg.guid or "", msg.bnSenderID or 0,
         false, false, false, false }
-    if client == "forever" then payload[18] = copy(msg.discordInfo or c.discordInfo or {}) end
+    if client == "forever" then
+        -- DiscordChatInfo has no field that can be nil (ConstantsDocumentation), and Blizzard's chat takes any user ID but 0 as a Discord user.
+        local info = copy(msg.discordInfo or c.discordInfo or {})
+        for key, value in pairs({ userID = 0, globalName = "", type = 0, lastOnlineGUID = "", lastOnlineName = "", hasAttachment = false, hasPoll = false }) do
+            if info[key] == nil then info[key] = value end
+        end
+        payload[18] = info
+    end
     return unpack(payload)
 end
 
@@ -21877,6 +21884,12 @@ return function(env)
         local kind, token = powerOf(current)
         if initial or current.power ~= previous.power or kind ~= powerOf(previous) then
             ev("UNIT_POWER_UPDATE", "player", token)
+        end
+        -- Level 10: Blizzard's player frame on Forever reads this event for its level. A gained level also sends the event of the quest path above.
+        if st.level10 and (initial or current.level ~= previous.level) then
+            local old, new = previous.level or current.level, current.level
+            if client == "era" then ev("PLAYER_LEVEL_CHANGED", old, new) else ev("PLAYER_LEVEL_CHANGED", old, new, true) end
+            if not initial then for level = old + 1, new do ev("PLAYER_LEVEL_UP", level, 0, 0, 0, 0, 0, 0, 0, 0, 0) end end
         end
         if initial or current.level ~= previous.level then ev("UNIT_LEVEL", "player") end
         fires.power(current, previous)

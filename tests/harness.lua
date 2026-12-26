@@ -2017,6 +2017,8 @@ local function sharedMeta(frames, kind, census)
             if vector and vector[k] then return index[k] end
             local w9 = frames.widgets9 and frames.widgets9[key]
             if w9 and w9[k] then return index[k] end -- DropdownButton:SetupMenu
+            -- Level 10: Blizzard's own code builds the frame, so a key that it did not set reads nil, as in the game.
+            if census and allowed and frames.built10 and frames.built10[self] then return nil end
             if type(k) == "string" and not k:match("^%u") then return nil end
             -- A census frame of a measured kind has no method of another widget type (FriendsTooltip is a plain Frame made from
             -- TooltipBackdropTemplate, Blizzard_FriendsFrame/*/FriendsFrame.xml: no NumLines): nil, not a stub.
@@ -5508,14 +5510,19 @@ function H.applyTemplates(frames, f, templates, onLoads)
                     state.intrinsicScripts[s.handler]={run=fn,pre=s.intrinsicOrder=="precall",combined=fn}
                 elseif def.intrinsic and key then
                     mark[f] = mark[f] or {}
-                    mark[f][s.handler] = fn
+                    mark[f][s.handler] = { fn = fn, pre = s.intrinsicOrder == "precall" }
                     if s.handler ~= "OnLoad" then inherit = nil end
                 elseif key and mark[f] and mark[f][s.handler] then
-                    local intrinsicFn = mark[f][s.handler]
-                    local own = fn
-                    if s.handler == "OnLoad" then fn = function(...) intrinsicFn(...); return own(...) end; inherit = nil; onLoads.fn[f] = fn; fn = nil
-                    else fn = function(...) own(...); return intrinsicFn(...) end; inherit = nil; f.scripts[s.handler] = nil end
-                    mark[f][s.handler] = nil
+                    -- Two templates can both define the handler. The built-in part stays, and only the frame's own part is replaced or joined.
+                    local m = mark[f][s.handler]
+                    local builtin, before, now = m.fn, m.own, fn
+                    local own = now
+                    if before and inherit == "prepend" then own = function(...) before(...); return now(...) end
+                    elseif before and inherit == "append" then own = function(...) now(...); return before(...) end end
+                    m.own, inherit = own, nil
+                    if s.handler == "OnLoad" then onLoads.fn[f] = function(...) builtin(...); return own(...) end; fn = nil
+                    elseif m.pre then fn = function(...) builtin(...); return own(...) end; f.scripts[s.handler] = nil
+                    else fn = function(...) own(...); return builtin(...) end; f.scripts[s.handler] = nil end
                 end
                 if not fn then -- chained into the OnLoad already queued
                 elseif s.handler == "OnLoad" then
@@ -5754,6 +5761,7 @@ function H.makeAnimGroup(frames, parent)
         rearm()
     end)
     rawset(g, "GetLooping", function() return state.looping end)
+    rawset(g, "GetObjectType", function() return "AnimationGroup" end)
     return g
 end
 local function xmlMake(frames, template, name, kind, parent)
@@ -5858,6 +5866,7 @@ function H.xmlChild(frames, parent, c, onLoads)
         if c.order then child:SetOrder(c.order) end
     else
         child = xmlMake(frames, c.inherits, name, c.type, parent)
+        if c.looping and child.SetLooping then child:SetLooping(c.looping) end -- <AnimationGroup looping="REPEAT">
     end
     -- An intrinsic type (EventButton) comes before the template's own: its mixin and OnLoad_Intrinsic, then the child's (#157).
     if frames.l9 and c.intrinsicType and frames.templates8 and frames.templates8[c.intrinsicType] and frames.templates8[c.intrinsicType].intrinsic then
@@ -5936,6 +5945,11 @@ function H.xmlWidget(def, existing, onError)
     local name = def.name and def.name:gsub("%$[pP]arent", parent and H.widgetName(parent) or "") or nil
     local f = existing or xmlMake(frames, def.inherits, name, def.type, parent)
     if name then rawset(_G, name, f) end
+    if existing and frames.built10 then -- level 10: the recorded frame becomes the one that Blizzard's file describes, with its built-in type
+        frames.built10[f] = true
+        local kind = frames.templates8 and frames.templates8[def.type]
+        if kind and kind.intrinsic then H.applyTemplates(frames, f, def.type, onLoads) end
+    end
     if def.inherits then H.applyTemplates(frames, f, def.inherits, onLoads) end
     frames.addonTemplates["\0inline"] = { mixin = def.mixin, keyValues = def.keyValues, children = def.children, scripts = def.scripts,
         id = def.id, historyLines = def.historyLines, editBoxFont = def.editBoxFont, text = def.text }

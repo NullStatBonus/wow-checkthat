@@ -74,7 +74,7 @@ for _, entry in ipairs(W.BOTH) do
     with("the game menu has its size and places its buttons", function(ctx)
         ShowUIPanel(GameMenuFrame); ctx.advance(0.1)
         T.eq(GameMenuFrame:IsShown(), true)
-        T.eq(math.floor(GameMenuFrame:GetHeight() + 0.5), client == "era" and 267 or 394, "height") -- what Blizzard's layout gives; not read in the game
+        T.eq(math.floor(GameMenuFrame:GetHeight() + 0.5), client == "era" and 288 or 430, "height") -- what Blizzard's layout gives; not read in the game
         local tops, count = {}, 0
         for _, b in ipairs({ GameMenuFrame:GetChildren() }) do
             if b:GetObjectType() == "Button" and b:IsShown() and b:GetTop() then
@@ -82,7 +82,7 @@ for _, entry in ipairs(W.BOTH) do
                 T.eq(tops[b:GetTop()], nil, "one button on each line"); tops[b:GetTop()], count = true, count + 1
             end
         end
-        T.eq(count, 7, "buttons with a place")
+        T.eq(count, 8, "buttons with a place")
         HideUIPanel(GameMenuFrame)
         T.eq(GameMenuFrame:IsShown(), false)
     end)

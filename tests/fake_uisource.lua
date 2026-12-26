@@ -1131,6 +1131,8 @@ function M.sandbox(index, st, late, registrants)
             local e = engine[k]
             if e ~= nil and (rawget(_G, k) == nil or isStub[rawget(_G, k)]) then return e end
             local v = fallback(k)
+            -- A name that Blizzard's files share and the client hides from addons (ScrollingMessageFrameSecureMixin).
+            if v == nil and late and st.level10 and st.uiSource and st.uiSource.env then v = rawget(st.uiSource.env, k) end
             if loading then
                 if type(v) == "table" and type(k) == "string" and k:match("^C_") then return view(v, k) end
                 if type(v) == "function" and isStub[v] then return inertCall end
@@ -2334,7 +2336,7 @@ function M.load(st, folder, client, env, late)
             end
         end
         if st.installStartupWindowEvents then st.installStartupWindowEvents() end
-        st.uiSource.late = { env = E, files = #index.files, loaded = report.loaded, skipped = report.skipped, installed = installed }
+        st.uiSource.late = { env = E, take = take, files = #index.files, loaded = report.loaded, skipped = report.skipped, installed = installed }
         return installed
     end
     st.uiSource = { env = E, folder = folder, client = client, files = #index.files, loaded = report.loaded, skipped = report.skipped, installed = installed }

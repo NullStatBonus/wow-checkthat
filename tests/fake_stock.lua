@@ -3,6 +3,9 @@
 -- tab did not switch. Each definition is applied to the captured frame of its name, or makes the frame.
 local getinfo, unpack = debug.getinfo, unpack or table.unpack
 local function pack(...) return { ... }, select("#", ...) end
+-- Functions that need the client's own part (protected frames, saved windows), so the model keeps them.
+local MODEL = {}
+for name in ("ShowUIPanel HideUIPanel UpdateUIPanelPositions"):gmatch("%S+") do MODEL[name] = true end
 local parsed = {} -- one parse for each folder and client in a process
 -- The XML files of the addons the login loads, each addon after the ones it depends on.
 local function files(M, folder, client)
@@ -61,6 +64,9 @@ local function stockAnswers(st)
     answer(_G.C_TTSSettings, "GetSpeechVolume", 100)
     answer(_G.C_TTSSettings, "GetSpeechRate", 0)
     answer(_G, "GetAvailableLocaleInfo", { { localeId = 1, localeName = "enUS" } })
+    -- Era's cast bar names who interrupted a cast with a function that the Era client does not have. Nobody read the name on Era.
+    if not _G.UnitNameFromGUID then st.uiSource.late.env.UnitNameFromGUID = function() end end
+    answer(_G, "GetSendMailPrice", 30) -- one letter without an item
     answer(_G.C_PetBattles, "GetHealth", 0)
     answer(_G.C_PetBattles, "GetMaxHealth", 0)
     answer(_G.C_ActionBar, "GetExtraBarIndex", 19)
@@ -109,6 +115,42 @@ return function(st, H, folder, load, open, M)
             end
         end
     end
+    local take = st.uiSource.late.take
+    -- Data that the client recorded stays. A part that the record lacks comes from Blizzard's file.
+    local function fill(to, from, seen)
+        if seen[from] then return end
+        seen[from] = true
+        for key, value in pairs(from) do
+            local have = rawget(to, key)
+            if have == nil then rawset(to, key, value)
+            elseif type(have) == "table" and type(value) == "table" and have ~= value and not rawget(have, "_frames8") and not rawget(value, "_frames8") then
+                fill(have, value, seen)
+            end
+        end
+    end
+    -- The game has one of each global function and table. Blizzard's files keep their own here, so an addon's hook on a function did not hear the calls that
+    -- Blizzard's code makes. From now on their reads end at the global one. It runs Blizzard's code, also where level 9 has a model.
+    for _, env in ipairs({ E, st.uiSource.env }) do
+        for name, value in pairs(env) do
+            local global = rawget(_G, name)
+            if type(value) == "function" and type(global) == "function" then
+                if global ~= value and st.installedFrom[name] ~= "blizzard-ui" and not MODEL[name] then rawset(_G, name, take(name, value)) end
+                rawset(env, name, nil)
+            elseif type(value) == "table" and type(global) == "table" and value ~= global and not rawget(value, "_frames8") and not rawget(global, "_frames8") then
+                for key, member in pairs(value) do
+                    local path = name .. "." .. tostring(key)
+                    if type(member) == "function" and rawget(global, key) ~= member and st.installedFrom[path] ~= "blizzard-ui" and not MODEL[path] then
+                        rawset(global, key, take(path, member))
+                    end
+                end
+                fill(global, value, {})
+                rawset(env, name, nil)
+            elseif type(value) == "table" and type(global) == "table" and value ~= global and rawget(value, "_frames8") then
+                rawset(_G, name, value) -- a frame that a file makes with CreateFrame: the recorded one only stood in for it
+                rawset(env, name, nil)
+            end
+        end
+    end
     -- Every account setting has a value in the game. Which ones a new account has is not measured: off, and Blizzard's own grid spacing.
     local settings = C_EditMode.GetAccountSettings
     C_EditMode.GetAccountSettings = function()
@@ -131,8 +173,12 @@ return function(st, H, folder, load, open, M)
     -- A captured place is not one that this login gave: the layouts below do that.
     for _, item in ipairs(parsed[key]) do
         local frame = item.def.name and not item.def.virtual and rawget(_G, item.def.name)
-        if type(frame) == "table" and type(rawget(frame, "systemInfo")) == "table" then rawset(frame, "systemInfo", nil) end
+        if type(frame) == "table" then
+            if type(rawget(frame, "systemInfo")) == "table" then rawset(frame, "systemInfo", nil) end
+            if rawget(frame, "isDocked") then rawset(frame, "isDocked", nil) end -- a chat window that is not in the dock's list yet
+        end
     end
+    st.frames.built10 = setmetatable({}, { __mode = "k" })
     -- Every template first: a frame can use one of an addon that this order builds later.
     for _, item in ipairs(parsed[key]) do
         H.compileXmlScripts(item.def, item.path)
@@ -162,14 +208,6 @@ return function(st, H, folder, load, open, M)
     for _, event in ipairs({ "UPDATE_CHAT_WINDOWS", "UPDATE_FLOATING_CHAT_WINDOWS" }) do
         for i = 1, 10 do
             deliver(rawget(_G, "ChatFrame" .. i), event)
-        end
-    end
-    -- The stock chat frame reads Blizzard's filter list, so an addon's filters go there.
-    local stock, util = rawget(E, "ChatFrameUtil"), rawget(_G, "ChatFrameUtil")
-    for _, key in ipairs({ "AddMessageEventFilter", "RemoveMessageEventFilter", "ProcessMessageEventFilters" }) do
-        if stock and type(rawget(stock, key)) == "function" then
-            util[key] = stock[key]
-            if rawget(_G, "ChatFrame_" .. key) then rawset(_G, "ChatFrame_" .. key, stock[key]) end
         end
     end
     for _, e in ipairs(st.frames.onLoadErrors or {}) do if not e.addon then failed("OnLoad", e.stack, e.message) end end

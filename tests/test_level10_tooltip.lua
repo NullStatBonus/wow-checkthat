@@ -45,9 +45,14 @@ for _, entry in ipairs(W.BOTH) do
 
                 GameTooltip_ShowCompareItem(tip)
                 T.eq(a:IsShown() and b:IsShown(), true, "both rings")
-                local rings = { (a:GetItem()), (b:GetItem()) }
+                local rings = {}
+                for i, ring in ipairs({ a, b }) do -- on Forever only the main tooltip has GetItem
+                    local _, link
+                    if client == "era" then _, link = ring:GetItem() else _, link = TooltipUtil.GetDisplayedItem(ring) end
+                    rings[i] = link:match("item:(%d+)")
+                end
                 table.sort(rings) -- which one comes first on Era is not measured
-                T.same(rings, { "Left", "Right" })
+                T.same(rings, { "901", "902" })
                 T.eq(a:IsOwned(tip) and b:IsOwned(tip), true, "the comparison belongs to the tooltip")
 
                 GameTooltip_ShowStatusBar(tip, 0, 200, 50, "50 / 200")
