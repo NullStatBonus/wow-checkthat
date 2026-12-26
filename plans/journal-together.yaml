@@ -21,7 +21,9 @@ sections:
     action:
       kind: manual
       text: "Wait a moment."
-    expect: "The card moves on by itself, a few seconds after you are done."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -38,7 +40,9 @@ sections:
       text:
       - "Say a word in the normal chat, such as hello."
       - "The journal does not save the words."
-    expect: "The card moves on by itself, a few seconds after you are done."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -49,7 +53,9 @@ sections:
     action:
       kind: manual
       text: "Open the friends window, then the who list, and search once."
-    expect: "The card moves on by itself, a few seconds after you are done."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -63,7 +69,9 @@ sections:
       - "Form a group with another player."
       - "Do a ready check and set a target mark."
       - "Leave the group."
-    expect: "The card moves on by itself, a few seconds after you are done."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -76,7 +84,9 @@ sections:
       text:
       - "Open a trade with another player."
       - "Put in one cheap item, then cancel or accept."
-    expect: "The card moves on by itself, a few seconds after you are done."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -89,7 +99,9 @@ sections:
       text:
       - "Open the guild window while you are in a guild."
       - "If you are in no guild, skip this step."
-    expect: "The card moves on by itself, a few seconds after you are done."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -100,9 +112,11 @@ sections:
     action:
       kind: manual
       text:
-      - "Open the group finder and search for a dungeon group."
-      - "You need not join."
-    expect: "The card moves on by itself, a few seconds after you are done."
+      - "Open the group finder and search for a dungeon group, without joining it."
+      - "If your game has no group finder, skip this step."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -113,7 +127,9 @@ sections:
     action:
       kind: manual
       text: "Finish a duel with another player, or enter a battleground."
-    expect: "The card moves on by itself, a few seconds after you are done."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -126,7 +142,9 @@ sections:
       text:
       - "Enter a dungeon or raid with your group."
       - "Defeat one boss, or let it defeat you."
-    expect: "The card moves on by itself, a few seconds after you are done."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true

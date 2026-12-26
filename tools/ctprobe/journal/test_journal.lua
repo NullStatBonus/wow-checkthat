@@ -80,6 +80,27 @@ ct.test("a situation is noted only with a row", { level = 9 }, function(ctx)
     ctx.eq(CTJournalDB.status.battleground, true); ctx.eq(#last().events.DUEL_FINISHED.rows, 1)
 end)
 
+ct.test("a sale counts after many other uses of items, and stays noted after a relog", { level = 9 }, function(ctx)
+    ctx.character(shop(500)); ctx.quit(); ctx.advance(60); ctx.character(shop(500)); ctx.advance(2)
+    ctx.fire("MERCHANT_CLOSED"); ctx.advance(1)
+    for _ = 1, 8 do C_Container.UseContainerItem(0, 4); ctx.advance(4) end
+    ctx.eq(#last().episodes, 6, "the limit for other uses")
+    ctx.fire("MERCHANT_SHOW"); ctx.advance(1); C_Container.UseContainerItem(0, 1); ctx.fire("PLAYER_MONEY"); ctx.advance(4)
+    ctx.eq(CTJournalDB.done[build()].high.vendor.SELL, UnitLevel("player"))
+    complete(build(), "vendor"); ctx.quit(); ctx.advance(5)
+    ctx.eq(CTJournalDB.status.vendor, true, "what was noted before stays noted"); ctx.eq(CTJournalDB.status.mail, nil)
+end)
+
+ct.test("the login is noted when the reads are done, and what happens to others answers nothing", { level = 9 }, function(ctx)
+    ctx.advance(0.5); ctx.eq(CTJournalDB.status.login, nil); ctx.advance(60); ctx.eq(CTJournalDB.status.login, true)
+    ctx.fire("UNIT_PET", "party1"); ctx.advance(1); ctx.eq(CTJournalDB.status.pet, nil)
+    ctx.fire("UNIT_PET", "player"); ctx.advance(1); ctx.eq(CTJournalDB.status.pet, true)
+end)
+
+ct.test("nobody is asked to die where that is for ever", { level = 9, mocks = { ["C_GameRules.IsHardcoreActive"] = { returns = { true } } } }, function(ctx)
+    ctx.advance(60); ctx.eq(wanted().death, nil); ctx.eq(wanted().combat, true)
+end)
+
 ct.test("a set name and the guild among the factions are not saved", { level = 9, mocks = { GetActionInfo = { returns = { "equipmentset", "TANKBOB" } }, GetGuildInfo = { returns = {} },
     GetFactionInfo = ct.client == "era" and { returns = { "Zqx Raiders", "" } } or nil,
     ["C_Reputation.GetFactionDataByIndex"] = ct.client == "forever" and { returns = { { name = "Zqx Raiders", factionID = 1 } } } or nil } }, function(ctx)

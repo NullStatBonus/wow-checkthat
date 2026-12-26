@@ -280,9 +280,10 @@ After a session, log out and run:
 .venv/bin/python tools/journal.py add "<WoW>/_classic_era_/WTF/Account/<account>/SavedVariables/CTJournal.lua"
 .venv/bin/python tools/journal.py report
 .venv/bin/python tools/evidence.py --write   # needs both Blizzard sources
+.venv/bin/python tools/journal.py page       # the tables of docs/journal.md, from both
 ```
 
-`add` does not trust the file. It applies the same decisions again and keeps a text, a token or a field name only when the game's own data holds it. It counts the rest and writes the left-out texts to a local file for a review. It keeps the clean copy outside Git in `../shared-addon-resources/journal` and merges the short form into `tools/clients/journal.json`. Read that diff before you commit it. The same file twice changes nothing. Each different observation stays, by build, with the characters that saw it. It also updates the tables in [Share how the game answers](journal.md), the page for other testers. `journal.py pack` builds the zip for them. `report` shows what is noted and wanted, and where two builds or characters answered differently. For a new question, `tools/journal.py ask <function or event>` prints every kept observation, so nobody has to play again.
+`add` does not trust the file. It applies the same decisions again and keeps a text, a token or a field name only when the game's own data holds it. It counts the rest and writes the left-out texts to a local file for a review. It keeps the clean copy outside Git in `../shared-addon-resources/journal` and merges the short form into `tools/clients/journal.json`. Read that diff before you commit it. The same file twice changes nothing. Each different observation stays, by build, with the characters that saw it. `journal.py page` updates the tables in [Share how the game answers](journal.md), the page for other testers. `journal.py pack` builds the zip for them. `report` shows what is noted and wanted, and where two builds or characters answered differently. For a new question, `tools/journal.py ask <function or event>` prints every kept observation, so nobody has to play again.
 
 After a patch:
 

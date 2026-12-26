@@ -28,7 +28,8 @@
   "talents": "Open the talents and spend a point.",
   "spells": "Cast, fail, cancel and wait for a cooldown. Move a spell on the action bars.",
   "auras": "Gain and lose a buff and a debuff.",
-  "combat": "Fight a creature, get hurt and die.",
+  "combat": "Fight a creature and get hurt.",
+  "death": "Die and come back to life. Never on a Hardcore realm.",
   "units": "Target friendly, neutral, hostile and dead units and players. Inspect a player.",
   "character": "Open the character window. Change gear, gain experience and reputation.",
   "map": "Open the map, walk to another zone, a city and an inn.",
@@ -49,6 +50,10 @@
   [
    "pet",
    "StablePet|PET_STABLE|PetHappiness|HAPPINESS|PetAction|^PET_|UNIT_PET|PetHasActionBar|PetFrame|PetCasting|C_StableInfo|Companion|PetActionBar|C_PetInfo|PetUI|PetExperience|PetStable|SummonPets"
+  ],
+  [
+   "repair",
+   "RepairAllItems|RepairCursor|DURABILITY"
   ],
   [
    "vendor",
@@ -133,6 +138,10 @@
   [
    "spells",
    "Spell|SPELL|Cast(?!le)|Cooldown|COOLDOWN|ActionBar|ACTIONBAR|ActionButton|^Get.*Action|^Has.*Action|^Is.*Action|(?<!INTER)ACTION_|PickupAction|PlaceAction|Flyout|AUTOREPEAT|C_AssistedCombat|AssistedCombat|OverrideBar|OverrideAction|BONUS_ACTIONBAR|POSSESS|Macro|MACRO|MainMenuBar(?!Vehicle)|MultiBar|StanceBar|UseAction|UI_ERROR_MESSAGE|Totem"
+  ],
+  [
+   "death",
+   "_DEAD|PLAYER_ALIVE|UNGHOST|Corpse|DeathInfo|RepopMe|Resurrect"
   ],
   [
    "combat",

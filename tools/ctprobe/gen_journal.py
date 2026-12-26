@@ -22,6 +22,7 @@ import evidence  # noqa: E402
 
 RULES = ROOT / "tools/ctprobe/journal.json"
 OUT = ROOT / "tools/ctprobe/CTJournal/JournalList.lua"
+OWN_NEEDS = ("SELL", "READS")  # the probe decides these: a sale at a vendor, and the end of its own reads
 TOURS = {"new": "a new character (level 1 to 5)", "low": "a low-level character (level 6 to 39)", "high": "a high-level character (level 40 and up)",
          "together": "situations with other players (any level)"}
 TEMPLATES = 2   # own reads for each function
@@ -104,7 +105,7 @@ def situations(rules, client, exists):
     for place, needs in rules["situations"].items():
         kept = []
         for need in needs:
-            names = [n for n in need.split("|") if n == "SELL" or n in (known if re.fullmatch(r"[A-Z][A-Z0-9_]+", n) else exists)]
+            names = [n for n in need.split("|") if n in OWN_NEEDS or n in (known if re.fullmatch(r"[A-Z][A-Z0-9_]+", n) else exists)]
             if names:
                 kept.append("|".join(names))
         if kept:
@@ -168,7 +169,7 @@ def tour(group):
     def card(sid, title, text, path, value, label, requires=()):  # no timeout: the card waits until it happens
         return [f"  - id: {sid}", "    title: " + q(title), *(["    requires: [%s]" % ", ".join(requires)] if requires else []), "    action:", "      kind: manual",
                 *(["      text: " + q(text[0])] if len(text) == 1 else ["      text:", *("      - " + q(t) for t in text)]),
-                '    expect: "The card moves on by itself, a few seconds after you are done."', "    verify: [assertions]", "    auto: true", "    async: true",
+                "    expect:", '    - "The card moves on by itself when the main part is noted."', '    - "Finish the other lines too, if you can."', "    verify: [assertions]", "    auto: true", "    async: true",
                 "    assertions:",
                 "    - { kind: state, probe: global-value, name: CTJournalDB, path: %s, op: eq, value: %s, label: %s }" % (path, json.dumps(value), q(label))]
 

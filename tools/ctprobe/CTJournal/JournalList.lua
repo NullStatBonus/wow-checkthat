@@ -103,10 +103,10 @@ C_CurrencyInfo.GetCurrencyListLink|character|c|
 C_DamageMeter.GetCombatSessionFromID|instance|t|
 C_DamageMeter.GetCombatSessionFromType|instance|t|
 C_DamageMeter.IsDamageMeterAvailable|instance||-
-C_DateAndTime.GetCurrentCalendarTime|probe||-;0
-C_DateAndTime.GetSecondsUntilDailyReset|probe||-;0
-C_DeathInfo.GetCorpseMapPosition|combat||
-C_EditMode.GetAccountSettings|probe||-
+C_DateAndTime.GetCurrentCalendarTime|probe|t|-;0
+C_DateAndTime.GetSecondsUntilDailyReset|probe|t|-;0
+C_DeathInfo.GetCorpseMapPosition|death||
+C_EditMode.GetAccountSettings|probe|t|-
 C_EditMode.GetLayouts|probe|t|-;0
 C_EncounterJournal.GetSectionIconFlags|empty|c|
 C_EncounterJournal.GetSectionInfo|empty|c|0;1
@@ -354,7 +354,7 @@ GetBinding|input|t|1;2
 GetBlockChance|character||-;0
 GetBuildInfo|login||-
 GetBuybackItemInfo|vendor|c|@1;@2;@3
-GetCameraZoom|input||-
+GetCameraZoom|input|t|-
 GetChannelList|chat|t|
 GetChannelName|chat|t|
 GetClassInfo|probe|c|0;1
@@ -379,12 +379,12 @@ GetCreatureDifficultyColor|probe||20;60
 GetCritChance|character||-;0
 GetCurrencyListInfo|character|c|1;2
 GetCurrencyListSize|character|c|-
-GetCurrentBindingSet|input||-;0
+GetCurrentBindingSet|input|t|-;0
 GetCurrentCombatTextEventInfo|combat|t|-;0
 GetCurrentGuildBankTab|guild|t|@-
 GetCurrentKeyBoardFocus|input||-;0
-GetCurrentRegionName|login||-
-GetCurrentRegion|login||-
+GetCurrentRegionName|login|t|-
+GetCurrentRegion|login|t|-
 GetCursorInfo|bags|t|-;0
 GetCursorPosition|input||-
 GetDetailedItemLevelInfo|character||item;item,1
@@ -401,7 +401,7 @@ GetFileIDFromPath|probe|t|0;1
 GetFlyoutInfo|spells|c|
 GetFlyoutSlotInfo|spells|c|
 GetFramerate|probe||-;0
-GetGameTime|map||-;0
+GetGameTime|map|t|-;0
 GetGroupPreviewTalentPointsSpent|talents|c|-;0
 GetGuildBankItemInfo|guild|t|1,1;1,2
 GetGuildBankItemLink|guild|t|
@@ -463,7 +463,7 @@ GetMirrorTimerProgress|combat||1;2
 GetModifiedClick|input|t|0;1
 GetMoney|bags|t|-
 GetMouseFoci|input||-;0
-GetNetStats|probe||-;0
+GetNetStats|probe|t|-;0
 GetNormalizedRealmName|login|t|-
 GetNumActiveQuests|quest|c|-;0
 GetNumArenaOpponentSpecs|battleground||-;0
@@ -506,7 +506,7 @@ GetPetActionCooldown|pet||0;1
 GetPetActionInfo|pet|c|1;2
 GetPetActionSlotUsable|pet||1;2
 GetPetHappiness|pet||-
-GetPhysicalScreenSize|probe||-;0
+GetPhysicalScreenSize|probe|t|-;0
 GetPlayerFacing|map||-;0
 GetPlayerInfoByGUID|units|t|0;1
 GetPowerRegenForPowerType|character||
@@ -534,7 +534,7 @@ GetQuestLogSelection|quest|c|-;0
 GetQuestLogSpecialItemInfo|quest|c|0;1
 GetQuestLogTitle|quest|c|0;1
 GetQuestMoneyToGet|quest|c|@-
-GetQuestResetTime|quest|c|-
+GetQuestResetTime|quest|t|-
 GetQuestTagInfo|quest|c|
 GetQuestsCompleted|quest|o|-
 GetRaidRosterInfo|group|t|@1;@2;@3
@@ -550,9 +550,9 @@ GetRepairAllCost|vendor||-;0
 GetRestState|map||-;0
 GetRuneCooldown|empty||0;1
 GetRuneType|empty||1;2
-GetScreenHeight|probe||-;0
-GetScreenWidth|probe||-;0
-GetServerTime|probe||-;0
+GetScreenHeight|probe|t|-;0
+GetScreenWidth|probe|t|-;0
+GetServerTime|probe|t|-;0
 GetShapeshiftFormCooldown|auras||1;2
 GetShapeshiftFormID|auras||-;0
 GetShapeshiftFormInfo|auras|c|1;2
@@ -655,7 +655,7 @@ IsLeftAltKeyDown|input||-
 IsLeftControlKeyDown|input||-
 IsLeftShiftKeyDown|input||-
 IsLoggedIn|login||-
-IsMacClient|probe||-;0
+IsMacClient|probe|t|-;0
 IsMetaKeyDown|input||-;0
 IsModifiedClick|input|t|-;0
 IsModifierKeyDown|input||-
@@ -681,11 +681,11 @@ IsStealthed|auras||-;0
 IsSwimming|map||-;0
 IsTradeSkillLinked|craft|t|@-
 IsTradeskillTrainer|trainer|c|-;0
-IsTrialAccount|login||-;0
+IsTrialAccount|login|t|-;0
 IsUsableAction|spells||1;2
 IsUsableSpell|spells||1;1,1
-IsVeteranTrialAccount|login||-
-IsWindowsClient|probe||-;0
+IsVeteranTrialAccount|login|t|-
+IsWindowsClient|probe|t|-;0
 IsXPUserDisabled|character||-;0
 LootSlotHasItem|loot|c|@1;@2;@3
 NumTaxiNodes|taxi|c|@-
@@ -732,7 +732,7 @@ UnitGetIncomingHeals|units||0;1
 UnitGetTotalAbsorbs|units||0;1
 UnitGetTotalHealAbsorbs|combat||0;1
 UnitGroupRolesAssigned|group||-;0
-UnitHasIncomingResurrection|units||0;1
+UnitHasIncomingResurrection|death||0;1
 UnitHasLFGDeserter|finder||0;1
 UnitHasLFGRandomCooldown|finder||0;1
 UnitHasPowerType|units||1,1;1,2
@@ -754,7 +754,7 @@ UnitIsAFK|units||0;1
 UnitIsBattlePetCompanion|pet||0;1
 UnitIsCharmed|units||-;0
 UnitIsConnected|units||pet;pet,1
-UnitIsCorpse|combat||-;0
+UnitIsCorpse|death||-;0
 UnitIsDND|units||0;1
 UnitIsDeadOrGhost|units||0;1
 UnitIsDead|units||0;1
@@ -825,7 +825,7 @@ AcceptDuel|battleground|
 AcceptGroup|group|
 AcceptGuild|guild|
 AcceptQuest|quest|
-AcceptResurrect|combat|
+AcceptResurrect|death|
 AcceptTrade|trade|
 AddPreviewTalentPoints|talents|
 AddQuestWatch|quest|
@@ -914,7 +914,7 @@ ConvertToRaid|group|
 DeclineGroup|group|
 DeclineGuild|guild|
 DeclineQuest|quest|
-DeclineResurrect|combat|
+DeclineResurrect|death|
 DefaultCompactUnitFrameSetup|units|
 DeleteCursorItem|bags|
 DeleteInboxItem|mail|
@@ -975,11 +975,11 @@ QueryAuctionItems|auction|t
 QueryGuildBankTab|guild|
 QuestLogPushQuest|quest|
 RemoveQuestWatch|quest|
-RepairAllItems|vendor|
-RepopMe|combat|
+RepairAllItems|repair|
+RepopMe|death|
 RequestBattlefieldScoreData|battleground|
 ResetGroupPreviewTalentPoints|talents|
-RetrieveCorpse|combat|
+RetrieveCorpse|death|
 ReturnInboxItem|mail|
 RollOnLoot|group|
 SelectActiveQuest|quest|
@@ -1227,13 +1227,13 @@ PET_STABLE_SHOW|pet|
 PET_STABLE_UPDATE|pet|
 PET_UI_UPDATE|pet|
 PLAYERBANKSLOTS_CHANGED|bank|
-PLAYER_ALIVE|combat|
+PLAYER_ALIVE|death|
 PLAYER_AVG_ITEM_LEVEL_UPDATE|character|
 PLAYER_CAN_GLIDE_CHANGED|empty|
 PLAYER_CONTROL_GAINED|map|
 PLAYER_CONTROL_LOST|map|
 PLAYER_DAMAGE_DONE_MODS|character|
-PLAYER_DEAD|combat|
+PLAYER_DEAD|death|
 PLAYER_DIFFICULTY_CHANGED|instance|
 PLAYER_ENTERING_BATTLEGROUND|battleground|
 PLAYER_ENTERING_WORLD|login|
@@ -1265,7 +1265,7 @@ PLAYER_STOPPED_MOVING|map|
 PLAYER_TALENT_UPDATE|talents|
 PLAYER_TARGET_CHANGED|units|
 PLAYER_TOTEM_UPDATE|spells|
-PLAYER_UNGHOST|combat|
+PLAYER_UNGHOST|death|
 PLAYER_UPDATE_RESTING|map|
 PLAYER_XP_UPDATE|character|
 PLAY_MOVIE|sound|
@@ -1416,7 +1416,7 @@ UPDATE_FACTION|character|
 UPDATE_FLOATING_CHAT_WINDOWS|chat|
 UPDATE_INSTANCE_INFO|instance|
 UPDATE_INVENTORY_ALERTS|character|
-UPDATE_INVENTORY_DURABILITY|vendor|
+UPDATE_INVENTORY_DURABILITY|repair|
 UPDATE_MACROS|spells|
 UPDATE_MOUSEOVER_UNIT|units|
 UPDATE_MULTI_CAST_ACTIONBAR|empty|
@@ -2137,7 +2137,7 @@ WorldMapZoomOutButton
 ZoneTextFrame
 ]],
     situations = [[
-login=PLAYER_LOGIN PLAYER_ENTERING_WORLD
+login=PLAYER_LOGIN PLAYER_ENTERING_WORLD READS
 pet=UNIT_PET
 vendor=MERCHANT_SHOW BuyMerchantItem SELL BuybackItem
 repair=RepairAllItems
@@ -2162,7 +2162,8 @@ instance=ENCOUNTER_START ENCOUNTER_END
 talents=CHARACTER_POINTS_CHANGED|PLAYER_TALENT_UPDATE|TRAIT_CONFIG_UPDATED
 spells=UNIT_SPELLCAST_SUCCEEDED UNIT_SPELLCAST_FAILED|UNIT_SPELLCAST_INTERRUPTED SPELL_UPDATE_COOLDOWN
 auras=UNIT_AURA
-combat=PLAYER_REGEN_DISABLED PLAYER_REGEN_ENABLED PLAYER_DEAD
+combat=PLAYER_REGEN_DISABLED PLAYER_REGEN_ENABLED
+death=PLAYER_DEAD
 units=PLAYER_TARGET_CHANGED INSPECT_READY
 character=PLAYER_EQUIPMENT_CHANGED PLAYER_XP_UPDATE
 map=ZONE_CHANGED_NEW_AREA PLAYER_UPDATE_RESTING
@@ -2291,10 +2292,10 @@ C_CurrencyInfo.GetCurrencyInfo|character|c|1;2
 C_DamageMeter.GetCombatSessionFromID|instance|t|
 C_DamageMeter.GetCombatSessionFromType|instance|t|
 C_DamageMeter.IsDamageMeterAvailable|instance||-
-C_DateAndTime.GetCurrentCalendarTime|probe||-;1
-C_DateAndTime.GetSecondsUntilDailyReset|probe||-;1
-C_DateAndTime.GetWeeklyResetStartTime|probe||-
-C_DeathInfo.GetCorpseMapPosition|combat||
+C_DateAndTime.GetCurrentCalendarTime|probe|t|-;1
+C_DateAndTime.GetSecondsUntilDailyReset|probe|t|-;1
+C_DateAndTime.GetWeeklyResetStartTime|probe|t|-
+C_DeathInfo.GetCorpseMapPosition|death||
 C_EditMode.GetLayouts|probe|t|
 C_EncounterEvents.GetEventColor|instance|c|
 C_EncounterEvents.GetEventInfo|instance|c|
@@ -2704,7 +2705,7 @@ GetBinding|input|t|1;2
 GetBlockChance|character||-;1
 GetBuildInfo|login||-
 GetCallPetSpellInfo|spells|c|
-GetCameraZoom|input||-
+GetCameraZoom|input|t|-
 GetChannelList|chat|t|
 GetChannelName|chat|t|
 GetClassInfo|probe|c|1;2
@@ -2714,11 +2715,11 @@ GetCombatRatingBonus|combat||1;2
 GetCombatRating|combat||1;2
 GetComboPoints|combat||1,1;1,2
 GetCritChance|character||-;1
-GetCurrentBindingSet|input||-;1
+GetCurrentBindingSet|input|t|-;1
 GetCurrentCombatTextEventInfo|combat|t|-;1
 GetCurrentKeyBoardFocus|input||-;1
-GetCurrentRegionName|login||-
-GetCurrentRegion|login||-
+GetCurrentRegionName|login|t|-
+GetCurrentRegion|login|t|-
 GetCursorInfo|bags|t|-;1
 GetCursorPosition|input||-
 GetDifficultyInfo|probe|c|1;1,1
@@ -2732,7 +2733,7 @@ GetFlyoutInfo|spells|c|1;2
 GetFlyoutSlotInfo|spells|c|1,1;1,2
 GetFramerate|probe||-;1
 GetFramesRegisteredForEvent|probe||
-GetGameTime|map||-;1
+GetGameTime|map|t|-;1
 GetGuildBankWithdrawMoney|guild|t|@-
 GetGuildInfo|guild|t|player;target
 GetGuildRosterInfo|guild|t|
@@ -2786,7 +2787,7 @@ GetMirrorTimerProgress|combat||1;2
 GetModifiedClick|input|t|1;2
 GetMoney|bags|t|-
 GetMouseFoci|input||
-GetNetStats|probe||-;1
+GetNetStats|probe|t|-;1
 GetNormalizedRealmName|login|t|-
 GetNumActiveQuests|quest|c|-;1
 GetNumArenaOpponentSpecs|battleground||-;1
@@ -2821,7 +2822,7 @@ GetPetActionInfo|pet|c|1;2
 GetPetActionSlotUsable|pet||1;2
 GetPetActionsUsable|pet||-
 GetPetExperience|pet||-;1
-GetPhysicalScreenSize|probe||-;1
+GetPhysicalScreenSize|probe|t|-;1
 GetPlayerFacing|map||-;1
 GetPlayerInfoByGUID|units|t|1;2
 GetPowerRegen|character||-;1
@@ -2844,7 +2845,7 @@ GetQuestLogSpecialItemInfo|quest|c|1;2
 GetQuestMoneyToGet|quest|c|@-
 GetQuestObjectiveInfo|quest|c|
 GetQuestProgressBarPercent|quest|c|1;2
-GetQuestResetTime|quest|c|-
+GetQuestResetTime|quest|t|-
 GetRaidRosterInfo|group|t|@1;@2;@3
 GetRaidTargetIndex|group||1;2
 GetRangedCritChance|character||-;1
@@ -2858,9 +2859,9 @@ GetRepairAllCost|vendor||-;1
 GetRestState|map||-;1
 GetRuneCooldown|empty||1;2
 GetSavedWorldBossInfo|instance||
-GetScreenHeight|probe||-;1
-GetScreenWidth|probe||-;1
-GetServerTime|probe||-;1
+GetScreenHeight|probe|t|-;1
+GetScreenWidth|probe|t|-;1
+GetServerTime|probe|t|-;1
 GetShapeshiftFormCooldown|auras||1;2
 GetShapeshiftFormID|auras||-;1
 GetShapeshiftFormInfo|auras|c|1;1,1
@@ -2933,7 +2934,7 @@ IsKeyDown|input||
 IsLeftAltKeyDown|input||-
 IsLeftShiftKeyDown|input||-
 IsLoggedIn|login||-
-IsMacClient|probe||-;1
+IsMacClient|probe|t|-;1
 IsMetaKeyDown|input||-;1
 IsModifiedClick|input|t|-;1
 IsModifierKeyDown|input||-
@@ -2957,10 +2958,10 @@ IsStealthed|auras||-;1
 IsSwimming|map||-;1
 IsTestBuild|probe||-
 IsTradeskillTrainer|trainer|c|-;1
-IsTrialAccount|login||-;1
+IsTrialAccount|login|t|-;1
 IsUsableAction|spells||1;2
-IsVeteranTrialAccount|login||-
-IsWindowsClient|probe||-;1
+IsVeteranTrialAccount|login|t|-
+IsWindowsClient|probe|t|-;1
 IsXPUserDisabled|character||-;1
 LootSlotHasItem|loot|c|@1;@2;@3
 NumTaxiNodes|taxi|c|@-
@@ -3004,7 +3005,7 @@ UnitGetTotalAbsorbs|units||player;target
 UnitGetTotalHealAbsorbs|combat||player;target
 UnitGroupRolesAssigned|group||-;1
 UnitHasEffectivelyTankAura|auras|c|-;1
-UnitHasIncomingResurrection|units||1;2
+UnitHasIncomingResurrection|death||1;2
 UnitHasLFGDeserter|finder||1;2
 UnitHasLFGRandomCooldown|finder||1;2
 UnitHasPowerType|units||1,1;1,2
@@ -3031,7 +3032,7 @@ UnitIsBattlePet|units||1;2
 UnitIsBossMob|instance||1;2
 UnitIsCharmed|units||-;1
 UnitIsConnected|units||player;player,1
-UnitIsCorpse|combat||-;1
+UnitIsCorpse|death||-;1
 UnitIsDND|units||1;2
 UnitIsDeadOrGhost|units||1;2
 UnitIsDead|units||1;2
@@ -3113,7 +3114,7 @@ AcceptDuel|battleground|
 AcceptGroup|group|
 AcceptGuild|guild|
 AcceptQuest|quest|
-AcceptResurrect|combat|
+AcceptResurrect|death|
 AcceptTrade|trade|
 AssistUnit|units|
 AttackTarget|combat|
@@ -3237,7 +3238,7 @@ ConfirmTalentWipe|talents|
 DeclineGroup|group|
 DeclineGuild|guild|
 DeclineQuest|quest|
-DeclineResurrect|combat|
+DeclineResurrect|death|
 DefaultCompactUnitFrameSetup|units|
 DeleteCursorItem|bags|
 DeleteInboxItem|mail|
@@ -3286,10 +3287,10 @@ PlayerVehicleHasComboPoints|combat|
 PromoteToLeader|group|t
 PutItemInBag|bags|
 QuestLogPushQuest|quest|
-RepairAllItems|vendor|
-RepopMe|combat|
+RepairAllItems|repair|
+RepopMe|death|
 RequestBattlefieldScoreData|battleground|
-RetrieveCorpse|combat|
+RetrieveCorpse|death|
 ReturnInboxItem|mail|
 RollOnLoot|group|
 SelectActiveQuest|quest|
@@ -3554,13 +3555,13 @@ PET_STABLE_SHOW|pet|
 PET_STABLE_UPDATE|pet|
 PET_UI_UPDATE|pet|
 PLAYERBANKSLOTS_CHANGED|bank|
-PLAYER_ALIVE|combat|
+PLAYER_ALIVE|death|
 PLAYER_AVG_ITEM_LEVEL_UPDATE|character|
 PLAYER_CAN_GLIDE_CHANGED|empty|
 PLAYER_CONTROL_GAINED|map|
 PLAYER_CONTROL_LOST|map|
 PLAYER_DAMAGE_DONE_MODS|character|
-PLAYER_DEAD|combat|
+PLAYER_DEAD|death|
 PLAYER_DIFFICULTY_CHANGED|instance|
 PLAYER_ENTERING_BATTLEGROUND|battleground|
 PLAYER_ENTERING_WORLD|login|
@@ -3597,7 +3598,7 @@ PLAYER_SWING|combat|
 PLAYER_TALENT_UPDATE|talents|
 PLAYER_TARGET_CHANGED|units|
 PLAYER_TOTEM_UPDATE|spells|
-PLAYER_UNGHOST|combat|
+PLAYER_UNGHOST|death|
 PLAYER_UPDATE_RESTING|map|
 PLAYER_XP_UPDATE|character|
 PLAY_MOVIE|sound|
@@ -3747,7 +3748,7 @@ UPDATE_FACTION|character|
 UPDATE_FLOATING_CHAT_WINDOWS|chat|
 UPDATE_INSTANCE_INFO|instance|
 UPDATE_INVENTORY_ALERTS|character|
-UPDATE_INVENTORY_DURABILITY|vendor|
+UPDATE_INVENTORY_DURABILITY|repair|
 UPDATE_MACROS|spells|
 UPDATE_MASTER_LOOT_LIST|group|
 UPDATE_MOUSEOVER_UNIT|units|
@@ -4403,7 +4404,7 @@ ZoneAbilityFrame
 ZoneTextFrame
 ]],
     situations = [[
-login=PLAYER_LOGIN PLAYER_ENTERING_WORLD
+login=PLAYER_LOGIN PLAYER_ENTERING_WORLD READS
 pet=UNIT_PET
 vendor=MERCHANT_SHOW BuyMerchantItem SELL BuybackItem
 repair=RepairAllItems
@@ -4428,7 +4429,8 @@ instance=ENCOUNTER_START ENCOUNTER_END
 talents=CHARACTER_POINTS_CHANGED|PLAYER_TALENT_UPDATE|TRAIT_CONFIG_UPDATED
 spells=UNIT_SPELLCAST_SUCCEEDED UNIT_SPELLCAST_FAILED|UNIT_SPELLCAST_INTERRUPTED SPELL_UPDATE_COOLDOWN
 auras=UNIT_AURA
-combat=PLAYER_REGEN_DISABLED PLAYER_REGEN_ENABLED PLAYER_DEAD
+combat=PLAYER_REGEN_DISABLED PLAYER_REGEN_ENABLED
+death=PLAYER_DEAD
 units=PLAYER_TARGET_CHANGED INSPECT_READY
 character=PLAYER_EQUIPMENT_CHANGED PLAYER_XP_UPDATE
 map=ZONE_CHANGED_NEW_AREA PLAYER_UPDATE_RESTING
@@ -4464,7 +4466,8 @@ ns.situationText = {
   talents = "Open the talents and spend a point.",
   spells = "Cast, fail, cancel and wait for a cooldown. Move a spell on the action bars.",
   auras = "Gain and lose a buff and a debuff.",
-  combat = "Fight a creature, get hurt and die.",
+  combat = "Fight a creature and get hurt.",
+  death = "Die and come back to life. Never on a Hardcore realm.",
   units = "Target friendly, neutral, hostile and dead units and players. Inspect a player.",
   character = "Open the character window. Change gear, gain experience and reputation.",
   map = "Open the map, walk to another zone, a city and an inn.",
@@ -4472,9 +4475,9 @@ ns.situationText = {
   input = "Press keys, move the mouse and use a gamepad if you have one.",
 }
 ns.groups = {
-  new = { login = true, quest = true, gossip = true, loot = true, vendor = true, repair = true, bags = true, combat = true, spells = true, auras = true, units = true, character = true, map = true, input = true },
-  low = { login = true, pet = true, vendor = true, repair = true, trainer = true, bank = true, mail = true, auction = true, craft = true, quest = true, gossip = true, taxi = true, loot = true, bags = true, group = true, trade = true, guild = true, friends = true, chat = true, finder = true, talents = true, spells = true, auras = true, combat = true, units = true, character = true, map = true, input = true },
-  high = { login = true, pet = true, vendor = true, repair = true, trainer = true, bank = true, mail = true, auction = true, craft = true, quest = true, gossip = true, taxi = true, loot = true, bags = true, battleground = true, group = true, finder = true, trade = true, guild = true, friends = true, chat = true, instance = true, talents = true, spells = true, auras = true, combat = true, units = true, character = true, map = true, vehicle = true, input = true },
+  new = { login = true, quest = true, gossip = true, loot = true, vendor = true, repair = true, bags = true, combat = true, death = true, spells = true, auras = true, units = true, character = true, map = true, input = true },
+  low = { login = true, pet = true, vendor = true, repair = true, trainer = true, bank = true, mail = true, auction = true, craft = true, quest = true, gossip = true, taxi = true, loot = true, bags = true, group = true, trade = true, guild = true, friends = true, chat = true, finder = true, talents = true, spells = true, auras = true, combat = true, death = true, units = true, character = true, map = true, input = true },
+  high = { login = true, pet = true, vendor = true, repair = true, trainer = true, bank = true, mail = true, auction = true, craft = true, quest = true, gossip = true, taxi = true, loot = true, bags = true, battleground = true, group = true, finder = true, trade = true, guild = true, friends = true, chat = true, instance = true, talents = true, spells = true, auras = true, combat = true, death = true, units = true, character = true, map = true, vehicle = true, input = true },
 }
 -- An action answers its need only when one of these events follows it.
 ns.results = {

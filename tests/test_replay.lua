@@ -77,7 +77,7 @@ for _, c in ipairs({
 end
 
 -- The tours of the lasting probe (#1134): each card settles when the journal has noted its situation, and passes at the start when it was noted before.
-for _, c in ipairs({ { "journal-new", 15 }, { "journal-low", 23 }, { "journal-high", 24 }, { "journal-together", 9 } }) do
+for _, c in ipairs({ { "journal-new", 16 }, { "journal-low", 24 }, { "journal-high", 25 }, { "journal-together", 9 } }) do
     test("the " .. c[1] .. " tour replays on both clients with no problem (#1134)", function()
         local f = io.open("build/" .. c[1] .. ".ct", "rb"); local s = f:read("*a"); f:close()
         for _, interface in ipairs({ 16001, 11509 }) do

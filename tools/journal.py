@@ -31,6 +31,7 @@ LISTS = ROOT / "tools/ctprobe/CTJournal/JournalList.lua"
 KEEP = ROOT.parent / "shared-addon-resources/journal"
 PAGE = ROOT / "docs/journal.md"
 LARGEST = 50_000_000  # bytes. The probe stops long before
+MOST, PEOPLE = 2000, 100  # rows of one thing for one character and build, and characters in one file
 GROUPS = ("new", "low", "high")
 FORMAT = 1
 CLIENTS = ("era", "forever")
@@ -41,8 +42,8 @@ LOCALES = {"enUS", "enGB", "deDE", "frFR", "esES", "esMX", "itIT", "koKR", "ptBR
 CLASSES = set("WARRIOR PALADIN HUNTER ROGUE PRIEST DEATHKNIGHT SHAMAN MAGE WARLOCK MONK DRUID DEMONHUNTER EVOKER".split())
 RACES = set("Human Orc Dwarf NightElf Scourge Tauren Gnome Troll Goblin BloodElf Draenei Worgen Pandaren".split())
 UNIT = re.compile(r"(player|pet|npc|none|target|focus|mouseover|vehicle|softenemy|softfriend|softinteract|playerpet|(party|raid|partypet|raidpet|boss|arena|nameplate)\d+)(target)*")
-PATH = re.compile(r"(?i)(interface|fonts|sound)[\\/][\w\-.\\/ ]+")
-LINK = re.compile(r"(\|c\w{8}|\|cnIQ\d+:)?\|H(item|spell|enchant|quest|talent):[-\d:]*\|h\[(.*)\]\|h(\|r)?")
+PATH = re.compile(r"(?ia)(interface|fonts|sound)[\\/][\w\-.\\/ ]+")
+LINK = re.compile(r"(\|c[0-9a-fA-F]{8}|\|cnIQ\d+:)?\|H(item|spell|enchant|quest|talent):[-\d:]*\|h\[(.*)\]\|h(\|r)?")
 COLOR = re.compile(r"\|c[0-9a-fA-F]{8}|\|r")
 STATE = {"money": (int, float), "free": int, "level": int, "xp": int, "combat": bool, "dead": bool, "map": int, "group": int,
          "resting": bool, "mounted": bool, "swimming": bool, "stealth": bool, "form": int, "taxi": bool}
@@ -116,7 +117,7 @@ class Cleaner:
         link = LINK.fullmatch(s) if flag in ("c", "o") else None
         if link and link[3] in self.game:
             return s
-        if PATH.fullmatch(s) and (s in self.game or set(re.findall(r"[A-Za-z_]\w{2,}", s)) <= self.known) or flag in ("c", "o") and (s in self.game or self.texts):
+        if PATH.fullmatch(s) and (s in self.game or set(re.findall(r"[A-Za-z_]\w*", s)) <= self.known) or flag in ("c", "o") and (s in self.game or self.texts):
             return s
         return self.leave(s, name)
 
@@ -201,11 +202,11 @@ class Cleaner:
     def episode(self, e):
         e = table(e)
         name, follow = e.get("action"), []
-        if name not in self.lists["watch"]:
+        if not isinstance(name, str) or name not in self.lists["watch"]:
             return None
         args = self.args(e.get("args"), name, self.lists["watch"][name][1])
         for f in map(table, rows_of(e.get("follow"))):
-            got = f.get("event") in self.lists["events"] and self.result(f.get("args"), f["event"], self.lists["events"][f["event"]][1])
+            got = isinstance(f.get("event"), str) and f["event"] in self.lists["events"] and self.result(f.get("args"), f["event"], self.lists["events"][f["event"]][1])
             if got:
                 follow.append({"event": f["event"], "after": number(f.get("after")), "frame": number(f.get("frame")), "same": f.get("same") is True, **got})
         before, after = self.state(e.get("before")), self.state(e.get("after"))
@@ -213,7 +214,7 @@ class Cleaner:
             before.pop("money", None)
             after.pop("money", None)
         return args and {"action": name, "args": args, "level": level_of(e.get("level")), "before": before, "beforeAge": number(e.get("beforeAge")), "after": after, "cut": e.get("cut") is True, "ended": e.get("ended") == "logout",
-                         "with": [w for w in rows_of(e.get("with")) if w in self.lists["watch"]], "follow": follow}
+                         "with": [w for w in rows_of(e.get("with")) if isinstance(w, str) and w in self.lists["watch"]], "follow": follow}
 
     def frame(self, f):
         f, out = table(f), {}
@@ -232,12 +233,20 @@ def clean(db, texts=False):
     """The sessions of one saved file, field by field. Returns (sessions, done, {function: [text left out]}, how many rows were damaged)."""
     if not isinstance(db, dict) or db.get("format") != FORMAT:
         raise Refused("this is not a CTJournal file of format %d" % FORMAT)
-    out, cleaners, dropped = [], {}, 0
+    out, cleaners, dropped, held, people = [], {}, 0, {}, set()
+
+    def limit(rows, *key):  # more rows of one thing than the probe can write are not from the probe
+        free = MOST - held.get(key, 0)
+        held[key] = held.get(key, 0) + len(rows[:max(free, 0)])
+        return rows[:max(free, 0)]
+
     for s in map(table, rows_of(db.get("sessions"))):
         client, build, who = s.get("client"), s.get("build"), s.get("character")
-        if client not in CLIENTS or not isinstance(build, str) or not BUILD.fullmatch(build) or not isinstance(who, int) or not 0 < who < 2 ** 31 or not level_of(s.get("level")):
+        if client not in CLIENTS or not isinstance(build, str) or not BUILD.fullmatch(build) or not isinstance(who, int) or not 0 < who < 2 ** 31 or not level_of(s.get("level")) \
+                or len(people | {who}) > PEOPLE:
             dropped += 1
             continue
+        people.add(who)
         if client not in cleaners:
             cleaners[client] = Cleaner(client, texts)
         c = cleaners[client]
@@ -246,22 +255,32 @@ def clean(db, texts=False):
             if isinstance(s.get(key), str) and s[key] in allowed:
                 row[key] = s[key]
         calls, events, frames = table(s.get("calls")), table(s.get("events")), table(s.get("frames"))
-        row["calls"] = {n: [r for r in (c.call(r, n) for r in rows_of(rs)) if c.drop(r)] for n, rs in calls.items() if n in c.lists["reads"]}
-        row["events"] = {n: {"count": number(table(e).get("count")) or 0, "rows": [r for r in (c.event(r, n) for r in rows_of(table(e).get("rows"))) if c.drop(r)]}
+        row["calls"] = {n: [r for r in (c.call(r, n) for r in limit(rows_of(rs), who, build, n)) if c.drop(r)] for n, rs in calls.items() if n in c.lists["reads"]}
+        row["events"] = {n: {"count": number(table(e).get("count")) or 0, "rows": [r for r in (c.event(r, n) for r in limit(rows_of(table(e).get("rows")), who, build, n)) if c.drop(r)]}
                          for n, e in events.items() if n in c.lists["events"] or re.fullmatch(r"COMBAT_LOG_EVENT(_UNFILTERED)?:[A-Z_]+", n) and n.split(":")[1] in c.known
                          and n.split(":")[0] in c.lists["events"]}
-        row["episodes"] = [e for e in map(c.episode, rows_of(s.get("episodes"))) if c.drop(e)]
+        row["episodes"] = [e for e in map(c.episode, limit(rows_of(s.get("episodes")), who, build, "")) if c.drop(e)]
         row["frames"] = {n: f for n, f in ((n, c.frame(f)) for n, f in frames.items() if n in c.lists["frames"]) if c.drop(f)}
         dropped += sum(len(all_) - len(row[key]) for key, all_ in (("calls", calls), ("events", events)))
         out.append(row)
     if not out:
         raise Refused("no session in it can be read")
+    seen = {}  # what the rows of each build and group show: a need without one is not believed
+    for s in out:
+        names = seen.setdefault((s["build"], s.get("group")), set())
+        names.update({n for n, e in s["events"].items() if e["rows"]}, {e["action"] for e in s["episodes"]}, ["READS"] if any(r["own"] for rs in s["calls"].values() for r in rs) else ())
+        if names & {"C_Container.UseContainerItem", "SellCursorItem"}:
+            names.add("SELL")
+
+    def shown(need, build, group):
+        return bool(set(need.split("|")) & seen.get((build, group), set()))
+
     done = {}
     for build in {s["build"] for s in out}:
         needs = cleaners[next(s["client"] for s in out if s["build"] == build)].lists["situations"]
         for group in GROUPS:
             for place, found in table(table(table(db.get("done")).get(build)).get(group)).items():
-                good = {n: v for n, v in table(found).items() if n in needs.get(place, ()) and level_of(v)}
+                good = {n: v for n, v in table(found).items() if n in needs.get(place, ()) and level_of(v) and shown(n, build, group)}
                 if good:
                     done.setdefault(build, {}).setdefault(group, {})[place] = good
     left_out = {}
@@ -399,12 +418,16 @@ def wanted(store):
     rows = [line.split("\t") for line in (ROOT / "tools/clients/evidence.tsv").read_text(encoding="utf-8").splitlines()[2:]]
     out = []
     for client, label in (("era", "Classic Era"), ("forever", "WoW Forever")):
-        needs, builds, order = generated(client)[0]["situations"], store["clients"].get(client, {}), []
-        newest = builds[max(builds, key=build_key)]["done"] if builds else {}
-        for place, all_ in needs.items():
-            missing = [g for g in GROUPS if place in groups[g].split() and not all(n in newest.get(g, {}).get(place, {}) for n in all_)]
+        names, order = generated(client)[0], []
+        build = load(ROOT / f"tools/clients/{client}.json")["build"]  # the current one. An older or an unknown build in the store answers nothing here
+        here = store["clients"].get(client, {}).get(build, {})
+        noted = {n for key in ("calls", "events", "frames") for n, found in here.get(key, {}).items() if found} | {e["action"] for e in here.get("episodes", ())}
+        listed = {n for key in ("reads", "watch", "events", "frames") for n in names[key]} - noted
+        open_ = [r[8] for r in rows if r[0] == client and r[2] in listed and r[5] in ("none", "old") and build not in r[7].split()]
+        for place, all_ in names["situations"].items():
+            missing = [g for g in GROUPS if place in groups[g].split() and not all(n in here.get("done", {}).get(g, {}).get(place, {}) for n in all_)]
             if missing:
-                order.append((-sum(r[0] == client and r[8] == place and r[5] in ("none", "old") for r in rows), place, missing))
+                order.append((-open_.count(place), place, missing))
         out += [f"### {label}", "", "| What to do | Open questions | Wanted from |", "| :--- | :--- | :--- |"]
         out += [f"| {tour[place]['title']}{' (with other players)' if tour[place].get('together') else ''} | {-n} | {', '.join(missing)} |" for n, place, missing in sorted(order)]
         out.append("")
@@ -427,12 +450,12 @@ def pack(path, out=print):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in sorted((ROOT / "tools/ctprobe/CTJournal").iterdir()):
-            z.writestr(f"CTJournal/{f.name}", f.read_bytes())
+        for name in ("CTJournal_Vanilla.toc", "CTJournal_Camelot.toc", "JournalList.lua", "Journal.lua"):
+            z.writestr(f"CTJournal/{name}", (ROOT / "tools/ctprobe/CTJournal" / name).read_bytes())
         for group in (*GROUPS, "together"):
             plan = ct.load_yaml(str(ROOT / f"plans/journal-{group}.yaml"))
             z.writestr(f"tours/{group}.txt", ct.encode(ct.merge_sections(plan)))
-        z.writestr("READ-ME.md", re.sub(r"\n!\[.*?\n---\n", "", PAGE.read_text(encoding="utf-8"), flags=re.S))
+        z.writestr("READ-ME.md", re.sub(r"\n!\[.*?\n---\n|\n## For maintainers.*|<!--.*?-->\n", "", PAGE.read_text(encoding="utf-8"), flags=re.S))
     out(f"built {path}")
 
 
@@ -444,7 +467,7 @@ def add(files, keep=KEEP, store_path=STORE, texts=False, out=print):
                 raise Refused("larger than the probe can write")
             db = table(ct.sv_json(path)).get("CTJournalDB")
             sessions, done, left_out, dropped = clean(db, texts)
-        except (OSError, ValueError, RecursionError) as err:
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as err:  # one bad file must not stop the others
             out(f"{path}: refused: {err}")
             status = 1
             continue
@@ -460,8 +483,6 @@ def add(files, keep=KEEP, store_path=STORE, texts=False, out=print):
             out("  %d texts left out that the game's data does not hold (%s). Read them in %s, delete it after that." % (
                 sum(map(len, left_out.values())), ", ".join(f"{n} {len(t)}" for n, t in sorted(left_out.items())), review))
     write_store(store, store_path)
-    if Path(store_path) == STORE:
-        page(store, write=True)
     return status
 
 

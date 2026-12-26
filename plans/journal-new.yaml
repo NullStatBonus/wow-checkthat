@@ -21,7 +21,9 @@ sections:
     action:
       kind: manual
       text: "Wait a moment."
-    expect: "The card moves on by itself, a few seconds after you are done."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -35,8 +37,10 @@ sections:
     title: "Let the journal read"
     action:
       kind: manual
-      text: "Stand still, out of combat, for about 60 seconds."
-    expect: "The card moves on by itself, a few seconds after you are done."
+      text: "Stand still, out of combat, for up to a minute."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -49,7 +53,9 @@ sections:
       text:
       - "Talk to a guard in a city or an innkeeper."
       - "Pick one choice, then close the window."
-    expect: "The card moves on by itself, a few seconds after you are done."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -63,7 +69,9 @@ sections:
       - "Open a quest from a quest giver and read it."
       - "Accept it."
       - "Finish it and turn it in."
-    expect: "The card moves on by itself, a few seconds after you are done."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -77,22 +85,22 @@ sections:
       - "Open a vendor and buy one cheap item."
       - "Sell it."
       - "Open the buyback tab and buy it back."
-      - "If your bags are full or something costs too much, try to buy it too."
-    expect: "The card moves on by itself, a few seconds after you are done."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
     assertions:
     - { kind: state, probe: global-value, name: CTJournalDB, path: status.vendor, op: eq, value: true, label: "The journal has noted it" }
   - id: j.combat
-    title: "Fight, and die once"
+    title: "Win a fight"
     action:
       kind: manual
-      text:
-      - "Fight one easy monster until combat ends."
-      - "Let a monster defeat you once, when you do not mind it."
-      - "Come back to life."
-    expect: "The card moves on by itself, a few seconds after you are done."
+      text: "Fight one easy monster until combat ends."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -105,7 +113,9 @@ sections:
       text:
       - "Take damaged gear to a vendor who repairs."
       - "Press the button that repairs everything."
-    expect: "The card moves on by itself, a few seconds after you are done."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -116,7 +126,9 @@ sections:
     action:
       kind: manual
       text: "Defeat a monster and take everything it has."
-    expect: "The card moves on by itself, a few seconds after you are done."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -130,7 +142,9 @@ sections:
       - "Pick up an item in your bags and put it in another slot."
       - "Split a stack if you have one."
       - "Put on a piece of gear and take it off."
-    expect: "The card moves on by itself, a few seconds after you are done."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -146,9 +160,11 @@ sections:
       kind: manual
       text:
       - "Cast a spell or use an ability to the end."
-      - "Start a cast and move, or use an ability with no target, so that it fails."
-      - "Use something that has a cooldown and wait until it is ready."
-    expect: "The card moves on by itself, a few seconds after you are done."
+      - "Start a cast and move, so that it fails, or use an ability that is not ready."
+      - "Use something that has a cooldown."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -161,7 +177,9 @@ sections:
       text:
       - "Eat, drink or cast a buff on yourself."
       - "Right-click the buff to remove it."
-    expect: "The card moves on by itself, a few seconds after you are done."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -174,7 +192,9 @@ sections:
       text:
       - "Target a friendly character, a critter and a monster."
       - "Stand near another player, target them and inspect them."
-    expect: "The card moves on by itself, a few seconds after you are done."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -189,7 +209,9 @@ sections:
       - "Take off one piece of gear and put it on again."
       - "Gain some experience."
       - "At the highest level, skip this step after the gear change."
-    expect: "The card moves on by itself, a few seconds after you are done."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -203,7 +225,9 @@ sections:
       - "Open the map."
       - "Walk into another zone."
       - "Go into an inn or a city until you rest."
-    expect: "The card moves on by itself, a few seconds after you are done."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
@@ -214,9 +238,27 @@ sections:
     action:
       kind: manual
       text: "Press and release Shift, Ctrl and Alt."
-    expect: "The card moves on by itself, a few seconds after you are done."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
     verify: [assertions]
     auto: true
     async: true
     assertions:
     - { kind: state, probe: global-value, name: CTJournalDB, path: status.input, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.death
+    title: "Die once, if you do not mind"
+    action:
+      kind: manual
+      text:
+      - "Skip this step on a Hardcore realm, because death is for ever there."
+      - "Let a monster defeat you."
+      - "Come back to life."
+    expect:
+    - "The card moves on by itself when the main part is noted."
+    - "Finish the other lines too, if you can."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.death, op: eq, value: true, label: "The journal has noted it" }
