@@ -78,6 +78,7 @@ local function stockAnswers(st)
     answer(_G.C_Map, "GetMapArtLayers", { { layerWidth = 1002, layerHeight = 668, tileWidth = 256, tileHeight = 256, minScale = 0.5, maxScale = 1, additionalZoomSteps = 0 } })
 end
 return function(st, H, folder, load, open, M)
+    if not st.uiSource.late then return end -- a folder without the login's addons (the small trees of our own tests): nothing to build
     local X = load("runtime")
     for _, name in ipairs(ELEMENTS) do X.WIDGETS[name] = true end
     st.frames.kindMethods = {}
