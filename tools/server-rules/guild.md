@@ -57,7 +57,7 @@ The sender's rank and presence are not checked again. The player joins at the lo
 
 ### Decline
 1. Player is in a guild, or has no invite: silent.
-2. The invite is cleared. Vanilla: the inviter, if online, gets a decline notice (ERR_GUILD_DECLINE_S) [V][C]. Modern servers send the inviter nothing [T][F]. Real clients have the string, so this is likely an emulator gap (assumed).
+2. The invite is cleared. Vanilla: the inviter, if online, gets a decline notice (ERR_GUILD_DECLINE_S) [V][C]. The vanilla servers find the inviter in the guild event log and take the oldest invite entry for that player, so after repeated invites the notice can go to an earlier inviter. Modern servers send the inviter nothing [T][F]. Real clients have the string, so this is likely an emulator gap (assumed).
 
 ### Leave
 1. In no guild: **not-in-guild**.
@@ -80,6 +80,7 @@ The target may be offline. [V][C][T]
 4. Target is yourself: **self-target**, ERR_GUILD_NAME_INVALID.
 5. Target is not at least two ranks below you: **rank-too-high**. So nobody promotes a member to their own rank or above, and nobody becomes leader this way.
 Result: the target moves up exactly one rank. [V][C][T]
+Modern servers also have a jump-to-rank request (C_GuildInfo.SetGuildRankOrder). It checks only that the target is a member (else silent), that both ranks exist, the promote or demote right for the direction, and self-target. It does not compare the sender's rank. All online members get a rank-change notice. [T][F]
 
 ### Demote
 1 to 4. As promote, with the demote right.
@@ -114,15 +115,16 @@ An empty text clears it. Modern servers accept up to 255 characters without hype
 You may edit your own note with the right. [V][C][T]
 
 ### Info text
-1. In no guild: **not-in-guild**.
-2. Rank lacks "edit info": **no-permission** (modern: silent). Up to 500 characters. [V][C][T]
+1. Vanilla [V]: text over 500 characters is dropped as cheating, before any other check. [C] does not test.
+2. In no guild: **not-in-guild**.
+3. Rank lacks "edit info": **no-permission** (modern: silent). [V][C][T] Modern servers accept up to 500 characters without hyperlinks [T].
 
 ### Rank edit, add, delete (leader only)
 1. In no guild: **not-in-guild**.
 2. Not the leader: **no-permission** (modern: add and delete are silent).
-3. Edit: name up to 15 characters. The leader rank always keeps every right. [V][C] ForeverCore keeps the old name when the new one is empty [F].
-4. Add: silent at 10 ranks. A new rank starts with guild chat listen and speak only, at the bottom.
-5. Delete: vanilla removes only the bottom rank and is silent at 5 ranks [V][C]. Modern removes any rank, minimum 2 [T]; ForeverCore refuses the leader rank [F]. The server does not test whether members hold the rank; the Era client does (see Request).
+3. Edit: name up to 15 characters ([V] drops a longer one, [C] does not test, [T] rejects it). The leader rank always keeps every right. [V][C][T] ForeverCore keeps the old name when the new one is empty [F].
+4. Add: silent at 10 ranks. A new rank starts with guild chat listen and speak only, at the bottom ([T] also sets the unused "leave" bit). ForeverCore gives an unnamed new rank a default name [F].
+5. Delete: vanilla removes only the bottom rank; at 5 ranks nothing changes, but the editor still gets the guild data and every online member a new roster [V][C]. Modern removes any rank, minimum 2, silent at the minimum [T]; ForeverCore refuses the leader rank [F]. The server does not test whether members hold the rank; the Era client does (see Request).
 
 ### Rank rights
 Rights exist for: guild chat listen, guild chat speak, officer chat listen, officer chat speak, invite, remove, promote, demote, set MOTD, edit public note, view officer note, edit officer note, edit guild info [V][C][T].
@@ -136,17 +138,17 @@ Vanilla and modern: no guild means no roster (modern sends ERR_GUILD_PLAYER_NOT_
 
 Each action is a single server change; there is no partial result.
 
-- **Invite**: the target is marked as invited and gets the invite with inviter and guild name. The roster does not change. Modern servers also tell the inviter ERR_GUILD_INVITE_S [T]; vanilla servers send the inviter nothing [V][C] (likely a gap).
-- **Accept**: member added at the lowest rank with empty notes, the invite cleared, any guild charter signatures removed, then everyone online (the joiner too) is told (ERR_GUILD_JOIN_S). [V][C][T]
+- **Invite**: the target is marked as invited and gets the invite with inviter and guild name. The roster does not change. Modern servers also tell the inviter ERR_GUILD_INVITE_S [T][F]; vanilla servers send the inviter nothing [V][C] (likely a gap).
+- **Accept**: any guild charter signatures removed, member added at the lowest rank with empty notes, the invite cleared, then everyone online (the joiner too) is told (ERR_GUILD_JOIN_S). [V][C][T]
 - **Leave**: the leaver gets a leave result with the guild name, is removed, then the remaining online members are told (ERR_GUILD_LEAVE_S). [V][C]
-- **Remove**: member removed, then remaining members are told who was removed and by whom (ERR_GUILD_REMOVE_SS). Vanilla emulators send the removed player nothing [V][C]; modern sends them the event too [T]. The client has ERR_GUILD_REMOVE_SELF for them.
-- **Promote / demote**: rank changes, then all online members are told actor, target and new rank name (ERR_GUILD_PROMOTE_SSS, ERR_GUILD_DEMOTE_SSS) [V][C]. TrinityCore's name-based path changes the rank but sends no notice (a commented-out gap) [T].
+- **Remove**: member removed, then remaining members are told who was removed and by whom (ERR_GUILD_REMOVE_SS). Vanilla emulators send the removed player nothing [V][C]; modern sends them the event too [T], and also sends the remover a success result for the command [T]. The client has ERR_GUILD_REMOVE_SELF for the removed player.
+- **Promote / demote**: rank changes, then all online members are told actor, target and new rank name (ERR_GUILD_PROMOTE_SSS, ERR_GUILD_DEMOTE_SSS) [V][C]. On TrinityCore and ForeverCore the one-step promote and demote change the rank but send no notice (a gap left in the source) [T][F].
 - **Set leader**: both rank changes together, then all online are told (ERR_GUILD_LEADER_CHANGED_SS). [V][C][T]
 - **Disband**: all online members are told first (ERR_GUILD_DISBANDED), then every member is removed and ranks and log are deleted. All or nothing. [V][C][T]
 - **MOTD**: saved, then sent to all online members. [V][C][T]
 - **Info text**: saved, no notice sent. [V][C][T]
 - **Note**: saved. Vanilla sends a fresh roster to the editor only [V][C]. Modern sends a note-changed notice to all online [T].
-- **Rank change**: vanilla sends the editor the guild data (rank names) and every online member a new roster [V][C]. Modern sends a ranks-changed notice and clients ask again [T].
+- **Rank change**: vanilla sends the editor the guild data (rank names) and every online member a new roster, with every officer note blank in that copy [V][C]. Modern sends a ranks-changed notice and clients ask again [T].
 - **Login**: the player gets the MOTD; guild members get an "online" notice. **Logout**: level, class, zone and logout time are stored; members get an "offline" notice. [V][C][T]
 - **Character deletion**: the member is removed. If it was the leader, the member with the highest rank becomes leader; if none is left, the guild disbands. [V][C][T]
 
@@ -218,9 +220,9 @@ The probe only records what the player does: the call or click, and GetGuildInfo
 
 All read 2026-12-25.
 
-- [V] vmangos/core c7a3a698, Era: src/game/Handlers/GuildHandler.cpp 36-676; src/game/Guild/Guild.cpp 20-1008 (not all of the tail); src/game/Guild/Guild.h 20-380; src/game/Handlers/CharacterHandler.cpp 545-570; src/game/Server/WorldSession.cpp 762-790; src/game/Objects/Player.cpp 4311-4319; src/game/World.cpp 609, 662; src/game/Handlers/PetitionsHandler.cpp (search hits only).
-- [C] cmangos/mangos-classic 461f8637, Era: src/game/Guilds/GuildHandler.cpp 50-771; src/game/Guilds/Guild.cpp 104-245, 494-570, 640-660, 696-790; src/game/Guilds/Guild.h 271-274; src/game/Entities/PetitionsHandler.cpp and CharacterHandler.cpp 740-750 (search hits only).
-- [T] TrinityCore 9ad22a3c, Forever (modern): src/server/game/Handlers/GuildHandler.cpp 48-200; src/server/game/Guilds/Guild.cpp 589-601, 1199-1240, 1331-1620, 1679-2150, 2291-2312, 2816-2990, 3131-3190; Guild.h 57-60, 104-182; src/server/game/Server/Packets/GuildPackets.h (string length lines 149-567).
-- [F] Karrz1/ForeverCore 54d0dfb7, Forever: diff of src/server/game/Guilds/Guild.cpp and Handlers/GuildHandler.cpp (first 620 lines) against [T].
+- [V] vmangos/core c7a3a698, Era: src/game/Handlers/GuildHandler.cpp 36-676; src/game/Guild/Guild.cpp 20-1008; src/game/Guild/Guild.h 20-380; src/game/Handlers/CharacterHandler.cpp 545-570; src/game/Server/WorldSession.cpp 762-790; src/game/Objects/Player.cpp 4311-4319; src/game/World.cpp 609, 662; src/game/Handlers/PetitionsHandler.cpp 37-38, 73-120, 188, 250-270, 355-375, 459; src/game/ObjectMgr.cpp 9606-9620; src/game/SharedDefines.h 1564.
+- [C] cmangos/mangos-classic 461f8637, Era: src/game/Guilds/GuildHandler.cpp 50-771; src/game/Guilds/Guild.cpp 104-266, 494-570, 640-660, 696-790, 876-885; src/game/Guilds/Guild.h 271-274; src/game/Entities/CharacterHandler.cpp 736-750; src/game/Entities/Player.cpp 4160-4164; src/game/Server/WorldSession.cpp 670-680; src/game/Entities/PetitionsHandler.cpp 40-41, 88-120, 356-370, 470-485; src/game/World/World.cpp 590.
+- [T] TrinityCore 9ad22a3c, Forever (modern): src/server/game/Handlers/GuildHandler.cpp 48-200, 583-597; src/server/game/Guilds/Guild.cpp 318-334, 589-601, 1199-1240, 1331-1620, 1679-2150, 2291-2312, 2364-2476, 2816-2990, 3131-3190, 3713-3750; Guild.h 57-60, 104-182; src/server/game/Server/Packets/GuildPackets.h (string length lines 149-567).
+- [F] Karrz1/ForeverCore 54d0dfb7, Forever: compared with [T] by diff; src/server/game/Guilds/Guild.cpp 268-336, 1706-1735, 1861-2000, 3251-3270; src/server/game/Handlers/GuildHandler.cpp 59-88.
 - [B] Blizzard UI, build/wus-classic_era (Era) and build/wus-forever (Forever): APIDocumentationGenerated GuildInfo and PlayerScript; ChatFrameBase SlashCommands and ChatFrameOverrides; StaticPopup_Game dialog definitions; Era UIPanels_Game/Classic FriendsFrame; Forever FrameXML/GuildInviteFrame and TOC files. Global string names checked against tools/clients/era.json and forever.json.
 - [W] warcraft.wiki.gg: "API C_GuildInfo.GuildRoster", "GUILD_ROSTER_UPDATE", "API C_GuildInfo.Invite", "API C_GuildInfo.Leave", "API C_GuildInfo.Uninvite", "PLAYER_GUILD_UPDATE", "API GetGuildInfo".

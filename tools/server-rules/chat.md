@@ -33,14 +33,14 @@ Read this first:
 
 ### A. Any chat line (not addon)
 1. Language must exist and be learned by the sender. Else `unknown-language` / `language-not-learned`; a red notice. Both. [V1][C1][T1]
-2. TC only: the universal language is refused for every type except emote, guild and officer (`unknown-language`). Forever. [T1]
+2. The universal language sent by a player is refused. TC: for every type except emote, guild and officer (`unknown-language`). vmangos: for every type except AFK and DND, with no message. cmangos accepts it. [V1][C1][T1]
 3. The server may change the language: universal for GMs, for cross-faction settings, or by a language aura. Whispers are always universal. Both. [V1][V4][T1]
 4. Muted sender: `muted`, a notice with the time left. AFK and DND updates skip this. In vmangos a whisper checks the mute later and a muted player can still whisper staff. Both. [V1][C1][T1]
 5. The flood counter is updated (see Limits). The message that triggers the mute still goes out. Both. [V4][C4][T3]
 6. Length: cmangos disconnects the player above 255 bytes. vmangos rejects above 255 when link checking is on (default). TC drops above 511 bytes silently. Sources disagree. [V1][V9][C1][T1]
 7. Empty text: nothing happens, no message. Both. [V1][C1][T1]
 8. Text starting as a server command is consumed. Not player-visible on a live realm (assumed). [V1][C1][T1]
-9. Text cleaning. vmangos and cmangos strip invisible characters and reject bad links (cmangos: bad escape sequences). TC cuts at the first line break, rejects control characters (tab allowed), checks links; a setting also collapses double spaces (off by default, on in ForeverCore's config file). Both. [V1][C1][T1][F3]
+9. Text cleaning. vmangos strips invisible characters and rejects bad links (both on by default). cmangos can strip them and reject bad escape sequences (both off by default). TC cuts at the first line break, rejects control characters (tab allowed; a line that starts with a break is dropped), checks links; a setting also collapses double spaces (off by default, on in ForeverCore's config file). Both. [V1][V8][C1][C2][T1][T5][F3]
 
 ### B. Say, yell, emote
 10. vmangos and TC: the sender must be alive, else silently nothing. cmangos shows no such check. Sources disagree. [V2][C1][T2]
@@ -55,7 +55,7 @@ Read this first:
 17. Target is staff that does not accept whispers: `player-not-found`. Both. [V2][C2][T2]
 18. vmangos: optional minimum level to whisper (off by default). TC: `level-too-low` notice, default 1. TC skips this when the target already allows the sender. [V2][T2]
 19. Other faction. vmangos and cmangos: `wrong-faction` (client text assumed ERR_CHAT_WRONG_FACTION). TC and ForeverCore: the same "not found" answer as offline. Sources disagree; Era likely vanilla, Forever unknown. [V2][C2][T2]
-20. Target restricts whispers to friends and group (a server option). cmangos: a system line says the message was not received. vmangos: no message at all, and also no sent-echo. [V2][C2]
+20. Target restricts whispers to friends, guild and group. cmangos: the target's own setting; the sender gets a system line that the message was not received. vmangos: works only when a server option is also on; no message at all, and also no sent-echo. [V2][C2]
 21. Ignore: the servers above still deliver. The recipient's client drops it and reports back; the sender then gets CHAT_MSG_IGNORED (shown with CHAT_IGNORED). Both. [V3][T6][UI7]
 22. Name lookup trims trailing spaces on ForeverCore only (the unit menu passes "Name "). [F1]
 23. Whispering yourself works (assumed; no source forbids it).
@@ -75,7 +75,7 @@ Read this first:
 33. Public channels may be refused to trial accounts, or have a cooldown, or a language filter (server options, off by default). [V2][C7]
 34. Sender not in the channel: `not-member`. [V7][C7][T10]
 35. Sender muted in this channel: `channel-muted` (CHAT_MUTED_NOTICE). Both. [V7][C7][T10]
-36. Defense channels may need an honor rank (`channel-muted`). vmangos: WorldDefense rank 15. cmangos: both defense channels have a rank floor. 1.12 rule, not confirmed for 1.15. [V7][C7]
+36. WorldDefense needs a high honor rank (`channel-muted`). vmangos: internal rank 15. cmangos: displayed rank 11 (the two number ranks differently). LocalDefense has no floor. 1.12 rule, not confirmed for 1.15. [V7][C7]
 37. Moderated channel and sender is not a moderator: `not-moderator`. vmangos and cmangos only. TC has no moderated mode in its message path. [V7][C7][T10]
 
 ### F. Join and leave
@@ -93,7 +93,7 @@ Order: actor is a member (`not-member`), then actor's right (`not-moderator`, or
 46. Kick, ban, unban, password, mute, moderator, announce toggle, moderate toggle: need moderator. Owner change needs the owner. [V7][C5][T13]
 47. A non-owner cannot kick, ban or change the owner's flags (`not-owner`). [V7][C5][T13]
 48. Unban of a player who is not banned: `not-banned` in vmangos and cmangos; TC answers `target-not-found`. The target must be online. [V7][C5][T13]
-49. Invite order. vmangos: member, target online, already in, banned, faction. TC: member, online, banned, faction, already in. An ignoring target gets nothing, but the inviter still sees "invited". vmangos needs level 10 to invite (default) and drops it silently. [V7][C7][V10][V8][T14]
+49. Invite order. vmangos and cmangos: member, target online, already in, banned, faction. TC: member, online, banned, faction, already in. An ignoring target gets nothing, but the inviter still sees "invited". vmangos needs level 10 to invite (default) and drops it silently. [V7][C7][V10][V8][T14]
 
 ### H. Addon message
 50. Client side (before sending): prefix at most 16 bytes; message at most 255, no zero byte [W1][W5]. Bad input gives a result value, not an event: InvalidPrefix, InvalidMessage, InvalidChatType, TargetRequired, NotInGroup, NotInGuild, InvalidChannel [UI6]. Which input gives which value is assumed from the names. Both.
@@ -101,9 +101,9 @@ Order: actor is a member (`not-member`), then actor's right (`not-moderator`, or
 52. Era: CHANNEL addon messages were removed (patch 1.13.3). SAY and YELL exist with heavy throttling. The result for CHANNEL is assumed InvalidChatType. [W1]
 53. Forever: trial and veteran accounts cannot send addon messages (wiki). [W1]
 54. Server: addon channel switched off, or bad prefix length: silent drop. TC: a muted sender is dropped silently. [V1][T15]
-55. Server: the addon flood counter (TC) and the shared mute. vanilla servers do not count addon messages at all. [V1][C1][T15][T3]
-56. Server: text above 255 bytes is dropped silently (TC). cmangos disconnects. In 1.12 the prefix is part of the text. [T15][C1]
-57. Route rules are those of checks 16, 24 to 28 and 34 to 35, with no error text for whisper (TC). Offline whisper target: silent drop in TC; cmangos sends the not-found notice. Client result TargetOffline exists on the enum; whether either client returns it is unknown. [T15][C2][UI6]
+55. Server: TC counts addon messages in their own flood counter, and a muted sender cannot send them. Vanilla servers do not count addon messages or apply the mute to them. [V1][C1][T15][T3]
+56. Server: text above 255 bytes is dropped silently (TC). cmangos disconnects. vmangos has no length test for addon text. In 1.12 the prefix is part of the text. [V1][T15][C1]
+57. Route rules are those of checks 16, 24 to 28 and 34 to 35, with no error text for whisper (TC). Offline whisper target: silent drop in TC; cmangos sends the not-found notice. Client result TargetOffline exists on the enum; whether either client returns it is unknown. TC's addon party, raid and instance routes differ: any group will do (no raid needed), and party reaches only the sender's subgroup. vmangos drops addon whispers, say and yell with no message; it takes addon text only for party, raid, raid warning, battleground, guild, officer and channel. [V1][T15][C2][UI6]
 58. Delivery filter (TC/Forever): a recipient gets it only if it registered the prefix. Above 64 registered prefixes the server stops filtering. In 1.12 there is no registration. [T15][T16][T17]
 
 Forever extras in ForeverCore that are its own work, not game rules: a self-whisper used by one trade addon is swallowed; script hooks may block chat; a Discord bridge channel has no owner and no join notices; kicking yourself as owner picks a new owner safely. [F1][F2]
@@ -112,12 +112,12 @@ Forever extras in ForeverCore that are its own work, not game rules: a self-whis
 Delivery is one message to each recipient. There is nothing to roll back.
 1. Say, yell, emote, party, raid, guild, channel: the sender also receives the line (the echo). Both. [V5][V6][V7][T4][T10]
 2. Ignore: guild and channel lines are filtered by the server. Say, yell and group lines are filtered by the client (assumed). A channel moderator's lines are not filtered by the server. [V6][V7][T10]
-3. Whisper, in this order: recipient gets the whisper; sender gets the "sent" copy; then, if the target is AFK or DND, the sender gets the auto-reply. vmangos and cmangos send it as an AFK or DND chat message. TC sends a system line instead. Then the sender's own "accept whispers" is switched on if it was off (cmangos and TC add a system line). [V4][C4][T4]
+3. Whisper, in this order: recipient gets the whisper; sender gets the "sent" copy; then, if the target is AFK or DND, the sender gets the auto-reply. vmangos and cmangos send it as an AFK or DND chat message. TC sends a system line instead. If the sender's own "accept whispers" was off, it is switched on: cmangos and TC do this before the auto-reply and add a system line; vmangos does it after the auto-reply, with no line. [V4][C4][T4]
 4. AFK / DND: vmangos ignores AFK in combat; TC ignores both in combat. Empty text while flagged clears the flag. Text while flagged replaces the reply. Setting one clears the other. TC and cmangos use a default reply when none is given. [V3][C3][T18]
 5. Join: announce to members first (custom channels with announcements), then add the player, then "you joined" to the joiner. The first member of a custom channel becomes owner and moderator. Built-in channels announce nothing and have no owner. [V7][C5][T12]
 6. Leave: "you left" to the leaver, remove, "left" to the others, then a new owner if the owner left. An empty custom channel is deleted with its password and bans (vmangos, cmangos; cmangos may keep busy channels as permanent). TC saves custom channels, passwords and bans to disk. [V7][V11][C5][C8][T12][T19]
 7. Ban: add to ban list, notify all (the target included), then remove the target. [V7][C5][T13]
-8. Addon whisper: only the recipient gets it; no sent copy, no auto-reply. Both. [V4][C4][T17]
+8. Addon whisper (cmangos, TC): only the recipient gets it; no sent copy, no auto-reply. vmangos does not deliver addon whispers (check 57). [V1][C4][T17]
 9. Addon to group or guild: vanilla servers also send it back to the sender. TC's group path leaves the sender out. Sources disagree; live clients are widely reported to echo it (assumed). [V2][C2][T15]
 
 ## Client view
@@ -222,22 +222,22 @@ vmangos/core c7a3a6984ebe73ca7539ac0bc45a1931340dd95e (Era, 1.12), under src/gam
 cmangos/mangos-classic 461f86372d16ef5f9863007a4893b638a73f15ff (Era, 1.12), under src/game:
 - [C1] Chat/ChatHandler.cpp 30-219
 - [C2] Chat/ChatHandler.cpp 220-429
-- [C3] Chat/ChatHandler.cpp 430-649
+- [C3] Chat/ChatHandler.cpp 430-695
 - [C4] Entities/Player.cpp 16434-16467, 16661-16734
 - [C5] Chat/Channel.cpp 20-319
 - [C6] Chat/ChannelHandler.cpp 20-79
 - [C7] Chat/Channel.cpp 319-752
 - [C8] Chat/ChannelMgr.cpp 65-103
-- World/World.cpp 464-480, 656-679 (cited with [C2])
+- World/World.cpp 464-480, 656-685 (cited with [C2])
 
 TrinityCore 9ad22a3cd49c58a18dedb8a2c0835e4918faafec (modern base of Forever), under src/server/game:
 - [T1] Handlers/ChatHandler.cpp 40-269
 - [T2] Handlers/ChatHandler.cpp 270-519
 - [T3] Entities/Player/Player.cpp 21815-21854
-- [T4] Entities/Player/Player.cpp 22349-22395 (say, yell, emote), 22416 onward (whisper)
+- [T4] Entities/Player/Player.cpp 22349-22397 (say, yell, emote), 22416-22451 (whisper)
 - [T5] World/World.cpp 605-919 (chat settings)
 - [T6] Handlers/ChatHandler.cpp 763-772
-- [T7] Guilds/Guild.cpp 2742 onward
+- [T7] Guilds/Guild.cpp 2727-2757
 - [T8] Chat/Channels/ChannelMgr.cpp 149-171
 - [T9] Handlers/ChannelHandler.cpp 28-29, 56-100
 - [T10] Chat/Channels/Channel.cpp 702-801
@@ -245,7 +245,7 @@ TrinityCore 9ad22a3cd49c58a18dedb8a2c0835e4918faafec (modern base of Forever), u
 - [T12] Chat/Channels/Channel.cpp 159-325
 - [T13] Chat/Channels/Channel.cpp 326-465
 - [T14] Chat/Channels/Channel.cpp 802-860
-- [T15] Handlers/ChatHandler.cpp 520-600
+- [T15] Handlers/ChatHandler.cpp 481-600
 - [T16] Server/WorldSession.cpp 1192-1215; Server/Packets/ChatPackets.h 284
 - [T17] Groups/Group.cpp 945 onward; Entities/Player/Player.cpp 22398-22415
 - [T18] Handlers/ChatHandler.cpp 600-700

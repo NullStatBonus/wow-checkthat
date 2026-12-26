@@ -36,14 +36,14 @@ Sources differ by step, so the list is split by step. "Era" means the vanilla 1.
 4. Asker is logging out: `you-logging-out`. Both. No certain text.
 5. Asker is on a flight path: `too-far`. ERR_TRADE_TOO_FAR (assumed). Both.
 6. ForeverCore only: asker is below the trade level: `failed` plus a server notice. The shipped default level is 1, so it never fires by default [F1][F6].
-7. Target not found: `no-target`. Both.
+7. Target not found: `no-target`. vmangos also answers this for a target on another map [V1]; cmangos and ForeverCore go on to the later checks and normally end at `too-far` [C1][F1].
 8. Target is yourself, or the target already has a trade: `target-busy`. ERR_PLAYER_BUSY_S (assumed). Both. The client also has ERR_TRADE_SELF, but these sources do not use it.
 9. Target is dead: `target-dead`. ERR_TRADE_TARGET_DEAD (assumed). Both.
 10. Target is on a flight path: `too-far`. Both.
 11. Target is stunned: `target-stunned`. ERR_TARGET_STUNNED (assumed). Both.
 12. Target is logging out: `target-logging-out`. ERR_TARGET_LOGGING_OUT (assumed). Both.
 13. Faction: `wrong-faction`. ERR_PLAYER_WRONG_FACTION (assumed). Era vmangos: either player is charmed, or the factions differ (server option can allow it) [V1]. Era cmangos: the two cannot cooperate, and one is charmed or they are neither grouped nor allowed cross-faction [C1]. Forever: factions differ (or mercenary mode) and cross-faction trade is off [F1].
-14. Distance more than 11.11 yards: `too-far`. ERR_TRADE_TOO_FAR (assumed). Both.
+14. Distance more than 11.11 yards: `too-far`. ERR_TRADE_TOO_FAR (assumed). Both, but they measure differently. vmangos measures center to center in three dimensions [V11]. cmangos and ForeverCore measure flat distance and add both characters' reach, so the real limit is larger [C11][F10].
 15. vmangos only: a trial account: `restricted-account` [V1].
 16. ForeverCore only: target below the trade level: `failed` [F1].
 
@@ -78,8 +78,8 @@ Slot 7 takes any item, soulbound too. It never changes owner. It is the target o
 
 ### Setting money
 
-- Same amount as now: nothing happens.
-- More than you own: vmangos ignores it silently [V4]. cmangos stores it and fails at accept [C3]. ForeverCore refuses with `not-enough-money`, ERR_NOT_ENOUGH_MONEY (assumed) [F3].
+- Same amount as now: ForeverCore does nothing [F3]. cmangos only refreshes the owner's own view [C3]. vmangos still clears the partner's accept, tells the partner "back to trade" and restarts the accept delay [V4].
+- More than you own: vmangos ignores it silently [V4]. cmangos and ForeverCore refuse at once with `not-enough-money`, ERR_NOT_ENOUGH_MONEY (assumed), and keep the old amount [C3][F3].
 
 ### Any change to an offer
 
@@ -94,18 +94,20 @@ Item set or cleared, money changed, or spell chosen:
 Checks in order. "Me" is the player who presses.
 
 1. No trade: nothing.
-2. vmangos only: the offer changed in the current clock second (nominally 200 ms, but the timer counts whole seconds): `back-to-trade`, accept not recorded [V5]. 1.12 emulator anti-scam rule; not seen in the other sources.
-3. The client's accept refers to an older version of the partner's offer: `offer-changed`, accept not recorded. vmangos sends "back to trade" [V5]; cmangos just unaccepts [C4]; Forever sends "state changed" then "unaccepted" [F5].
-4. Distance more than 11.11 yards: `too-far`. vmangos leaves the accept recorded here; cmangos and ForeverCore clear it.
+2. vmangos only: the offer changed, or you already pressed accept, in the current clock second (nominally 200 ms, but the timer counts whole seconds): `back-to-trade`. This press is not recorded, but an earlier accept stays [V5]. 1.12 emulator anti-scam rule; not seen in the other sources.
+3. The client's accept refers to an older version of the partner's offer: `offer-changed`, accept not recorded. vmangos and cmangos both send the presser "back to trade" [V5][C4]; Forever sends "state changed" then "unaccepted" [F5].
+4. Distance more than 11.11 yards, measured as in asking check 14: `too-far`. vmangos leaves the accept recorded here; cmangos and ForeverCore clear it.
 5. My offered money is more than I own: `not-enough-money`, my accept cleared. Then the same for the partner's money, told to the partner. vmangos shows a server notice; the others send the money error.
 6. Money cap. vmangos: fails if money after the swap (own, plus theirs, minus mine) would exceed the cap, for either side: `trade-cancelled` [V5]. ForeverCore: fails if current money plus incoming money would exceed the cap (outgoing not subtracted): `too-much-gold`, ERR_TOO_MUCH_GOLD (assumed), accept cleared [F5]. cmangos has no check and clamps the total to the cap, so the excess is lost [C5].
 7. vmangos only: a game master is involved and GM trades are off: `trade-cancelled`.
 8. Every offered item is checked again with "Cannot be traded", slot by slot (mine, then theirs): `trade-cancelled`. ForeverCore also checks here that my items are not bound against the partner (`bound-item`, ERR_TRADE_BOUND_ITEM) and that no item sits in the account bank (ERR_CANT_TRADE_ACCOUNT_ITEM) [F5].
 9. Partner has not accepted yet: the partner is told "other side accepted". Stop. My accept stays recorded.
-10. Spells chosen on slot 7: mine first, then theirs. Each must still be castable and have a target item. If not: the caster gets the spell error, the chosen spell is removed (which unaccepts both), nothing is traded, the window stays.
+10. Spells chosen on slot 7: mine first, then theirs. Each must still be castable and have a target item. If the cast check fails, the caster gets the spell error. If the target item or the casting item is missing, no spell error is sent. In both cases the chosen spell is removed, both are unaccepted, nothing is traded and the window stays [V6][C6][F5].
 11. The partner is told "accepted".
-12. **My** space: can I store all incoming items? Offered items count as gone, so their slots are free. Stacking, special bags, keyring and carry limits (unique items) are counted. Fail: `no-room` or `too-many-unique`.
+12. **My** space: can I store all incoming items? Offered items count as gone, so their slots are free. Stacking, special bags, keyring and carry limits (unique items) are counted. An offered item still counts toward its owner's carry limit, so swapping a unique item for another copy of it fails [V12][C12][F9]. Fail: `no-room` or `too-many-unique`.
 13. **Partner's** space, same test.
+
+In refusals at check 6 (vmangos), 7 and 8, ForeverCore's bound-item and account-item refusals among them, only the presser is told, and the presser's accept stays recorded. ForeverCore's `too-much-gold` is the exception: it goes to the player who would be over the cap and clears that player's accept [V5][C5][F5].
 
 Failure texts for 12-13: bag full ERR_TRADE_BAG_FULL (you) / ERR_TRADE_TARGET_BAG_FULL (partner); unique limit ERR_TRADE_MAX_COUNT_EXCEEDED / ERR_TRADE_TARGET_MAX_COUNT_EXCEEDED. The mapping is assumed from the names. vmangos instead sends its own server notices about free slots.
 
@@ -122,10 +124,10 @@ The second accept does all of it in one server step [V7][C7][F7]:
 2. Every item is stored in the other player's bags, merging into stacks where it fits.
 3. Money moves: each loses their offer and gains the other's.
 4. Chosen slot 7 spells are cast on the other player's slot 7 item. That item stays with its owner.
-5. The trade record is destroyed and both characters are saved together.
+5. The trade record is destroyed and both characters are saved, as one unit in cmangos and ForeverCore [C7][F7], separately in vmangos [V7].
 6. Both get "trade complete", the partner of the last accepter first.
 
-All checks run before anything moves, so the trade is all-or-nothing. (If storing still fails afterwards, the emulators try to give the item back to its owner.) Wrapped gifts record the giver.
+All checks run before anything moves, so the trade is all-or-nothing. (If storing still fails afterwards, the emulators try to give the item back to its owner.) cmangos and ForeverCore record the giver on every traded item [C7][F7]; vmangos only on items that already carry a giver [V7].
 
 ## Client view
 
@@ -166,8 +168,8 @@ Forever adds currency and transmog events. ForeverCore does nothing for trade cu
 ## Limits and timing
 
 - 6 traded slots plus 1 will-not-be-traded slot, per side.
-- Trade range 11.11 yards, checked when asking and at each accept.
-- Range while the window is open: vmangos cancels beyond 5 yards as you move [V8]; cmangos and ForeverCore cancel beyond 11.11 yards [C8][F8]. ForeverCore says "too far", the others "cancelled".
+- Trade range 11.11 yards, checked when asking and at each accept. vmangos measures center to center in three dimensions; cmangos and ForeverCore measure flat distance and add both characters' reach [V11][C11][F10].
+- Range while the window is open: vmangos cancels beyond 5 yards as you move, height included, plus both body sizes [V8][V11]; cmangos and ForeverCore cancel beyond 11.11 yards of flat distance plus both reaches [C8][F8][C11][F10]. ForeverCore says "too far", the others "cancelled".
 - Request popup: 60 s. No server expiry in any source.
 - Money cap: Era 214748 g 36 s 46 c (2147483646 copper). ForeverCore uses the modern 99999999999 copper; a real Forever cap is unknown.
 - Server delay before accept: only vmangos (see accept check 2). Live delay unknown.
@@ -179,11 +181,11 @@ Forever adds currency and transmog events. ForeverCore does nothing for trade cu
 - Two players ask the same person: the first one wins; the second gets `target-busy`.
 - Two players ask each other: the first request the server handles wins. The other request is dropped silently (Era) or cancels the first (ForeverCore, check 1).
 - A change that crosses the partner's accept: the accept carries the old offer version and is refused (all sources). ForeverCore uses a random version number, the others a counter.
-- Repeated accept: harmless before the partner accepts. After completion there is no trade, so nothing happens.
+- Repeated accept before the partner accepts: harmless in cmangos and ForeverCore. In vmangos a repeat in the same second answers "back to trade", although the first accept still counts [V5]. After completion there is no trade, so nothing happens.
 - Closing the window, or `CancelTrade()`: cancels for both.
 - Logout, leaving the world, or a flight path: cancels. The leaving player may get no message; the partner gets "cancelled" [V9][C9].
 - Death or stun during an open trade: no server-side cancel found. The client may close the window (unknown).
-- Offered item vanishes or becomes untradeable: the accept re-check catches it. vmangos refuses to split a stack that is offered [V10].
+- Offered item vanishes or becomes untradeable: the accept re-check catches it. vmangos, ForeverCore and TrinityCore silently refuse to split a stack that is offered; cmangos has no such check [V10][C10][F11][T2].
 - Lost reply: not handled. The server state is the truth; a relog removes the trade.
 
 ## Not settled
@@ -212,24 +214,29 @@ vmangos/core c7a3a6984ebe73ca7539ac0bc45a1931340dd95e (Era, 1.12 rules), under s
 - [V1] Handlers/TradeHandler.cpp 44-52, 568-672
 - [V2] Handlers/TradeHandler.cpp 543-552
 - [V3] Handlers/TradeHandler.cpp 692-756; Objects/TradeData.cpp 20-128
-- [V4] Handlers/TradeHandler.cpp 673-691
+- [V4] Handlers/TradeHandler.cpp 673-691; Objects/TradeData.cpp 110-122
 - [V5] Handlers/TradeHandler.cpp 239-330; Objects/TradeData.cpp 130-150
-- [V6] Handlers/TradeHandler.cpp 425-460; Objects/Player.cpp 9430-9640, 8778-8805
+- [V6] Handlers/TradeHandler.cpp 347-461; Objects/Player.cpp 9430-9640, 8778-8805
 - [V7] Handlers/TradeHandler.cpp 97-195, 460-533
 - [V8] Objects/Player.cpp 5960-5968; Objects/ObjectDefines.h 24-27
 - [V9] Objects/Player.cpp 2188-2196, 11607-11626, 18008-18014; Handlers/TradeHandler.cpp 553-567
 - [V10] Objects/Player.cpp 11015-11030; also Objects/Item.cpp 933-955 (cannot be traded), Objects/Player.cpp 14246-14252 and Objects/Player.h 656 (cap)
+- [V11] Objects/Object.h 578, 599-603; Objects/Object.cpp 1653-1661, 1733-1747
+- [V12] Objects/Player.cpp 8404-8424, 8781-8806
 
 cmangos/mangos-classic 461f86372d16ef5f9863007a4893b638a73f15ff (Era, 1.12 rules), under src/game:
 - [C1] Trade/TradeHandler.cpp 572-678
 - [C2] Trade/TradeHandler.cpp 58-70, 539-553
-- [C3] Trade/TradeHandler.cpp 679-694
+- [C3] Trade/TradeHandler.cpp 679-694; Entities/Player.cpp 422-447
 - [C4] Trade/TradeHandler.cpp 242-270
 - [C5] Trade/TradeHandler.cpp 271-333; Entities/Player.h 729, 1408
-- [C6] Trade/TradeHandler.cpp 404-455
+- [C6] Trade/TradeHandler.cpp 333-455
 - [C7] Trade/TradeHandler.cpp 456-528
 - [C8] Entities/Player.cpp 6180-6181; Entities/ObjectDefines.h 25-30
 - [C9] Entities/Player.cpp 11266-11285, 17262-17270; also 695-758 of the handler (items), Entities/Item.cpp 793-815
+- [C10] Entities/Player.cpp 10698-10805 (split, no trade check); Entities/ItemHandler.cpp (searched, none)
+- [C11] Entities/Object.h 1005-1008; Entities/Object.cpp 1364-1371
+- [C12] Entities/Player.cpp 8300-8321, 8685-8710
 
 Karrz1/ForeverCore 54d0dfb7a99b44263cabdc0dd9c919d19d4e10b6 (Forever), under src/server/game. Checks, order and item rules are mostly unchanged TrinityCore. ForeverCore's own parts seen here: the swapped busy/ignore replies, the "proposed" copy to the asker, and cancelling a stale trade on a new request.
 - [F1] Handlers/TradeHandler.cpp 45-61, 615-741
@@ -240,9 +247,13 @@ Karrz1/ForeverCore 54d0dfb7a99b44263cabdc0dd9c919d19d4e10b6 (Forever), under src
 - [F6] World/World.cpp 793; src/server/worldserver/worldserver.conf.dist 3911-3915
 - [F7] Handlers/TradeHandler.cpp 501-576
 - [F8] Entities/Player/Player.cpp 14816-14841; Entities/Player/Player.h 1071
+- [F9] Entities/Player/Player.cpp 10733-10757, 11282-11310
+- [F10] Entities/Object/Object.cpp 410-430, 501-504
+- [F11] Entities/Player/Player.cpp 14053-14059
 
 TrinityCore master 9ad22a3cd49c58a18dedb8a2c0835e4918faafec (modern):
 - [T1] src/server/game/Handlers/TradeHandler.cpp, compared line by line with ForeverCore; Miscellaneous/SharedDefines.h 7101-7128
+- [T2] src/server/game/Entities/Player/Player.cpp 12534-12540
 
 Client and wiki:
 - Blizzard UI code (both clients): Blizzard_UIPanels_Game TradeFrame.lua/.xml, Blizzard_StaticPopup_Game GameDialogDefs.lua, Blizzard_StaticPopup/StaticPopup.lua, Blizzard_UnitPopupShared, Blizzard_APIDocumentationGenerated (TradeInfo, PlayerScript), Blizzard_UIParent/Vanilla, Blizzard_Game.

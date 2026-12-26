@@ -2,7 +2,7 @@
 
 The player posts a listing for some activities, or searches other listings and invites or whispers a leader. There is no dungeon teleport in this flow.
 
-Both clients load the "Vanilla style" group finder window [UE1][UF1]. The 1.12 servers only have meeting stones, which this window does not use [V0]. TrinityCore ignores the listing requests [T0]. So the Era server rules are almost all unknown. For Forever, the only source is ForeverCore's own reverse-engineered handler [F1]. It is not unchanged TrinityCore. Trust its packet order a little. Do not trust its missing checks.
+Both clients load the "Vanilla style" group finder window [UE1][UF1]. vmangos and cmangos only have meeting stones, which this window does not use [V0][C0]. TrinityCore ignores the listing requests [T0]. So the Era server rules are almost all unknown. For Forever, the only source is ForeverCore's own reverse-engineered handler [F1]. It is not unchanged TrinityCore. Trust its packet order a little. Do not trust its missing checks.
 
 ## Request
 
@@ -26,7 +26,7 @@ Client checks before it sends:
 ## Checks
 
 Server side, in order:
-1. Post: no check at all. A second post replaces the first and keeps its id. Result `listed`. Forever [F1]. Real servers surely check more (assumed).
+1. Post: no check at all. A second post replaces the first and keeps its id (the creation time starts again). Result `listed`. Forever [F1]. Real servers surely check more (assumed).
 2. Update with no listing: ignored, no reply. Result `no-listing`. Forever [F1].
 3. Remove with no listing: ignored, no reply. Forever [F1].
 4. Search: results are limited to the searcher's faction (unless the server allows cross-faction groups), the same category, and at least one shared activity when activities were sent. A listing whose leader is offline is dropped. Forever [F1].
@@ -37,7 +37,7 @@ Server side, in order:
 - Post: the listing is stored. The reply is a join result, then a status "listed" with 1800 seconds left [F1].
 - Update: the stored listing is replaced. Id and creation time stay. A status "listed" follows [F1].
 - Remove: the listing is deleted. A status "not listed" follows [F1].
-- A group that becomes full is delisted by the server. It does not come back when a member leaves [F1].
+- When a member joins and the group becomes full (5 in a party, 40 in a raid), the server delists it and sends "not listed". It does not come back when a member leaves [F1].
 - Logout of the leader deletes the listing [F1].
 - ForeverCore does not really handle applications for player listings [F1].
 
@@ -95,43 +95,43 @@ The wiki says `AcceptBattlefieldPort` needs a hardware event [W2]. `JoinBattlefi
 ## Checks
 
 Join, 1.12 servers (all 1.12 rules, not confirmed for 1.15):
-1. Unknown battleground: ignored. Silent. (vm, cm)
-2. vm only: a group join for Alterac Valley is ignored.
-3. The player must be at a valid battlemaster. vm checks interaction distance (or a battleground portal within 50 yards). cm only checks that the creature is a battlemaster on the same map. [V1][C1]
+1. Unknown battleground: ignored. Silent. (vmangos, cmangos)
+2. vmangos only: a group join for Alterac Valley is ignored.
+3. The player must be at a valid battlemaster. vmangos checks interaction distance (or a battleground portal within 50 yards). cmangos only checks that the creature is a battlemaster on the same map. [V1][C1]
 4. Already inside a battleground: ignored. Silent. [V1][C1]
-5. No level bracket for this level: silent. [V1] Talking to a battlemaster below the level shows a level warning first. [V1][C1]
+5. No level bracket for this level: vmangos is silent [V1]. cmangos does not check at join and puts a low level in the first bracket [C1][C2]. Talking to a battlemaster below the level shows a level warning first. [V1][C1]
 6. Solo, deserter: result `deserter`. The client gets the group-joined failure "deserters" (`ERR_GROUP_JOIN_BATTLEGROUND_DESERTERS`, global assumed). [V1][C1]
 7. Solo, already in this queue: silent `already-queued`. [V1][C1]
 8. Solo, 3 queues already used: silent `queues-full`. [V1][C1]
 9. Group, not in a group: silent. Neither 1.12 server checks leadership. [V1][C1]
 10. Group, too many members for one side: `group-too-large`. [V3][C3]
-11. Group, per member, in this order: offline `member-offline`; other faction `mixed-faction`; other level bracket; already in this queue `member-queued`; deserter `member-deserter`; no free queue slot `member-queues-full`. Each failure is a battleground system chat line to the player who asked. [V3][C3]
-    - Sources disagree on brackets. vm skips the out-of-bracket members and queues the rest. cm rejects the whole group (`mixed-levels`). TrinityCore also rejects.
+11. Group, per member, in this order: offline `member-offline`; other faction `mixed-faction`; other level bracket; already in this queue `member-queued`; deserter `member-deserter`; no free queue slot `member-queues-full`. Each failure is a battleground system chat line to the player who asked (vmangos also sends the "deserters" join failure for a deserter member). [V1][V3][C1][C3]
+    - Sources disagree on brackets. vmangos skips the out-of-bracket members (each gets a "join failed" result, no chat line) and queues the rest. cmangos rejects the whole group (`mixed-levels`). TrinityCore and ForeverCore also reject.
 
-Join, modern servers (Forever; unchanged TrinityCore in the main logic; fc adds its own messages and bot cases) [T1][F2]:
+Join, modern servers (Forever; unchanged TrinityCore in the main logic; ForeverCore adds its own messages and bot cases) [T1][F2]:
 1. Invalid or disabled queue: ignored or a system message.
 2. Already in a battleground: silent.
-3. No level bracket: silent.
-4. Solo: in dungeon finder; deserter (`ERR_GROUP_JOIN_BATTLEGROUND_DESERTERS`); in a random queue; random asked while queued; already in this queue (silent); no free slot (`ERR_BATTLEGROUND_TOO_MANY_QUEUES`).
-5. Group: not leader is silent. Then the group checks. Every member gets the failure.
-6. ForeverCore says the 1.60 client shuts the window after a failure and gives no reason [F2]. Not confirmed on live.
+3. No level bracket: TrinityCore is silent. ForeverCore sends a system message (also when the battleground is not available or lacks map data).
+4. Solo: in dungeon finder; not allowed to join (a "join timed out" failure); deserter (`ERR_GROUP_JOIN_BATTLEGROUND_DESERTERS`); in a random queue; random asked while queued; already in this queue (silent); no free slot (`ERR_BATTLEGROUND_TOO_MANY_QUEUES`).
+5. Group: not leader is silent. Then the group checks. Every member gets the failure. ForeverCore also sends the leader a system line with the reason.
+6. ForeverCore says the 1.60 client shuts the window after a failure and gives no reason, hence its own messages [F2]. Not confirmed on live.
 
 Enter (accept):
-1. Not queued, or no such queue: ignored. [V1][C1][T1]
+1. Not queued, or no such queue: ignored. [V1][C1][T1] ForeverCore differs for a wrong queue slot: an accept goes to the queue that sent the invitation, and a leave removes the player from all queues [F2].
 2. Accept without an invitation: ignored. [V1][C1][T1]
-3. Deserter: result `deserter`. The player is removed from the queue instead. (all)
-4. vm and TrinityCore: level now above the battleground maximum: removed from the queue instead. vm and cm also refuse a match that has ended (vm removes the entry; cm ignores). [V1][C1][T1]
+3. Deserter: result `deserter`. The player is removed from the queue instead. (vmangos, cmangos, TrinityCore, ForeverCore)
+4. vmangos, TrinityCore and ForeverCore: level now above the battleground maximum: removed from the queue instead [V1][T1][F2]. vmangos and cmangos also refuse a match that has ended (vmangos removes the entry; cmangos ignores) [V1][C1].
 
 Leave a running match: in combat and the match is not over: ignored. Result `in-combat`. [V1][C1][T1]
 
 ## Success
 
-- Join: one of 3 queue slots is taken. Status `queued` with an average wait. The place to return to is saved. A group join also sends "you joined" to each member (1.12). All or nothing per group, except vm's bracket skip. [V1][C1]
+- Join: one of 3 queue slots is taken. Status `queued` with an average wait. The place to return to is saved (vmangos and cmangos at join; TrinityCore and ForeverCore at entry). A group join also sends "you joined" to each member (1.12). All or nothing per group, except vmangos's bracket skip. [V1][C1][T1][F2]
 - Invite: status `confirm` with the time left.
 - Enter: a dead player is revived. A taxi flight stops. Status `active`. The queue entry goes. A previous battleground is left without penalty. Then the teleport. [V1][C1][T1]
 - Leave queue: the slot is freed. Status `none`. No deserter. [V1][C1][T1]
-- Leave a running match (also during warm-up): the player gets Deserter and is teleported back. After the match ends there is no penalty. Server setting, on by default in cm. [V3][C3]
-- Invitation not answered: removed from the queue, status `none`. No deserter in these servers. [V2][C2][T1]
+- Leave a running match (also during warm-up): the player gets Deserter and is teleported back. After the match ends there is no penalty. It is a server setting, on by default in vmangos, cmangos, TrinityCore and ForeverCore. [V3][C3][T1][F2]
+- Invitation not answered: removed from the queue, status `none`. No deserter in any of the four emulators. [V2][C2][T1][F2]
 
 ## Client view
 
@@ -149,19 +149,19 @@ Leave a running match: in combat and the match is not over: ignored. Result `in-
 | Queues at once | 3 | [V3][C3][T1] |
 | Time to accept, 1.12 servers | 80 s, resend at 60 s | [V3][C3] |
 | Time to accept, TrinityCore and ForeverCore | 90 s, resend at 20 s | [T1][F2] |
-| Offline while queued | vm keeps the place 60 s. cm and TrinityCore remove it at logout | [V2][C3][T1] |
-| Offline inside a match | cm and TrinityCore keep the place 300 s | [C3][T1] |
+| Offline while queued | vmangos keeps the place 60 s. cmangos, TrinityCore and ForeverCore remove it at logout | [V2][C3][T1][F2] |
+| Offline inside a match | vmangos removes the player at logout (with Deserter, if the match is not over). cmangos, TrinityCore and ForeverCore keep the place 300 s | [V3][C3][T1][F2] |
 | Deserter length | 15 minutes (assumed; not read from a source) | - |
 
 The accept times disagree. Era 1.15 and Forever live values are unknown.
 
 ## Races
 
-- Join twice: the second is ignored without a message [V1][C1].
-- The match ends while invited: the entry is removed, status `none` (vm) [V2]. cm ignores a late accept [C1].
+- Join twice alone: the second is ignored without a message [V1][C1][T1]. A group gets "member already queued".
+- The match ends while invited: the entry is removed, status `none` (vmangos) [V2]. cmangos ignores a late accept [C1].
 - Accept after the timer: the entry is gone, so it is ignored.
-- Level up while queued: accept may be refused (vm, TrinityCore).
-- Relog within 60 s (vm only): status `queued` is sent again, and the invitation with its old deadline [V2].
+- Level up while queued: accept may be refused (vmangos, TrinityCore, ForeverCore).
+- Relog within 60 s (vmangos only): status `queued` is sent again. An open invitation keeps its old deadline but is not sent again until the client asks for statuses [V2].
 - Lost reply: the client can ask for all statuses again. The server answers for each used slot, with the time left when invited [V1][C1][T1].
 - Closing the list window changes nothing.
 
@@ -190,22 +190,22 @@ One player challenges another. The other accepts or declines. They fight until o
 ## Checks
 
 Challenge, in order:
-1. Ordinary spell checks (range, sight, combat and so on; values not read). Range is about 10 yards (assumed). (both)
+1. Ordinary spell checks (range, sight, combat and so on; values not read). Range is about 10 yards (assumed).
 2. Target is not a player: `bad-target`. [V4]
-3. vm and cm: not on the same transport: `not-on-transport`. [V4]
-4. Target already has a duel, pending or running: `target-dueling` (`SPELL_FAILED_TARGET_DUELING`). [V4] On Forever the pre-check answers "no" and no spell is cast [F3].
+3. vmangos: not on the same transport: `not-on-transport`. [V4]
+4. Target already has a duel, pending or running: vmangos: `target-dueling` (`SPELL_FAILED_TARGET_DUELING`) [V4]. cmangos: silent [C4]. TrinityCore and ForeverCore: the pre-check answers "no" and no spell is cast [F3].
 5. Challenger already has a duel:
-   - vm: a challenge to another player first ends the old duel (the challenger loses a running one; a pending one is cancelled). 1.12 rule, not confirmed. [V4]
-   - cm, TrinityCore, ForeverCore: silent `already-dueling`. [C4][F3]
-6. Target ignores the challenger, or (vm) is on another map: silent `ignored`. [V4][C4][F3]
-7. Either player stands in an area that forbids duels (capital cities, instances): `no-dueling-here` (`SPELL_FAILED_NO_DUELING`). (both) [V4][C4][F3]
+   - vmangos: a challenge to another player first ends the old duel (the challenger loses a running one; a pending one is cancelled). 1.12 rule, not confirmed. [V4]
+   - cmangos, TrinityCore, ForeverCore: silent `already-dueling`. [C4][F3]
+6. Target ignores the challenger, or (vmangos) is on another map: silent `ignored`. [V4][C4][F3]
+7. Either player stands in an area that forbids duels (capital cities, instances): `no-dueling-here` (`SPELL_FAILED_NO_DUELING`). [V4][C4][F3]
 
 The error reaches the player as a red UI error (assumed).
 
 Accept:
-1. No duel, or the sender is the challenger: ignored. (both) [V4][C4][F3]
-2. Countdown or fight already started: ignored. (both)
-3. Forever: the flag id in the reply must match the duel [F3].
+1. No duel, or the sender is the challenger: ignored. [V4][C4][F3]
+2. Fight already started: ignored. Countdown already started: cmangos, TrinityCore and ForeverCore ignore it; vmangos starts the countdown again. [V4][C4][F3]
+3. TrinityCore and ForeverCore: the flag id in the reply must match the duel [F3].
 
 Cancel, decline, give up:
 1. No duel: ignored.
@@ -224,8 +224,8 @@ Cancel, decline, give up:
 
 Winner message (`winner`, `loser`, `fled` yes or no) goes to everyone near the loser. It is sent only when the fight had started or the loser fled, never for a cancel.
 - Knockout: winner is the opponent of the one at 1 health; not fled.
-- Give up: vm, cm and TrinityCore name the other player as winner, not fled.
-- ForeverCore swaps winner and loser when the result is not flight [F3]. This contradicts TrinityCore and 1.12. Treat it as a bug.
+- Give up: vmangos, cmangos and TrinityCore name the other player as winner, not fled.
+- ForeverCore swaps winner and loser when the result is not flight [F3]. This contradicts TrinityCore, vmangos and cmangos, for a knockout and a forfeit. Treat it as a bug.
 - ForeverCore says live 1.60 puts "Name Surname" in the names [F3]. Not confirmed here.
 
 ## Client view
@@ -245,18 +245,18 @@ Winner message (`winner`, `loser`, `fled` yes or no) goes to everyone near the l
 
 | Source | Warning | Back inside | Time to return |
 |---|---|---|---|
-| vm (changed on purpose from 50) | over 75 yd | within 70 yd | 10 s |
-| cm, TrinityCore, ForeverCore | over 50 yd | within 40 yd | 10 s |
+| vmangos (changed on purpose from 50) | over 75 yd | within 70 yd | 10 s |
+| cmangos, TrinityCore, ForeverCore | over 50 yd | within 40 yd | 10 s |
 
 - Popup timeout for a request: 60 s, then the client declines [UE7]. No server timeout was found.
 
 ## Races
 
-- Both challenge each other: the second finds the target has a duel.
+- Both challenge each other: the second finds the target has a duel (step 4 above).
 - Accept after a cancel: ignored.
-- Accept sent twice: the second is ignored.
-- Logout request while a duel exists: cm, TrinityCore and ForeverCore refuse it, even for a pending request. vm does not check. The sources disagree. [C4][F3][V4]
-- Disconnect or removal from the world: the duel ends. vm and cm have both a "fled" path and a "no winner" path. Which runs first was not settled.
+- Accept sent twice: the second is ignored (vmangos restarts the countdown if it is still running).
+- Logout request while a duel exists: cmangos, TrinityCore and ForeverCore refuse it, even for a pending request. vmangos does not check. The sources disagree. [C4][T2][F3][V4]
+- Logout or disconnect that removes the character: vmangos and cmangos end it as "fled" (the one leaving loses, with a winner line). TrinityCore and ForeverCore end it with no winner. [V4][C4][T2][F3]
 - Closing the popup with Escape declines.
 
 ## Not settled
@@ -269,23 +269,24 @@ Winner message (`winner`, `loser`, `fled` yes or no) goes to everyone near the l
 
 ## Sources
 
-All read on 2026-12-25. Paths are under the clone roots. vm = vmangos/core c7a3a6984ebe73ca7539ac0bc45a1931340dd95e (Era, 1.12). cm = cmangos/mangos-classic 461f86372d16ef5f9863007a4893b638a73f15ff (Era, 1.12). fc = Karrz1/ForeverCore 54d0dfb7a99b44263cabdc0dd9c919d19d4e10b6 (Forever). tc = TrinityCore/TrinityCore 9ad22a3cd49c58a18dedb8a2c0835e4918faafec (modern). UI paths are under Interface/AddOns in build/wus-classic_era (Era) and build/wus-forever (Forever, version 1.60.1.71619).
+All read on 2026-12-25. Paths are under the clone roots. vm (vmangos) = vmangos/core c7a3a6984ebe73ca7539ac0bc45a1931340dd95e (Era, 1.12). cm (cmangos) = cmangos/mangos-classic 461f86372d16ef5f9863007a4893b638a73f15ff (Era, 1.12). fc (ForeverCore) = Karrz1/ForeverCore 54d0dfb7a99b44263cabdc0dd9c919d19d4e10b6 (Forever). tc (TrinityCore) = TrinityCore/TrinityCore 9ad22a3cd49c58a18dedb8a2c0835e4918faafec (modern). UI paths are under Interface/AddOns in build/wus-classic_era (Era) and build/wus-forever (Forever, version 1.60.1.71619).
 
 - [V0] vm src/game/LFG/LFGHandler.cpp 31-110. Era.
-- [V1] vm src/game/Handlers/BattleGroundHandler.cpp 36-720. Era.
-- [V2] vm src/game/Battlegrounds/BattleGroundMgr.cpp 397-449, 625-665, 897-972, 1033-1057, 1731-1800. Era.
-- [V3] vm src/game/Group/Group.cpp 2089-2181; Objects/Player.cpp 18754-18787; Battlegrounds/BattleGroundDefines.h 120-122; SharedDefines.h 123. Era.
-- [V4] vm Handlers/DuelHandler.cpp 30-71; Spells/SpellEffects.cpp 4653-4766; Spells/Spell.cpp 6180-6205; Objects/Unit.cpp 768-867, 955-989; Objects/Player.cpp 1855-1862, 2207, 6659-6843, 17302-17316; Server/WorldSession.cpp 715-765; Handlers/MiscHandler.cpp (logout request handler). Era.
+- [C0] cm src/game/LFG/LFGHandler.cpp 34-152. Era.
+- [V1] vm src/game/Handlers/BattleGroundHandler.cpp 36-650. Era.
+- [V2] vm src/game/Battlegrounds/BattleGroundMgr.cpp 397-449, 625-665, 897-972, 1033-1057, 1731-1800; BattleGroundMgr.h 45. Era.
+- [V3] vm src/game/Group/Group.cpp 2089-2181; Objects/Player.cpp 18754-18787; Battlegrounds/BattleGroundDefines.h 120-122; SharedDefines.h 123; Server/WorldSession.cpp 736-750; World.cpp 780. Era.
+- [V4] vm Handlers/DuelHandler.cpp 30-71; Spells/SpellEffects.cpp 4653-4766; Spells/Spell.cpp 6180-6205; Objects/Unit.cpp 768-867, 955-989; Objects/Player.cpp 1855-1862, 2207, 6659-6843, 17302-17316; Server/WorldSession.cpp 805-840; Maps/Map.cpp 1214-1232; Objects/Player.cpp 315-324; Handlers/MiscHandler.cpp 280-302. Era.
 - [C1] cm src/game/BattleGround/BattleGroundHandler.cpp 36-68, 91-256, 364-680. Era.
-- [C2] cm BattleGround/BattleGroundQueue.cpp 452-481, 943-1045. Era.
+- [C2] cm BattleGround/BattleGroundQueue.cpp 452-481, 943-1045; BattleGround/BattleGroundMgr.cpp 884-894. Era.
 - [C3] cm Groups/Group.cpp 1246-1288; Entities/Player.cpp 17939-17995; Server/WorldSession.cpp 625-665; BattleGround/BattleGround.h 92-95; BattleGround/BattleGround.cpp 1333-1344; World/World.cpp 708; Globals/SharedDefines.h 110. Era.
-- [C4] cm Combat/DuelHandler.cpp 25-93; Spells/SpellEffects.cpp 4241-4323; Entities/Player.cpp 689-700, 2280-2311, 7033-7135, 16637-16653; Entities/Unit.cpp 1180-1188, 1258-1276; Entities/MiscHandler.cpp 270-300. Era.
+- [C4] cm Combat/DuelHandler.cpp 25-93; Spells/SpellEffects.cpp 4241-4323; Entities/Player.cpp 689-700, 2280-2311, 7033-7135, 16637-16653; Entities/Unit.cpp 1180-1188, 1258-1276; Entities/MiscHandler.cpp 270-300; Server/WorldSession.cpp 724-736; Maps/Map.cpp 1220-1232. Era.
 - [T0] tc src/server/game/Server/Protocol/Opcodes.cpp 665-667. Modern.
-- [T1] tc Handlers/BattleGroundHandler.cpp 67-500; Battlegrounds/BattlegroundQueue.cpp 437-470, 1036-1070; Battlegrounds/Battleground.h 135-138; Miscellaneous/SharedDefines.h 206; Server/WorldSession.cpp 590-605. Modern.
-- [T2] tc Entities/Unit/Unit.cpp 1176-1188, 11554-11559; Entities/Player/Player.cpp 7715-7750. Modern.
-- [F1] fc src/server/game/Handlers/GuildHandler.cpp 993-1530; Groups/GroupFinderListings.h 1-45; Groups/Group.cpp 535-560; Server/Protocol/Opcodes.cpp 653-663. Forever.
-- [F2] fc Handlers/BattleGroundHandler.cpp 69-564; Battlegrounds/Battleground.h 136-137. Forever.
-- [F3] fc Handlers/DuelHandler.cpp 18-106 (same as tc); Spells/SpellEffects.cpp 3418-3497; Entities/Player/Player.cpp 8613-8760, 24097-24109; Entities/Unit/Unit.cpp 989-1001, 1231-1250; Handlers/MiscHandler.cpp 243-290. Forever.
+- [T1] tc Handlers/BattleGroundHandler.cpp 67-500; Battlegrounds/BattlegroundQueue.cpp 437-470, 1036-1070; Battlegrounds/Battleground.h 135-138; Battlegrounds/Battleground.cpp 1138-1148; Miscellaneous/SharedDefines.h 206; Server/WorldSession.cpp 590-605; Groups/Group.cpp 1176-1268; Entities/Player/Player.cpp 24376-24401; World/World.cpp 646. Modern.
+- [T2] tc Entities/Unit/Unit.cpp 1176-1188, 11554-11559; Entities/Player/Player.cpp 379-383, 7678-7750; Server/WorldSession.cpp 668-676; Handlers/MiscHandler.cpp 243-267. Modern.
+- [F1] fc src/server/game/Handlers/GuildHandler.cpp 993-1530; Groups/GroupFinderListings.h 1-45; Groups/Group.cpp 535-560, 1661-1664; Server/Protocol/Opcodes.cpp 653-663, 975; scripts/Custom/Classic/world/classic_discord_commands.cpp 65-92. Forever.
+- [F2] fc Handlers/BattleGroundHandler.cpp 69-564; Battlegrounds/Battleground.h 136-139; Server/WorldSession.cpp 676-690; Entities/Player/Player.cpp 26470-26501. Forever.
+- [F3] fc Handlers/DuelHandler.cpp 18-106 (same as tc); Spells/SpellEffects.cpp 3418-3497; Entities/Player/Player.cpp 410-416, 1432-1436, 8613-8760, 24097-24109; Server/WorldSession.cpp 761; Entities/Unit/Unit.cpp 989-1001, 1231-1250; Handlers/MiscHandler.cpp 243-290. Forever.
 - [UE1] Era Blizzard_GroupFinder_VanillaStyle: Listing.lua 25-270 and 600-720, Browse.lua 95-265, ParentFrame.lua 10-60.
 - [UE2] Era Blizzard_APIDocumentationGenerated: LFGListInfoDocumentation.lua, LFGConstantsDocumentation.lua 129.
 - [UE3] Era Blizzard_UIPanels_Game/Classic/BattlefieldFrame.lua 22-180.

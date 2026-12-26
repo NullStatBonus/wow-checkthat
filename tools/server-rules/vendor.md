@@ -31,7 +31,7 @@ Checks in the client before it sends:
 ## Checks
 
 ### Reaching the merchant (every action)
-1. vendor-unreachable: the NPC must exist, have the vendor role (repair role for repair), be alive, not hostile or unfriendly, not in combat, not charmed, and close enough. The player must be in control and not on a flight. Distance: about 5 yards in 1.12 [V2, C2]; its combat reach plus 4 yards on Forever [F2]. Seen: for buy, "too far" buy error; for sell and buy back, a sell error "can't find vendor"; for repair, nothing at all. Both [V1, V4, F1].
+1. vendor-unreachable: the NPC must exist, have the vendor role (repair role for repair), be alive, not hostile or unfriendly, not in combat, not charmed, and close enough. The player must not be on a flight. In 1.12 the player must also be in control; ForeverCore does not check this. cmangos also refuses shapeshift forms that cannot talk to NPCs. Some flagged Forever NPCs can be used while dead, hostile or in combat. Distance between centres: 5 yards plus both bounding radii (vmangos), 5 yards plus both combat reaches (cmangos), 4 yards plus twice the NPC's reach plus the player's reach (ForeverCore) [V2, C2, F2]. Seen: for buy, "too far" buy error; for sell and buy back, a sell error "can't find vendor"; for repair, nothing at all (vmangos, cmangos, ForeverCore) [V1, V4, F1].
 2. A dead player can talk only to a few special NPCs [V2, F2]. A buy while dead does nothing and sends no error [V1, C1, F1]. Both.
 
 ### Buy, Era (order of vmangos [V1]; cmangos is the same except where noted [C1])
@@ -57,7 +57,7 @@ Note the order: stock is checked before money, and money before bag room.
 7. locked-row: a per-row player condition fails. Inventory error "item locked".
 8. sold-out: fewer left than asked. Always "already sold".
 9. reputation-too-low.
-10. Non-money cost (rank or token items): quantity must be a multiple of the batch size; then tokens, currencies, rating, reputation, guild and achievement. Mostly the inventory error "missing turn-ins".
+10. Non-money cost (rank or token items), checked in this order: quantity, tokens, currencies, rating, reputation, guild, achievement. Quantity not a multiple of the batch size: inventory error "can't buy that quantity". Missing tokens, currency, guild or achievement: "missing turn-ins". Low rating: a rank inventory error. Low reputation: the reputation buy error.
 11. not-enough-money.
 12. cannot-store: inventory error.
 ForeverCore has no separate 1.12 honor-rank check here; it uses cost records and row conditions. How sure: low to medium. It is emulator work, not a recording.
@@ -73,7 +73,7 @@ ForeverCore has no separate 1.12 honor-rank check here; it uses cost records and
 8. being-looted: a container open for loot cannot be sold.
 9. too-many: the amount is above the stack size. An amount of 0 means the whole stack.
 10. no-value: the item has no sell price. "The merchant doesn't want that item" (assumed: ERR_VENDOR_NOT_INTERESTED).
-11. Forever only: money-cap. The sale would pass the gold limit, so it fails [F4]. In 1.12 the money stops at the limit and the sale goes through [V4, C4].
+11. money-cap: on Forever a sale that would pass the gold limit fails, with an inventory error "too much gold" and then the general "can't sell" error [F4]. In 1.12 the money stops at the limit and the sale goes through [V14, C14].
 
 ### Buy back
 1. vendor-unreachable: any vendor will do; it need not be the one you sold to. Sell error "can't find vendor". Both [V5, C5, F5].
@@ -87,21 +87,21 @@ ForeverCore has no separate 1.12 honor-rank check here; it uses cost records and
 3. Forever (ForeverCore): repair-all is all or nothing. The total is added first. If money is short, nothing is repaired and the server says nothing [F7]. Sources differ from 1.12. Not settled for 1.60.
 4. Forever guild repair: the player must be in a guild with an allowance. Cheapest items are repaired first until the allowance runs out [F7].
 5. Repair one item: that item only; short money means nothing happens.
-Items with no durability, or full durability, cost nothing. Bank items are never repaired.
+Items with no durability, or full durability, cost nothing. Repair-all never touches bank items. The server does not refuse a single-item repair of a bank item (vmangos, cmangos, ForeverCore) [V6, C6, F6, V15, C15, F16].
 
 ## Success
 
 ### Prices
 - The 10% reputation discount applies from Honored with the vendor's faction. Higher standing gives no more. All sources agree for Forever and 1.12 [V8, C8, F8].
-- 1.12 also gives 10% more for PvP rank 3 (Sergeant) or higher at friendly capital-city factions [V8, C8]. So 20% is possible. cmangos prices repairs differently: 10% Honored, plus 5% at PvP rank 2 and 5% at rank 4, only at PvP-flagged NPCs [C13]; vmangos uses the vendor rule for repairs [V7, V8]. Forever: ForeverCore has no rank discount; it has a perk that changes prices [F8, F1]. 1.12 rule, not confirmed for 1.15.
+- 1.12 also gives 10% more at current PvP rank 3 (Sergeant) or higher, so 20% is possible. vmangos: only at a fixed list of home-city factions (Gnomeregan and Darkspear included) and the two Alterac Valley factions [V8]. cmangos: at every vendor whose faction is friendly to the player's faction [C8]. cmangos prices repairs differently: 10% Honored, plus 5% at PvP rank 2 and 5% at rank 4, only at PvP-flagged NPCs [C13]; vmangos uses the vendor rule for repairs [V7, V8]. Forever: ForeverCore has no rank discount; it has a perk that changes prices [F8, F1]. 1.12 rule, not confirmed for 1.15.
 - Rounding differs. vmangos rounds (batch price x batches) x discount to the nearest copper [V1]. cmangos rounds down [C1]. ForeverCore computes price per amount (rounded up), then discounts and rounds down, never below 1 copper [F1]. The listed price is the discounted price of one batch.
 
 ### Buy
-All or nothing: money goes out, the item is made and stored, and limited stock drops by the number of items. The server then tells the buyer the row, the new stock (or "unlimited") and the amount, and announces the new item [V1, F9].
+All or nothing: money goes out, the item is made and stored, and limited stock drops by the number of items. On Forever the token items and currencies of a non-money cost are taken too. The server then tells the buyer the row, the new stock (or "unlimited") and the amount, and announces the new item [V1, F9].
 
 ### Limited stock (two buyers)
 - Stock belongs to one vendor in the world and is shared by all players. It is counted per item, not per row [V9, C9, F10].
-- It lives in memory. A respawn or server restart refills it [V9].
+- It lives in memory. It is full again when the NPC object is removed and made again, for example after a server restart [V9, C9]. In 1.12 an ordinary respawn keeps the reduced stock (vmangos, cmangos). On ForeverCore a respawn normally makes a new NPC with full stock (medium confidence) [F10].
 - Requests are handled one at a time, so the last item cannot be sold twice.
 - The server does not tell other players that the stock changed. Their window keeps the old number until they ask for the list again or a buy fails.
 - Example: stock 1. A and B both see 1. A buys: A pays, gets the item, sees 0. B clicks buy: B gets sold-out, pays nothing, gets nothing. vmangos then sets B's row to 0 [V1].
@@ -113,9 +113,9 @@ All or nothing: money goes out, the item is made and stored, and limited stock d
 
 ### Sell
 - Item (or split part of the stack) leaves the bags and goes to the buy-back list. Money is added.
-- Money in 1.12: unit sell price x amount; scaled down by used charges; minus the repair cost of lost durability (if the repair cost is as big as the price, the result is very small: 1 copper) [V4, C11]. The sources differ on small details of the order of charges, count and repair. Forever: the same idea, per unit, then x amount [F12].
+- Money in 1.12: unit sell price x amount; scaled down by used charges; minus the repair cost of lost durability [V4, C11]. If the repair cost is higher than the price, the result is 1 copper. If they are equal, cmangos and ForeverCore pay 1 copper and vmangos pays 0 [V4, C11, F12]. The sources differ on small details of the order of charges, count and repair. Forever: the same idea, per unit, then x amount [F12].
 - Quest objective counts drop at once.
-- Forever sell-all-grey: sells every poor-quality item with a price in backpack and bags, skips bags set to "do not sell junk", and stops at the first failure [F13].
+- Forever sell-all-grey: sells every poor-quality item with a price in backpack and bags. It skips bags set to "do not sell junk" and refundable items, and leaves out items that cannot be sold before the sale starts. It stops at the first failure, which in practice is the gold limit: the player sees only "too much gold", with no sell error [F13, F4].
 
 ### Buy back
 - Money goes out, the same item (with its durability, charges and count) returns to the bags. All or nothing.
@@ -148,7 +148,7 @@ The names MERCHANT_SHOW, MERCHANT_UPDATE, MERCHANT_FILTER_ITEM_UPDATE and MERCHA
 ## Limits and timing
 - Vendor list: at most 128 rows in 1.12, 150 in ForeverCore [V10, F11].
 - Buy-back: 12 items. A new sale into a full list replaces the oldest [V11, F15]. cmangos may replace the oldest even when a slot is free [C12]. The merchant page shows the newest one as a shortcut [U1].
-- Buy-back is lost on logout (1.12: not saved) [V12]. Forever: unknown. vmangos stamps each entry with a time about 30 hours ahead; no expiry during a session was found.
+- Buy-back is lost on logout (vmangos: not saved) [V12]. ForeverCore: also not saved [F17]. Real game unknown. vmangos stamps each entry with a time about 30 hours ahead; no expiry during a session was found.
 - Money limit: 2,147,483,646 copper in 1.12 [V13].
 - Server throttle for buy or sell: unknown.
 
@@ -176,7 +176,7 @@ All sources read 2026-12-25. Line numbers are of that commit.
 
 vmangos/core c7a3a6984ebe73ca7539ac0bc45a1931340dd95e (Era, 1.12):
 - [V1] src/game/Objects/Player.cpp 18417-18603, 18380-18414
-- [V2] src/game/Objects/Player.cpp 2433-2502
+- [V2] src/game/Objects/Player.cpp 2433-2502; src/game/Objects/Object.h 600-603
 - [V4] src/game/Handlers/ItemHandler.cpp 320-489
 - [V5] src/game/Handlers/ItemHandler.cpp 491-538
 - [V6] src/game/Handlers/NPCHandler.cpp 985-1011
@@ -185,12 +185,14 @@ vmangos/core c7a3a6984ebe73ca7539ac0bc45a1931340dd95e (Era, 1.12):
 - [V9] src/game/Objects/Creature.cpp 272, 3427-3504
 - [V10] src/game/Handlers/ItemHandler.cpp 582-654; src/game/Objects/CreatureDefines.h 624
 - [V11] src/game/Objects/Player.cpp 11450-11556
-- [V12] src/game/Objects/Player.cpp 8838, 16734
+- [V12] src/game/Objects/Player.cpp 16734-16749
 - [V13] src/game/Objects/Player.h 656
+- [V14] src/game/Objects/Player.h 1028-1034
+- [V15] src/game/Objects/Player.cpp 8445-8482
 
 cmangos/mangos-classic 461f86372d16ef5f9863007a4893b638a73f15ff (Era, 1.12):
 - [C1] src/game/Entities/Player.cpp 17640-17808
-- [C2] src/game/Entities/Player.cpp 2497-2536; src/game/Entities/ObjectDefines.h 25
+- [C2] src/game/Entities/Player.cpp 2497-2536; src/game/Entities/Relations.cpp 586-661; src/game/Entities/Object.cpp 1364-1371; src/game/Entities/ObjectDefines.h 25
 - [C4] src/game/Entities/ItemHandler.cpp 470-585
 - [C5] src/game/Entities/ItemHandler.cpp 587-628
 - [C6] src/game/Entities/NPCHandler.cpp 985-1020
@@ -201,10 +203,12 @@ cmangos/mangos-classic 461f86372d16ef5f9863007a4893b638a73f15ff (Era, 1.12):
 - [C11] src/game/Entities/Item.cpp 1130-1154
 - [C12] src/game/Entities/Player.cpp 11115-11163
 - [C13] src/game/Entities/Player.cpp 18800-18817; src/game/Entities/NPCHandler.cpp 1002
+- [C14] src/game/Entities/Player.h 1403-1409
+- [C15] src/game/Entities/Player.cpp 8342-8375
 
 Karrz1/ForeverCore 54d0dfb7a99b44263cabdc0dd9c919d19d4e10b6 (Forever), paths under src/server/game:
 - [F1] Entities/Player/Player.cpp 25826-26055; Handlers/ItemHandler.cpp 584-617
-- [F2] Entities/Player/Player.cpp 2019-2074
+- [F2] Entities/Player/Player.cpp 2019-2074; Entities/Object/Object.cpp 410-415
 - [F3] Handlers/ItemHandler.cpp 436-480
 - [F4] Entities/Player/Player.cpp 26057-26131, 27113-27137
 - [F5] Handlers/ItemHandler.cpp 541-582
@@ -212,12 +216,14 @@ Karrz1/ForeverCore 54d0dfb7a99b44263cabdc0dd9c919d19d4e10b6 (Forever), paths und
 - [F7] Entities/Player/Player.cpp 5213-5329
 - [F8] Entities/Player/ReputationDiscount.h; Player.cpp 2642-2650, 28218-28229
 - [F9] Entities/Player/Player.cpp 25577-25645
-- [F10] Entities/Creature/Creature.cpp 3531-3599
+- [F10] Entities/Creature/Creature.cpp 2470-2531, 2579-2586, 3531-3599; Maps/Map.cpp 2438-2460
 - [F11] Handlers/ItemHandler.cpp 648-778; Entities/Creature/Creature.h 54
 - [F12] Entities/Item/Item.cpp 2249-2296
 - [F13] Handlers/ItemHandler.cpp 482-539
 - [F14] Entities/Item/Item.cpp 1393-1430
 - [F15] Entities/Player/Player.cpp 14537-14588; Player.h 810-811
+- [F16] Entities/Player/Player.cpp 10787-10801
+- [F17] Entities/Player/Player.cpp 23052-23079
 
 TrinityCore/TrinityCore 9ad22a3cd49c58a18dedb8a2c0835e4918faafec (modern):
 - [T1] src/server/game/Handlers/ItemHandler.cpp 575-670

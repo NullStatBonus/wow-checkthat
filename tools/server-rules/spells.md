@@ -15,7 +15,7 @@ The player uses an action button, a spellbook entry, or `/cast`. The server chec
 1. Spell unknown to the player, or passive: the request is dropped. No answer. Era [V1][C1]
 2. `bad-target-self`: a harmful spell that needs a selected unit is aimed at yourself. "Invalid target". Era [V1]. cmangos has no such early check.
 3. If the target is too low for this buff rank, the server casts a lower rank instead of failing. Era [V1][C1]
-4. `cast-in-progress`: another cast or channel is running. SPELL_FAILED_SPELL_IN_PROGRESS, "Another action is in progress". Era [V2]. **Disagreement:** cmangos does not refuse here; the new cast replaces the old one. [C2]
+4. `cast-in-progress`: a cast-time spell is still being cast. SPELL_FAILED_SPELL_IN_PROGRESS, "Another action is in progress". A running channel or a spell still flying does not count; the new cast ends the channel. vmangos [V2]. **Disagreement:** cmangos does not refuse here; the new cast replaces the old one. [C2]
 5. `spell-disabled`: the server operator switched the spell off. Era [V2]
 6. `not-standing`: sitting, and the spell needs standing. SPELL_FAILED_NOT_STANDING. Era [V3]
 7. `not-ready`: the spell or its shared category is on cooldown, or its school is locked by an interrupt. SPELL_FAILED_NOT_READY, or SPELL_FAILED_ITEM_NOT_READY for an item use. Era [V3][V7]
@@ -24,25 +24,25 @@ The player uses an action button, a spellbook entry, or `/cast`. The server chec
    - cmangos order for 6 to 9: cooldown, global cooldown, dead, standing. [C3]
 10. `in-combat`: the spell is only usable out of combat. SPELL_FAILED_AFFECTING_COMBAT. Start only in vmangos. Era [V3][C3]
 11. `wrong-stance`: stance or shapeshift form does not fit. SPELL_FAILED_ONLY_SHAPESHIFT or SPELL_FAILED_NOT_SHAPESHIFT. Start only. Era [V3][C3]
-12. `not-stealthed`: SPELL_FAILED_ONLY_STEALTHED. Era [V3]
+12. `not-stealthed`: SPELL_FAILED_ONLY_STEALTHED. Start only. Era [V3][C3]
 13. Water, indoor and outdoor limits: only-above-water, only-underwater, only-outdoors, only-indoors. Era [V3]
 14. `caster-state`: the spell needs a state of the caster (for example after a dodge or block). SPELL_FAILED_CASTER_AURASTATE. Era [V3]
 15. `moving`: auto shot and spells that break when you stand up are refused while moving. SPELL_FAILED_MOVING. An ordinary cast-time spell is **not** refused here; it is cancelled by the movement rule during the cast. Era [V3][C3]
-16. Target checks, if there is a unit target: a stronger buff is already on it (`stronger-buff`, SPELL_FAILED_AURA_BOUNCED); target must be dead (`target-not-dead`); level too low or high; flying target; `line-of-sight` (SPELL_FAILED_LINE_OF_SIGHT); target in combat for "peaceful only" spells; `tapped` (another player owns the creature); creature type wrong; friend/enemy wrong or dead/alive wrong (`bad-target`, "Invalid target"). Era [V4]
+16. Target checks, if there is a unit target: a stronger buff is already on it (`stronger-buff`, SPELL_FAILED_AURA_BOUNCED); target must be dead (`target-not-dead`); level too low or high; flying target; `line-of-sight` (SPELL_FAILED_LINE_OF_SIGHT); target in combat for "peaceful only" spells; `tapped` (another player owns the creature); dead/alive wrong, creature type wrong or friend/enemy wrong (`bad-target`, "Invalid target"). Era [V4]
     - vmangos adds facing rules for a few spells: must be behind, or in front of the target.
-17. Dead-corpse, taming, pet-needed and dispel rules of special spells. `nothing-to-dispel` when there is nothing to remove. Era [V5]
-18. Mounted: on a flight path the cast fails (`on-taxi`). On a mount, a player is dismounted and the cast goes on. Era [V5]
-19. Items: the used item still exists and has charges; potion at full health or full power (`already-full-health`, `already-full-power`); reagents, tools, a spell focus object, the right weapon (SPELL_FAILED_EQUIPPED_ITEM_CLASS), a usable item target. Era [V6][C4]
-20. Range. `out-of-range` (SPELL_FAILED_OUT_OF_RANGE), `too-close` (SPELL_FAILED_TOO_CLOSE), `not-facing` (SPELL_FAILED_UNIT_NOT_INFRONT). Melee spells need melee reach and facing. Era [V6][C5]
-21. Power. `no-power`: SPELL_FAILED_NO_POWER, shown as "Not enough mana" (rage, energy). A health cost must leave at least 1 health. Combo-point finishers need points on that target (`no-combo-points`). Item uses cost nothing. Era [V6][C5]
-22. Control effects: stunned, confused, fleeing, charmed, silenced, pacified, each with its own SPELL_FAILED_ text. Some spells that remove the effect may be used. Era [V8]
-23. Aiming at a trade window item works only during a trade. Era [V5]
+17. Mounted: on a flight path the cast fails (`on-taxi`). On a mount, vmangos dismounts the player and goes on; cmangos refuses the cast, unless the spell may be used while mounted. **Disagreement.** [V5][C4]
+18. Items: the used item still exists and has charges; potion at full health or full power (`already-full-health`, `already-full-power`); the right weapon (SPELL_FAILED_EQUIPPED_ITEM_CLASS), a usable item target, a spell focus object, reagents, tools. Era [V6][C4]
+19. Range. `out-of-range` (SPELL_FAILED_OUT_OF_RANGE), `too-close` (SPELL_FAILED_TOO_CLOSE), `not-facing` (SPELL_FAILED_UNIT_NOT_INFRONT). Melee spells need melee reach and facing. Era [V6][C5]
+20. Power. `no-power`: SPELL_FAILED_NO_POWER, shown as "Not enough mana" (rage, energy). A health cost must leave at least 1 health (this one fails as caster-state). Combo-point finishers need points on that target (`no-combo-points`). Item uses cost nothing. Era [V6][C5]
+21. Control effects: stunned, confused, fleeing, charmed, silenced, pacified, each with its own SPELL_FAILED_ text. Some spells that remove the effect may be used. Era [V8]
+22. Dead-corpse, taming, pet-needed and dispel rules of special spells. `nothing-to-dispel` when there is nothing to remove. vmangos [V5]
+23. Aiming at a trade window item works only during a trade. vmangos [V5]
 
 ### B. Forever (modern order, ForeverCore; TrinityCore is the same in structure)
 1. Request queue: if the global cooldown or the current cast has more than 400 ms left, the answer is `cast-in-progress` at once. ForeverCore adds the player's latency to the window (at most 250 ms more). TrinityCore does not. A newer queued press replaces the older one; the older one fails with no message. [F1][T1]
-2. A queued press runs when the cast and the global cooldown are over. Then: known and not passive, lower rank choice. ForeverCore lowers the rank only on friendly targets. [F1][T1]
-3. `cast-in-progress`, then `spell-disabled`. [T2]
-4. Check order: dead; item use not possible now; cooldown; global cooldown; indoor/outdoor; form and stealth; caster state; in combat; target checks and facing; line of sight; pet; mount and flight; spell focus; items; range; power; control effects. [F2]
+2. A queued press runs when the cast and the global cooldown are over (a running channel does not hold it back). Then: known and not passive, lower rank choice. ForeverCore lowers the rank only on friendly targets, TrinityCore on any unit target. [F1][T1]
+3. `spell-disabled`, then `cast-in-progress` (a channel does not count). [F3][T2]
+4. Check order: dead; an effect that allows only some abilities; cooldown; global cooldown; indoor/outdoor; form and stealth; caster state; in combat; target checks and facing; line of sight; pet; mount and flight; spell focus; items; range; power; control effects. [F2]
 5. Moving: a cast-time spell that movement breaks is refused at the start when the player is moving (`moving`). This differs from Era rule A15. [F3][T2]
 6. In range checks, too near also reports out-of-range, not too-close. [F4]
 
@@ -50,11 +50,11 @@ The player uses an action button, a spellbook entry, or `/cast`. The server chec
 Order (Era) [V2][V9][V10]:
 1. **Start.** Buffs that end on any action drop. The cast timer starts. The global cooldown starts now. No power, item or cooldown is used yet.
 2. **Instant spells** finish in the same step.
-3. **End of cast time.** Checks run again: target still exists; then power; then the whole list again, without the global cooldown, combat and stance checks, and with more range allowance. A failure here interrupts the cast and takes nothing.
+3. **End of cast time.** Checks run again: target still exists; then power; then the whole list again, without the global cooldown, stance and stealth checks, and with more range allowance. vmangos also skips the combat check; cmangos repeats it. A failure here interrupts the cast and takes nothing.
 4. The spell cooldown starts.
 5. Power is taken, then reagents and ammunition. All or nothing: a failed cast takes none of them.
 6. The success answer is sent, then the effect. A spell with a missile applies its effect when the missile arrives. A miss or resist is still a successful cast (power and cooldown are used).
-7. Cast-time and most melee-type spells reset the melee swing timer.
+7. Spells whose data says so (mostly cast-time spells) restart the melee swing timer.
 
 Channels: power and cooldown are taken when the channel starts. The effect then ticks. A broken channel gives nothing back.
 
@@ -101,8 +101,8 @@ Event names are documented [W2]. The order is **assumed** unless marked. Contrac
 **Other interrupts:** stun, fear, confusion, feign death, death, target disappears, jumping during a channel, turning for a few channels, school interrupt (locks that school for a time), player cancel.
 
 ## Races
-- Two presses: Era refuses the second while the first runs (vmangos) or replaces it (cmangos). Forever queues only in the last 400 ms.
-- Target dies or leaves during the cast: the cast is cancelled; nothing is used.
+- Two presses: during a cast-time spell, vmangos refuses the second and cmangos replaces the first. During a channel, both let the second end it. Forever queues only in the last 400 ms.
+- Target dies or leaves during the cast: the cast is cancelled; nothing is used. Era (vmangos, cmangos). For a death on Forever: not reviewed.
 - Resources spent elsewhere during the cast: the end check fails; nothing more is used.
 - Lost success reply: the server has already applied the spell. The client's state updates from the next unit and cooldown updates. Assumed.
 - Logout or disconnect during a cast: the cast is lost. Cooldowns already started stay.
@@ -121,14 +121,14 @@ The probe only records events, their arguments, `GetTime()`, `UnitCastingInfo`, 
 Read 2026-12-25. Line numbers are approximate spans.
 - [V1] vmangos/core c7a3a69, src/game/Handlers/SpellHandler.cpp 250-305. Era.
 - [V2] same, src/game/Spells/Spell.cpp 3348-3600. Era.
-- [V3] Spell.cpp 5295-5434. [V4] 5436-5650. [V5] 5651-5800, 6200-6484. [V6] 6873-7240. [V8] 6564-6700. Era.
+- [V3] Spell.cpp 5295-5434. [V4] 5436-5650. [V5] 5651-5800, 6200-6484. [V6] 6873-7480. [V8] 6564-6700. Era.
 - [V7] src/game/Objects/SpellCaster.cpp 2396-2557; Player.cpp 22181-22430. Era.
 - [V9] Spell.cpp 3592-3930, 5044-5074. [V10] Spell.cpp 3980-4250. [V11] Player.cpp 3900-3955. Era.
 - [V12] Spell.cpp 7480-7560, Spell.h 426; Unit.cpp 915-955. Era.
 - [C1] cmangos/mangos-classic 461f863, src/game/Spells/SpellHandler.cpp 311-388. Era.
-- [C2] Entities/Unit.cpp 4221-4240. [C3] Spells/Spell.cpp 2998-3040, 4752-4880. [C4] 5180-5200. [C5] 5204-5225, 6297-6482. [C6] Entities/Player.cpp 20583-20630. [C7] Spell.cpp 3585-3600. [C8] Spell.cpp 6885-6940. Era.
+- [C2] Entities/Unit.cpp 4221-4240. [C3] Spells/Spell.cpp 2998-3040, 4752-4880. [C4] 5165-5202. [C5] 5204-5225, 6297-6482. [C6] Entities/Player.cpp 20583-20630. [C7] Spell.cpp 3585-3600. [C8] Spell.cpp 6885-6950, Spell.h 829. Era.
 - [F1] Karrz1/ForeverCore 54d0dfb, src/server/game/Entities/Player/Player.cpp 34680-34960; Handlers/SpellHandler.cpp 229-260. Forever.
-- [F2] same, Spells/Spell.cpp 6077-6600. [F3] 3620-3650, 4381, 7649-7670. [F4] 7751-7800. [F5] 9791-9880. [F6] 3713-3780. [F7] 8529-8600. Forever.
+- [F2] same, Spells/Spell.cpp 6077-6600. [F3] 3532-3660, 4375-4390, 7649-7670. [F4] 7751-7800. [F5] 9791-9880. [F6] 3713-3780. [F7] 8529-8600. Forever.
 - [T1] TrinityCore 9ad22a3, src/server/game/Entities/Player/Player.cpp 31581-31860; Handlers/SpellHandler.cpp 234-251. Modern.
 - [T2] Spells/Spell.cpp 3429-3607. [T3] 9206-9270. [T4] 8016-8100. Modern.
 - [W1] warcraft.wiki.gg "API CastSpellByName". [W2] "UNIT_SPELLCAST_SENT" and related event pages. [W3] "CVar SpellQueueWindow". [W4] "UI_ERROR_MESSAGE".

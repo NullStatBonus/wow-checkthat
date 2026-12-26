@@ -31,7 +31,7 @@ Invite popup: it lasts 60 seconds in the UI code. Closing it any way other than 
 ### Invite (order as the server makes them)
 Era, two emulators:
 1. Name not valid or not online: `no-such-player`, ERR_BAD_PLAYER_NAME_S. Both. [V1][C1]
-2. Inviting yourself: [C] gives `no-such-player`. [V] has no explicit check: with no group, nothing happens and no message shows. [V1][C1]
+2. Inviting yourself: [C] gives `no-such-player`. [V] has no explicit check: with no group nothing happens and no message shows; in a group, or holding a pending invite, it gives `target-busy`. [V1][C1]
 3. Other faction (normal server): `wrong-faction`, ERR_PLAYER_WRONG_FACTION. Both. [V1][C1]
 4. [C] only: both are in different copies of the same instance map: `target-busy`, ERR_ALREADY_IN_GROUP_S. [C1]
 5. Target ignores the inviter: `ignored`, ERR_IGNORING_YOU_S. Both. [V1][C1]
@@ -41,7 +41,7 @@ Era, two emulators:
 9. Inviter has no group yet but already has a pending invite out:
    - [V]: the second invite does nothing and shows nothing. [V1][V3]
    - [C] and [F]: the second invite joins the same pending group. [C1][F1]
-10. Inviter holds an unanswered invite from someone else and invites: nothing happens, no message. [V1][C1]
+10. Inviter holds an unanswered invite from someone else and invites. [V]: nothing happens, no message. [C] and [F]: nothing if that group is not made yet; else `not-leader`. [V1][C1][F1]
 
 Forever [F1], in order: `no-such-player` (also for yourself, and for a game master on some setups); `wrong-faction`; other copy of the same instance map: ERR_TARGET_NOT_IN_INSTANCE_S; target inside an instance on another dungeon difficulty, or ignoring you: ERR_IGNORING_YOU_S; inviter below a minimum level and not on the target's friend list: ERR_INVITE_RESTRICTED (the default minimum is 1, so it never fires by default); `target-busy`; `not-leader`; `group-full`. For a grouped target, Forever also sends that target an "you were invited but cannot accept" notice (unchanged TrinityCore). The name may arrive as Name-Realm or as a unit id.
 
@@ -64,11 +64,11 @@ No pending invite: ignored. Otherwise the invite is removed. The inviter, if onl
 2. Not in a group: ERR_NOT_IN_GROUP.
 3. Not leader or assistant: ERR_NOT_LEADER.
 4. Target is the leader: ERR_NOT_LEADER (an assistant cannot remove the leader).
-5. Battleground: refused.
+5. Battleground: refused with an error. [V]: an internal battleground error; [C]: ERR_NOT_IN_GROUP; [F]: ERR_INVITE_RESTRICTED. [V6][C5][F7]
 6. Target is a member: removed. Target holds a pending invite from this group: the invite is withdrawn. Otherwise `not-member`, ERR_TARGET_NOT_IN_GROUP_S.
 Order of 2 to 5 differs a little between sources: [V] checks leader-target before permission, [C] and [F] check permission first. [V6][C5][F7]
-- Before the group exists, [V] cannot withdraw an invite (silent), and [C] answers ERR_NOT_IN_GROUP.
-- [V], removing by name: with no group it is silent, not ERR_NOT_IN_GROUP. A name that is neither member nor invitee gets `not-member` before any permission check. [V5]
+- Before the group exists no source can withdraw an invite. All answer ERR_NOT_IN_GROUP, except [V] removing by name, which is silent. [V5][V6][C3][C5][F3][F7]
+- [V], removing by name: a name that is neither member nor invitee gets `not-member` before any permission check. [V5]
 
 ### Promote leader
 Not in a group, not the leader, target offline, or target not in the same group: silently ignored. All. [V5][C3][F3] Promoting yourself: ignored in [V]; [C] and [F] do not check it (the client UI does not offer it, assumed).
@@ -109,7 +109,7 @@ Group is made with the inviter as leader and member 1. Defaults: party, group lo
 Member is added at the end of the join order. In a raid, into the lowest subgroup with room. Everyone gets the roster. [V3][F12]
 
 ### Leave or remove, more than 2 members
-Member is dropped; the leaver gets an empty "not in a group" roster. A removed (kicked) player also gets a "you were removed" notice (ERR_UNINVITE_YOU, mapping assumed): [C] and [F] yes; **[V] sends no notice**, only the empty roster. If the leaver was leader, a new leader is named (below). Others get the roster. [V12][C11][F13]
+Member is dropped; the leaver gets an empty "not in a group" roster. A removed (kicked) player also gets a "you were removed" notice (ERR_UNINVITE_YOU, mapping assumed): [C] and [F] yes; **[V] sends no notice**, only the empty roster. If the leaver was leader, a new leader is named (below). Others get the roster. [F]: if fewer than 2 online members remain, the group disbands, even with offline members still listed. [V12][C11][F13]
 
 ### Leave or remove, exactly 2 members
 The group disbands. Both lose it. [V] and [C] send only the empty roster: no "group disbanded" notice and no "you were removed" notice. [F] sends a "group disbanded" notice (ERR_GROUP_DISBANDED) to both, also on a kick. **Sources disagree.** [V12][C11][F13][F14]
@@ -117,7 +117,7 @@ A plain leave also returns an "ok" leave result to the leaver (ERR_LEFT_GROUP_YO
 
 ### Who leads after the leader leaves
 - [V], [C]: online members only; in a raid the first online assistant in join order, else the first online member. If nobody is online, the first member in the list. Others are told the new leader's name. [V13][C12]
-- [F]: the first online member in join order, assistants not preferred. If nobody is online, the leader id stays on the departed player. [F13]
+- [F]: the first online member in join order, assistants not preferred. If nobody is online, the group disbands. [F13]
 
 ### Promote
 Leader changes; all get a "new leader" notice (ERR_NEW_LEADER_S / ERR_NEW_LEADER_YOU, assumed) and the roster. [F] also removes the assistant mark from the new leader. [V] and [C] do not. The old leader becomes a normal member. [V5][V13][F15]
@@ -126,14 +126,14 @@ Leader changes; all get a "new leader" notice (ERR_NEW_LEADER_S / ERR_NEW_LEADER
 Group becomes a raid; all current members are in subgroup 1. Sender gets an "ok" result (no visible text expected). All get the roster. [V7][V14][F4]
 
 ### Convert back to party (Forever only)
-Leader only, at most 5 members; all go back to subgroup 1. More than 5: silent refusal. 1.12 has no such request. [F4][F16]
+Leader only, at most 5 members; all go back to subgroup 1. The battleground and 2-member checks of convert to raid apply. More than 5: the sender still gets the "ok" result, but nothing changes and no roster follows. 1.12 has no such request. [F4][F16]
 
 ### Subgroups and assistants
 The flag or subgroup changes; all get the roster. A swap changes both or neither. [F] also has "everyone is assistant", leader only. [F5]
 
 ### Ready check
 - [V], [C]: the request goes to all members (the starter too). Each answer goes **only to the leader**, so an assistant who started it sees no answers. No finish message, no timer, nothing for offline members. **1.15 almost surely differs** (its client shows answers per unit). [V10][C9]
-- [F]: all get "started" with a 35 s duration. Offline members are answered "not ready" at once. The starter counts as answered but no answer message is sent for them. Each answer goes to all. It ends when everyone has answered, or after 35 s; all get "finished". [F10]
+- [F]: first a "not ready" answer for each offline member, then "started" with a 35 s duration to all. If everyone but the starter is offline, "finished" also goes out before "started". The starter counts as answered but no answer message is sent for them. Each answer goes to all. It ends when everyone has answered, or after 35 s; all get "finished". [F10]
 
 ## Client view
 Events below are not recorded in the game. Payloads: **documented** (Blizzard UI docs, wiki). Which fire and in what order: **assumed**.
@@ -195,16 +195,16 @@ The probe only records. Record for each: the Lua call seen (hook it), every even
 9. Clean logout from a party of 3: is the member still listed, offline?
 10. Ready check: started by the leader, and by an assistant. Record `READY_CHECK` time left, each `READY_CHECK_CONFIRM` unit token on the starter and on a bystander, the `READY_CHECK_FINISHED` time and flag, with one offline member and one who does not answer.
 11. Convert to raid as leader, with a party of 2, and invite a sixth person without converting. Record popup, messages, minimum level effects.
-12. Loot method change: record events, chat lines, and the threshold after a change to and from master loot; and what happens when the master looter leaves (no source reassigns it).
+12. Loot method change: record events, chat lines, and the threshold after a change to and from master loot; and what happens when the master looter leaves or goes offline. [V] reassigns an offline master looter at the group's next kill, to an online leader or assistant, or falls back to group loot at uncommon. [C] uses group loot for that corpse only when the master has no claim on it. [F]: none found in the lines read. [V18][C16]
 13. New leader who was an assistant: is the assistant mark gone?
 14. Forever only: whether an invite to a grouped player shows any message to that player.
 
 ## Sources
 All read 2026-12-25. [V] = vmangos/core c7a3a6984ebe73ca7539ac0bc45a1931340dd95e (Era rules, 1.12). [C] = cmangos/mangos-classic 461f86372d16ef5f9863007a4893b638a73f15ff (Era rules, 1.12). [F] = Karrz1/ForeverCore 54d0dfb7a99b44263cabdc0dd9c919d19d4e10b6 (Forever). [T] = TrinityCore 9ad22a3cd49c58a18dedb8a2c0835e4918faafec (modern).
 Paths: VH = src/game/Handlers/GroupHandler.cpp, VG = src/game/Group/Group.cpp, CH = src/game/Groups/GroupHandler.cpp, CG = src/game/Groups/Group.cpp, FH = src/server/game/Handlers/GroupHandler.cpp, FG = src/server/game/Groups/Group.cpp.
-- [V1] VH 55-155 · [V2] VH 156-230 · [V3] VG 123-170, 261-431 · [V4] VH 320-335 · [V5] VH 231-320 · [V6] src/game/Objects/Player.cpp 20369-20385 · [V7] VH 456-500; VG 238-260 · [V8] VH 540-560 · [V9] VH 500-540; VG 1820-2088 · [V10] VH 562-600; VG 1507-1533 · [V11] VH 335-365 · [V12] VG 432-530, 545-646; Player.cpp 2941-2955 · [V13] VG 1460-1485, 1666-1790 · [V14] src/game/Group/Group.h 397-408 · [V15] src/game/World.cpp 807, 2063-2066 · [V16] src/game/Server/WorldSession.cpp 795-815; Player.cpp 2919-2940 · [V17] VG 1435-1458
-- [C1] CH 55-184 · [C2] CH 185-228 · [C3] CH 250-363 · [C4] CH 364-546 · [C5] src/game/Entities/Player.cpp 19445-19458 · [C6] Player.cpp 2702-2728 · [C7] CH 527-546; src/game/Groups/Group.h 224-230 · [C8] CH 492-526, 901-944 · [C9] CH 547-582 · [C10] src/game/Loot/LootHandler.cpp 240-261 · [C11] CG 386-560; Player.cpp 2729-2745 · [C12] CG 746-780, 947-991 · [C13] src/game/World/World.cpp 724, 1638 · [C14] src/game/Server/WorldSession.cpp 690-706 · [C15] CG 728-745
-- [F1] FH 65-207 · [F2] FH 208-280 · [F3] FH 281-435 · [F4] FH 483-508; FG 314-398 · [F5] FH 519-640, 678-689 · [F6] src/server/game/Entities/Player/Player.cpp 2303-2325 · [F7] Player.cpp 29115-29162 · [F8] FG 1811-1850 · [F9] FG 1062-1186 · [F10] FG 1515-1620; src/server/game/Groups/Group.h 57 · [F11] FG 150-200 · [F12] FG 470-530 · [F13] FG 600-715 · [F14] FG 761-830 · [F15] FG 716-760 · [F16] FG 338-398 · [F17] FG 99-149, 1913-1922 · [F18] src/server/game/Handlers/CharacterHandler.cpp 1730-1738 · [F19] src/server/game/Server/WorldSession.cpp 730-745
+- [V1] VH 55-155 · [V2] VH 156-230 · [V3] VG 123-170, 261-431 · [V4] VH 320-335 · [V5] VH 219-320 · [V6] src/game/Objects/Player.cpp 20369-20385 · [V7] VH 456-500; VG 238-260 · [V8] VH 540-560 · [V9] VH 500-540; VG 1820-2088 · [V10] VH 562-600; VG 1507-1533 · [V11] VH 335-365 · [V12] VG 432-530, 545-646; Player.cpp 2941-2955 · [V13] VG 1460-1485, 1666-1790 · [V14] src/game/Group/Group.h 397-408 · [V15] src/game/World.cpp 807, 2063-2066 · [V16] src/game/Server/WorldSession.cpp 795-815; Player.cpp 2919-2940 · [V17] VG 1435-1458 · [V18] src/game/Objects/Unit.cpp 1039-1083
+- [C1] CH 55-184 · [C2] CH 185-228 · [C3] CH 250-363 · [C4] CH 364-546 · [C5] src/game/Entities/Player.cpp 19445-19458 · [C6] Player.cpp 2702-2728 · [C7] CH 527-546; src/game/Groups/Group.h 224-230 · [C8] CH 492-526, 901-944 · [C9] CH 547-582 · [C10] src/game/Loot/LootHandler.cpp 240-261 · [C11] CG 386-560; Player.cpp 2729-2745 · [C12] CG 746-780, 947-991 · [C13] src/game/World/World.cpp 724, 1638 · [C14] src/game/Server/WorldSession.cpp 690-706 · [C15] CG 728-745 · [C16] src/game/Loot/LootMgr.cpp 1698-1704
+- [F1] FH 65-207 · [F2] FH 208-280 · [F3] FH 281-435 · [F4] FH 483-508; FG 314-398 · [F5] FH 519-640, 678-689 · [F6] src/server/game/Entities/Player/Player.cpp 2303-2325 · [F7] Player.cpp 29115-29164 · [F8] FG 1811-1850 · [F9] FG 1062-1186 · [F10] FG 1515-1620; src/server/game/Groups/Group.h 57 · [F11] FG 150-200 · [F12] FG 470-530 · [F13] FG 600-715 · [F14] FG 761-830 · [F15] FG 716-760 · [F16] FG 338-398 · [F17] FG 99-149, 1913-1922 · [F18] src/server/game/Handlers/CharacterHandler.cpp 1730-1738 · [F19] src/server/game/Server/WorldSession.cpp 730-745
 - [T1] TrinityCore src/server/game/Handlers/GroupHandler.cpp, compared with [F] by diff; the loot method handler body is commented out. Ready check, offline leader timer, invite and leader logic in [F] are TrinityCore's, unchanged in substance. ForeverCore differs in: invite by unit id or Name-Realm, loot method enabled, group loot default for new groups, subgroup reset on convert to party, role setting and group finder or bot hooks.
 - Client code (build/wus-classic_era = Era, build/wus-forever = Forever; paths under Interface/AddOns):
   - [U1] Era Blizzard_ChatFrameBase/Classic/SlashCommandsOverrides.lua 161-175

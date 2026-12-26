@@ -18,8 +18,8 @@ Client checks before sending:
 ## Checks
 ### Open (list)
 1. trainer-unreachable: NPC has the trainer role and is reachable. Silent.
-2. not-your-trainer: the class trainer is for another class, pet trainer needs a hunter, mount trainer needs the race (or Exalted), profession trainer needs a base spell. vmangos answers with a gossip text instead of a list [V1]. 1.12 rule, not confirmed for 1.15.
-3. Rows not for this class or race are left out. Forever also hides rows that fail a condition [F2].
+2. not-your-trainer: the class trainer is for another class, pet trainer needs a hunter, mount trainer needs the race (or Exalted), profession trainer needs a base spell. vmangos answers with a gossip text instead of a list [V1]. A learn request to the wrong trainer sends that gossip text as well as the failure [V1, V2]; cmangos sends the gossip text only [C1, C4]. 1.12 rule, not confirmed for 1.15.
+3. Rows not for this class or race are left out. cmangos and ForeverCore also hide rows that fail a condition [C1, F2]; vmangos does not.
 
 ### Learn, Era (vmangos [V2])
 1. trainer-unreachable, not-your-trainer, or no line of sight: failure "unavailable".
@@ -27,7 +27,7 @@ Client checks before sending:
 3. not-available: failure "not enough skill" for any of these, checked in this order [V3]: already known; wrong class or race; level too low; previous rank or required spell missing; profession skill too low; no free primary profession slot.
 4. not-enough-money: failure "not enough money".
 5. cast-fails: failure "unavailable". No money taken.
-cmangos: the same conditions, but every failure is silent [C1, C2]. The two sources differ.
+cmangos: the same conditions, except no line-of-sight check and no cast-fails step. Failures are silent, but not-your-trainer sends the gossip text [C1, C2, C4].
 
 ### Learn, Forever (ForeverCore [F1])
 1. trainer-unreachable: silent.
@@ -36,8 +36,8 @@ cmangos: the same conditions, but every failure is silent [C1, C2]. The two sour
 4. not-enough-money: failure "not enough money".
 
 ## Success
-- Order in vmangos: learn spell is cast, then money is taken, then success is reported [V2]. cmangos and ForeverCore take money first, then teach [C1, F1]. In all cases one click gives one result: spell learned and money gone, or nothing.
-- Price: base price x reputation factor. 10% off from Honored (and in 1.12 10% more for PvP rank 3+ at capital factions; see vendor.md). Rounding: vmangos nearest [V2], cmangos down [C1], ForeverCore down [F1].
+- vmangos: casts the teaching spell, takes the money, reports success [V2]. cmangos: takes the money, reports success, then teaches [C1]. ForeverCore: takes the money, teaches, sends no success report [F1]. Only vmangos guarantees no charge when the teaching fails.
+- Price: base price x reputation factor. 10% off from Honored. 10% more for PvP rank 3+: vmangos at capital factions [V4], cmangos at any trainer friendly to the player's side [C3] (see vendor.md). Rounding: vmangos nearest [V2], cmangos down [C1], ForeverCore down [F1].
 - A profession rank also raises the skill cap. A new primary profession uses one of the two profession slots.
 - The list does not arrive again from the server by itself; the client refreshes rows (assumed). ForeverCore resends the list only for pet training [F1].
 
@@ -75,10 +75,13 @@ vmangos/core c7a3a6984ebe73ca7539ac0bc45a1931340dd95e (Era 1.12):
 - [V1] src/game/Objects/Creature.cpp 1359-1487
 - [V2] src/game/Handlers/NPCHandler.cpp 137-229, 248-329
 - [V3] src/game/Objects/Player.cpp 4206-4272, 19601-19648
+- [V4] src/game/Objects/Player.cpp 19549-19590
 
 cmangos/mangos-classic 461f86372d16ef5f9863007a4893b638a73f15ff (Era 1.12):
 - [C1] src/game/Entities/NPCHandler.cpp 129-321
 - [C2] src/game/Entities/Player.cpp 4066-4124
+- [C3] src/game/Entities/Player.cpp 18774-18798
+- [C4] src/game/Entities/Creature.cpp 953-1047
 
 Karrz1/ForeverCore 54d0dfb7a99b44263cabdc0dd9c919d19d4e10b6 (Forever), under src/server/game:
 - [F1] Handlers/NPCHandler.cpp 153-182; Entities/Creature/Trainer.cpp 185-248, 391-489

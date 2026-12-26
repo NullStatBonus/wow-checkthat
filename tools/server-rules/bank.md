@@ -17,21 +17,21 @@ Client checks before sending:
 ## Checks
 ### Open
 1. banker-unreachable: NPC with the banker role, alive, friendly, in range (see vendor.md check 1). Failure is silent. Both [V1, C1, F1].
-2. Forever: the request names the bank type; account bank also needs the account banker role [F1].
+2. Forever: the request names the kind of bank. The general bank needs both the banker and the account banker role. The character bank needs only the banker role. ForeverCore ignores a request for the account bank alone. All failures are silent. [F1]
 3. Forever only, ForeverCore: a character with a certain perk can use an innkeeper as a banker, with a cooldown [F6]. Low confidence.
 
 ### Move an item
 1. item-gone: empty source slot. Silent. Both.
-2. bank-closed: the banker must still be reachable. Era: inventory error "too far from the bank" [V2]. Forever: silent [F2].
+2. bank-closed: the banker must still be reachable. Era: vmangos sends the "too far from the bank" inventory error [V2]. cmangos does not check the banker for moves, so the move succeeds away from the banker [C2]. Forever: silent, and checked before the bank type and the empty slot [F2].
 3. Forever only: the request must name the character bank; other types are ignored by this path [F2].
-4. cannot-store, deposit. In order: item has a pending loot; item bound to another player; unique carry limit; wrong slot type; a bag into a bank bag slot that was not bought ("you must purchase that bag slot"); a non-empty bag into another bag; no free room (ERR_BANK_FULL). Era [V3].
+4. cannot-store, deposit (vmangos, ForeverCore), with an inventory error. In order: item has a pending loot; item bound to another player; unique carry limit; wrong slot type; a bag into a bank bag slot that was not bought ("you must purchase that bag slot"); a non-empty bag into another bag; no free room (ERR_BANK_FULL) [V3, F5]. Forever: a currency token is also refused, before the carry limit, and "not bought" counts the bought tabs [F5].
 5. cannot-store, withdraw: no bag room or carry limit. Inventory error. Both [V2, F2].
 6. same-place: deposit that would land where it is: Era sends an empty error; Forever sends "can't swap" [V2, F2].
 
 ### Buy space
 Era, in order:
 1. not-a-banker: result "not a banker" (vmangos [V4]); silent in cmangos [C4].
-2. all-owned: result "too many" (ERR_BANKSLOT_FAILED_TOO_MANY). cmangos is silent above the slot maximum [C4].
+2. all-owned: result "too many" (ERR_BANKSLOT_FAILED_TOO_MANY). vmangos answers this only when the client price data has no next row; whether that data has rows past slot 6 was not checked [V4]. cmangos is silent above the slot maximum [C4].
 3. not-enough-money: result "insufficient funds" (ERR_BANKSLOT_INSUFFICIENT_FUNDS).
 
 Forever (ForeverCore [F3]), in order:
@@ -42,7 +42,7 @@ Forever (ForeverCore [F3]), in order:
 5. no room for the slot: inventory error "bank full".
 
 ## Success
-- Deposit and withdraw move the whole stack. It first tops up matching stacks, then takes empty slots. Specialty bags are tried first for items that fit them [V3]. All or nothing when no room.
+- Deposit and withdraw move the whole stack. All or nothing when no room. Era (vmangos): top up stacks in the main slots, then in specialty bags, then in other bags; then use free slots in specialty bags, then the main slots, then other bags [V3]. Forever (ForeverCore): top up stacks in tab order, then take free slots in tab order [F5].
 - Withdraw updates quest objective counts up; deposit lowers them (Forever does this on both [F2]; vmangos only on withdraw [V2]).
 - Era buy: owned bank bag slots +1, money minus the price. The price rises per slot and comes from client data. Maximum 6 bag slots. 24 item slots in the main bank [V4, V5].
 - Forever buy: a new tab, money minus its cost. ForeverCore says a new character owns no tab and the first one costs 0, taken from a beta recording it cites [F4]. Medium-low confidence. Later purchases are bag-slot style tabs [F3].
@@ -66,7 +66,7 @@ Forever (ForeverCore [F3]), in order:
 ## Races
 - A bank is private. No two-player race.
 - Repeated move request: the second finds the source empty or moves whatever is there now.
-- Walking away: moves then fail with bank-closed; the client closes the frame (assumed).
+- Walking away: moves then fail with bank-closed on vmangos and ForeverCore; cmangos still moves the item [V2, F2, C2]. The client closes the frame (assumed).
 - Logout: finished moves persist.
 
 ## Not settled
@@ -81,13 +81,14 @@ All sources read 2026-12-25. Line numbers are of that commit.
 
 vmangos/core c7a3a6984ebe73ca7539ac0bc45a1931340dd95e (Era 1.12):
 - [V1] src/game/Handlers/NPCHandler.cpp 71-81; Handlers/ItemHandler.cpp 719-742
-- [V2] src/game/Handlers/ItemHandler.cpp 783-858; Objects/Player.cpp 2385-2401
+- [V2] src/game/Handlers/ItemHandler.cpp 85-90, 134-139, 783-858; Objects/Player.cpp 2385-2401
 - [V3] src/game/Objects/Player.cpp 9863-10043
 - [V4] src/game/Handlers/ItemHandler.cpp 744-781
 - [V5] src/game/Objects/Player.h 520-527
 
 cmangos/mangos-classic 461f86372d16ef5f9863007a4893b638a73f15ff (Era 1.12):
 - [C1] src/game/Entities/NPCHandler.cpp 69-89
+- [C2] src/game/Entities/ItemHandler.cpp 111-230, 902-975
 - [C4] src/game/Entities/ItemHandler.cpp 858-900
 
 Karrz1/ForeverCore 54d0dfb7a99b44263cabdc0dd9c919d19d4e10b6 (Forever), under src/server/game:
@@ -95,6 +96,7 @@ Karrz1/ForeverCore 54d0dfb7a99b44263cabdc0dd9c919d19d4e10b6 (Forever), under src
 - [F2] Handlers/BankHandler.cpp 30-64, 105-152
 - [F3] Handlers/BankHandler.cpp 154-243
 - [F4] Handlers/CharacterHandler.cpp 1709-1711
+- [F5] Entities/Player/Player.cpp 12469-12615
 - [F6] Handlers/ItemHandler.cpp 1265-1283; Entities/Player/Player.cpp 15529-15534, 15727-15731
 
 Blizzard UI:

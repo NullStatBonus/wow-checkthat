@@ -40,7 +40,7 @@ Order below follows vmangos [V1]. cmangos and ForeverCore differ; see the notes.
 6. ForeverCore only: the sender is below a configured level (default 1). Result `sender-level`, a system text. [F1]
 7. No character has that name. Result `recipient-not-found`, ERR_MAIL_TARGET_NOT_FOUND. Both. [V1][C1][F1]
    - The name is normalised first (capital first letter).
-   - Forever: ForeverCore also accepts "Name Surname" and "Name-Realm" with its own realm suffix. A given surname must match. Its own design for Forever surnames; low confidence. [F1]
+   - Forever: ForeverCore also accepts "Name Surname" and "Name-Realm" with its own realm suffix. A given surname must match, unless the character has none. Its own design for Forever surnames; low confidence. [F1]
 8. The recipient is the sender. Result `to-self`, ERR_MAIL_TO_SELF. Both. [V1][C1][F1]
 9. Money and C.O.D. both set. cmangos answers the internal mail error here. Other sources do not check it; the stock client cannot send both. [C1]
 10. Money plus postage is more than the player has. Result `not-enough-money`, ERR_NOT_ENOUGH_MONEY. Both. [V1][C1][F1]
@@ -51,13 +51,14 @@ Order below follows vmangos [V1]. cmangos and ForeverCore differ; see the notes.
 14. A trade window is open. Result `trading`, internal mail error. 1.12 rule (vmangos only). [V1]
 15. For each attachment, in this order:
     1. The item is not in the player's bags (or, in vmangos, sits in the bank). Result `bad-attachment`, ERR_MAIL_INVALID_ATTACHMENT (vmangos: internal mail error). [V1][C1][F1]
-    2. A bag that is not empty. Result `full-bag`, ERR_MAIL_BAG. ForeverCore. [F1]
+    2. A bag that is not empty. Result `full-bag`. ForeverCore sends the general "You can only do that with empty bags." inventory error, not ERR_MAIL_BAG. vmangos: internal mail error. cmangos: invalid attachment. Which string the live server sends is unknown. [V1][C1][F1]
     3. The item cannot be traded (soulbound, quest-bound). Result `bound-item`, ERR_MAIL_BOUND_ITEM (cmangos: invalid attachment; vmangos: internal mail error). Both. [V1][C1][F1]
-    4. Conjured, or has a limited duration. Result `temporary-item`. ForeverCore answers ERR_MAIL_BOUND_ITEM. The client has its own strings ERR_MAIL_CONJURED_ITEM and ERR_MAIL_LIMITED_DURATION_ITEM; which one the live server sends is unknown. Both. [V1][C1][F1][G1]
-    5. A wrapped item with a C.O.D. price. Result `wrapped-cod`, ERR_MAIL_WRAPPED_COD. [C1][F1]
-    6. The same item twice. Result `bad-attachment`. ForeverCore. [F1]
-16. vmangos has an anti-spam limit on how many different accounts one account mails in a period. Over it, the server answers success but sends nothing and takes nothing. Configuration and live behaviour unknown. Do not model by default. [V1]
-17. C.O.D. without any item: the server sets the C.O.D. to 0 and sends the letter. [V1][F1]
+    4. ForeverCore and TrinityCore only: an account-bound, soulbound item sent to a character on another account. Result `other-account`, its own "not the same account" inventory error. A Battle.net-bound item passes when both accounts share the Battle.net account. [F1][T1]
+    5. Conjured, or has a limited duration. Result `temporary-item`. ForeverCore and TrinityCore answer ERR_MAIL_BOUND_ITEM; vmangos the internal mail error; cmangos invalid attachment. The client has its own strings ERR_MAIL_CONJURED_ITEM and ERR_MAIL_LIMITED_DURATION_ITEM; which one the live server sends is unknown. [V1][C1][F1][T1][G1]
+    6. A wrapped item with a C.O.D. price. Result `wrapped-cod`, ERR_MAIL_WRAPPED_COD. [C1][F1]
+    7. The same item twice. Result `bad-attachment`. ForeverCore. [F1]
+16. vmangos has an anti-spam limit on how many different accounts one account mails in a period. Over it, the server answers success but sends nothing and takes nothing. The limit does not apply to an account already mailed since the server started. The built-in defaults are 2 accounts and a period of 0 seconds, so the default limit barely acts. Live behaviour unknown. Do not model by default. [V1][V4]
+17. C.O.D. without any item: vmangos and ForeverCore set the C.O.D. to 0 and send the letter. cmangos keeps the price on the letter. [V1][C1][F1]
 
 ### List
 
@@ -69,10 +70,10 @@ Order below follows vmangos [V1]. cmangos and ForeverCore differ; see the notes.
 
 1. No reachable mailbox: no answer.
 2. The letter is missing, deleted or not yet delivered. Result `no-such-mail`, internal mail error. [V1][C1][F1]
-3. ForeverCore only: the amount the client sends differs from the amount in the letter. Same result. [F1]
+3. ForeverCore only: the client sends an amount above 0 that differs from the amount in the letter. Same result. [F1]
 4. The new total would pass the money limit. Result `money-cap`. ForeverCore and TrinityCore: ERR_TOO_MUCH_GOLD. vmangos: internal mail error. cmangos does not check. [V1][C1][F1]
 
-Note: money can be taken from a C.O.D.-free letter only. A C.O.D. letter carries no money.
+Note: the server does not look at the C.O.D. price when the player takes money. The stock client never makes a letter with both. [V1][C1][F1]
 
 ### Take item
 
@@ -86,7 +87,7 @@ Note: money can be taken from a C.O.D.-free letter only. A C.O.D. letter carries
 
 1. No reachable mailbox: no answer (vmangos, cmangos). ForeverCore does not check the mailbox; TrinityCore does. [V1][C1][F1][T1]
 2. The letter has a C.O.D. price: `cod-mail`, internal mail error. All sources. [V1][C1][F1]
-3. Otherwise the letter goes, even with items or money in it. Those are lost. No server check [W3].
+3. Otherwise the letter goes, even with items or money in it. Those are lost. No server check [W3]. If the letter is not there, the server still answers success. [V1][C1][F1][T1]
 
 ### Return
 
@@ -112,7 +113,7 @@ All in one step:
    - vmangos: 1 hour with items or money, at once without. [V1][V3]
    - cmangos: 1 hour for every letter from a player. [C1]
    - ForeverCore: 1 hour with items or money, at once without. [F1]
-   - TrinityCore: 1 hour only with items or money to another account; at once between guild members. [T1]
+   - TrinityCore: 1 hour only with items, and only to another account. Money alone arrives at once. Mail between guild members arrives at once. [T1]
    - The wiki (modern clients): at once for text only, same account and guild mail; 1 hour for items or money to another account. [W5]
    Era and Forever live most likely follow the wiki rule (assumed).
 
@@ -123,7 +124,7 @@ Money rises by the letter's amount. The letter's money becomes 0. The letter sta
 ### Take item
 
 All in one step:
-1. With a C.O.D. price: the price leaves the taker. A new letter carries that money to the original sender, delivered at once, marked as a C.O.D. payment. It has the same subject. It cannot be returned. The letter's C.O.D. becomes 0.
+1. With a C.O.D. price: the price leaves the taker. A new letter carries that money to the original sender, delivered at once, marked as a C.O.D. payment. It has the same subject. It is not sent back at expiry. vmangos, cmangos and ForeverCore do not refuse a return request for it. Whether the client offers Return is a client matter. The letter's C.O.D. becomes 0.
 2. The item moves to the bags.
 3. The letter stays, with one item fewer.
 
@@ -133,7 +134,7 @@ The letter disappears.
 
 ### Return
 
-The letter disappears from the inbox. A new letter goes to the sender with the same subject, text, items and money, marked as returned, with no C.O.D. Delivery waits 1 hour only when it has items and the accounts differ (vmangos, cmangos by its delay setting, ForeverCore). It expires 30 days later. [V2][F2]
+The letter disappears from the inbox. A new letter goes to the sender with the same subject, text, items and money, marked as returned, with no C.O.D. Delivery waits 1 hour only when it has items and the accounts differ (vmangos, cmangos by its delay setting, ForeverCore). It expires 30 days later. [V2][C3][F2]
 
 ### Read
 
@@ -153,6 +154,8 @@ Opening a letter (`GetInboxText`) marks it read [W6]. vmangos also cuts its rema
 | New mail arrives | `UPDATE_PENDING_MAIL` | name documented [B3]; timing assumed |
 | Close or walk away | `MAIL_CLOSED` | documented name; our probe list has it, no recorded order |
 
+Server order: on a send, vmangos, cmangos and ForeverCore answer success before the money and items change. On a money take, vmangos and cmangos answer first and ForeverCore changes the money first. On an item take, all three answer last. [V1][C1][F1]
+
 The stock frame reacts to these: `MAIL_SEND_SUCCESS` clears the form. `MAIL_FAILED` and `MAIL_SUCCESS` turn the Send button on again.
 
 The client may also ask about a refundable item when it is attached: `MAIL_LOCK_SEND_ITEMS(slot, link)`, later `MAIL_UNLOCK_SEND_ITEMS` [B1].
@@ -167,6 +170,8 @@ docs/contracts.md records no mail measurement.
 - Recipient cap: refused above 100 letters.
 - Expiry: 30 days; 3 days for C.O.D.
 - On expiry: a letter without items and text is deleted. A letter with items from a player that was not already returned and is not a C.O.D. payment goes back to the sender for 30 days, without C.O.D. Other letters are deleted. In all three vanilla and ForeverCore sources a letter that holds only money is deleted and the money is lost. This disagrees with the wiki, which says player mail is returned [W5]. Unknown for live. [V3][C2][F3]
+- Expired letters are not processed while the recipient is online; a later pass handles them. Until then cmangos and ForeverCore still list them, and vmangos hides them. [V3][C2][F3]
+- ForeverCore also deletes, and does not return, an expired item letter that a game master sent. [F1][F3]
 - The server works through expired letters on a timer and at start-up, so expiry is not instant.
 - The wiki says the inbox refreshes only once in 15 seconds (a modern-client note) [W5]. Unknown for Era and Forever.
 - A daily limit on gold sent is mentioned by the wiki without a source [W5]. Unknown.
@@ -176,8 +181,8 @@ docs/contracts.md records no mail measurement.
 - Two takes of the same item in quick succession: the server handles them in order; the second finds no item and fails. The client also drops a second take while one is pending [W2].
 - The sender or recipient is offline: the letter waits. A C.O.D. payment to a deleted character: the taker still pays and the money is lost (the source sends the payment letter only when the sender still exists).
 - A return to a deleted sender destroys the items.
-- Closing the window or logging out after a request: the server still performs it. The client only misses the answer. Each success is saved at once.
-- Walking out of range between list and take: the take gets no answer (cmangos, ForeverCore). The client should treat it as a lost reply.
+- Closing the window does not stop a request. A logout right after a send to an offline recipient can drop the send, which then costs nothing (vmangos, ForeverCore). Sends, takes and returns are saved at once. Deletes are saved at once only in ForeverCore; vmangos, cmangos and TrinityCore mark the letter and save it later. Keeping the text is not saved at once (vmangos, cmangos, ForeverCore). [V1][C1][F1][T1]
+- Walking out of range between list and take: the take gets no answer (vmangos, cmangos, ForeverCore). The client should treat it as a lost reply.
 
 ## Not settled
 
@@ -194,15 +199,17 @@ docs/contracts.md records no mail measurement.
 
 Read 2026-12-25.
 
-- [V1] vmangos/core ca6630b65421dc142b380503c24b046da55dfb79, src/game/Handlers/MailHandler.cpp 45-905. Era.
+- [V1] vmangos/core c7a3a6984ebe73ca7539ac0bc45a1931340dd95e, src/game/Handlers/MailHandler.cpp 45-905. Era.
 - [V2] same commit, src/game/Mail/Mail.cpp 150-432. Era.
-- [V3] same commit, src/game/ObjectMgr.cpp 6949-7044; src/game/World.cpp 612, 687. Era.
+- [V3] same commit, src/game/ObjectMgr.cpp 6897-7044; src/game/World.cpp 612, 687. Era.
+- [V4] same commit, src/game/AccountMgr.cpp 525-543; src/game/World.cpp 1062-1063; src/game/Objects/Item.cpp 933-938. Era.
 - [C1] cmangos/mangos-classic 461f86372d16ef5f9863007a4893b638a73f15ff, src/game/Mails/MailHandler.cpp 40-730. Era.
 - [C2] same commit, src/game/Globals/ObjectMgr.cpp 6153-6258. Era.
+- [C3] same commit, src/game/Mails/Mail.cpp 226-265; src/game/Entities/Item.cpp 793-798. Era.
 - [F1] Karrz1/ForeverCore 54d0dfb7a99b44263cabdc0dd9c919d19d4e10b6, src/server/game/Handlers/MailHandler.cpp 40-736. Forever.
 - [F2] same commit, src/server/game/Mails/Mail.cpp 172-277. Forever.
-- [F3] same commit, src/server/game/Globals/ObjectMgr.cpp, expired-mail routine from line 6850. Forever.
-- [T1] TrinityCore/TrinityCore 9ad22a3cd49c58a18dedb8a2c0835e4918faafec, src/server/game/Handlers/MailHandler.cpp (compared with F1; guild delay at 290-293). Modern.
+- [F3] same commit, src/server/game/Globals/ObjectMgr.cpp, 6850-6973. Forever.
+- [T1] TrinityCore/TrinityCore 9ad22a3cd49c58a18dedb8a2c0835e4918faafec, src/server/game/Handlers/MailHandler.cpp 38-63, 183-308, 355-375. Modern.
 - [B1] Blizzard UI, classic_era: Blizzard_UIPanels_Game/Classic/MailFrame.lua. Era.
 - [B2] Blizzard UI, forever: Blizzard_MailFrame/MailFrame.lua. Forever.
 - [B3] Blizzard UI, classic_era: Blizzard_APIDocumentationGenerated/MailInfoDocumentation.lua.
