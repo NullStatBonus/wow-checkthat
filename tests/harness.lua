@@ -5974,9 +5974,7 @@ function H.dropReplaced(frames, parent)
         for _, regions in ipairs({ false, true }) do
             for _, c in ipairs(indexedChildren(frames, f, regions)) do if recorded[c] and not frames.built10[c] then drop(c) end end
         end
-        local name = H.widgetName(f)
         if not REGION_KINDS[tostring(f.kind):lower()] and f.UnregisterAllEvents then f:UnregisterAllEvents() end
-        if name and rawget(_G, name) == f and frames.onDropNamed then frames.onDropNamed(name) end
     end
     for _, regions in ipairs({ false, true }) do
         for _, c in ipairs(indexedChildren(frames, parent, regions)) do
@@ -5986,7 +5984,7 @@ function H.dropReplaced(frames, parent)
                     held = {}
                     for _, v in next, parent do
                         held[v] = true
-                        if type(v) == "table" and not rawget(v, "_frames8") then for _, x in ipairs(v) do held[x] = true end end -- a parentArray
+                        if type(v) == "table" and v ~= frames and not rawget(v, "_frames8") then for _, x in ipairs(v) do held[x] = true end end -- a parentArray
                     end
                 end
                 if name or not held[c] then
