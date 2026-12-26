@@ -237,10 +237,10 @@ run("forever", "a purchase before late loot money cannot make money", function(c
     T.eq(GetMoney(), 2); T.eq(count(42), 1); T.eq(table.concat(seen, " "), "2")
 end)
 run("forever", "an item that is still on its way is spent once", function(ctx)
-    ctx.character({ money = 100, bags = empty(), mail = { open = true, { items = { { id = 60, name = "Token", count = 1 } } } },
+    ctx.character({ money = 100, bags = empty(), loot = { { id = 60, name = "Token", count = 1 } },
         merchant = { name = "V", items = { { id = 42, name = "Pelt", price = 0, extendedCost = true, costs = { { id = 60, count = 1, link = "item:60" } } } } } })
-    ctx.server.plan("mailtake", { order = "bags-late" }); ctx.server.plan("buy", { delay = 0.05 })
-    TakeInboxItem(1, 1); ctx.advance(1.05); T.eq(count(60), 0) -- the bags of the mail come after 157 ms
+    ctx.server.plan("loot", { order = "slot-first" }); ctx.server.plan("buy", { delay = 0.05 })
+    LootSlot(1); ctx.advance(1.05); T.eq(count(60), 0) -- the bags change 119 ms after the slot
     BuyMerchantItem(1); ctx.settle()
     T.eq(ctx.server.log()[2].result, "bought"); T.eq(count(60), 0); T.eq(count(42), 1)
 end)
