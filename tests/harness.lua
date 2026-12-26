@@ -795,6 +795,7 @@ function H.eventScript(f,ev,fn)
     local map=W[f] and W[f].intrinsicScripts
     local hook=map and map[ev]
     if not hook or fn==hook.combined then return fn end
+    hook.own=fn
     if not fn then hook.combined=hook.run
     elseif hook.pre then hook.combined=function(...) hook.run(...) return fn(...) end
     else hook.combined=function(...) fn(...) return hook.run(...) end end
@@ -880,15 +881,22 @@ local REAL = {
     GetParent = function(self) return W[self] and W[self].parent end,
     SetParent = function(self, p)
         if type(p) == "string" then p = rawget(_G, p) end
-        local fr = rawget(self, "_frames8")
-        local seen = fr and fr.l9 and REGION_KINDS[tostring(rawget(self, "kind")):lower()] == nil and ws(self).parent ~= p
+        local fr, from = rawget(self, "_frames8"), ws(self).parent
+        local seen = fr and fr.l9 and REGION_KINDS[tostring(rawget(self, "kind")):lower()] == nil and from ~= p
         local before = seen and H.visible(self)
         if seen then -- the last child of its new parent (measured by the order of OnHide, gap W23)
             fr.moved = (fr.moved or 0) + 1
             ws(self).childOrder = #fr + fr.moved * 1e-6
         end
         ws(self).parent = p
-        if fr then rawset(fr, "childIndex", nil) end
+        local ix = fr and rawget(fr, "childIndex")
+        if ix and seen and ix.at[self] ~= nil then -- move the one frame: with a whole login screen, a new index for each move takes minutes
+            local old, new = ix.kids[ix.at[self]], p ~= nil and (ix.kids[p] or {}) or nil
+            for i, child in ipairs(old or {}) do if child == self then table.remove(old, i) break end end
+            if new then new[#new + 1] = self; ix.kids[p] = new end
+            ix.moved = ix.moved or {}; ix.moved[self] = ws(self).childOrder
+            ix.at[self] = p or false
+        elseif ix and not seen and from ~= p then rawset(fr, "childIndex", nil) end
         if seen and before ~= H.visible(self) then H.notifyVisibility(fr, self, not before) end
     end,
     -- level 7: attribute names are case-insensitive and SetAttribute runs OnAttributeChanged (setAttr, above)
@@ -1579,9 +1587,23 @@ H.blizzardFrames = setmetatable({}, { __mode = "k" })
 -- client data behind it, once per name in frames.guessed9, for the runner's warning. A typo (GameMenuFrame.Tilte) answers as
 -- a frame, so only this record tells the author.
 H.guessPath = setmetatable({}, { __mode = "k" })
+-- Level 10: whether Blizzard's own code asks for the key. That says nothing about the addon, so the report leaves it out.
+function H.stockAsks(frames)
+    if not frames.built10 then return false end
+    if frames.recorded10 then return true end -- the login is being built
+    local source = "@" .. frames.st.uiSource.folder .. "/"
+    for level = 3, 20 do
+        local info = debug.getinfo(level, "S")
+        if not info then return false end
+        if info.source:sub(1, #source) == source then return true end
+        if info.what ~= "C" and info.source:sub(1, #modelSource) ~= modelSource then return false end
+    end
+    return false
+end
 function H.noteGuess(frames, self, k)
     local base = H.widgetName(self) or H.guessPath[self]
     local label = (base and tostring(base) or "?") .. (k:sub(1, 1) == "(" and "" or ".") .. tostring(k)
+    if H.stockAsks(frames) then return label end
     frames.guessed9 = frames.guessed9 or {}
     frames.seenGuess9 = frames.seenGuess9 or {}
     if not frames.seenGuess9[label] then
@@ -1591,12 +1613,13 @@ function H.noteGuess(frames, self, k)
     return label
 end
 -- The frames of a parent come from an index built once and grown with the frame list (a walk over a large tree scanned the whole list
--- for every frame); SetParent drops it.
+-- for every frame); SetParent moves a frame in it, or drops it for a region.
 local function indexedChildren(frames, self, regions, shownOnly)
     local ix = rawget(frames, "childIndex")
-    if not ix then ix = { n = 0, kids = {} }; rawset(frames, "childIndex", ix) end
+    if not ix then ix = { n = 0, kids = {}, at = {} }; rawset(frames, "childIndex", ix) end -- at: the parent each frame is listed under
     for i = ix.n + 1, #frames do
         local w = W[frames[i]]
+        ix.at[frames[i]] = w and w.parent or false
         if w and w.parent ~= nil then
             local l = ix.kids[w.parent]
             if not l then l = {}; ix.kids[w.parent] = l end
@@ -2009,6 +2032,8 @@ local function sharedMeta(frames, kind, census)
             if vector and vector[k] then return index[k] end
             local w9 = frames.widgets9 and frames.widgets9[key]
             if w9 and w9[k] then return index[k] end -- DropdownButton:SetupMenu
+            -- Level 10: Blizzard's own code builds the frame, so a key that it did not set reads nil, as in the game.
+            if census and allowed and frames.built10 and frames.built10[self] then return nil end
             if type(k) == "string" and not k:match("^%u") then return nil end
             -- A census frame of a measured kind has no method of another widget type (FriendsTooltip is a plain Frame made from
             -- TooltipBackdropTemplate, Blizzard_FriendsFrame/*/FriendsFrame.xml: no NumLines): nil, not a stub.
@@ -2089,7 +2114,7 @@ local function sharedMeta(frames, kind, census)
                 frames.guessedKeysList = frames.guessedKeysList or {}
                 local gk = (tostring(H.widgetName(self) or self.kind or "Frame")) .. "." .. tostring(k)
                 if not frames.guessedKeysSeen then frames.guessedKeysSeen = {} end
-                if not frames.guessedKeysSeen[gk] then
+                if not frames.guessedKeysSeen[gk] and not H.stockAsks(frames) then
                     frames.guessedKeysSeen[gk] = true
                     frames.guessedKeysList[#frames.guessedKeysList + 1] = gk
                 end
@@ -2228,6 +2253,7 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
     local f = { shown = true, scripts = {}, hooks = {}, attrs = {}, drivers = {}, events = {}, template = template, name = name, kind = kind }
     if frames.l9 then ws(f).widgetName, ws(f).census = name or false, census or nil end
     if parent then ws(f).parent = parent end
+    for method, fn in pairs(frames.kindMethods and frames.kindMethods[kind] or {}) do f[method] = fn end -- tests/fake_stock.lua
     if initial then
         f.shown = not initial.hidden
         ws(f).id = initial.id
@@ -3366,6 +3392,11 @@ local function installPathCall(st)
 end
 
 -- A stub game client: enough API for the real Ace libraries and the addon files to load and run.
+local function uiSourceModule()
+    local M = assert(loadfile(here .. "/fake_uisource.lua"))()
+    M.here, M.loadfile = here, loadfile
+    return M
+end
 function H.stubClient(opts)
     opts = opts or {}
     local st = { frames = {}, said = {}, combat = false, macros = {} }
@@ -3382,6 +3413,7 @@ function H.stubClient(opts)
     st.frames.real = opts.widgets and true or false -- offline level 7: widget getters answer with the right types
     st.level8 = opts.level8 and true or false -- offline level 8: typed widget methods, one metatable per widget type (#367)
     st.frames.l8 = st.level8 and st.frames.real
+    st.level10 = opts.level10 and true or false
     st.level9 = st.level8 and opts.level9 and true or false -- offline level 9 (#385-#393): needs level 8
     st.frames.l9 = st.level9 and st.frames.l8
     st.errorSite = function(e) return H.errorSite(e, st) end
@@ -3797,18 +3829,23 @@ end
             generateTextColorCode = COLOR.GenerateHexColor, qualityColors = surface.qualityColors, noteError = H.noteError, level9 = st.level9, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
             inspectUISource = opts.inspectUISource, combatLog = function() return st.combatLog end })
         -- Apply stock XML to the captured frame identities after mixins and native APIs settle.
+        -- Level 10 builds the frames of the login from the whole files (tests/fake_stock.lua): each frame runs its OnLoad once.
+        local stock = st.level10 and st.uiSource and st.uiSource.folder
+            and assert(loadfile(here .. "/fake_stock.lua"))()(st, H, opts.uiSource, assert(loadfile(here .. "/fake_xml.lua")), hostIo.open, uiSourceModule())
         for _, def in ipairs(st.managedFrames or {}) do
             local frame = not def.virtual and _G[def.name]
             local method = def.managedMethod or (def.mixin[1] and def.mixin[1] .. ".OnLoad")
             if def.virtual or ((frame or def.managedCreate) and st.installedFrom[method] == "blizzard-ui") then
-                if def.managedFile then H.compileXmlScripts(def, def.managedFile) end
+                local later = stock and not def.virtual and stock.names[def.name]
+                if def.managedFile and not later then H.compileXmlScripts(def, def.managedFile) end
                 -- CallbackRegistry creates this table on first use. A generated child would take its place.
                 if frame and def.inherits == "MainMenuBarMicroButton" then
                     frame.Event = rawget(frame, "Event") or {}
                 end
-                H.xmlWidget(def, frame)
+                if not later then H.xmlWidget(def, frame) end
             end
         end
+        if stock then stock.build() end
         if st.gameData and st.installPopupCallbacks then st.installPopupCallbacks() end
         st.frames.fonts = surface.fonts -- the measured font of each named font object (#369)
         st.frames.fontShadows = H.fontShadows
@@ -5486,20 +5523,26 @@ function H.applyTemplates(frames, f, templates, onLoads)
                 local mark = onLoads.intrinsic
                 local inherit = s.inherit
                 local key = frames.l9 and (tostring(s.handler) .. "\0") or nil
-                if def.intrinsic and key and frames.eventTypes and frames.eventTypes[def.name] and s.handler~="OnLoad" then
+                local kept = key and s.handler ~= "OnLoad" and W[f] and W[f].intrinsicScripts and W[f].intrinsicScripts[s.handler]
+                if def.intrinsic and key and s.handler~="OnLoad" then
                     local state=ws(f)
                     state.intrinsicScripts=state.intrinsicScripts or {}
                     state.intrinsicScripts[s.handler]={run=fn,pre=s.intrinsicOrder=="precall",combined=fn}
-                elseif def.intrinsic and key then
-                    mark[f] = mark[f] or {}
-                    mark[f][s.handler] = fn
-                    if s.handler ~= "OnLoad" then inherit = nil end
-                elseif key and mark[f] and mark[f][s.handler] then
-                    local intrinsicFn = mark[f][s.handler]
-                    local own = fn
-                    if s.handler == "OnLoad" then fn = function(...) intrinsicFn(...); return own(...) end; inherit = nil; onLoads.fn[f] = fn; fn = nil
-                    else fn = function(...) own(...); return intrinsicFn(...) end; inherit = nil; f.scripts[s.handler] = nil end
-                    mark[f][s.handler] = nil
+                elseif def.intrinsic and key then mark[f] = { fn = fn }
+                elseif kept and (inherit == "append" or inherit == "prepend") then
+                    -- H.eventScript adds the built-in part again, so only the frame's own part joins.
+                    local before, now = kept.own, fn
+                    if before and inherit == "prepend" then fn = function(...) before(...); return now(...) end
+                    elseif before then fn = function(...) now(...); return before(...) end end
+                    inherit = nil
+                elseif key and s.handler == "OnLoad" and mark[f] then
+                    -- Two templates can both have an OnLoad. The built-in one stays first, and only the frame's own is replaced or joined.
+                    local m, now = mark[f], fn
+                    local builtin, before, own = m.fn, m.own, now
+                    if before and inherit == "prepend" then own = function(...) before(...); return now(...) end
+                    elseif before and inherit == "append" then own = function(...) now(...); return before(...) end end
+                    m.own, inherit, fn = own, nil, nil
+                    onLoads.fn[f] = function(...) builtin(...); return own(...) end
                 end
                 if not fn then -- chained into the OnLoad already queued
                 elseif s.handler == "OnLoad" then
@@ -5738,10 +5781,12 @@ function H.makeAnimGroup(frames, parent)
         rearm()
     end)
     rawset(g, "GetLooping", function() return state.looping end)
+    rawset(g, "GetObjectType", function() return "AnimationGroup" end)
     return g
 end
 local function xmlMake(frames, template, name, kind, parent)
     if frames.l9 and kind == "AnimationGroup" then return H.makeAnimGroup(frames, parent) end
+    local outer = frames.building -- an intrinsic type (ItemButton) makes its own children here, and the frame around them is still being built
     frames.building = true
     local f
     local create = rawget(_G, "CreateFrame")
@@ -5750,7 +5795,8 @@ local function xmlMake(frames, template, name, kind, parent)
         f = ok and made or nil
     end
     f = f or stubFrame(frames, template, name, kind, parent)
-    frames.building = false
+    if frames.recorded10 then frames.built10[f] = true end
+    frames.building = outer or false
     return f
 end
 -- Level 9 (#405): the attributes a virtual template sets on its root (parentKey, parentArray, hidden, setAllPoints) reach each
@@ -5841,6 +5887,7 @@ function H.xmlChild(frames, parent, c, onLoads)
         if c.order then child:SetOrder(c.order) end
     else
         child = xmlMake(frames, c.inherits, name, c.type, parent)
+        if c.looping and child.SetLooping then child:SetLooping(c.looping) end -- <AnimationGroup looping="REPEAT">
     end
     -- An intrinsic type (EventButton) comes before the template's own: its mixin and OnLoad_Intrinsic, then the child's (#157).
     if frames.l9 and c.intrinsicType and frames.templates8 and frames.templates8[c.intrinsicType] and frames.templates8[c.intrinsicType].intrinsic then
@@ -5881,7 +5928,7 @@ function H.xmlChild(frames, parent, c, onLoads)
                 end)
             end
         end
-        if frames.setupUnitPingIcon and c.parentKey == "pingIconFrame" and c.inherits == "UnitPingIconFrameTemplate" then frames.setupUnitPingIcon(child) end
+        if frames.setupUnitPingIcon and (frames.built10 or c.parentKey == "pingIconFrame") and c.inherits == "UnitPingIconFrameTemplate" then frames.setupUnitPingIcon(child) end
     else
         if c.hidden then child.shown = false end
         if c.parentKey then rawset(parent, c.parentKey, child) end
@@ -5895,9 +5942,43 @@ function H.xmlChild(frames, parent, c, onLoads)
     if c.scrollChild and type(parent.SetScrollChild) == "function" then parent:SetScrollChild(child) end
     return child
 end
+-- Level 10: a recorded child that the login's own replaced. Neither its name nor a key of its parent leads to it any more, so it leaves the
+-- parent, takes no events and is not drawn. A recorded child that no file makes again stays.
+function H.dropReplaced(frames, parent)
+    local recorded, held = frames.recorded10, nil
+    if not recorded then return end
+    local function drop(f)
+        for _, regions in ipairs({ false, true }) do
+            for _, c in ipairs(indexedChildren(frames, f, regions)) do if recorded[c] and not frames.built10[c] then drop(c) end end
+        end
+        local name = H.widgetName(f)
+        if not REGION_KINDS[tostring(f.kind):lower()] and f.UnregisterAllEvents then f:UnregisterAllEvents() end
+        if name and rawget(_G, name) == f and frames.onDropNamed then frames.onDropNamed(name) end
+    end
+    for _, regions in ipairs({ false, true }) do
+        for _, c in ipairs(indexedChildren(frames, parent, regions)) do
+            local name = H.widgetName(c)
+            if recorded[c] and not frames.built10[c] and not (name and rawget(_G, name) == c) then
+                if not held then
+                    held = {}
+                    for _, v in next, parent do
+                        held[v] = true
+                        if type(v) == "table" and not rawget(v, "_frames8") then for _, x in next, v do held[x] = true end end
+                    end
+                end
+                if name or not held[c] then
+                    drop(c)
+                    ws(c).parent = nil
+                    rawset(c, "shown", false)
+                end
+            end
+        end
+    end
+end
 -- An addon's XML widget at load time (#374): a virtual one becomes a template; any other is made now, with its parent, its
 -- templates and its inline definition, and its OnLoad runs. A Font element makes a font object (CreateFont, #371).
-function H.xmlWidget(def, existing)
+-- onError(message, addon, place), when given, hears an error of an OnLoad, and the others still run, as in the game. Without it the first stops the call.
+function H.xmlWidget(def, existing, onError)
     local frames = H.activeFrames
     if not frames then return end
     -- Level 9 (#390): a virtual Font is a named font object too (Blizzard_Fonts_Shared FontStyles.xml: <Font name="..." virtual="true">
@@ -5918,6 +5999,12 @@ function H.xmlWidget(def, existing)
     local name = def.name and def.name:gsub("%$[pP]arent", parent and H.widgetName(parent) or "") or nil
     local f = existing or xmlMake(frames, def.inherits, name, def.type, parent)
     if name then rawset(_G, name, f) end
+    if existing and frames.built10 then -- level 10: the recorded frame becomes the one that Blizzard's file describes, with its built-in type
+        frames.built10[f] = true
+        if frames.recorded10 then frames.rebuilt10[#frames.rebuilt10 + 1] = f end
+        local kind = frames.templates8 and frames.templates8[def.type]
+        if kind and kind.intrinsic then H.applyTemplates(frames, f, def.type, onLoads) end
+    end
     if def.inherits then H.applyTemplates(frames, f, def.inherits, onLoads) end
     frames.addonTemplates["\0inline"] = { mixin = def.mixin, keyValues = def.keyValues, children = def.children, scripts = def.scripts,
         id = def.id, historyLines = def.historyLines, editBoxFont = def.editBoxFont, text = def.text }
@@ -5930,7 +6017,8 @@ function H.xmlWidget(def, existing)
         H.applyRoot(frames, f, nil, own, def.inherits)
         if parent then H.applyRoot(frames, f, parent, { parentKey = def.parentKey, parentArray = def.parentArray }, def.inherits) end
     elseif def.hidden then f.shown = false end
-    runOnLoads(onLoads, function(err) error(err, 0) end, frames.l9 and frames.templates8 and true or false) -- an addon's own OnLoad error is the addon's: it fails the load
+    if existing and frames.recorded10 then H.dropReplaced(frames, f) end
+    runOnLoads(onLoads, onError or function(err) error(err, 0) end, frames.l9 and frames.templates8 and true or false, onError and frames.errorSite) -- an addon's own OnLoad error is the addon's: it fails the load
     return f
 end
 -- Compiles the inline handler bodies of an addon's XML definition (and its children) as the game does: function(<handler's

@@ -71,6 +71,14 @@ COMMON = {
     "ContainerFrame1": ("ToggleBackpack()", "Bag data is simulated. Stock button layout has no proof."),
     "CharacterFrame": ("ToggleCharacter(\"PaperDollFrame\")", "A visible placeholder has zero bounds."),
     "SettingsPanel": ("Settings.OpenToCategory(id)", "tests/test_level9_settingspanel.lua checks opening by ID, the category list, the rows, a changed value, the tabs, close and reopen. The artwork, the search box and gamepad focus have no proof. Without Blizzard's UI code, Close does not open the game menu."),
+    "GameTooltip": ("GameTooltip:SetOwner(frame, anchor), a Set method and Show()", "tests/test_level10_tooltip.lua checks the owner, the anchor type, the lines, a comparison, a status bar, hide and reuse. The size, the place beside the owner and the health bar of a unit have no proof (#1133)."),
+    "WorldMapFrame": ("ToggleWorldMap()", "tests/test_level10_windows.lua checks opening, a changed map, the parent map, the canvas and closing with Blizzard's code. The place of the panel, the pins and the art have no proof."),
+    "UIErrorsFrame": ("UI_ERROR_MESSAGE, UI_INFO_MESSAGE or UIErrorsFrame:AddExternalErrorMessage(text)", "tests/test_level10_windows.lua checks the text, the colors and an event that an addon takes away. The fade and the place of the lines have no proof."),
+    "SpellBookFrame": ("ToggleSpellBook(\"spell\")", "tests/test_level10_windows.lua checks opening, a school tab, the first button and closing on Era. The artwork and the cooldowns have no proof. Forever has no such window."),
+    "EditModeManagerFrame": ("ShowUIPanel(EditModeManagerFrame)", "tests/test_level10_windows.lua checks entering, a selected and moved frame, taking the move back and leaving. Saving a layout and the grid have no proof."),
+    "PlayerFrame": ("ctx.character({player={…}}) or ctx.combat(true)", "tests/test_level10_windows.lua checks health, power, level and combat. The artwork, the rest state and vehicles have no proof."),
+    "ChatFrame1": ("print(text), a CHAT_MSG event or ChatFrame_OpenChat(text)", "tests/test_level10_windows.lua checks printing, a filter, the tabs, the edit box and sending. Wrapped lines, scrolling and the fade have no proof."),
+    "PlayerCastingBarFrame": ("ctx.character({casting={player={…}}})", "tests/test_level10_windows.lua checks a cast, a delay, its end, an interrupt and a channel. The artwork and the time of the fade have no proof."),
     "FriendsFrame": ("ToggleFriendsFrame()", "The simulated frame opens with zero bounds."),
     "LFGParentFrame": ("LFGParentFrame:Show()", "Direct display of the placeholder has zero bounds."),
     "TradeSkillFrame": ("ctx.character({tradeskill={open=true,recipes={}}})", "Skill data does not establish stock recipe controls."),
@@ -84,6 +92,12 @@ DIALOGS = {
     "registry": "No matching installed Blizzard callback was verified.",
     "format": "Needs custom formatting arguments.",
 }
+
+
+def common_test(name):
+    """The test file that a reviewed row names, and its offline level."""
+    found = re.match(r"(tests/test_level(\d+)_\w+\.lua) ", COMMON[name][1]) if name in COMMON else None
+    return found.groups() if found else ("", "")
 
 
 def classify(row, observation):
@@ -112,7 +126,11 @@ def classify(row, observation):
     if name in ("ProfessionsFrame", "ProfessionsCustomerOrdersFrame"):
         return "Supplied host", "Stock bootstrap dispatch to a supplied test host.", "No stock crafting page or order list verified."
     if name in COMMON:
-        return "Partial", ("After the trigger · " + after if after != "-" else "Fixture only."), COMMON[name][1]
+        level = common_test(name)[1]
+        proof = [f"Tested flow at level {level}."] if level else []
+        if after != "-":
+            proof.append("After the trigger at level 9 · " + after if level else "After the trigger · " + after)
+        return "Partial", " ".join(proof) or "Fixture only.", COMMON[name][1]
     if kind != "nil":
         return "Unknown", f"Startup global of type {kind}.", "Needs a stock owner, a working trigger and a control check."
     if load == "lod":
@@ -157,9 +175,10 @@ def evidence(client, rows, observed, uses, census):
         elif name.startswith("StaticPopupDialogs."):
             trigger = 'StaticPopup_Show("' + name.split(".", 1)[1] + '", …)'
             test = "tools/window_probe.lua"
-        elif name in COMMON:
+        elif name in COMMON and status == "Partial":
             trigger = COMMON[name][0]
-            if after != "-":
+            test = common_test(name)[0]
+            if after != "-" and not test:
                 test = "tools/window_probe.lua"
         elif row.get("load") == "lod":
             trigger = f'C_AddOns.LoadAddOn("{row["addon"]}")'

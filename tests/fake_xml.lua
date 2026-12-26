@@ -155,6 +155,12 @@ end
 local function bool(v) return v == "true" end
 
 -- A widget element (and its children) as a definition.
+local function readScripts(def, node)
+    for _, s in ipairs(node.children) do
+        def.scripts[#def.scripts + 1] = { handler = s.tag, body = s.text, func = s.attrs["function"], method = s.attrs.method,
+            inherit = s.attrs.inherit, intrinsicOrder = s.attrs.intrinsicOrder }
+    end
+end
 local function widget(el, anim)
     local a = el.attrs
     local d = { type = el.tag, name = a.name, parentKey = a.parentKey, parentArray = a.parentArray, inherits = a.inherits,
@@ -206,10 +212,7 @@ local function widget(el, anim)
                 if kv.tag == "KeyValue" then d.keyValues[#d.keyValues + 1] = { kv.attrs.key, kv.attrs.value, kv.attrs.type, kv.attrs.keyType } end
             end
         elseif c.tag == "Scripts" then
-            for _, s in ipairs(c.children) do
-                d.scripts[#d.scripts + 1] = { handler = s.tag, body = s.text, func = s.attrs["function"], method = s.attrs.method,
-                    inherit = s.attrs.inherit, intrinsicOrder = s.attrs.intrinsicOrder }
-            end
+            readScripts(d, c)
         elseif c.tag == "Animations" then
             -- Offline level 9 (fix/l9-idle2): an <AnimationGroup parentKey="flashAnim"> is a child of its frame, its <Alpha>,
             -- <Translation> ... children are animations under their own parentKey (Blizzard_ItemButton ContainerFrameItemButtonTemplate).
@@ -219,12 +222,16 @@ local function widget(el, anim)
                     if g.tag == "AnimationGroup" then
                         local gd = { type = "AnimationGroup", name = g.attrs.name, parentKey = g.attrs.parentKey, parentArray = g.attrs.parentArray,
                             inherits = g.attrs.inherits, mixin = {}, keyValues = {}, scripts = {}, children = {} }
+                        gd.looping, gd.mixin = g.attrs.looping, list(g.attrs.mixin)
                         for _, an in ipairs(g.children) do
-                            if an.tag ~= "Scripts" and an.tag ~= "KeyValues" then
-                                gd.children[#gd.children + 1] = { type = an.tag, name = an.attrs.name, parentKey = an.attrs.parentKey, inherits = an.attrs.inherits,
+                            if an.tag == "Scripts" then readScripts(gd, an)
+                            elseif an.tag ~= "KeyValues" then
+                                local ad = { type = an.tag, name = an.attrs.name, parentKey = an.attrs.parentKey, inherits = an.attrs.inherits,
                                     duration = tonumber(an.attrs.duration), startDelay = tonumber(an.attrs.startDelay),
                                     endDelay = tonumber(an.attrs.endDelay), order = tonumber(an.attrs.order),
                                     mixin = {}, keyValues = {}, scripts = {}, children = {} }
+                                for _, part in ipairs(an.children) do if part.tag == "Scripts" then readScripts(ad, part) end end
+                                gd.children[#gd.children + 1] = ad
                             end
                         end
                         d.children[#d.children + 1] = gd

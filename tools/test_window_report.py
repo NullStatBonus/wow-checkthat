@@ -53,6 +53,14 @@ def stock_rows(client):
 
 
 class WindowReport(unittest.TestCase):
+    def test_a_reviewed_row_names_its_test_and_level(self):
+        rows = [row("PlayerFrame", load="startup"), row("SpellBookFrame", load="unavailable")]
+        seen = {r["name"]: observation(kind="table") for r in rows}
+        player, book = report.evidence("era", rows, seen, {}, {})
+        self.assertEqual(player["proof"], "Tested flow at level 10.")
+        self.assertEqual(player["test"], "tests/test_level10_windows.lua")
+        self.assertEqual((book["status"], book["trigger"], book["test"]), ("Off track", "No verified trigger", ""))
+
     def test_classification_distinguishes_unavailable_restricted_and_unknown(self):
         cases = [
             (row("AuctionFrame", load="unavailable"), observation(), "Off track"),

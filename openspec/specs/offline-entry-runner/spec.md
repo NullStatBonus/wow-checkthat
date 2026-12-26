@@ -779,7 +779,7 @@ At level 9, when `CT_UI_SOURCE_ERA` or `CT_UI_SOURCE_FOREVER` (environment, `.ct
 - **THEN** a level 9 run answers with the fake client's own helpers
 
 ### Requirement: Level 10 always runs Blizzard's UI Lua
-Level 10 SHALL answer as level 9 does with the pinned Blizzard UI code of the client, on the first load and on every reload. The tools SHALL find the code in the configured folder, the `build/` folder of a checkout or the download of `ct setup --ui-source`, and SHALL check its commit, build and files. When no folder holds the code, the run SHALL stop and show the setup command. A run whose load installs none of the code SHALL fail. Level 10 SHALL NOT use the packaged copies alone and SHALL NOT download the code. A test file whose tests all name level 9 or lower SHALL run without the code, and a copy found this way SHALL NOT change a level 9 result.
+Level 10 SHALL run the pinned Blizzard UI code of the client on the first load and on every reload, in place of the level 9 models of that code. The tools SHALL find the code in the configured folder, the `build/` folder of a checkout or the download of `ct setup --ui-source`, and SHALL check its commit, build and files. When no folder holds the code, the run SHALL stop and show the setup command. A run whose load installs none of the code SHALL fail. Level 10 SHALL NOT use the packaged copies alone and SHALL NOT download the code. A test file whose tests all name level 9 or lower SHALL run without the code, and a copy found this way SHALL NOT change a level 9 result.
 
 #### Scenario: The code is not set up
 - **WHEN** a test that names no level runs and no folder holds the code
@@ -792,6 +792,21 @@ Level 10 SHALL answer as level 9 does with the pinned Blizzard UI code of the cl
 #### Scenario: Only level 9 tests
 - **WHEN** every test of a file has `{ level = 9 }` and the code is not set up
 - **THEN** the tests run and pass as before
+
+### Requirement: Level 10 builds the login screen from Blizzard's files
+At level 10 the fake client SHALL build every frame of the addons that load at login from Blizzard's XML and Lua, in load order. Each global function, table and frame SHALL exist once, so a hook or a change of an addon reaches the calls that Blizzard's code makes. A recorded child that the login builds again SHALL leave its parent. A key that nothing set on a frame of the login SHALL read nil when the methods of its widget type are recorded. A guess that Blizzard's own code makes SHALL NOT count against the addon. A window that the login could not finish SHALL be a warning that names the place. Values that a logged-in client always has and nobody measured SHALL go to Blizzard's own code only. Levels 1 to 9 SHALL keep their frames.
+
+#### Scenario: A hook on a Blizzard function
+- **WHEN** an addon hooks `FCF_SelectDockFrame` and a test clicks a chat tab at level 10
+- **THEN** the hook runs, because Blizzard's click handler calls the hooked function
+
+#### Scenario: A window in an addon's flow
+- **WHEN** a level 10 test opens the world map, sets a map and closes it
+- **THEN** `OnShow`, `OnMapChanged` and `OnHide` run in that order with Blizzard's code
+
+#### Scenario: A method that the game does not have
+- **WHEN** an addon on Forever calls `ShoppingTooltip1:GetItem()` at level 10
+- **THEN** the call fails, because only the main tooltip has that method there
 
 ### Requirement: Level 9 names what it cannot check
 When addon or test code at level 9 uses a function or window that `tools/clients/level10-needs.json` lists for the client, and Blizzard's UI code is not loaded, the report SHALL name it under "not checked: needs level 10" with the difference, and the JSON output SHALL list it in `needsLevel10`. The note SHALL NOT change an answer, a result, a confidence score or an exit code. `make ui-source` SHALL fail when the list no longer matches the proven differences.

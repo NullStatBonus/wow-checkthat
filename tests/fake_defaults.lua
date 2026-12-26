@@ -189,7 +189,12 @@ return function(env)
     end
     -- Era's GetSpellInfo: name, rank, icon, castTime, minRange, maxRange, spellID (wiki: API GetSpellInfo)
     d.GetSpellInfo = function(id) local s, key = spell(id); if s then return s.name, nil, s.icon, 0, 0, 0, key end end
-    d.GetSpellTexture = function(id)
+    d.GetSpellTexture = function(id, book)
+        -- With a book type the first argument is a slot of the spell book (Era's own spell book asks this way).
+        if env.level9 and type(id) == "number" and type(book) == "string" and _G.GetSpellBookItemTexture then
+            local icon = _G.GetSpellBookItemTexture(id, book)
+            return icon, icon
+        end
         local s = spell(id)
         -- The Era legacy call includes the original icon (CTProbe 71313).
         if env.level9 and s then return s.icon, s.icon end

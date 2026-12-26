@@ -24,4 +24,21 @@ test("Era quest POI refresh exposes the selected map's live pins", function()
     end, W.ERA)
 end)
 
+-- Level 10 ends such a chain, because Blizzard's quest map asks from the event (tests/test_level10_windows.lua). Level 9 keeps its answer.
+test("a level 9 quest POI refresh inside its own event starts another one", function()
+    for _, client in ipairs({ W.ERA, W.FOREVER }) do
+        W.ok(9, function()
+            local count = 0
+            local frame = CreateFrame("Frame")
+            frame:RegisterEvent("QUEST_POI_UPDATE")
+            frame:SetScript("OnEvent", function()
+                count = count + 1
+                if count < 3 then QuestPOIUpdateIcons() end
+            end)
+            QuestPOIUpdateIcons()
+            T.eq(count, 3)
+        end, client)
+    end
+end)
+
 finish()
