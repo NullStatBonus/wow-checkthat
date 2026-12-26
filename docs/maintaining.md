@@ -493,6 +493,10 @@ Entries not recorded directly in game carry `"source": { "kind": "source" | "wik
 - **Trainer rank differences:** On Era, `GetTrainerServiceInfo` returns `nil` for rank text (return 2) on many class spells; on Forever, rank is return 5 and may be `""`.
 - **Legacy mock allow-list:** Below offline level 5, only APIs in `Runner.MOCKABLE` (`tools/entry_runner.lua`) can be mocked; from level 5 onward, any client surface function outside `Runner.UNMOCKABLE` and Lua builtins is mockable. See [Measured contracts](contracts.md#vendor-trainer-and-auction-calls-source-reviewed-2026-11-26).
 
+## Server rules
+
+`tools/server-rules/` says in plain words how a game server answers each request, with a source for each rule. Offline server replies are built from these sheets, never from the source of an emulator. Read `tools/server-rules/README.md` for the licence rules before you add or use a sheet. `tools/test_server_rules.py` checks the form.
+
 ## Changing the run-results format
 
 See [Results format](results-format.md) for the reader contract and revision history.
