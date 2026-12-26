@@ -101,6 +101,9 @@ class Lists(unittest.TestCase):
                     for name in need.split("|"):
                         if name != "SELL" and not re.fullmatch(r"[A-Z][A-Z0-9_]+", name):
                             self.assertIn(name, watched, line)
+        for group in journal.GROUPS:  # each situation that a group is asked for has a card in its tour, or in the one for more players
+            cards = set(re.findall(r"id: j\.(\w+)", gen_journal.tour(group) + gen_journal.tour("together"))) - {"version"}
+            self.assertLessEqual(set(rules["groups"][group].split()), cards)
         self.assertLessEqual(set(" ".join(rules["groups"][g] for g in journal.GROUPS).split()), set(rules["situations"]))
 
 

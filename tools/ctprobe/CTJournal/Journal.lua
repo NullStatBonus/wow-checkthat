@@ -229,7 +229,7 @@ local function open()
     local level = UnitLevel("player")
     group = level <= 5 and "new" or level < 40 and "low" or "high"
     db = file
-    db.status = {}
+    db.status = { version = VERSION } -- what the tours look at: this character on this build
     db.done[BUILD], db.changed[BUILD], db.prints[BUILD] = db.done[BUILD] or {}, db.changed[BUILD] or {}, prints
     db.done[BUILD][group] = db.done[BUILD][group] or {}
     if size > STOP then full() return end

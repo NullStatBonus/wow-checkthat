@@ -2128,7 +2128,8 @@ ZoneTextFrame
     situations = [[
 login=PLAYER_LOGIN PLAYER_ENTERING_WORLD
 pet=UNIT_PET
-vendor=MERCHANT_SHOW BuyMerchantItem SELL BuybackItem RepairAllItems
+vendor=MERCHANT_SHOW BuyMerchantItem SELL BuybackItem
+repair=RepairAllItems
 trainer=TRAINER_SHOW BuyTrainerService
 bank=BANKFRAME_OPENED
 mail=MAIL_SHOW SendMail TakeInboxItem|TakeInboxMoney|AutoLootMailItem
@@ -4382,7 +4383,8 @@ ZoneTextFrame
     situations = [[
 login=PLAYER_LOGIN PLAYER_ENTERING_WORLD
 pet=UNIT_PET
-vendor=MERCHANT_SHOW BuyMerchantItem SELL BuybackItem RepairAllItems
+vendor=MERCHANT_SHOW BuyMerchantItem SELL BuybackItem
+repair=RepairAllItems
 trainer=TRAINER_SHOW BuyTrainerService
 bank=BANKFRAME_OPENED
 mail=MAIL_SHOW SendMail TakeInboxItem|TakeInboxMoney|AutoLootMailItem
@@ -4417,7 +4419,8 @@ input=MODIFIER_STATE_CHANGED
 ns.situationText = {
   login = "Log in, reload or log out.",
   pet = "Have a pet out, dismissed and dead, or visit the stable.",
-  vendor = "Buy, sell, buy back and repair at a vendor, also with full bags or too little money.",
+  vendor = "Buy, sell and buy back at a vendor, also with full bags or too little money.",
+  repair = "Repair damaged gear at a vendor.",
   trainer = "Open a trainer and learn a skill.",
   bank = "Open the bank and move an item.",
   mail = "Open the mailbox, take and send mail.",
@@ -4447,9 +4450,9 @@ ns.situationText = {
   input = "Press keys, move the mouse and use a gamepad if you have one.",
 }
 ns.groups = {
-  new = { login = true, quest = true, gossip = true, loot = true, vendor = true, bags = true, combat = true, spells = true, auras = true, units = true, character = true, map = true, input = true },
-  low = { login = true, pet = true, vendor = true, trainer = true, bank = true, mail = true, auction = true, craft = true, quest = true, gossip = true, taxi = true, loot = true, bags = true, group = true, trade = true, guild = true, friends = true, chat = true, finder = true, talents = true, spells = true, auras = true, combat = true, units = true, character = true, map = true, input = true },
-  high = { login = true, pet = true, vendor = true, trainer = true, bank = true, mail = true, auction = true, craft = true, quest = true, gossip = true, taxi = true, loot = true, bags = true, battleground = true, group = true, finder = true, trade = true, guild = true, friends = true, chat = true, instance = true, talents = true, spells = true, auras = true, combat = true, units = true, character = true, map = true, vehicle = true, input = true },
+  new = { login = true, quest = true, gossip = true, loot = true, vendor = true, repair = true, bags = true, combat = true, spells = true, auras = true, units = true, character = true, map = true, input = true },
+  low = { login = true, pet = true, vendor = true, repair = true, trainer = true, bank = true, mail = true, auction = true, craft = true, quest = true, gossip = true, taxi = true, loot = true, bags = true, group = true, trade = true, guild = true, friends = true, chat = true, finder = true, talents = true, spells = true, auras = true, combat = true, units = true, character = true, map = true, input = true },
+  high = { login = true, pet = true, vendor = true, repair = true, trainer = true, bank = true, mail = true, auction = true, craft = true, quest = true, gossip = true, taxi = true, loot = true, bags = true, battleground = true, group = true, finder = true, trade = true, guild = true, friends = true, chat = true, instance = true, talents = true, spells = true, auras = true, combat = true, units = true, character = true, map = true, vehicle = true, input = true },
 }
 ns.words = { ["CANCELABLE"] = true, ["HARMFUL"] = true, ["HARMFUL|PLAYER"] = true, ["HARMFUL|RAID"] = true, ["HELPFUL"] = true, ["HELPFUL|PLAYER"] = true, ["HELPFUL|RAID"] = true, ["LEFT"] = true, ["LeftButton"] = true, ["NOT_CANCELABLE"] = true, ["PLAYER"] = true, ["RAID"] = true, ["RIGHT"] = true, ["RightButton"] = true, ["Sound_EnableAllSound"] = true, ["TOPLEFT"] = true, ["available"] = true, ["bidder"] = true, ["choice"] = true, ["enUS"] = true, ["list"] = true, ["owner"] = true, ["pet"] = true, ["player"] = true, ["required"] = true, ["reward"] = true, ["scriptErrors"] = true, ["target"] = true, ["uiScale"] = true, ["unavailable"] = true, ["useUiScale"] = true, ["used"] = true, ["vendor"] = true }
 ns.noisy = { COMBAT_LOG_EVENT = true, COMBAT_LOG_EVENT_UNFILTERED = true }

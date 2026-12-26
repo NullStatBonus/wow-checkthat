@@ -272,6 +272,8 @@ What it does:
 
 What it takes from the list: `tools/ctprobe/gen_journal.py --write` builds `JournalList.lua` from the evidence list and `journal.json`. That file holds what may be saved of each name (`personal`, `content`, `own`, `plain`), what is skipped and why, the reviewed argument lists, the needs of each situation, and which situations a new, a low-level (6 to 39) and a high-level character (40 and up) is asked for. The generator fails on a name without a decision. When you add one, ask: can it return or take something that a player wrote, a name, an account, a setting or money? Then it is `personal`.
 
+Four CheckThat plans guide the player: `plans/journal-new.yaml`, `journal-low.yaml` and `journal-high.yaml` for one player, and `journal-together.yaml` for situations with other players. The generator writes them from `tour` in `journal.json`. Compile the one you need and import it. Any class and race will do, and every step can be skipped. A card moves on when the probe has noted the situation. What was noted before on the same build passes when the run starts, so a second tour shows only what is left.
+
 After a session, log out and run:
 
 ```sh

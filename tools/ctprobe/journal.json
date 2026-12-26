@@ -31,7 +31,9 @@
    "MERCHANT_SHOW",
    "BuyMerchantItem",
    "SELL",
-   "BuybackItem",
+   "BuybackItem"
+  ],
+  "repair": [
    "RepairAllItems"
   ],
   "trainer": [
@@ -137,7 +139,7 @@
  "flows": {
   "BuyMerchantItem": "vendor",
   "BuybackItem": "vendor",
-  "RepairAllItems": "vendor",
+  "RepairAllItems": "repair",
   "SellCursorItem": "vendor",
   "C_MerchantFrame.SellAllJunkItems": "vendor",
   "C_Container.UseContainerItem": "vendor",
@@ -341,8 +343,247 @@
  "words": "HELPFUL HARMFUL HELPFUL|PLAYER HARMFUL|PLAYER HELPFUL|RAID HARMFUL|RAID PLAYER RAID CANCELABLE NOT_CANCELABLE LEFT RIGHT TOPLEFT LeftButton RightButton enUS vendor",
  "groups": {
   "note": "Which situations each group of characters is asked for. Only a wish: any character may add to any situation.",
-  "new": "login quest gossip loot vendor bags combat spells auras units character map input",
-  "low": "login pet vendor trainer bank mail auction craft quest gossip taxi loot bags group trade guild friends chat finder talents spells auras combat units character map input",
-  "high": "login pet vendor trainer bank mail auction craft quest gossip taxi loot bags battleground group finder trade guild friends chat instance talents spells auras combat units character map vehicle input"
+  "new": "login quest gossip loot vendor repair bags combat spells auras units character map input",
+  "low": "login pet vendor repair trainer bank mail auction craft quest gossip taxi loot bags group trade guild friends chat finder talents spells auras combat units character map input",
+  "high": "login pet vendor repair trainer bank mail auction craft quest gossip taxi loot bags battleground group finder trade guild friends chat instance talents spells auras combat units character map vehicle input"
+ },
+ "tour": {
+  "note": "The guided steps for each situation (plans/journal-*.yaml). together stands in the plan for more players. class limits a step to those classes.",
+  "login": {
+   "title": "Let the journal read",
+   "text": [
+    "Stand still, out of combat, for about 60 seconds."
+   ]
+  },
+  "gossip": {
+   "title": "Talk to someone with choices",
+   "text": [
+    "Talk to a guard in a city or an innkeeper.",
+    "Pick one choice, then close the window."
+   ]
+  },
+  "quest": {
+   "title": "Do one quick quest",
+   "text": [
+    "Open a quest from a quest giver and read it.",
+    "Accept it.",
+    "Finish it and turn it in."
+   ]
+  },
+  "vendor": {
+   "title": "Buy, sell and buy back",
+   "text": [
+    "Open a vendor and buy one cheap item.",
+    "Sell it.",
+    "Open the buyback tab and buy it back.",
+    "If your bags are full or something costs too much, try to buy it too."
+   ]
+  },
+  "combat": {
+   "title": "Fight, and die once",
+   "text": [
+    "Fight one easy monster until combat ends.",
+    "Let a monster defeat you once, when you do not mind it.",
+    "Come back to life."
+   ]
+  },
+  "repair": {
+   "title": "Repair damaged gear",
+   "text": [
+    "Take damaged gear to a vendor who repairs.",
+    "Press the button that repairs everything."
+   ]
+  },
+  "loot": {
+   "title": "Loot a monster",
+   "text": [
+    "Defeat a monster and take everything it has."
+   ]
+  },
+  "bags": {
+   "title": "Move an item in your bags",
+   "text": [
+    "Pick up an item in your bags and put it in another slot.",
+    "Split a stack if you have one.",
+    "Put on a piece of gear and take it off."
+   ]
+  },
+  "spells": {
+   "title": "Cast, fail and cancel",
+   "text": [
+    "Cast a spell or use an ability to the end.",
+    "Start a cast and move, or use an ability with no target, so that it fails.",
+    "Use something that has a cooldown and wait until it is ready."
+   ]
+  },
+  "auras": {
+   "title": "Gain and lose an effect",
+   "text": [
+    "Eat, drink or cast a buff on yourself.",
+    "Right-click the buff to remove it."
+   ]
+  },
+  "units": {
+   "title": "Target and inspect",
+   "text": [
+    "Target a friendly character, a critter and a monster.",
+    "Stand near another player, target them and inspect them."
+   ]
+  },
+  "character": {
+   "title": "Change gear and gain experience",
+   "text": [
+    "Open the character window.",
+    "Take off one piece of gear and put it on again.",
+    "Gain some experience.",
+    "At the highest level, skip this step after the gear change."
+   ]
+  },
+  "map": {
+   "title": "Walk into a city or an inn",
+   "text": [
+    "Open the map.",
+    "Walk into another zone.",
+    "Go into an inn or a city until you rest."
+   ]
+  },
+  "input": {
+   "title": "Press the modifier keys",
+   "text": [
+    "Press and release Shift, Ctrl and Alt."
+   ]
+  },
+  "pet": {
+   "title": "Call and dismiss your pet",
+   "text": [
+    "Call or summon your pet.",
+    "Dismiss it and call it again."
+   ],
+   "class": [
+    "HUNTER",
+    "WARLOCK"
+   ]
+  },
+  "trainer": {
+   "title": "Learn one skill",
+   "text": [
+    "Open a trainer who can teach you something.",
+    "Learn one skill."
+   ]
+  },
+  "bank": {
+   "title": "Use your bank",
+   "text": [
+    "Open your bank.",
+    "Move one item into it and take it out again."
+   ]
+  },
+  "mail": {
+   "title": "Send and take mail",
+   "text": [
+    "Open a mailbox and send a cheap item or a few coins to another character of your own.",
+    "Take an item or money from any mail you have.",
+    "If there is none, come back when it arrives."
+   ]
+  },
+  "auction": {
+   "title": "Search the auction house",
+   "text": [
+    "Open the auction house and search for a common item, such as cloth.",
+    "Look at one result.",
+    "Buying or selling is not needed."
+   ]
+  },
+  "craft": {
+   "title": "Open a profession",
+   "text": [
+    "Open a profession window.",
+    "Craft one item if you have what it needs."
+   ]
+  },
+  "taxi": {
+   "title": "Fly once",
+   "text": [
+    "Talk to a flight master.",
+    "Fly to a flight point you know."
+   ]
+  },
+  "talents": {
+   "title": "Spend a talent point",
+   "text": [
+    "Open your talents.",
+    "Spend one point if you have one.",
+    "If not, skip this step."
+   ]
+  },
+  "vehicle": {
+   "title": "Mount and dismount",
+   "text": [
+    "Mount up, ride a few steps and dismount."
+   ]
+  },
+  "chat": {
+   "title": "Say something",
+   "text": [
+    "Say a word in the normal chat, such as hello.",
+    "The journal does not save the words."
+   ],
+   "together": true
+  },
+  "friends": {
+   "title": "Look at the friends window",
+   "text": [
+    "Open the friends window, then the who list, and search once."
+   ],
+   "together": true
+  },
+  "group": {
+   "title": "Join and leave a group",
+   "text": [
+    "Form a group with another player.",
+    "Do a ready check and set a target mark.",
+    "Leave the group."
+   ],
+   "together": true
+  },
+  "trade": {
+   "title": "Trade with a player",
+   "text": [
+    "Open a trade with another player.",
+    "Put in one cheap item, then cancel or accept."
+   ],
+   "together": true
+  },
+  "guild": {
+   "title": "Open the guild window",
+   "text": [
+    "Open the guild window while you are in a guild.",
+    "If you are in no guild, skip this step."
+   ],
+   "together": true
+  },
+  "finder": {
+   "title": "Search in the group finder",
+   "text": [
+    "Open the group finder and search for a dungeon group.",
+    "You need not join."
+   ],
+   "together": true
+  },
+  "battleground": {
+   "title": "Duel, or play a battleground",
+   "text": [
+    "Finish a duel with another player, or enter a battleground."
+   ],
+   "together": true
+  },
+  "instance": {
+   "title": "Fight a dungeon boss",
+   "text": [
+    "Enter a dungeon or raid with your group.",
+    "Defeat one boss, or let it defeat you."
+   ],
+   "together": true
+  }
  }
 }

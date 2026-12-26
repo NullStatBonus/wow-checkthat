@@ -1,0 +1,134 @@
+# Written by tools/ctprobe/gen_journal.py from tools/ctprobe/journal.json (tour, groups). Do not edit by hand.
+ct: 1
+kind: plan
+addon: "CTJournal"
+title: "Show the journal: situations with other players"
+purpose: feature
+preamble: "For situations with other players (any level), any class and race. Turn on CheckThat and CTJournal. Do the steps in any order and play as you like. Skip what you cannot do. What the journal has already noted on this version of the game passes by itself."
+handoff: "Log out to the character screen, so the game saves the file."
+requirements:
+  loaded:
+    text: "CTJournal is loaded"
+    probe: addon-loaded
+    name: "CTJournal"
+sections:
+- id: start
+  title: "Start"
+  requires: [loaded]
+  steps:
+  - id: j.version
+    title: "Check the version of the journal"
+    action:
+      kind: manual
+      text: "Wait a moment."
+    expect: "The card moves on by itself, a few seconds after you are done."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.version, op: eq, value: 1, label: "The journal is version 1" }
+- id: part1
+  title: "Part 1"
+  requires: [loaded]
+  steps:
+  - id: j.chat
+    title: "Say something"
+    action:
+      kind: manual
+      text:
+      - "Say a word in the normal chat, such as hello."
+      - "The journal does not save the words."
+    expect: "The card moves on by itself, a few seconds after you are done."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.chat, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.friends
+    title: "Look at the friends window"
+    action:
+      kind: manual
+      text: "Open the friends window, then the who list, and search once."
+    expect: "The card moves on by itself, a few seconds after you are done."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.friends, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.group
+    title: "Join and leave a group"
+    action:
+      kind: manual
+      text:
+      - "Form a group with another player."
+      - "Do a ready check and set a target mark."
+      - "Leave the group."
+    expect: "The card moves on by itself, a few seconds after you are done."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.group, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.trade
+    title: "Trade with a player"
+    action:
+      kind: manual
+      text:
+      - "Open a trade with another player."
+      - "Put in one cheap item, then cancel or accept."
+    expect: "The card moves on by itself, a few seconds after you are done."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.trade, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.guild
+    title: "Open the guild window"
+    action:
+      kind: manual
+      text:
+      - "Open the guild window while you are in a guild."
+      - "If you are in no guild, skip this step."
+    expect: "The card moves on by itself, a few seconds after you are done."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.guild, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.finder
+    title: "Search in the group finder"
+    action:
+      kind: manual
+      text:
+      - "Open the group finder and search for a dungeon group."
+      - "You need not join."
+    expect: "The card moves on by itself, a few seconds after you are done."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.finder, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.battleground
+    title: "Duel, or play a battleground"
+    action:
+      kind: manual
+      text: "Finish a duel with another player, or enter a battleground."
+    expect: "The card moves on by itself, a few seconds after you are done."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.battleground, op: eq, value: true, label: "The journal has noted it" }
+  - id: j.instance
+    title: "Fight a dungeon boss"
+    action:
+      kind: manual
+      text:
+      - "Enter a dungeon or raid with your group."
+      - "Defeat one boss, or let it defeat you."
+    expect: "The card moves on by itself, a few seconds after you are done."
+    verify: [assertions]
+    auto: true
+    async: true
+    assertions:
+    - { kind: state, probe: global-value, name: CTJournalDB, path: status.instance, op: eq, value: true, label: "The journal has noted it" }
