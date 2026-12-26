@@ -217,10 +217,10 @@ both("money the server took cannot pay for a repair", { delay = 1 }, function(ct
 end)
 
 both("another trade shows what the server did before", { delay = 1 }, function(ctx)
-    ctx.character(shop({ loot = { { id = 50, name = "Test shell", count = 1 } } }))
+    ctx.character(shop({ bags = { [0] = { size = 2, slots = { { id = 7, count = 1 } } } } }))
     BuyMerchantItem(1); ctx.advance(0.6)
-    LootSlot(1)
-    T.eq(GetMoney(), 90); T.eq(C_Item.GetItemCount(42), 1); T.eq(C_Item.GetItemCount(50), 1)
+    C_Container.PickupContainerItem(0, 1); DeleteCursorItem()
+    T.eq(GetMoney(), 90); T.eq(C_Item.GetItemCount(42), 1); T.eq(C_Item.GetItemCount(7), 0)
     ctx.settle(); T.eq(GetMoney(), 90); T.eq(C_Item.GetItemCount(42), 1)
 end)
 

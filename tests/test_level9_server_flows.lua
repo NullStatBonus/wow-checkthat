@@ -5,7 +5,9 @@ local Runner = W.Runner or dofile("tools/entry_runner.lua")
 local ERA, FOREVER = "tests/fixtures/MockAddon/Hook.toc", "tests/fixtures/MockAddon/MockAddon_Camelot.toc"
 
 local EVENTS = { "CHAT_MSG_LOOT", "PLAYER_MONEY", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "MERCHANT_UPDATE", "UI_ERROR_MESSAGE",
-    "UPDATE_INVENTORY_DURABILITY", "TRAINER_UPDATE", "PLAYERBANKBAGSLOTS_CHANGED", "BANK_TABS_CHANGED" }
+    "UPDATE_INVENTORY_DURABILITY", "TRAINER_UPDATE", "PLAYERBANKBAGSLOTS_CHANGED", "BANK_TABS_CHANGED",
+    "MAIL_SUCCESS", "MAIL_FAILED", "MAIL_SEND_SUCCESS", "LOOT_SLOT_CLEARED", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN", "QUEST_FINISHED",
+    "TAXIMAP_CLOSED", "PLAYER_CONTROL_LOST", "GOSSIP_CLOSED", "MERCHANT_SHOW" }
 local function shop(extra)
     local c = { money = 100, merchant = { name = "Test vendor", canRepair = true, items = {} },
         bags = { [0] = { size = 2, slots = { { id = 42, name = "Test pelt", count = 3, sellPrice = 5 }, { id = 43, name = "Test token", count = 1, sellPrice = 0 } } } } }
@@ -121,6 +123,110 @@ both("bank space: Forever sells the next tab, and a failure is silent", { delay 
     T.eq(C_Bank.FetchNumPurchasedBankTabs(kind), 1); T.eq(GetMoney(), 60); T.eq(row(ctx).result, "no-next-tab")
     T.eq(heard(), "PLAYER_MONEY BANK_TABS_CHANGED")
 end, { "forever" })
+
+local function post(letter, extra) local c = shop(extra); c.mail = { open = true, letter }; return c end
+both("mail: an attachment with a price is taken and paid once", { delay = 1 }, function(ctx, heard, listen)
+    ctx.character(post({ cod = 30, items = { { id = 60, name = "Gift" } } }, { bags = { [0] = { size = 4, slots = {} } } })); listen()
+    TakeInboxItem(1, 1); TakeInboxItem(1, 1); T.eq(C_Mail.IsCommandPending(), true); ctx.settle()
+    T.eq(row(ctx, 1).result, "taken"); T.eq(row(ctx, 2).result, "no-such-mail"); T.eq(C_Mail.IsCommandPending(), false)
+    T.eq(GetMoney(), 70); T.eq(C_Item.GetItemCount(60), 1)
+    T.eq(heard(), "PLAYER_MONEY BAG_UPDATE BAG_UPDATE_DELAYED MAIL_SUCCESS UI_ERROR_MESSAGE:" .. ERR_MAIL_DATABASE_ERROR .. " MAIL_FAILED")
+end)
+both("mail: full bags and too little money leave the letter as it was", true, function(ctx)
+    ctx.character(post({ cod = 30, items = { { id = 60 } } })); TakeInboxItem(1, 1); ctx.settle()
+    T.eq(row(ctx).result, "cannot-store"); T.eq(GetMoney(), 100)
+    ctx.character({ money = 10 }); TakeInboxItem(1, 1); ctx.settle(); T.eq(row(ctx).result, "not-enough-money")
+    T.eq(C_Item.GetItemCount(60), 0)
+end)
+both("mail: money comes once, also when the mailbox closes first", { delay = 1 }, function(ctx)
+    ctx.character(post({ money = 25 })); TakeInboxMoney(1); TakeInboxMoney(1); CloseMail(); ctx.settle()
+    T.eq(GetMoney(), 125); ctx.reload(); T.eq(GetMoney(), 125)
+end)
+both("mail: a letter is deleted once, and one with a price stays", { delay = 1 }, function(ctx)
+    ctx.character(post({ subject = "A", canDelete = true })); DeleteInboxItem(1); DeleteInboxItem(1); ctx.settle()
+    T.eq(row(ctx, 1).result, "deleted"); T.eq(row(ctx, 2).result, "no-such-mail"); T.eq((GetInboxNumItems()), 0)
+    ctx.character({ mail = { open = true, { cod = 5, canDelete = true } } }); DeleteInboxItem(1); ctx.settle()
+    T.eq(row(ctx).result, "cod-mail"); T.eq((GetInboxNumItems()), 1)
+end)
+both("mail: a sent letter costs its postage and money once", { delay = 1 }, function(ctx, heard, listen)
+    ctx.character(shop({ mail = { open = true, draft = { price = 30, money = 20 } } })); listen()
+    ctx.server.plan("mailsend", { drop = true })
+    SendMail("Friend", "Hi", ""); SendMail("Friend", "Hi", ""); ctx.settle()
+    T.eq(#ctx.server.log(), 1); T.eq(GetMoney(), 100); ctx.reload(); T.eq(GetMoney(), 50)
+end)
+both("mail: a refused letter stays and costs nothing", true, function(ctx, heard, listen)
+    ctx.character(shop({ mail = { open = true, draft = { price = 30 } } })); listen()
+    ctx.server.plan("mailsend", { fail = "recipient-not-found" }); SendMail("Nobody", "Hi", ""); ctx.settle()
+    T.eq(GetMoney(), 100); T.eq(heard(), "UI_ERROR_MESSAGE:" .. ERR_MAIL_TARGET_NOT_FOUND .. " MAIL_FAILED")
+    SendMail("Friend", "Hi", ""); ctx.settle(); T.eq(GetMoney(), 70); T.eq(heard(), "MAIL_SEND_SUCCESS PLAYER_MONEY")
+end)
+
+both("loot: taken once, also when the window closes first", { delay = 1 }, function(ctx)
+    ctx.character(shop({ bags = { [0] = { size = 4, slots = {} } }, loot = { { id = 50, name = "Test shell", count = 1 }, { money = 7 } } }))
+    LootSlot(1); LootSlot(1); LootSlot(2); ctx.advance(0.6); CloseLoot(); ctx.settle()
+    T.eq(row(ctx, 1).result, "taken"); T.eq(row(ctx, 2).result, "already-taken")
+    T.eq(C_Item.GetItemCount(50), 1); T.eq(GetMoney(), 107)
+end)
+both("loot: full bags leave it on the corpse", true, function(ctx)
+    ctx.character(shop({ loot = { { id = 50, name = "Test shell", count = 1 } } })); LootSlot(1); ctx.settle()
+    T.eq(row(ctx).result, "cannot-store"); T.eq(LootSlotHasItem(1), true)
+end)
+
+local function quest(more) local q = { id = 900, title = "Test errand", rewardMoney = 40, rewards = { { id = 61, count = 1 } } }; for k, v in pairs(more or {}) do q[k] = v end; return q end
+both("quest: accepted once, and a full log refuses", { delay = 1 }, function(ctx, heard, listen)
+    ctx.character(shop({ questgiver = { available = { quest() } } })); SelectAvailableQuest(1); listen()
+    AcceptQuest(); AcceptQuest(); ctx.settle()
+    local full = {}
+    for i = 1, C_QuestLog.GetMaxNumQuestsCanAccept() do full[i] = { id = i, title = "Old " .. i } end
+    T.eq(row(ctx, 1).result, "accepted"); T.eq(row(ctx, 2).result, "already-on")
+    T.eq(select(2, heard():gsub("QUEST_ACCEPTED", "")), 1)
+    ctx.character(shop({ quests = full, questgiver = { available = { quest() } } })); SelectAvailableQuest(1)
+    AcceptQuest(); ctx.settle(); T.eq(row(ctx).result, "log-full")
+end)
+both("quest: a finished quest is not taken again, a repeatable one is", true, function(ctx)
+    for _, repeatable in ipairs({ false, true }) do
+        ctx.character(shop({ quests = { completed = { [900] = true } }, questgiver = { available = { quest({ repeatable = repeatable }) } } })); SelectAvailableQuest(1)
+        AcceptQuest(); ctx.settle(); T.eq(row(ctx).result, repeatable and "accepted" or "already-on")
+    end
+end)
+both("quest: the reward comes once, also after a lost reply", { delay = 1 }, function(ctx)
+    ctx.character(shop({ bags = { [0] = { size = 4, slots = {} } }, quests = { quest() }, questgiver = { active = { quest() } } })); SelectActiveQuest(1)
+    ctx.server.plan("questreward", { drop = true })
+    GetQuestReward(); GetQuestReward(); ctx.settle(); T.eq(row(ctx, 2).result, "not-on-quest"); T.eq(GetMoney(), 100)
+    ctx.reload(); T.eq(GetMoney(), 140); T.eq(C_Item.GetItemCount(61), 1); T.eq(C_QuestLog.IsQuestFlaggedCompleted(900), true)
+end)
+both("quest: full bags keep the turn-in open", true, function(ctx)
+    ctx.character(shop({ quests = { quest() }, questgiver = { active = { quest() } } })); SelectActiveQuest(1); GetQuestReward(); ctx.settle()
+    T.eq(row(ctx).result, "cannot-store"); T.eq(GetMoney(), 100); T.eq(C_QuestLog.IsQuestFlaggedCompleted(900), false)
+end)
+
+both("gossip: a choice opens the vendor with the reply", { delay = 1 }, function(ctx, heard, listen)
+    ctx.character(shop({ merchant = false, gossip = { options = { { gossipOptionID = 5, name = "Shop", opens = { merchant = { name = "V", items = { { id = 1, price = 1 } } } } } } } })); listen()
+    T.eq(C_GossipInfo.GetOptions()[1].opens, nil)
+    C_GossipInfo.SelectOption(5); T.eq(GetMerchantNumItems(), 0); ctx.settle()
+    T.eq(row(ctx).result, "chosen"); T.eq(GetMerchantNumItems(), 1); T.eq(heard(), "GOSSIP_CLOSED MERCHANT_SHOW")
+    C_GossipInfo.SelectOption(5); ctx.settle(); T.eq(row(ctx).result, "bad-choice")
+end)
+both("gossip: a choice of an older menu does nothing", { delay = 1 }, function(ctx)
+    local function menu(name) return { gossip = { options = { { gossipOptionID = 5, name = name } } } } end
+    ctx.character(menu("Old")); C_GossipInfo.SelectOption(5); ctx.character(menu("New")); ctx.settle()
+    T.eq(row(ctx).result, "bad-choice")
+end)
+both("gossip: a choice with a price takes it on Forever", true, function(ctx)
+    ctx.character(shop({ money = 20, gossip = { options = { { gossipOptionID = 5, name = "Pay", cost = 30 }, { gossipOptionID = 6, name = "Pay less", cost = 15 } } } }))
+    C_GossipInfo.SelectOption(6); ctx.settle(); T.eq(GetMoney(), 5)
+    C_GossipInfo.SelectOption(5); ctx.settle(); T.eq(row(ctx).result, "not-enough-money"); T.eq(GetMoney(), 5)
+end, { "forever" })
+
+both("flight: paid once, and too little money stays on the ground", { delay = 1 }, function(ctx, heard, listen)
+    local function map(cost) return { mapID = 1, taxiMapID = 1, maps = { [1] = { taxiNodes = { { slotIndex = 1, type = "CURRENT", name = "A" }, { slotIndex = 2, type = "REACHABLE", name = "B", cost = cost } } } } } end
+    ctx.character(shop({ location = map(60) })); listen()
+    TakeTaxiNode(2); TakeTaxiNode(2); ctx.settle()
+    T.eq(row(ctx, 1).result, "flying"); T.eq(row(ctx, 2).result, "busy"); T.eq(GetMoney(), 40); T.eq(UnitOnTaxi("player"), true)
+    T.eq(heard():match("^PLAYER_MONEY TAXIMAP_CLOSED PLAYER_CONTROL_LOST") ~= nil, true)
+    ctx.character(shop({ location = map(600) })); TakeTaxiNode(2); ctx.settle()
+    T.eq(row(ctx).result, "not-enough-money"); T.eq(UnitOnTaxi("player"), false)
+end)
 
 both("each named failure of these flows can be forced and changes nothing", true, function(ctx)
     for kind, act in pairs({ sell = function() use(0, 1) end, repair = function() RepairAllItems() end, train = function() BuyTrainerService(1) end }) do

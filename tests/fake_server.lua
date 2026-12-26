@@ -5,7 +5,8 @@
 -- Without the `server` option of a test only the old queue of delayedServer works, as before.
 -- st.server.world outlives a reload or a new login (the runner hands it to the next client): stock, waiting plans, limits and the log.
 local M = {}
-local KINDS = { buy = true, sell = true, buyback = true, repair = true, train = true, bankslot = true, banktab = true }
+local KINDS = { buy = true, sell = true, buyback = true, repair = true, train = true, bankslot = true, banktab = true, loot = true, questreward = true,
+    mailtake = true, maildelete = true, mailreturn = true, mailsend = true, questaccept = true, questabandon = true, taxi = true, gossip = true }
 local function number(v) return type(v) == "number" and v >= 0 and v < math.huge end
 -- What is wrong with the server option of a test, or nil:
 -- true, or { delay = seconds or { least, most }, seed = n, limits = { [flow] = { count =, seconds = } } }
@@ -94,6 +95,28 @@ function M.new(st)
         local f = srv.flows[kind]
         if not f then error("the offline server has no flow " .. tostring(kind), 0) end
         return f
+    end
+    -- A flow of one player: { failures, check(p), stage(v, p), accepted(p), commit(p, v), say(p), shown(p), failed(p, result), done = name }.
+    -- stage puts the whole change into a view and returns the reason when it cannot. The server uses it to decide and the client to show, so
+    -- both always agree. p.accepted says that the server did it: from then on stage must not refuse because a window closed or an item moved.
+    -- commit changes what is not a slot, money or a currency, and runs before any event. The rest fire events.
+    function srv.define(kind, flow)
+        local function call(name, ...) if flow[name] then return flow[name](...) end end
+        srv.flows[kind] = flow
+        function flow.handle(p, forced)
+            local result = forced or call("check", p) or flow.stage(srv.truth(), p)
+            if result then return result, function() call("replied", p); call("failed", p, result) end end
+            p.accepted = true
+            call("accepted", p)
+            local debt = { flow = flow, p = p }
+            srv.owe(debt)
+            return flow.done or "done", function()
+                call("replied", p)
+                call("say", p)
+                srv.catchUp(debt)
+                call("shown", p)
+            end
+        end
     end
     -- For the next request of this kind: { fail = name }, { drop = true } or { delay = seconds }. Plans wait in line, one for each request.
     function srv.plan(kind, plan)
