@@ -112,6 +112,30 @@ both("a reload during a request keeps the purchase", { delay = 1 }, function(ctx
     T.eq(GetMoney(), 90); T.eq(C_Item.GetItemCount(42), 1); T.eq(row(ctx).result, "bought")
 end)
 
+both("closing the window does not cancel a request on its way", { delay = 1 }, function(ctx, heard, listen)
+    ctx.character(shop()); listen()
+    BuyMerchantItem(1); CloseMerchant(); ctx.settle()
+    T.eq(row(ctx).result, "bought"); T.eq(GetMoney(), 90); T.eq(C_Item.GetItemCount(42), 1)
+    T.eq(heard(), "CHAT_MSG_LOOT PLAYER_MONEY BAG_UPDATE BAG_UPDATE_DELAYED") -- no window, so no list update
+end)
+
+both("money and items add up in any order of replies", { delay = { 0.1, 3 }, seed = 11 }, function(ctx)
+    ctx.character(shop({ money = 200, bags = { [0] = { size = 3, slots = {} } } }))
+    for i = 1, 8 do
+        if i % 3 == 0 then ctx.server.plan("buy", { drop = true }) end
+        BuyMerchantItem(i % 2 + 1); ctx.advance(0.3)
+    end
+    ctx.settle(); ctx.reload()
+    local spent, arrows, bread = 0, 0, 0
+    for _, r in ipairs(ctx.server.log()) do
+        if r.result == "bought" then
+            if r.args.item == 42 then spent, arrows = spent + 10, arrows + 1 else spent, bread = spent + 60, bread + 1 end
+        end
+    end
+    T.eq(GetMoney(), 200 - spent); T.eq(C_Item.GetItemCount(42), arrows); T.eq(C_Item.GetItemCount(43), bread)
+    T.eq(arrows, 1); T.eq(bread, 2)
+end)
+
 both("a late reply is overtaken by a later one", { delay = 0.2 }, function(ctx)
     ctx.character(shop())
     ctx.server.plan("buy", { delay = 4 })

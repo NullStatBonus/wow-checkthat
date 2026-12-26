@@ -903,6 +903,7 @@ end)
 - **`ctx.server.log()`** lists each request with `kind`, `by`, `args`, `result` and `state`: `sent`, `handled` (the server did it), `heard` (the client knows it), `lost` or `ignored`.
 - **Results of a purchase:** `bought`, `sold-out`, `not-enough-money`, `not-enough-tokens`, `cannot-store`, `reputation-too-low`, `vendor-unreachable`, `not-sold-here`, `player-dead` and `over-limit`.
 - **Limited stock** belongs to the vendor (its `guid` or `name`), not to the window. Set `numAvailable`, and `restock` in seconds to fill it again.
+- A request has no timeout, and closing the window does not cancel it. The same request twice is two purchases. A reload or a logout does not stop a request that is on its way.
 - After a lost reply, `ctx.reload()` shows the true money and items.
 
 The rules come from [public knowledge of game servers](https://github.com/NullStatBonus/wow-checkthat/tree/main/tools/server-rules), not from recordings of the live game. So a test that uses them cannot raise confidence above PARTIAL. The order of the events is assumed.
