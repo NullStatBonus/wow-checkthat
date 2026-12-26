@@ -48,7 +48,8 @@ both("a purchase changes the client only when the reply arrives", { delay = 1 },
     ctx.advance(0.6)
     T.eq(row(ctx).state, "heard")
     T.eq(GetMoney(), 90); T.eq(C_Item.GetItemCount(42), 1)
-    T.eq(heard(), "CHAT_MSG_LOOT PLAYER_MONEY BAG_UPDATE BAG_UPDATE_DELAYED MERCHANT_UPDATE")
+    T.eq(heard(), WOW_PROJECT_ID == WOW_PROJECT_CLASSIC and "CHAT_MSG_LOOT PLAYER_MONEY BAG_UPDATE BAG_UPDATE BAG_UPDATE_DELAYED MERCHANT_UPDATE" -- no recording yet
+        or "CHAT_MSG_LOOT BAG_UPDATE BAG_UPDATE PLAYER_MONEY MERCHANT_UPDATE BAG_UPDATE_DELAYED")
 end)
 
 both("two buyers want the last item", { delay = 1 }, function(ctx, heard, listen)
@@ -118,7 +119,8 @@ both("closing the window does not cancel a request on its way", { delay = 1 }, f
     ctx.character(shop()); listen()
     BuyMerchantItem(1); CloseMerchant(); ctx.settle()
     T.eq(row(ctx).result, "bought"); T.eq(GetMoney(), 90); T.eq(C_Item.GetItemCount(42), 1)
-    T.eq(heard(), "CHAT_MSG_LOOT PLAYER_MONEY BAG_UPDATE BAG_UPDATE_DELAYED") -- no window, so no list update
+    T.eq(heard(), WOW_PROJECT_ID == WOW_PROJECT_CLASSIC and "CHAT_MSG_LOOT PLAYER_MONEY BAG_UPDATE BAG_UPDATE BAG_UPDATE_DELAYED"
+        or "CHAT_MSG_LOOT BAG_UPDATE BAG_UPDATE PLAYER_MONEY BAG_UPDATE_DELAYED") -- no window, so no list update
 end)
 
 both("money and items add up in any order of replies", { delay = { 0.1, 3 }, seed = 11 }, function(ctx)

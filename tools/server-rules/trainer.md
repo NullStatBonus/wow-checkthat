@@ -45,7 +45,7 @@ cmangos: the same conditions, except no line-of-sight check and no cast-fails st
 | Case | Events |
 |---|---|
 | Open | TRAINER_SHOW with 0 rows, then TRAINER_UPDATE with the rows (game: first event had a count of 0, rows one update later) |
-| Success | PLAYER_MONEY; LEARNED_SPELL_IN_SKILL_LINE or SPELLS_CHANGED; TRAINER_UPDATE (documented names; order assumed) |
+| Success | Forever (game): TRAINER_UPDATE, PLAYER_MONEY, TRAINER_UPDATE, SPELLS_CHANGED; or the money 128 ms later. Era: PLAYER_MONEY, TRAINER_UPDATE (assumed) |
 | Failure | maybe UI_ERROR_MESSAGE; or nothing (assumed) |
 | Close | TRAINER_CLOSED (documented) |
 Events TRAINER_DESCRIPTION_UPDATE and TRAINER_SERVICE_INFO_NAME_UPDATE can fire when text loads (documented).

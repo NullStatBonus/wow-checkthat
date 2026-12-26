@@ -127,17 +127,17 @@ All or nothing: money goes out, the item is made and stored, and limited stock d
 
 ## Client view
 
-Order below is assumed unless marked. The server sends buy and sell answers at once, but money and bag changes reach the client with the next object update. So do not rely on the order between MERCHANT_UPDATE and PLAYER_MONEY.
+Order below is assumed unless marked. "Game" orders are recordings, listed in `tests/fake_orders.lua` with their build and episode. One recording is a possible order, not the only one. The server sends buy and sell answers at once, but money and bag changes reach the client with the next object update. So do not rely on the order between MERCHANT_UPDATE and PLAYER_MONEY.
 
 | Case | Events |
 |---|---|
 | Open | MERCHANT_SHOW (documented). On a first visit item names and links can be nil until item data loads (game); then MERCHANT_UPDATE or GET_ITEM_INFO_RECEIVED |
-| Buy success | chat loot line "You receive item" (CHAT_MSG_LOOT), PLAYER_MONEY, BAG_UPDATE, BAG_UPDATE_DELAYED, MERCHANT_UPDATE for limited stock and buy-back changes (assumed) |
+| Buy success | Forever (game): chat loot line, BAG_UPDATE, PLAYER_MONEY, BAG_UPDATE_DELAYED; or money first; or money 103 ms after the item. Era: chat loot line, PLAYER_MONEY, BAG_UPDATE, BAG_UPDATE_DELAYED, MERCHANT_UPDATE (assumed) |
 | Buy failure | UI_ERROR_MESSAGE only; MERCHANT_UPDATE also after "already sold" (assumed). No PLAYER_MONEY |
-| Sell success | ITEM_LOCK_CHANGED, BAG_UPDATE, PLAYER_MONEY, BAG_UPDATE_DELAYED, MERCHANT_UPDATE (assumed) |
+| Sell success | ITEM_LOCK_CHANGED at the request, then PLAYER_MONEY, BAG_UPDATE, BAG_UPDATE_DELAYED (game, both). Forever also with BAG_UPDATE first (game). MERCHANT_UPDATE always came before BAG_UPDATE_DELAYED (Forever 70862). Its place on Era is assumed |
 | Sell failure | ITEM_LOCK_CHANGED (unlock), UI_ERROR_MESSAGE (assumed) |
-| Buy back success | BAG_UPDATE, PLAYER_MONEY, MERCHANT_UPDATE (assumed) |
-| Repair success | PLAYER_MONEY, UPDATE_INVENTORY_DURABILITY, MERCHANT_UPDATE (assumed) |
+| Buy back success | PLAYER_MONEY, BAG_UPDATE, BAG_UPDATE_DELAYED (game, both); Forever also BAG_UPDATE first (game) |
+| Repair success | Forever 70862: UPDATE_INVENTORY_DURABILITY seven times, PLAYER_MONEY, then ten more. Era: PLAYER_MONEY, UPDATE_INVENTORY_DURABILITY, MERCHANT_UPDATE (assumed) |
 | Repair not possible | no event |
 | Close | MERCHANT_CLOSED (documented) |
 
