@@ -27,6 +27,72 @@ for _, entry in ipairs(W.BOTH) do
         end
     end)
 
+    with("a frame of the login exists once, and nothing answers for a key that it lacks", function(_, st)
+        for f in pairs(st.frames.built10) do
+            for _, c in ipairs(f.GetChildren and { f:GetChildren() } or {}) do
+                local name = H.widgetName(c)
+                -- Blizzard's files give some names to two frames. Both come from the login then, never from the recording.
+                if name then T.ok(_G[name] == c or st.frames.built10[c], "an old " .. name) end
+            end
+        end
+        for _, name in ipairs({ "PlayerFrame", "KeybindListener", not era and "CurrencyCallbackRegistry" or nil, not era and "InputDeviceIconSetManager" or nil }) do
+            T.eq(_G[name].GetMadeUpStuff, nil, name)
+            T.eq(_G[name].Decoration, nil, name)
+        end
+    end)
+
+    test(client .. ": an addon that does nothing gets no guess and no warning from the login", function()
+        if not source then return end
+        local _, r = W.withState(10, function(ctx) ctx.advance(1) end, toc, nil, source)
+        T.same(r.guessedKeys or {}, {})
+        T.same(r.warnings or {}, {})
+    end)
+
+    with("only a changed level sends the level events", function(ctx)
+        local got = W.watch("PLAYER_LEVEL_CHANGED", "PLAYER_LEVEL_UP")
+        ctx.character({ player = { health = 40, level = 60 } })
+        T.eq(#got, 0, "the first fixture is the state at login")
+        ctx.character({ player = { health = 30, level = 60 } })
+        T.eq(#got, 0, "only the health changed")
+        ctx.character({ player = { health = 30, level = 61 } })
+        T.eq(#got, 2)
+    end)
+
+    if not era then with("only the main tooltip has GetItem", function()
+        T.eq(type(GameTooltip.GetItem), "function")
+        T.eq(ShoppingTooltip1.GetItem, nil)
+    end) end
+
+    with("a frame that Blizzard's Lua makes keeps its events", function()
+        KeybindListener:RegisterEvent("PLAYER_REGEN_ENABLED")
+        T.eq(KeybindListener:IsEventRegistered("PLAYER_REGEN_ENABLED"), true)
+        if not era then
+            T.eq(EquipmentManager:IsEventRegistered("ITEM_UNLOCKED"), true)
+            T.eq(EquipmentManager:IsEventRegistered("BANKFRAME_OPENED"), true)
+        end
+    end)
+
+    with("a quest POI refresh inside its own event ends there", function()
+        local count = 0
+        local f = CreateFrame("Frame")
+        f:RegisterEvent("QUEST_POI_UPDATE")
+        f:SetScript("OnEvent", function() count = count + 1; if count < 5 then QuestPOIUpdateIcons() end end)
+        QuestPOIUpdateIcons()
+        T.eq(count, 1)
+        QuestPOIUpdateIcons()
+        T.eq(count, 2, "a later refresh still fires")
+    end)
+
+    test(client .. ": a window that the login could not finish is a warning", function()
+        if not source then return end
+        local _, r = W.withState(10, function(_, st)
+            table.insert(st.stockErrors, { what = "WorldMapFrame", at = "Interface/AddOns/Blizzard_WorldMap/X.lua:7", err = "private text" })
+        end, toc, nil, source)
+        local text = table.concat(r.warnings or {}, "\n")
+        T.ok(text:find("failed at Interface/AddOns/Blizzard_WorldMap/X.lua:7 while the login built WorldMapFrame", 1, true), text)
+        T.ok(not text:find("private text", 1, true), "the error text stays out")
+    end)
+
     with("a hook hears the calls that Blizzard's code makes", function(ctx)
         local heard = {}
         for _, name in ipairs({ "PlayerFrame_UpdateStatus", "FCF_SelectDockFrame", "HideUIPanel" }) do
@@ -38,7 +104,7 @@ for _, entry in ipairs(W.BOTH) do
         if era then ctx.fire("PLAYER_UPDATE_RESTING") end
         T.eq(heard.FCF_SelectDockFrame, true, "the click on a chat tab")
         T.eq(heard.HideUIPanel, true, "closing the map")
-        T.eq(heard.PlayerFrame_UpdateStatus, era or heard.PlayerFrame_UpdateStatus, "the player frame's event")
+        T.eq(heard.PlayerFrame_UpdateStatus, true, "the player frame's event")
     end)
 
     with("the world map opens, changes its map and closes", function(ctx)

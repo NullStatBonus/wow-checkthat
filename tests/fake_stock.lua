@@ -6,7 +6,9 @@ local function pack(...) return { ... }, select("#", ...) end
 -- Functions that need the client's own part (protected frames, saved windows), so the model keeps them.
 local MODEL = {}
 for name in ("ShowUIPanel HideUIPanel UpdateUIPanelPositions"):gmatch("%S+") do MODEL[name] = true end
-local parsed = {} -- one parse for each folder and client in a process
+-- One parse for each folder and client in a process. The runner loads this file again for each run, so the result lives in package.loaded.
+local parsed = package.loaded["checkthat.stockXml"] or {}
+package.loaded["checkthat.stockXml"] = parsed
 -- The XML files of the addons the login loads, each addon after the ones it depends on.
 local function files(M, folder, client)
     local root, info, names = folder .. "/Interface/AddOns", {}, {}
@@ -99,6 +101,9 @@ return function(st, H, folder, load, open, M)
         end
         parsed[key] = list
     end
+    local names = {}
+    for _, item in ipairs(parsed[key]) do if item.def.name then names[item.def.name] = true end end
+    local function build()
     -- Each error of Blizzard's code while the windows are built, by its place (#1154).
     st.stockErrors = {}
     local function failed(what, at, err) table.insert(st.stockErrors, { what = what, at = at or "?", err = err }) end
@@ -133,6 +138,7 @@ return function(st, H, folder, load, open, M)
     for _, env in ipairs({ E, st.uiSource.env }) do
         for name, value in pairs(env) do
             local global = rawget(_G, name)
+            if global == nil and type(value) == "table" then global = _G[name] end -- a recorded frame or table that nothing read yet
             if type(value) == "function" and type(global) == "function" then
                 if global ~= value and st.installedFrom[name] ~= "blizzard-ui" and not MODEL[name] then rawset(_G, name, take(name, value)) end
                 rawset(env, name, nil)
@@ -179,6 +185,8 @@ return function(st, H, folder, load, open, M)
         end
     end
     st.frames.built10 = setmetatable({}, { __mode = "k" })
+    st.frames.recorded10, st.frames.rebuilt10 = {}, {}
+    for _, f in ipairs(st.frames) do st.frames.recorded10[f] = true end
     -- Every template first: a frame can use one of an addon that this order builds later.
     for _, item in ipairs(parsed[key]) do
         H.compileXmlScripts(item.def, item.path)
@@ -210,6 +218,14 @@ return function(st, H, folder, load, open, M)
             deliver(rawget(_G, "ChatFrame" .. i), event)
         end
     end
+    -- The handlers above made frames too, in place of recorded ones.
+    for _, f in ipairs(st.frames.rebuilt10) do H.dropReplaced(st.frames, f) end
+    for _, f in ipairs(st.frames) do
+        if not st.frames.recorded10[f] then st.frames.built10[f] = true end -- what the handlers made
+    end
+    st.frames.recorded10, st.frames.rebuilt10 = nil, nil
     for _, e in ipairs(st.frames.onLoadErrors or {}) do if not e.addon then failed("OnLoad", e.stack, e.message) end end
     st.onUIFailure = heard
+    end
+    return { names = names, build = build }
 end

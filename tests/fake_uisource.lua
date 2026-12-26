@@ -1030,7 +1030,7 @@ function M.sandbox(index, st, late, registrants)
         local f = _G.CreateFrame(...)
         if not loading then return f end
         if currentAddon == "Blizzard_UIParentPanelManager" then panelDelegate = f end
-        if type(f) == "table" then for _, m in ipairs({ "RegisterEvent", "RegisterUnitEvent", "RegisterAllEvents" }) do rawset(f, m, function() end) end end
+        if type(f) == "table" and not st.level10 then for _, m in ipairs({ "RegisterEvent", "RegisterUnitEvent", "RegisterAllEvents" }) do rawset(f, m, function() end) end end
         return f
     end
     local quietRegistry = setmetatable({}, { __index = function(_, name)
@@ -1077,6 +1077,10 @@ function M.sandbox(index, st, late, registrants)
         end
         return { __index = methods }
     end
+    -- The chat code gives the client its macro reader through this function once, then removes it before an addon loads.
+    if late and st.level10 and type(_G.C_Macro) == "table" and rawget(_G.C_Macro, "SetMacroExecuteLineCallback") == nil then
+        rawset(_G.C_Macro, "SetMacroExecuteLineCallback", function() end)
+    end
     local engine = {
         -- Wraps a function so secure code can call it (a plain pass-through: no taint is modelled here).
         CreateSecureDelegate = function(fn) return function(...) return fn(...) end end,
@@ -1120,9 +1124,10 @@ function M.sandbox(index, st, late, registrants)
             if k == "import" and loading and late then return importer(currentDirectory) end
             -- Late pass: a frame a panel file makes at load takes no events, as its XML-built frame would take none here (a handler of a
             -- panel that was never built would run on VARIABLES_LOADED and fail).
+            -- At level 10 those panels are built before the first event, and the file's own registration counts.
             if loading and late and k == "CreateFrame" and type(_G.CreateFrame) == "function" then return quietFrame end
             -- Late pass: a callback a file registers on EventRegistry for a frame event (ColorManager's VARIABLES_LOADED) would run when the fake client fires it.
-            if loading and late and k == "EventRegistry" and type(_G.EventRegistry) == "table" then return quietRegistry end
+            if loading and late and not st.level10 and k == "EventRegistry" and type(_G.EventRegistry) == "table" then return quietRegistry end
             -- SharedXMLBase defines this private helper before the settings
             -- scripts run. Environment cleanup keeps it out of the census.
             if loading and late and k == "CreateSecureMixinCopy" and st.uiSource and st.uiSource.env then

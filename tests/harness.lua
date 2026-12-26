@@ -1587,9 +1587,23 @@ H.blizzardFrames = setmetatable({}, { __mode = "k" })
 -- client data behind it, once per name in frames.guessed9, for the runner's warning. A typo (GameMenuFrame.Tilte) answers as
 -- a frame, so only this record tells the author.
 H.guessPath = setmetatable({}, { __mode = "k" })
+-- Level 10: whether Blizzard's own code asks. Its guesses are no doubt about the addon, so the report leaves them out.
+function H.stockAsks(frames)
+    if not frames.built10 then return false end
+    if frames.recorded10 then return true end -- the login is being built
+    local source = "@" .. frames.st.uiSource.folder .. "/"
+    for level = 3, 20 do
+        local info = debug.getinfo(level, "S")
+        if not info then return false end
+        if info.source:sub(1, #source) == source then return true end
+        if info.what ~= "C" and info.source:sub(1, #modelSource) ~= modelSource then return false end
+    end
+    return false
+end
 function H.noteGuess(frames, self, k)
     local base = H.widgetName(self) or H.guessPath[self]
     local label = (base and tostring(base) or "?") .. (k:sub(1, 1) == "(" and "" or ".") .. tostring(k)
+    if H.stockAsks(frames) then return label end
     frames.guessed9 = frames.guessed9 or {}
     frames.seenGuess9 = frames.seenGuess9 or {}
     if not frames.seenGuess9[label] then
@@ -2100,7 +2114,7 @@ local function sharedMeta(frames, kind, census)
                 frames.guessedKeysList = frames.guessedKeysList or {}
                 local gk = (tostring(H.widgetName(self) or self.kind or "Frame")) .. "." .. tostring(k)
                 if not frames.guessedKeysSeen then frames.guessedKeysSeen = {} end
-                if not frames.guessedKeysSeen[gk] then
+                if not frames.guessedKeysSeen[gk] and not H.stockAsks(frames) then
                     frames.guessedKeysSeen[gk] = true
                     frames.guessedKeysList[#frames.guessedKeysList + 1] = gk
                 end
@@ -3815,19 +3829,23 @@ end
             generateTextColorCode = COLOR.GenerateHexColor, qualityColors = surface.qualityColors, noteError = H.noteError, level9 = st.level9, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
             inspectUISource = opts.inspectUISource, combatLog = function() return st.combatLog end })
         -- Apply stock XML to the captured frame identities after mixins and native APIs settle.
+        -- Level 10 builds the frames of the login from the whole files (tests/fake_stock.lua): each frame runs its OnLoad once.
+        local stock = st.level10 and st.uiSource and st.uiSource.folder
+            and assert(loadfile(here .. "/fake_stock.lua"))()(st, H, opts.uiSource, assert(loadfile(here .. "/fake_xml.lua")), hostIo.open, uiSourceModule())
         for _, def in ipairs(st.managedFrames or {}) do
             local frame = not def.virtual and _G[def.name]
             local method = def.managedMethod or (def.mixin[1] and def.mixin[1] .. ".OnLoad")
             if def.virtual or ((frame or def.managedCreate) and st.installedFrom[method] == "blizzard-ui") then
-                if def.managedFile then H.compileXmlScripts(def, def.managedFile) end
+                local later = stock and not def.virtual and stock.names[def.name]
+                if def.managedFile and not later then H.compileXmlScripts(def, def.managedFile) end
                 -- CallbackRegistry creates this table on first use. A generated child would take its place.
                 if frame and def.inherits == "MainMenuBarMicroButton" then
                     frame.Event = rawget(frame, "Event") or {}
                 end
-                H.xmlWidget(def, frame)
+                if not later then H.xmlWidget(def, frame) end
             end
         end
-        if st.level10 and st.uiSource and st.uiSource.folder then assert(loadfile(here .. "/fake_stock.lua"))()(st, H, opts.uiSource, assert(loadfile(here .. "/fake_xml.lua")), hostIo.open, uiSourceModule()) end
+        if stock then stock.build() end
         if st.gameData and st.installPopupCallbacks then st.installPopupCallbacks() end
         st.frames.fonts = surface.fonts -- the measured font of each named font object (#369)
         st.frames.fontShadows = H.fontShadows
@@ -5511,7 +5529,7 @@ function H.applyTemplates(frames, f, templates, onLoads)
                     state.intrinsicScripts=state.intrinsicScripts or {}
                     state.intrinsicScripts[s.handler]={run=fn,pre=s.intrinsicOrder=="precall",combined=fn}
                 elseif def.intrinsic and key then mark[f] = { fn = fn }
-                elseif kept and inherit then
+                elseif kept and (inherit == "append" or inherit == "prepend") then
                     -- H.eventScript adds the built-in part again, so only the frame's own part joins.
                     local before, now = kept.own, fn
                     if before and inherit == "prepend" then fn = function(...) before(...); return now(...) end
@@ -5777,6 +5795,7 @@ local function xmlMake(frames, template, name, kind, parent)
         f = ok and made or nil
     end
     f = f or stubFrame(frames, template, name, kind, parent)
+    if frames.recorded10 then frames.built10[f] = true end
     frames.building = outer or false
     return f
 end
@@ -5909,7 +5928,7 @@ function H.xmlChild(frames, parent, c, onLoads)
                 end)
             end
         end
-        if frames.setupUnitPingIcon and c.inherits == "UnitPingIconFrameTemplate" then frames.setupUnitPingIcon(child) end
+        if frames.setupUnitPingIcon and (frames.built10 or c.parentKey == "pingIconFrame") and c.inherits == "UnitPingIconFrameTemplate" then frames.setupUnitPingIcon(child) end
     else
         if c.hidden then child.shown = false end
         if c.parentKey then rawset(parent, c.parentKey, child) end
@@ -5922,6 +5941,39 @@ function H.xmlChild(frames, parent, c, onLoads)
     if name then rawset(_G, name, child) end
     if c.scrollChild and type(parent.SetScrollChild) == "function" then parent:SetScrollChild(child) end
     return child
+end
+-- Level 10: a recorded child that the login's own replaced. Neither its name nor a key of its parent leads to it any more, so it leaves the
+-- parent, takes no events and is not drawn. A recorded child that no file makes again stays.
+function H.dropReplaced(frames, parent)
+    local recorded, held = frames.recorded10, nil
+    if not recorded then return end
+    local function drop(f)
+        for _, regions in ipairs({ false, true }) do
+            for _, c in ipairs(indexedChildren(frames, f, regions)) do if recorded[c] and not frames.built10[c] then drop(c) end end
+        end
+        local name = H.widgetName(f)
+        if not REGION_KINDS[tostring(f.kind):lower()] and f.UnregisterAllEvents then f:UnregisterAllEvents() end
+        if name and rawget(_G, name) == f and frames.onDropNamed then frames.onDropNamed(name) end
+    end
+    for _, regions in ipairs({ false, true }) do
+        for _, c in ipairs(indexedChildren(frames, parent, regions)) do
+            local name = H.widgetName(c)
+            if recorded[c] and not frames.built10[c] and not (name and rawget(_G, name) == c) then
+                if not held then
+                    held = {}
+                    for _, v in next, parent do
+                        held[v] = true
+                        if type(v) == "table" and not rawget(v, "_frames8") then for _, x in next, v do held[x] = true end end
+                    end
+                end
+                if name or not held[c] then
+                    drop(c)
+                    ws(c).parent = nil
+                    rawset(c, "shown", false)
+                end
+            end
+        end
+    end
 end
 -- An addon's XML widget at load time (#374): a virtual one becomes a template; any other is made now, with its parent, its
 -- templates and its inline definition, and its OnLoad runs. A Font element makes a font object (CreateFont, #371).
@@ -5949,6 +6001,7 @@ function H.xmlWidget(def, existing, onError)
     if name then rawset(_G, name, f) end
     if existing and frames.built10 then -- level 10: the recorded frame becomes the one that Blizzard's file describes, with its built-in type
         frames.built10[f] = true
+        if frames.recorded10 then frames.rebuilt10[#frames.rebuilt10 + 1] = f end
         local kind = frames.templates8 and frames.templates8[def.type]
         if kind and kind.intrinsic then H.applyTemplates(frames, f, def.type, onLoads) end
     end
@@ -5964,6 +6017,7 @@ function H.xmlWidget(def, existing, onError)
         H.applyRoot(frames, f, nil, own, def.inherits)
         if parent then H.applyRoot(frames, f, parent, { parentKey = def.parentKey, parentArray = def.parentArray }, def.inherits) end
     elseif def.hidden then f.shown = false end
+    if existing and frames.recorded10 then H.dropReplaced(frames, f) end
     runOnLoads(onLoads, onError or function(err) error(err, 0) end, frames.l9 and frames.templates8 and true or false, onError and frames.errorSite) -- an addon's own OnLoad error is the addon's: it fails the load
     return f
 end

@@ -94,6 +94,12 @@ DIALOGS = {
 }
 
 
+def common_test(name):
+    """The test file that a reviewed row names, and its offline level."""
+    found = re.match(r"(tests/test_level(\d+)_\w+\.lua) ", COMMON[name][1]) if name in COMMON else None
+    return found.groups() if found else ("", "")
+
+
 def classify(row, observation):
     """Return disposition, tested behavior and the remaining limit."""
     name, load = row["name"], row["load"]
@@ -120,7 +126,11 @@ def classify(row, observation):
     if name in ("ProfessionsFrame", "ProfessionsCustomerOrdersFrame"):
         return "Supplied host", "Stock bootstrap dispatch to a supplied test host.", "No stock crafting page or order list verified."
     if name in COMMON:
-        return "Partial", ("After the trigger · " + after if after != "-" else "Fixture only."), COMMON[name][1]
+        level = common_test(name)[1]
+        proof = [f"Tested flow at level {level}."] if level else []
+        if after != "-":
+            proof.append("After the trigger at level 9 · " + after if level else "After the trigger · " + after)
+        return "Partial", " ".join(proof) or "Fixture only.", COMMON[name][1]
     if kind != "nil":
         return "Unknown", f"Startup global of type {kind}.", "Needs a stock owner, a working trigger and a control check."
     if load == "lod":
@@ -165,9 +175,10 @@ def evidence(client, rows, observed, uses, census):
         elif name.startswith("StaticPopupDialogs."):
             trigger = 'StaticPopup_Show("' + name.split(".", 1)[1] + '", …)'
             test = "tools/window_probe.lua"
-        elif name in COMMON:
+        elif name in COMMON and status == "Partial":
             trigger = COMMON[name][0]
-            if after != "-":
+            test = common_test(name)[0]
+            if after != "-" and not test:
                 test = "tools/window_probe.lua"
         elif row.get("load") == "lod":
             trigger = f'C_AddOns.LoadAddOn("{row["addon"]}")'

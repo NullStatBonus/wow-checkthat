@@ -301,7 +301,7 @@ local function mirrorInfo(m)
     return m.timer, m.initial or m.value or 0, m.maxvalue or m.max or 0, m.scale or -1, m.paused or 0, m.label or m.timer
 end
 
-local function chatPayload(client, text, channel, index, line)
+local function chatPayload(st, client, text, channel, index, line)
     local c, msg = channel or {}, line or {}
     local title = line and index and (index .. ". " .. c.name) or c.name or ""
     local payload = { text, msg.name or "", msg.language or "", title, msg.playerName2 or "", "", c.zoneChannelID or 0,
@@ -310,7 +310,7 @@ local function chatPayload(client, text, channel, index, line)
     if client == "forever" then
         -- DiscordChatInfo has no field that can be nil (ConstantsDocumentation), and Blizzard's chat takes any user ID but 0 as a Discord user.
         local info = copy(msg.discordInfo or c.discordInfo or {})
-        for key, value in pairs({ userID = 0, globalName = "", type = 0, lastOnlineGUID = "", lastOnlineName = "", hasAttachment = false, hasPoll = false }) do
+        for key, value in pairs(st.level10 and { userID = 0, globalName = "", type = 0, lastOnlineGUID = "", lastOnlineName = "", hasAttachment = false, hasPoll = false } or {}) do
             if info[key] == nil then info[key] = value end
         end
         payload[18] = info
@@ -3916,17 +3916,17 @@ return function(env)
     -- API SendSystemMessage and SlashCommands.lua's /ignore friend branch.
     d.SendSystemMessage = function(text)
         assert(type(text) == "string", "SendSystemMessage: expected text")
-        fire("CHAT_MSG_SYSTEM", chatPayload(client, text))
+        fire("CHAT_MSG_SYSTEM", chatPayload(st, client, text))
     end
     -- /ginfo prints the guild name and creation statistics in system chat.
     d.GuildInfo = function()
         local g = S.guild
         if not g then return end
-        fire("CHAT_MSG_SYSTEM", chatPayload(client, GUILD_NAME_TEMPLATE:format(g.name)))
+        fire("CHAT_MSG_SYSTEM", chatPayload(st, client, GUILD_NAME_TEMPLATE:format(g.name)))
         local date = g.creationDate
         if date then
             local text = GUILD_INFO_TEMPLATE:format(date[1], date[2], date[3], #members(), g.accountCount)
-            fire("CHAT_MSG_SYSTEM", chatPayload(client, text))
+            fire("CHAT_MSG_SYSTEM", chatPayload(st, client, text))
         end
     end
     -- Measured (Era 1.15.9.71313 and Forever 1.60.1.71309, gap M15): a character in no guild gets two values, 0 and 0, not three.
@@ -9901,7 +9901,7 @@ return function(env)
         d.QuestPOIUpdateIcons = function()
             if _G.ClearCachedQuestsForPlayer then _G.ClearCachedQuestsForPlayer() end
             -- Blizzard's quest map asks for a refresh from this event. When the game fires it again is unmeasured: chosen, not inside itself.
-            if refreshingPOIs then return end
+            if refreshingPOIs and st.level10 then return end
             refreshingPOIs = true
             fire("QUEST_POI_UPDATE")
             refreshingPOIs = false
@@ -11280,7 +11280,7 @@ return function(env)
         if type(result) ~= "number" or result < low or result > high or result % 1 ~= 0 then result = math.random(low, high) end
         S.player.lastRoll = { min = low, max = high, result = result }
         local format = rawget(_G, "RANDOM_ROLL_RESULT") or "%s rolls %d (%d-%d)"
-        fire("CHAT_MSG_SYSTEM", chatPayload(client, format:format(d.UnitName("player"), result, low, high)))
+        fire("CHAT_MSG_SYSTEM", chatPayload(st, client, format:format(d.UnitName("player"), result, low, high)))
     end
 
     -- ===== crafts and trade skills (the craft area has the shape of tradeskill) =====
@@ -13451,7 +13451,7 @@ return function(env)
         d.ListChannelByName = function(which)
             local c, i = channel(which)
             if c and c.memberList then
-                fire("CHAT_MSG_CHANNEL_LIST", chatPayload(client, c.memberList, c, i))
+                fire("CHAT_MSG_CHANNEL_LIST", chatPayload(st, client, c.memberList, c, i))
             end
         end
         local function byZone(id)
@@ -14278,7 +14278,7 @@ return function(env)
         d.LootMoneyNotify = function(amount, soleLooter)
             if type(amount) ~= "number" or not (amount >= 0 and amount < math.huge) then return end
             local format = soleLooter and YOU_LOOT_MONEY or LOOT_MONEY_SPLIT
-            fire("CHAT_MSG_MONEY", chatPayload(client, format:format(d.GetCoinText(amount))))
+            fire("CHAT_MSG_MONEY", chatPayload(st, client, format:format(d.GetCoinText(amount))))
         end
     end
     d.NotWhileDeadError = function() fire("UI_ERROR_MESSAGE", LE_GAME_ERR_PLAYER_DEAD, ERR_PLAYER_DEAD) end
@@ -21887,10 +21887,14 @@ return function(env)
             ev("UNIT_POWER_UPDATE", "player", token)
         end
         -- Level 10: Blizzard's player frame on Forever reads this event for its level. A gained level also sends the event of the quest path above.
-        if st.level10 and (initial or current.level ~= previous.level) then
+        if st.level10 and initial then -- the first fixture is the state at login, so only Blizzard's frame hears of its level
+            local frame = rawget(_G, "PlayerFrame")
+            local handler = frame and frame:GetScript("OnEvent")
+            if handler and client ~= "era" then handler(frame, "PLAYER_LEVEL_CHANGED", current.level, current.level, true) end
+        elseif st.level10 and current.level ~= previous.level then
             local old, new = previous.level or current.level, current.level
             if client == "era" then ev("PLAYER_LEVEL_CHANGED", old, new) else ev("PLAYER_LEVEL_CHANGED", old, new, true) end
-            if not initial then for level = old + 1, new do ev("PLAYER_LEVEL_UP", level, 0, 0, 0, 0, 0, 0, 0, 0, 0) end end
+            for level = old + 1, new do ev("PLAYER_LEVEL_UP", level, 0, 0, 0, 0, 0, 0, 0, 0, 0) end
         end
         if initial or current.level ~= previous.level then ev("UNIT_LEVEL", "player") end
         fires.power(current, previous)
@@ -23657,7 +23661,7 @@ return function(env)
             elseif (kind == "GUILD" or kind == "GUILD_ACHIEVEMENT" or kind == "GUILD_ITEM_LOOTED" or kind == "OFFICER") and not d.IsInGuild() then
                 return {}
             end
-            local message = { "CHAT_MSG_" .. kind, chatPayload(client, row.text, channel, index, row) }
+            local message = { "CHAT_MSG_" .. kind, chatPayload(st, client, row.text, channel, index, row) }
             message.n = #message
             chat.lines = chat.lines or {}
             chat.lines[row.lineID] = copy(row)

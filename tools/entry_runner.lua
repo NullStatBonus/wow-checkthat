@@ -2890,6 +2890,13 @@ local function run(spec, opts)
     -- An OnLoad error of the addon's own template (#1154): the game shows it and keeps the frame.
     local stockOnLoads = {}
     for _, c in ipairs(l8 and madeClients or {}) do
+        for _, e in ipairs(c.stockErrors or {}) do -- level 10: a window of the login that Blizzard's code could not finish. The error text stays out.
+            local key = "login\0" .. e.what .. "\0" .. e.at
+            if not seenHandled[key] and not seenHandled[e.at] then
+                seenHandled[key], seenHandled[e.at] = true, true
+                stockOnLoads[#stockOnLoads + 1] = ("Blizzard's code failed at %s while the login built %s, so that window can lack parts the game gives it"):format(e.at, e.what)
+            end
+        end
         for _, e in ipairs(c.frames and c.frames.onLoadErrors or {}) do
             local key = e.message .. "\0" .. e.stack
             if not e.addon then

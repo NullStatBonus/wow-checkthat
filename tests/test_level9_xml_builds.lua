@@ -57,6 +57,13 @@ for _, client in ipairs({ "era", "forever" }) do
         f:GetScript("OnMouseUp")(f); f:GetScript("OnMouseDown")(f)
         T.same(log, { "A up", "B up", "type up", "type down", "B down" })
         log = {}
+        H.xmlWidget({ type = "Frame", name = "CTTemplateC", virtual = true, inherits = "CTTemplateA", scripts = {
+            { handler = "OnMouseUp", compiled = say("C up"), inherit = "none" } } })
+        f = CreateFrame("CTType", nil, UIParent, "CTTemplateC")
+        log = {}
+        f:GetScript("OnMouseUp")(f)
+        T.same(log, { "C up", "type up" }, "inherit none replaces the template's handler")
+        log = {}
         H.xmlWidget({ type = "Frame", name = "CTHolder", children = {
             { type = "Frame", parentKey = "Child", intrinsicType = "CTType", inherits = "CTTemplateA, CTTemplateB" } } })
         T.same(log, { "type load", "B load", "A load" }, "a child in an XML file")
@@ -78,6 +85,9 @@ for _, client in ipairs({ "era", "forever" }) do
         actor.set({ spellbook = { tabs = { { name = "Fire", spells = { { id = 133, name = "Fireball", icon = 135812 } } } } } })
         T.eq(GetSpellTexture(1, "spell"), 135812)
         T.eq(GetSpellTexture(133), 135812)
+        T.eq(GetSpellTexture(99, "spell"), nil, "an empty slot")
+        actor.set({ pet = { name = "Cat", spellbook = { { spellID = 987654321, name = "Bite", texture = 424242 } } } })
+        T.eq(GetSpellTexture(1, "pet"), GetSpellBookItemTexture(1, "pet"))
     end) end
 end
 finish()

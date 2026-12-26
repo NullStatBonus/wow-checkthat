@@ -794,7 +794,7 @@ Level 10 SHALL run the pinned Blizzard UI code of the client on the first load a
 - **THEN** the tests run and pass as before
 
 ### Requirement: Level 10 builds the login screen from Blizzard's files
-At level 10 the fake client SHALL build every frame of the addons that load at login from Blizzard's XML and Lua, in load order. Each global function, table and frame SHALL exist once, so a hook or a change of an addon reaches the calls that Blizzard's code makes. A key that nothing set on a frame of the login SHALL read nil. Values that a logged-in client always has and nobody measured SHALL go to Blizzard's own code only. Levels 1 to 9 SHALL keep their frames.
+At level 10 the fake client SHALL build every frame of the addons that load at login from Blizzard's XML and Lua, in load order. Each global function, table and frame SHALL exist once, so a hook or a change of an addon reaches the calls that Blizzard's code makes. A recorded child that the login builds again SHALL leave its parent. A key that nothing set on a frame of the login SHALL read nil when the methods of its widget type are recorded. A guess that Blizzard's own code makes SHALL NOT count against the addon. A window that the login could not finish SHALL be a warning that names the place. Values that a logged-in client always has and nobody measured SHALL go to Blizzard's own code only. Levels 1 to 9 SHALL keep their frames.
 
 #### Scenario: A hook on a Blizzard function
 - **WHEN** an addon hooks `FCF_SelectDockFrame` and a test clicks a chat tab at level 10
