@@ -272,15 +272,18 @@ What it does:
 
 What it takes from the list: `tools/ctprobe/gen_journal.py --write` builds `JournalList.lua` from the evidence list and `journal.json`. That file holds what may be saved of each name (`personal`, `content`, `own`, `plain`), what is skipped and why, the reviewed argument lists, the needs of each situation, and which situations a new, a low-level (6 to 39) and a high-level character (40 and up) is asked for. The generator fails on a name without a decision. When you add one, ask: can it return or take something that a player wrote, a name, an account, a setting or money? Then it is `personal`.
 
+Four CheckThat plans guide the player: `plans/journal-new.yaml`, `journal-low.yaml` and `journal-high.yaml` for one player, and `journal-together.yaml` for situations with other players. The generator writes them from `tour` in `journal.json`. Compile the one you need and import it. Any class and race will do, and every step can be skipped. A card moves on when the probe has noted the situation. What was noted before on the same build passes when the run starts, so a second tour shows only what is left.
+
 After a session, log out and run:
 
 ```sh
 .venv/bin/python tools/journal.py add "<WoW>/_classic_era_/WTF/Account/<account>/SavedVariables/CTJournal.lua"
 .venv/bin/python tools/journal.py report
 .venv/bin/python tools/evidence.py --write   # needs both Blizzard sources
+.venv/bin/python tools/journal.py page       # the tables of docs/journal.md, from both
 ```
 
-`add` does not trust the file. It applies the same decisions again and keeps a text, a token or a field name only when the game's own data holds it. It counts the rest and writes the left-out texts to a local file for a review. It keeps the clean copy outside Git in `../shared-addon-resources/journal` and merges the short form into `tools/clients/journal.json`. Read that diff before you commit it. The same file twice changes nothing. Each different observation stays, by build, with the characters that saw it. `report` shows what is noted and wanted, and where two builds or characters answered differently. For a new question, `tools/journal.py ask <function or event>` prints every kept observation, so nobody has to play again.
+`add` does not trust the file. It applies the same decisions again and keeps a text, a token or a field name only when the game's own data holds it. It counts the rest and writes the left-out texts to a local file for a review. It keeps the clean copy outside Git in `../shared-addon-resources/journal` and merges the short form into `tools/clients/journal.json`. Read that diff before you commit it. The same file twice changes nothing. Each different observation stays, by build, with the characters that saw it. `journal.py page` updates the tables in [Share how the game answers](journal.md), the page for other testers. `journal.py pack` builds the zip for them. `report` shows what is noted and wanted, and where two builds or characters answered differently. For a new question, `tools/journal.py ask <function or event>` prints every kept observation, so nobody has to play again.
 
 After a patch:
 

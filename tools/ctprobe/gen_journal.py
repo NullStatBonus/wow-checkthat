@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Write tools/ctprobe/CTJournal/JournalList.lua: what the journal reads, watches and wants (#1133).
+"""Write tools/ctprobe/CTJournal/JournalList.lua: what the journal reads, watches and wants (#1133). Also write the guided tours,
+plans/journal-*.yaml (#1134), from the same situations.
 
   python tools/ctprobe/gen_journal.py          # check that the file is up to date
   python tools/ctprobe/gen_journal.py --write
@@ -21,6 +22,9 @@ import evidence  # noqa: E402
 
 RULES = ROOT / "tools/ctprobe/journal.json"
 OUT = ROOT / "tools/ctprobe/CTJournal/JournalList.lua"
+OWN_NEEDS = ("SELL", "READS")  # the probe decides these: a sale at a vendor, and the end of its own reads
+TOURS = {"new": "a new character (level 1 to 5)", "low": "a low-level character (level 6 to 39)", "high": "a high-level character (level 40 and up)",
+         "together": "situations with other players (any level)"}
 TEMPLATES = 2   # own reads for each function
 OURS = ("ours", "data", "default", "nothing")
 FLAGS = {"personal": "t", "content": "c", "own": "o", "plain": ""}
@@ -101,7 +105,7 @@ def situations(rules, client, exists):
     for place, needs in rules["situations"].items():
         kept = []
         for need in needs:
-            names = [n for n in need.split("|") if n == "SELL" or n in (known if re.fullmatch(r"[A-Z][A-Z0-9_]+", n) else exists)]
+            names = [n for n in need.split("|") if n in OWN_NEEDS or n in (known if re.fullmatch(r"[A-Z][A-Z0-9_]+", n) else exists)]
             if names:
                 kept.append("|".join(names))
         if kept:
@@ -144,19 +148,55 @@ def render():
     return "\n".join(out) + "\n"
 
 
+def tour(group):
+    """One plan: a card for each situation that this group of characters can do. A situation that is noted already passes when the run starts."""
+    rules = load(RULES)
+    steps, needs = rules["tour"], rules["groups"]["high" if group == "together" else group].split()
+    order = [p for p in steps if p in needs and bool(steps[p].get("together")) == (group == "together")]
+    q = lambda s: json.dumps(s, ensure_ascii=False)  # noqa: E731
+    out = ["# Written by tools/ctprobe/gen_journal.py from tools/ctprobe/journal.json (tour, groups). Do not edit by hand.",
+           "ct: 1", "kind: plan", 'addon: "CTJournal"', "title: " + q("Show the journal: " + TOURS[group].split(" (")[0]), "purpose: feature",
+           "preamble: " + q(f"For {TOURS[group]}, any class and race. Turn on CheckThat and CTJournal. Do the steps in any order and play as you like. Skip what "
+                            "you cannot do. What the journal has already noted on this version of the game passes by itself."),
+           "handoff: " + q("Log out to the character screen, so the game saves the file."),
+           "requirements:", "  loaded:", '    text: "CTJournal is loaded"', "    probe: addon-loaded", '    name: "CTJournal"']
+    for p in order:
+        if "class" in steps[p]:
+            out += [f"  {p}:", "    text: " + q("This step needs one of these classes: " + ", ".join(c.capitalize() for c in steps[p]["class"]) + "."),
+                    "    class: [%s]" % ", ".join(steps[p]["class"]), "    unmet: inapplicable"]
+    out += ["sections:"]
+
+    def card(sid, title, text, path, value, label, requires=()):  # no timeout: the card waits until it happens
+        return [f"  - id: {sid}", "    title: " + q(title), *(["    requires: [%s]" % ", ".join(requires)] if requires else []), "    action:", "      kind: manual",
+                *(["      text: " + q(text[0])] if len(text) == 1 else ["      text:", *("      - " + q(t) for t in text)]),
+                "    expect:", '    - "The card moves on by itself when the main part is noted."', '    - "Finish the other lines too, if you can."', "    verify: [assertions]", "    auto: true", "    async: true",
+                "    assertions:",
+                "    - { kind: state, probe: global-value, name: CTJournalDB, path: %s, op: eq, value: %s, label: %s }" % (path, json.dumps(value), q(label))]
+
+    version = re.search(r"FORMAT, VERSION = \d+, (\d+)", (OUT.parent / "Journal.lua").read_text(encoding="utf-8"))[1]
+    out += ["- id: start", '  title: "Start"', "  requires: [loaded]", "  steps:",
+            *card("j.version", "Check the version of the journal", ["Wait a moment."], "status.version", int(version), f"The journal is version {version}")]
+    for i in range(0, len(order), 8):
+        out += [f"- id: part{i // 8 + 1}", f'  title: "Part {i // 8 + 1}"', "  requires: [loaded]", "  steps:"]
+        for p in order[i:i + 8]:
+            out += card("j." + p, steps[p]["title"], steps[p]["text"], "status." + p, True, "The journal has noted it", [p] if "class" in steps[p] else ())
+    return "\n".join(out) + "\n"
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--write", action="store_true")
-    a, page = p.parse_args(argv), render()
-    if a.write:
-        OUT.parent.mkdir(exist_ok=True)
-        with open(OUT, "w", encoding="utf-8", newline="\n") as f:
-            f.write(page)
-        return 0
-    if not OUT.exists() or OUT.read_text(encoding="utf-8") != page:
-        print("CTJournal/JournalList.lua is out of date: run python tools/ctprobe/gen_journal.py --write", file=sys.stderr)
-        return 1
-    return 0
+    a = p.parse_args(argv)
+    pages, old = {OUT: render(), **{ROOT / f"plans/journal-{group}.yaml": tour(group) for group in TOURS}}, []
+    for path, page in pages.items():
+        if a.write:
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(page)
+        elif not path.exists() or path.read_text(encoding="utf-8") != page:
+            old.append(path.name)
+    if old:
+        print(", ".join(old) + " out of date: run python tools/ctprobe/gen_journal.py --write", file=sys.stderr)
+    return 1 if old else 0
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -28,7 +29,7 @@ def saved(**more):
     """What a saved file holds after sv_json."""
     session = {"probe": 1, "client": "era", "build": OLD, "character": 77, "level": 60, "group": "high", "class": "MAGE", "race": "Troll", "locale": "enUS", "ended": True,
                "calls": {"UnitClass": [{"key": "x", "args": {"n": 1, "1": "player"}, "returns": {"n": 3, "1": "Mage", "2": "MAGE", "3": 8}, "level": 60, "own": True}]},
-               "events": {"BAG_UPDATE": {"count": 9, "rows": [{"args": {"n": 1, "1": 0}, "time": 5.5}]}},
+               "events": {"BAG_UPDATE": {"count": 9, "rows": [{"args": {"n": 1, "1": 0}, "time": 5.5}]}, "PLAYER_LOGIN": {"count": 1, "rows": [{"args": {"n": 0}, "time": 1}]}},
                "episodes": [{"action": "BuyMerchantItem", "args": {"n": 1, "1": 1}, "level": 60, "before": {"at": "vendor", "money": 0}, "after": {"at": "vendor", "money": -5},
                              "follow": [{"event": "PLAYER_MONEY", "after": 0.2, "frame": 6, "args": {"n": 0}}]}],
                "frames": {"MerchantFrame": {"width": 384, "height": 512, "type": "Frame", "parent": "UIParent", "strata": "MEDIUM"}}}
@@ -104,8 +105,11 @@ class Lists(unittest.TestCase):
             events = {e.split("|")[0] for e in gen_journal.lists(rules, evidence.read_list(), client)[2]}
             for line in gen_journal.situations(rules, client, exists):  # each one leaves a row
                 for name in re.split("[ |]", line.split("=")[1]):
-                    if name != "SELL":
+                    if name not in gen_journal.OWN_NEEDS:
                         self.assertTrue(name in events or events & set(rules["results"].get(name, "").split()), name)
+        for group in journal.GROUPS:  # each situation that a group is asked for has a card in its tour, or in the one for more players
+            cards = set(re.findall(r"id: j\.(\w+)", gen_journal.tour(group) + gen_journal.tour("together"))) - {"version"}
+            self.assertLessEqual(set(rules["groups"][group].split()), cards)
         self.assertLessEqual(set(" ".join(rules["groups"][g] for g in journal.GROUPS).split()), set(rules["situations"]))
 
 
@@ -116,7 +120,7 @@ class Play(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             code = ct.main(["test", str(PROBE / "CTJournal"), "--tests", str(PROBE / "journal")])
         self.assertEqual(code, 0, out.getvalue())
-        self.assertIn("58 passed, 0 failed", out.getvalue())
+        self.assertIn("64 passed, 0 failed", out.getvalue())
 
     def test_one_file_fills_the_rows_that_it_can(self):
         for client in ("era", "forever"):
@@ -175,7 +179,8 @@ class Files(unittest.TestCase):
         s["episodes"].append({"action": "SendChatMessage", "args": {"n": 2, "1": big, "2": "SAY"}})
         s["frames"]["MerchantFrame"].update(strata=bad, parent=bad, type=bad)
         s["frames"][bad] = s["frames"]["MerchantFrame"]
-        s.update({"class": big, "race": bad, "locale": "zoRB", "group": bad})
+        s.update({"class": big, "race": bad, "locale": "zoRB"})
+        self.assertNotIn(bad, json.dumps(store_of(saved(group=bad))))
         db["done"][OLD]["high"].update({bad: {"PLAYER_LOGIN": 1}, "vendor": {bad: 1, "MERCHANT_SHOW": bad}})
         store = store_of(db)
         self.assertNotRegex(json.dumps(store), "(?i)zorb|987654321")
@@ -193,7 +198,7 @@ class Files(unittest.TestCase):
         c = journal.Cleaner("era")
         c.game = c.game | {"Test pelt"}
         for text, kept in (("|cffffffff|Hitem:42::::::::60::::::::::|h[Test pelt]|h|r", True), ("|cffffffff|Hitem:42::::::::60::::::::::|h[Zorblat]|h|r", False),
-                           ("|cffffffff|Hplayer:Zorblat|h[Test pelt]|h|r", False)):
+                           ("|cffffffff|Hplayer:Zorblat|h[Test pelt]|h|r", False), ("|cZorblatX|Hitem:1|h[Test pelt]|h|r", False), ("Interface/小明", False), ("Interface/Icons/Bo", False)):
             self.assertEqual(c.text(text, "C_Item.GetItemLink", "c") == text, kept, text)
 
     def test_the_tool_counts_unknown_texts_and_does_not_print_them(self):
@@ -211,7 +216,10 @@ class Files(unittest.TestCase):
         said, deep = [], {}
         for _ in range(3000):
             deep = {"t": deep}
-        tops = [[], {}, {"CTJournalDB": {"format": 2}}, {"CTJournalDB": []}, {"CTJournalDB": {"format": 1, "sessions": 5}}, RecursionError("deep"), {"CTJournalDB": saved()}]
+        odd = [saved(episodes=[{"action": {"t": 1}}, {"action": "BuyMerchantItem", "args": {"n": 0}, "with": [{}], "follow": [{"event": {}}]}]), saved(events={"BAG_UPDATE": 5}), saved(calls=[{}])]
+        for db in odd:  # a table where a name belongs is only left out
+            self.assertEqual(len(journal.clean(db)[0]), 1)
+        tops = [[], {}, {"CTJournalDB": {"format": 2}}, {"CTJournalDB": []}, {"CTJournalDB": {"format": 1, "sessions": 5}}, RecursionError("deep"), TypeError("odd"), {"CTJournalDB": saved()}]
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(ct, "sv_json", side_effect=tops):
             self.assertEqual(journal.add(["x"] * len(tops), tmp, Path(tmp) / "s.json", out=said.append), 1)
             self.assertIn("UnitClass", journal.load(Path(tmp) / "s.json")["clients"]["era"][OLD]["calls"])
@@ -223,6 +231,60 @@ class Files(unittest.TestCase):
         db["sessions"][0]["calls"]["GetCoinTextureString"] = [{"args": {"n": 1, "1": 7357}, "returns": {"n": 1, "1": ""}}]  # not the probe's own call
         db["sessions"][0]["episodes"][0].update(before={"money": 7357}, after={"money": 7357})
         self.assertNotIn("7357", json.dumps(store_of(db)))
+
+    def test_a_shared_file_with_a_name_a_realm_and_chat_is_cleaned(self):
+        """The whole way from a Lua file that somebody sent."""
+        lua = 'CTJournalDB = { format = 1, owner = "Zorblat", sessions = { { client = "era", build = "%s", character = 5, level = 60, note = "Zorblat-Farrealm", calls = { UnitName = { ' \
+              '{ args = { n = 1, "player" }, returns = { n = 2, "Zorblat", "Farrealm" } } } }, events = { CHAT_MSG_SAY = { count = 1, rows = { { args = { n = 2, "meet me", "Zorblat-Farrealm" } } } } } } } }\n' % OLD
+        said = []
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "good.lua").write_text(lua, encoding="utf-8")
+            Path(tmp, "bad.lua").write_text("os.exit(1) CTJournalDB = {", encoding="utf-8")
+            Path(tmp, "large.lua").write_text(lua, encoding="utf-8")
+            with mock.patch.object(journal.os.path, "getsize", side_effect=lambda p: 10 ** 9 if "large" in str(p) else 10):
+                self.assertEqual(journal.add([Path(tmp, n) for n in ("good.lua", "bad.lua", "large.lua")], Path(tmp, "keep"), Path(tmp, "s.json"), out=said.append), 1)
+            kept = Path(tmp, "s.json").read_text(encoding="utf-8") + "".join(p.read_text(encoding="utf-8") for p in Path(tmp, "keep").glob("*.json"))
+        self.assertIn("UnitName", kept)
+        self.assertNotRegex(kept + " ".join(said), "(?i)zorblat|farrealm|meet me")
+        self.assertEqual(sum("refused" in line for line in said), 2)
+
+    def test_the_page_shows_what_is_wanted_now(self):
+        self.assertTrue(journal.page(journal.open_store(journal.STORE)), "run python tools/journal.py page")
+        def high(build):
+            db = saved(build=build)
+            db["done"] = {build: {"high": {"login": {"PLAYER_LOGIN": 60, "PLAYER_ENTERING_WORLD": 60, "READS": 60}}}}
+            db["sessions"][0]["events"]["PLAYER_ENTERING_WORLD"] = db["sessions"][0]["events"]["PLAYER_LOGIN"]
+            return journal.wanted(store_of(db))
+        now, before = journal.load(journal.ROOT / "tools/clients/era.json")["build"], journal.wanted(store_of())
+        self.assertRegex(before, r"Let the journal read \| \d+ \| new, low, high")
+        self.assertRegex(high(now), r"Let the journal read \| \d+ \| new, low \|")
+        self.assertEqual(high(OLD), before, "an older version answers nothing for this one")
+        count = [int(re.search(r"Let the journal read \| (\d+)", page)[1]) for page in (before, high(now))]
+        self.assertEqual(count[0] - count[1], 2, "the two noted events are no longer open")
+
+    def test_a_need_without_a_row_is_not_believed(self):
+        db = saved()
+        db["done"][OLD]["high"].update(input={"MODIFIER_STATE_CHANGED": 60}, vendor={"SELL": 60, "BuyMerchantItem": 60})
+        db["done"][OLD]["low"] = {"login": {"PLAYER_LOGIN": 20}}
+        self.assertEqual(store_of(db)["clients"]["era"][OLD]["done"], {"high": {"login": {"PLAYER_LOGIN": 60}, "vendor": {"BuyMerchantItem": 60}}})
+
+    def test_a_flood_of_rows_or_characters_is_cut(self):
+        row = {"args": {"n": 0}, "returns": {"n": 0}}
+        with mock.patch.object(journal, "MOST", 3), mock.patch.object(journal, "PEOPLE", 2):
+            db = saved(calls={"UnitClass": [row] * 9})
+            db["sessions"] += [dict(db["sessions"][0]), *(dict(db["sessions"][0], character=n) for n in (1, 2, 3))]
+            sessions = journal.clean(db)[0]
+        self.assertEqual([len(s["calls"]["UnitClass"]) for s in sessions], [3, 0, 3])
+
+    def test_the_package_holds_the_addon_the_tours_and_the_page(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal.pack(Path(tmp, "x", "j.zip"), out=str)
+            with zipfile.ZipFile(Path(tmp, "x", "j.zip")) as z:
+                names = set(z.namelist())
+                self.assertLessEqual({"CTJournal/Journal.lua", "CTJournal/JournalList.lua", "CTJournal/CTJournal_Vanilla.toc", "CTJournal/CTJournal_Camelot.toc", "READ-ME.md"}, names)
+                for group in (*journal.GROUPS, "together"):
+                    self.assertTrue(z.read(f"tours/{group}.txt").startswith(b"!CT1!"), group)
+                self.assertNotIn("banner.png", z.read("READ-ME.md").decode())
 
     def test_a_damaged_row_gives_nothing_and_is_counted(self):
         db = saved(calls={"UnitClass": [{"args": {"n": "x"}, "returns": {"n": 1}}, {"args": {"n": 0}}, 5], "Nonsense": []}, events={"BAG_UPDATE": {}, "BAG_CLOSED": {"count": 3, "rows": [{}]}},
@@ -257,8 +319,8 @@ class Files(unittest.TestCase):
         journal.report(store_of(saved()), out=said.append)
         text = "\n".join(said)
         self.assertIn("era 1.15.9.70000: 1 characters (Troll MAGE, level 60)", text)
-        self.assertRegex(text, r"high character\n    noted: -\n    partly, still wanted: login \(PLAYER_ENTERING_WORLD\)\n    wanted: pet, vendor, trainer")
-        self.assertRegex(text, r"new character\n    noted: -\n    partly, still wanted: -\n    wanted: login, vendor, quest")
+        self.assertRegex(text, r"high character\n    noted: -\n    partly, still wanted: login \(PLAYER_ENTERING_WORLD, READS\)\n    wanted: pet, vendor, repair, trainer")
+        self.assertRegex(text, r"new character\n    noted: -\n    partly, still wanted: -\n    wanted: login, vendor, repair, quest")
         self.assertIn("forever: nothing noted yet", text)
 
     def test_a_failed_write_leaves_the_store_whole(self):

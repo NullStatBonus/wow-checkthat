@@ -684,8 +684,8 @@ era	api	RegisterStateDriver	10	ours	none	-	-	probe	player	-
 era	api	RegisterUnitWatch	3	ours	none	-	-	probe	player	-
 era	api	ReloadUI	22	ours	none	-	-	login	player	-
 era	api	RemoveQuestWatch	3	ours	none	-	-	quest	player	-
-era	api	RepairAllItems	2	ours	none	-	-	vendor	player	-
-era	api	RepopMe	2	ours	none	-	-	combat	player	-
+era	api	RepairAllItems	2	ours	none	-	-	repair	player	-
+era	api	RepopMe	2	ours	none	-	-	death	player	-
 era	api	ReputationFrame_OnShow	1	blizzard	blizzard-open	-	-	character	player	?ReputationDetailAtWarCheckbox.Disable ?ReputationDetailAtWarCheckbox.Enable ?ReputationDetailAtWarCheckbox.SetChecked ?ReputationDetailAtWarCheckboxText.SetTextColor ?ReputationDetailFactionDescription.SetText ?ReputationDetailFactionName.SetText ?ReputationDetailFrame.Hide ?ReputationDetailFrame.IsShown ?ReputationDetailInactiveCheckbox.SetChecked ?ReputationDetailMainScreenCheckbox.SetChecked FauxScrollFrame_GetOffset FauxScrollFrame_Update Frame.Disable Frame.Enable Frame.GetStringWidth Frame.GetText Frame.Hide Frame.IsShown Frame.RegisterEvent Frame.SetChecked Frame.SetID Frame.SetMinMaxValues Frame.SetNormalTexture Frame.SetPoint Frame.SetStatusBarColor Frame.SetText Frame.SetTextColor Frame.SetValue Frame.SetWidth Frame.Show GetFactionInfo GetNumFactions GetSelectedFaction GetText IsFactionInactive UnitSex
 era	api	ReputationFrame_Update	1	blizzard	blizzard-open	-	-	character	player	?ReputationDetailAtWarCheckbox.Disable ?ReputationDetailAtWarCheckbox.Enable ?ReputationDetailAtWarCheckbox.SetChecked ?ReputationDetailAtWarCheckboxText.SetTextColor ?ReputationDetailFactionDescription.SetText ?ReputationDetailFactionName.SetText ?ReputationDetailFrame.Hide ?ReputationDetailFrame.IsShown ?ReputationDetailInactiveCheckbox.SetChecked ?ReputationDetailMainScreenCheckbox.SetChecked FauxScrollFrame_GetOffset FauxScrollFrame_Update Frame.Disable Frame.Enable Frame.GetStringWidth Frame.GetText Frame.Hide Frame.IsShown Frame.SetChecked Frame.SetID Frame.SetMinMaxValues Frame.SetNormalTexture Frame.SetPoint Frame.SetStatusBarColor Frame.SetText Frame.SetTextColor Frame.SetValue Frame.SetWidth Frame.Show GetFactionInfo GetNumFactions GetSelectedFaction GetText IsFactionInactive UnitSex
 era	api	RequestBattlefieldScoreData	3	ours	none	-	-	battleground	player	-
@@ -841,7 +841,7 @@ era	api	UnitGetIncomingHeals	5	ours	idle	values	1.15.9.71313	units	alone	-
 era	api	UnitGetTotalAbsorbs	9	ours	idle	values	1.15.9.71313	units	alone	-
 era	api	UnitGetTotalHealAbsorbs	4	ours	idle	values	1.15.9.71313	combat	alone	-
 era	api	UnitGroupRolesAssigned	15	ours	match	values	1.15.9.71313	group	alone	-
-era	api	UnitHasIncomingResurrection	2	ours	idle	shapes values	1.15.9.71313 unknown	units	alone	-
+era	api	UnitHasIncomingResurrection	2	ours	idle	shapes values	1.15.9.71313 unknown	death	alone	-
 era	api	UnitHasLFGDeserter	2	ours	idle	values	1.15.9.71313	finder	alone	-
 era	api	UnitHasLFGRandomCooldown	2	ours	idle	values	1.15.9.71313	finder	alone	-
 era	api	UnitHasMana	2	blizzard	blizzard-open	-	-	units	review	UnitPowerMax
@@ -864,7 +864,7 @@ era	api	UnitIsAFK	6	ours	idle	M15 values	1.15.9.71313	units	alone	-
 era	api	UnitIsBattlePetCompanion	3	ours	idle	values	1.15.9.71313	pet	alone	-
 era	api	UnitIsCharmed	4	ours	idle	values	1.15.9.71313	units	alone	-
 era	api	UnitIsConnected	13	ours	match	values	1.15.9.71313	units	alone	-
-era	api	UnitIsCorpse	2	ours	idle	values	1.15.9.71313	combat	alone	-
+era	api	UnitIsCorpse	2	ours	idle	values	1.15.9.71313	death	alone	-
 era	api	UnitIsDND	3	ours	idle	values	1.15.9.71313	units	alone	-
 era	api	UnitIsDead	12	ours	idle	values	1.15.9.71313	units	alone	-
 era	api	UnitIsDeadOrGhost	19	ours	idle	M15 values	1.15.9.71313	units	alone	-
@@ -1121,7 +1121,7 @@ era	cApi	C_DamageMeter.IsDamageMeterAvailable	2	ours	none	-	-	instance	review	-
 era	cApi	C_DamageMeter.ResetAllCombatSessions	2	ours	none	-	-	instance	player	-
 era	cApi	C_DateAndTime.GetCurrentCalendarTime	6	ours	read	values	1.15.9.71313	probe	alone	-
 era	cApi	C_DateAndTime.GetSecondsUntilDailyReset	3	data	read	values	1.15.9.71313	probe	alone	-
-era	cApi	C_DeathInfo.GetCorpseMapPosition	2	ours	none	-	-	combat	review	-
+era	cApi	C_DeathInfo.GetCorpseMapPosition	2	ours	none	-	-	death	review	-
 era	cApi	C_DurationUtil.CreateDuration	8	ours	none	-	-	probe	player	-
 era	cApi	C_DurationUtil.CreateDurationTextBinding	4	ours	none	-	-	probe	player	-
 era	cApi	C_EditMode.GetAccountSettings	2	ours	none	-	-	probe	review	-
@@ -1577,13 +1577,13 @@ era	events	PET_STABLE_SHOW	3	event	none	-	-	pet	player	-
 era	events	PET_STABLE_UPDATE	3	event	none	-	-	pet	player	-
 era	events	PET_UI_UPDATE	3	event	none	-	-	pet	player	-
 era	events	PLAYERBANKSLOTS_CHANGED	3	event	none	-	-	bank	player	-
-era	events	PLAYER_ALIVE	11	event	none	-	-	combat	player	-
+era	events	PLAYER_ALIVE	11	event	none	-	-	death	player	-
 era	events	PLAYER_AVG_ITEM_LEVEL_UPDATE	2	event	none	-	-	character	player	-
 era	events	PLAYER_CAN_GLIDE_CHANGED	2	event	none	-	-	empty	player	-
 era	events	PLAYER_CONTROL_GAINED	5	event	none	-	-	map	player	-
 era	events	PLAYER_CONTROL_LOST	6	event	none	-	-	map	player	-
 era	events	PLAYER_DAMAGE_DONE_MODS	8	event	none	-	-	character	player	-
-era	events	PLAYER_DEAD	9	event	none	-	-	combat	player	-
+era	events	PLAYER_DEAD	9	event	none	-	-	death	player	-
 era	events	PLAYER_DIFFICULTY_CHANGED	6	event	none	-	-	instance	player	-
 era	events	PLAYER_ENTERING_BATTLEGROUND	2	event	none	-	-	battleground	player	-
 era	events	PLAYER_ENTERING_WORLD	40	event	none	-	-	login	player	-
@@ -1615,7 +1615,7 @@ era	events	PLAYER_STOPPED_MOVING	3	event	none	-	-	map	player	-
 era	events	PLAYER_TALENT_UPDATE	16	event	none	-	-	talents	player	-
 era	events	PLAYER_TARGET_CHANGED	23	event	none	-	-	units	player	-
 era	events	PLAYER_TOTEM_UPDATE	4	event	none	-	-	spells	player	-
-era	events	PLAYER_UNGHOST	10	event	none	-	-	combat	player	-
+era	events	PLAYER_UNGHOST	10	event	none	-	-	death	player	-
 era	events	PLAYER_UPDATE_RESTING	6	event	none	-	-	map	player	-
 era	events	PLAYER_XP_UPDATE	10	event	none	-	-	character	player	-
 era	events	PLAY_MOVIE	3	event	none	-	-	sound	player	-
@@ -1766,7 +1766,7 @@ era	events	UPDATE_FACTION	8	event	none	-	-	character	player	-
 era	events	UPDATE_FLOATING_CHAT_WINDOWS	2	event	none	-	-	chat	player	-
 era	events	UPDATE_INSTANCE_INFO	2	event	none	-	-	instance	player	-
 era	events	UPDATE_INVENTORY_ALERTS	2	event	none	-	-	character	player	-
-era	events	UPDATE_INVENTORY_DURABILITY	4	event	none	-	-	vendor	player	-
+era	events	UPDATE_INVENTORY_DURABILITY	4	event	none	-	-	repair	player	-
 era	events	UPDATE_MACROS	4	event	none	-	-	spells	player	-
 era	events	UPDATE_MOUSEOVER_UNIT	9	event	none	-	-	units	player	-
 era	events	UPDATE_MULTI_CAST_ACTIONBAR	3	event	none	-	-	empty	player	-
@@ -3660,8 +3660,8 @@ forever	api	RegisterAttributeDriver	5	ours	none	-	-	probe	player	-
 forever	api	RegisterStateDriver	12	ours	none	-	-	probe	player	-
 forever	api	RegisterUnitWatch	5	ours	none	-	-	probe	player	-
 forever	api	ReloadUI	24	ours	none	-	-	login	player	-
-forever	api	RepairAllItems	3	ours	none	-	-	vendor	player	-
-forever	api	RepopMe	3	ours	none	-	-	combat	player	-
+forever	api	RepairAllItems	3	ours	none	-	-	repair	player	-
+forever	api	RepopMe	3	ours	none	-	-	death	player	-
 forever	api	RequestBattlefieldScoreData	3	ours	none	-	-	battleground	player	-
 forever	api	RequestTimePlayed	4	ours	none	-	-	login	player	-
 forever	api	ResetCursor	7	ours	none	-	-	bags	player	-
@@ -3819,7 +3819,7 @@ forever	api	UnitGetTotalAbsorbs	12	ours	none	-	-	units	alone	-
 forever	api	UnitGetTotalHealAbsorbs	7	ours	none	-	-	combat	alone	-
 forever	api	UnitGroupRolesAssigned	19	ours	old	values	1.60.1.71427	group	alone	-
 forever	api	UnitHasEffectivelyTankAura	4	ours	old	values	1.60.1.71427	auras	alone	-
-forever	api	UnitHasIncomingResurrection	5	ours	old	shapes values	1.60.1.71427 unknown	units	alone	-
+forever	api	UnitHasIncomingResurrection	5	ours	old	shapes values	1.60.1.71427 unknown	death	alone	-
 forever	api	UnitHasLFGDeserter	3	ours	old	values	1.60.1.71427	finder	alone	-
 forever	api	UnitHasLFGRandomCooldown	3	ours	old	values	1.60.1.71427	finder	alone	-
 forever	api	UnitHasPowerType	5	data	old	values	1.60.1.71427	units	alone	-
@@ -3846,7 +3846,7 @@ forever	api	UnitIsBattlePetCompanion	3	ours	old	values	1.60.1.71427	pet	alone	-
 forever	api	UnitIsBossMob	3	ours	old	values	1.60.1.71427	instance	alone	-
 forever	api	UnitIsCharmed	6	ours	old	values	1.60.1.71427	units	alone	-
 forever	api	UnitIsConnected	18	ours	old	values	1.60.1.71427	units	alone	-
-forever	api	UnitIsCorpse	3	ours	old	values	1.60.1.71427	combat	alone	-
+forever	api	UnitIsCorpse	3	ours	old	values	1.60.1.71427	death	alone	-
 forever	api	UnitIsDND	4	ours	old	values	1.60.1.71427	units	alone	-
 forever	api	UnitIsDead	16	ours	old	values	1.60.1.71427	units	alone	-
 forever	api	UnitIsDeadOrGhost	21	ours	old	M15 values	1.60.1.71309 1.60.1.71427	units	alone	-
@@ -4154,7 +4154,7 @@ forever	cApi	C_DamageMeter.ResetAllCombatSessions	2	ours	none	-	-	instance	playe
 forever	cApi	C_DateAndTime.GetCurrentCalendarTime	4	ours	old	values	1.60.1.71427	probe	alone	-
 forever	cApi	C_DateAndTime.GetSecondsUntilDailyReset	3	data	old	values	1.60.1.71427	probe	alone	-
 forever	cApi	C_DateAndTime.GetWeeklyResetStartTime	2	ours	none	-	-	probe	review	-
-forever	cApi	C_DeathInfo.GetCorpseMapPosition	2	ours	none	-	-	combat	review	-
+forever	cApi	C_DeathInfo.GetCorpseMapPosition	2	ours	none	-	-	death	review	-
 forever	cApi	C_DurationUtil.CreateDuration	13	ours	none	-	-	probe	player	-
 forever	cApi	C_DurationUtil.CreateDurationTextBinding	6	ours	none	-	-	probe	player	-
 forever	cApi	C_EditMode.GetLayouts	4	ours	none	-	-	probe	alone	-
@@ -4837,13 +4837,13 @@ forever	events	PET_STABLE_SHOW	3	event	none	-	-	pet	player	-
 forever	events	PET_STABLE_UPDATE	4	event	none	-	-	pet	player	-
 forever	events	PET_UI_UPDATE	4	event	none	-	-	pet	player	-
 forever	events	PLAYERBANKSLOTS_CHANGED	2	event	none	-	-	bank	player	-
-forever	events	PLAYER_ALIVE	11	event	none	-	-	combat	player	-
+forever	events	PLAYER_ALIVE	11	event	none	-	-	death	player	-
 forever	events	PLAYER_AVG_ITEM_LEVEL_UPDATE	2	event	none	-	-	character	player	-
 forever	events	PLAYER_CAN_GLIDE_CHANGED	2	event	none	-	-	empty	player	-
 forever	events	PLAYER_CONTROL_GAINED	6	event	none	-	-	map	player	-
 forever	events	PLAYER_CONTROL_LOST	7	event	none	-	-	map	player	-
 forever	events	PLAYER_DAMAGE_DONE_MODS	4	event	none	-	-	character	player	-
-forever	events	PLAYER_DEAD	9	event	none	-	-	combat	player	-
+forever	events	PLAYER_DEAD	9	event	none	-	-	death	player	-
 forever	events	PLAYER_DIFFICULTY_CHANGED	7	event	none	-	-	instance	player	-
 forever	events	PLAYER_ENTERING_BATTLEGROUND	2	event	none	-	-	battleground	player	-
 forever	events	PLAYER_ENTERING_WORLD	38	event	none	-	-	login	player	-
@@ -4880,7 +4880,7 @@ forever	events	PLAYER_SWING_RANGE_UPDATE	3	event	none	-	-	combat	player	-
 forever	events	PLAYER_TALENT_UPDATE	19	event	none	-	-	talents	player	-
 forever	events	PLAYER_TARGET_CHANGED	26	event	none	-	-	units	player	-
 forever	events	PLAYER_TOTEM_UPDATE	6	event	none	-	-	spells	player	-
-forever	events	PLAYER_UNGHOST	9	event	none	-	-	combat	player	-
+forever	events	PLAYER_UNGHOST	9	event	none	-	-	death	player	-
 forever	events	PLAYER_UPDATE_RESTING	9	event	none	-	-	map	player	-
 forever	events	PLAYER_XP_UPDATE	9	event	none	-	-	character	player	-
 forever	events	PLAY_MOVIE	3	event	none	-	-	sound	player	-
@@ -5029,7 +5029,7 @@ forever	events	UPDATE_FACTION	8	event	none	-	-	character	player	-
 forever	events	UPDATE_FLOATING_CHAT_WINDOWS	2	event	none	-	-	chat	player	-
 forever	events	UPDATE_INSTANCE_INFO	4	event	none	-	-	instance	player	-
 forever	events	UPDATE_INVENTORY_ALERTS	2	event	none	-	-	character	player	-
-forever	events	UPDATE_INVENTORY_DURABILITY	5	event	none	-	-	vendor	player	-
+forever	events	UPDATE_INVENTORY_DURABILITY	5	event	none	-	-	repair	player	-
 forever	events	UPDATE_MACROS	2	event	none	-	-	spells	player	-
 forever	events	UPDATE_MASTER_LOOT_LIST	2	event	none	-	-	group	player	-
 forever	events	UPDATE_MOUSEOVER_UNIT	12	event	none	-	-	units	player	-

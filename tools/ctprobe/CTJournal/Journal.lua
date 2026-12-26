@@ -229,7 +229,7 @@ local function open()
     local level = UnitLevel("player")
     group = level <= 5 and "new" or level < 40 and "low" or "high"
     db = file
-    db.status = {}
+    db.status = { version = VERSION } -- what the tours look at: this character on this build
     db.done[BUILD], db.changed[BUILD], db.prints[BUILD] = db.done[BUILD] or {}, db.changed[BUILD] or {}, prints
     db.done[BUILD][group] = db.done[BUILD][group] or {}
     if size > STOP then full() return end
@@ -319,12 +319,14 @@ local function unchanged(w)
     end
     return false
 end
+-- What this character is asked for. Nobody is asked to die where that is for ever.
+local function isAsked(name) return ns.groups[group][name] and not (name == "death" and try(C_GameRules and C_GameRules.IsHardcoreActive) == true) end
 local function left()
     local out, older = {}, 0
     if not db then return out, older end
     for _, w in ipairs(wanted) do
         local open = openNeeds(w, BUILD)
-        if #open > 0 and ns.groups[group][w.name] then
+        if #open > 0 and isAsked(w.name) then
             if unchanged(w) then older = older + 1 else out[#out + 1] = { name = w.name, needs = open, begun = #open < #w.needs } end
         end
     end
@@ -335,7 +337,7 @@ local function report()
     if not session then return end
     local open, older = left()
     local few, asked = {}, 0
-    for _, w in ipairs(wanted) do if ns.groups[group][w.name] then asked = asked + 1 end end
+    for _, w in ipairs(wanted) do if isAsked(w.name) then asked = asked + 1 end end
     if older > 0 then say(("%d situations are noted on an older version of the game. No change is seen in them."):format(older)) end
     if #open == 0 then say("Nothing more is wanted from this character on this version of the game. Thank you.") return end
     for i = 1, math.min(3, #open) do few[i] = ns.situationText[open[i].name] end
@@ -473,6 +475,7 @@ end
 local events = {}   -- the listed events with their policy
 local episodes = {} -- the open ones, oldest first
 local recent = {}   -- the events of this frame
+local SALES = { ["C_Container.UseContainerItem"] = true, SellCursorItem = true }
 local function put(e, event, args, after, same)
     if #e.row.follow >= EPISODE_EVENTS then e.row.cut = true return end
     table.insert(e.row.follow, { event = event, after = after, frame = frameNo - e.frame, args = args, same = same })
@@ -480,7 +483,8 @@ end
 -- The hook runs after the call. So before comes from the last look at the state, beforeAge seconds earlier, and the events of the same frame
 -- are added with same = true: they came during the call or shortly before it.
 local function begin(name, flag, ...)
-    if stopped or #episodes >= 8 or (seen.episodes[name] or 0) >= (isNeeded(name) and 2 or 1) * EPISODES then return end
+    local sale = SALES[name] and places.vendor and isNeeded("SELL") -- the same calls also use and equip items, and those must not use up the limit
+    if stopped or #episodes >= 8 or not sale and (seen.episodes[name] or 0) >= (isNeeded(name) and 2 or 1) * EPISODES then return end
     notePrivate()
     seen.episodes[name] = (seen.episodes[name] or 0) + 1
     local before = {}
@@ -509,7 +513,7 @@ local function close(e, why)
     table.insert(session.episodes, e.row)
     local results = " " .. (ns.results[e.row.action] or "") .. " "
     for _, f in ipairs(e.row.follow) do if results:find(" " .. f.event .. " ", 1, true) then reach(e.row.action) break end end
-    if e.row.action == "C_Container.UseContainerItem" or e.row.action == "SellCursorItem" then
+    if SALES[e.row.action] then
         for _, f in ipairs(e.row.follow) do if f.event == "PLAYER_MONEY" and e.row.before.at:find("vendor", 1, true) then reach("SELL") break end end
     end
 end
@@ -595,19 +599,20 @@ local function listen(name) pcall(main.RegisterEvent, main, name) end
 for name in pairs(events) do listen(name) end
 for name in pairs(WINDOWS) do listen(name) end
 for name in pairs(CLOSES) do listen(name) end
-for name in pairs(needs) do if name:find("^[A-Z][A-Z0-9_]+$") and name ~= "SELL" then listen(name) end end
+for name in pairs(needs) do if name:find("^[A-Z][A-Z0-9_]+$") and name ~= "SELL" and name ~= "READS" then listen(name) end end
 for _, name in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_LOGOUT", "PLAYER_LEAVING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do listen(name) end
 local early = {} -- events before the saved file is there
 local function heard(event, r)
     recent[#recent + 1] = r
     if events[event] then noteEvent(event, r) end
-    reach(event)
+    if not event:find("^UNIT_") or not isSecret(r[2]) and r[2] == "player" then reach(event) end -- what happens to others answers no need
 end
 main:SetScript("OnEvent", function(_, event, ...)
     if event == "ADDON_LOADED" and (...) == "CTJournal" then guarded("hook", hook) end
     if event == "PLAYER_LOGIN" then
         guarded("open", open)
         if not session then return end
+        guarded("status", function() for _, w in ipairs(wanted) do if #openNeeds(w, BUILD) == 0 then db.status[w.name] = true end end end)
         for _, r in ipairs(early) do guarded("event", heard, r[1], r) end
         early = {}
         for _, row in ipairs(reads) do ask(row) end -- the short safe set, again on each build
@@ -634,7 +639,10 @@ main:SetScript("OnUpdate", function()
         frameAt = nil
         guarded("frames", function() local nextOne = noteFrames(from, 60); if nextOne then frameAt = { 0, nextOne } end end)
     end
-    if #queue > 0 and not InCombatLockdown() then guarded("read", readNext) end -- one call in a frame
+    if #queue > 0 and not InCombatLockdown() then -- one call in a frame
+        guarded("read", readNext)
+        if #queue == 0 then guarded("read", reach, "READS") end
+    end
     if reportAt and now() >= reportAt and not InCombatLockdown() then reportAt = nil; guarded("report", report) end
 end)
 

@@ -33,7 +33,7 @@ ct.test("it starts by itself, reads its safe list and says what is wanted", { le
     ctx.eq(CTJournalDB.format, 1); ctx.eq(s.build, build()); ctx.eq(s.client, ct.client); ctx.eq(s.character, CTJournalMe.id); ctx.eq(s.group, "high")
     ctx.ok(s.events.PLAYER_LOGIN, "the login event is noted"); ctx.eq(row("UnitClass", "player").returns.n, 3); ctx.eq(row("UnitClass", "player").own, true)
     ctx.ok(said(ctx, "situations are noted for this character and version"), "the login line")
-    ctx.eq(CTJournal.Done("login"), true); ctx.eq(CTJournal.Done("vendor"), false); ctx.eq(CTJournalDB.status.login, true); ctx.eq(CTJournalDB.status.vendor, nil)
+    ctx.eq(CTJournal.Done("login"), true); ctx.eq(CTJournal.Done("vendor"), false); ctx.eq(CTJournalDB.status.version, 1); ctx.eq(CTJournalDB.status.login, true); ctx.eq(CTJournalDB.status.vendor, nil)
     ctx.eq(CTJournal.Build, build()); ctx.eq(CTJournal.Session(), s); ctx.eq(type(CTJournal.Report), "function")
     ctx.eq(s.problems, nil)
     ctx.assertClean()
@@ -78,6 +78,27 @@ end)
 ct.test("a situation is noted only with a row", { level = 9 }, function(ctx)
     ctx.advance(5); ctx.fire("DUEL_FINISHED"); ctx.advance(1)
     ctx.eq(CTJournalDB.status.battleground, true); ctx.eq(#last().events.DUEL_FINISHED.rows, 1)
+end)
+
+ct.test("a sale counts after many other uses of items, and stays noted after a relog", { level = 9 }, function(ctx)
+    ctx.character(shop(500)); ctx.quit(); ctx.advance(60); ctx.character(shop(500)); ctx.advance(2)
+    ctx.fire("MERCHANT_CLOSED"); ctx.advance(1)
+    for _ = 1, 8 do C_Container.UseContainerItem(0, 4); ctx.advance(4) end
+    ctx.eq(#last().episodes, 6, "the limit for other uses")
+    ctx.fire("MERCHANT_SHOW"); ctx.advance(1); C_Container.UseContainerItem(0, 1); ctx.fire("PLAYER_MONEY"); ctx.advance(4)
+    ctx.eq(CTJournalDB.done[build()].high.vendor.SELL, UnitLevel("player"))
+    complete(build(), "vendor"); ctx.quit(); ctx.advance(5)
+    ctx.eq(CTJournalDB.status.vendor, true, "what was noted before stays noted"); ctx.eq(CTJournalDB.status.mail, nil)
+end)
+
+ct.test("the login is noted when the reads are done, and what happens to others answers nothing", { level = 9 }, function(ctx)
+    ctx.advance(0.5); ctx.eq(CTJournalDB.status.login, nil); ctx.advance(60); ctx.eq(CTJournalDB.status.login, true)
+    ctx.fire("UNIT_PET", "party1"); ctx.advance(1); ctx.eq(CTJournalDB.status.pet, nil)
+    ctx.fire("UNIT_PET", "player"); ctx.advance(1); ctx.eq(CTJournalDB.status.pet, true)
+end)
+
+ct.test("nobody is asked to die where that is for ever", { level = 9, mocks = { ["C_GameRules.IsHardcoreActive"] = { returns = { true } } } }, function(ctx)
+    ctx.advance(60); ctx.eq(wanted().death, nil); ctx.eq(wanted().combat, true)
 end)
 
 ct.test("a set name and the guild among the factions are not saved", { level = 9, mocks = { GetActionInfo = { returns = { "equipmentset", "TANKBOB" } }, GetGuildInfo = { returns = {} },

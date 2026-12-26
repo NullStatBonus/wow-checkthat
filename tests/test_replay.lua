@@ -76,6 +76,18 @@ for _, c in ipairs({
     end)
 end
 
+-- The tours of the lasting probe (#1134): each card settles when the journal has noted its situation, and passes at the start when it was noted before.
+for _, c in ipairs({ { "journal-new", 16 }, { "journal-low", 24 }, { "journal-high", 25 }, { "journal-together", 9 } }) do
+    test("the " .. c[1] .. " tour replays on both clients with no problem (#1134)", function()
+        local f = io.open("build/" .. c[1] .. ".ct", "rb"); local s = f:read("*a"); f:close()
+        for _, interface in ipairs({ 16001, 11509 }) do
+            local out = Replay.run(ns, s, { hooks = dofile("tests/replay/journal.lua"), interface = interface })
+            T.eq(#out.problems, 0, table.concat(out.problems, "; "))
+            T.eq(#out.trace, c[2])
+        end
+    end)
+end
+
 test("a within check in attempt scope replays and settles (#280)", function()
     fresh()
     local seqA = { kind = "log-sequence", source = "debug", scope = "attempt", label = "in time",
