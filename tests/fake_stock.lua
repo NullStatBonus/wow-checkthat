@@ -45,7 +45,7 @@ local SETTERS = {
     QuestPOIFrame = BLOB, ScenarioPOIFrame = BLOB, ArchaeologyDigSiteFrame = BLOB, FogOfWarFrame = "SetUiMapID",
     UnitPositionFrame = "SetPlayerPingTexture SetPlayerPingScale StartPlayerPing StopPlayerPing SetUiMapID ClearUnits AddUnitInternal FinalizeUnits GetMouseOverUnits",
 }
--- What a logged-in client always answers and nobody measured (chosen). Only Blizzard's own code gets these: an addon keeps the unknown answer.
+-- What a logged-in client always answers and nobody measured (chosen, gap H12). Only Blizzard's own code gets these: an addon keeps the unknown answer.
 local function stockAnswers(st)
     local source = "@" .. st.uiSource.folder .. "/"
     local function answer(owner, name, value)
@@ -157,7 +157,7 @@ return function(st, H, folder, load, open, M)
             end
         end
     end
-    -- Every account setting has a value in the game. Which ones a new account has is not measured: off, and Blizzard's own grid spacing.
+    -- Every account setting has a value in the game. Which ones a new account has is not measured (gap R3): off, and Blizzard's own grid spacing.
     local settings = C_EditMode.GetAccountSettings
     C_EditMode.GetAccountSettings = function()
         local rows, have = settings(), {}

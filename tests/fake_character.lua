@@ -1455,7 +1455,7 @@ return function(env)
     d.GetInventorySlotInfo = function(name)
         local slot = st.level10 and type(name) == "string" and name:upper() or ""
         local bag = slot == "REAGENTBAG0SLOT" and client == "forever" and 4 or tonumber(slot:match("^BAG([0-3])SLOT$"))
-        if bag then -- the slots of the bag bar (their ids are chosen: C_Container.ContainerIDToInventoryID gives the same)
+        if bag then -- the slots of the bag bar (their ids are chosen, gap R8: C_Container.ContainerIDToInventoryID gives the same)
             return _G.C_Container.ContainerIDToInventoryID(bag + 1), "Interface\\PaperDoll\\UI-PaperDoll-Slot-Bag", false
         end
         local id = SLOT_NAMES[type(name) == "string" and name:upper() or ""]
@@ -9900,7 +9900,7 @@ return function(env)
         local refreshingPOIs = false
         d.QuestPOIUpdateIcons = function()
             if _G.ClearCachedQuestsForPlayer then _G.ClearCachedQuestsForPlayer() end
-            -- Blizzard's quest map asks for a refresh from this event. When the game fires it again is unmeasured: chosen, not inside itself.
+            -- Blizzard's quest map asks for a refresh from this event. When the game fires it again is unmeasured: chosen, not inside itself (gap R13).
             if refreshingPOIs and st.level10 then return end
             refreshingPOIs = true
             fire("QUEST_POI_UPDATE")

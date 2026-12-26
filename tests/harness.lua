@@ -1587,7 +1587,7 @@ H.blizzardFrames = setmetatable({}, { __mode = "k" })
 -- client data behind it, once per name in frames.guessed9, for the runner's warning. A typo (GameMenuFrame.Tilte) answers as
 -- a frame, so only this record tells the author.
 H.guessPath = setmetatable({}, { __mode = "k" })
--- Level 10: whether Blizzard's own code asks. Its guesses are no doubt about the addon, so the report leaves them out.
+-- Level 10: whether Blizzard's own code asks for the key. That says nothing about the addon, so the report leaves it out.
 function H.stockAsks(frames)
     if not frames.built10 then return false end
     if frames.recorded10 then return true end -- the login is being built
