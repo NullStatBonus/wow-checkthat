@@ -8996,7 +8996,18 @@ return function(env)
             end
             return n
         end
-        srv.kit = { look = look, give = give, pay = pay, remove = remove, pending = pending, pushed = pushed }
+        -- What the client answers only inside an event (see CloseLoot), for an event that is told later.
+        local function inside()
+            local flag = S.closingClearedSlot
+            return flag and function(fn)
+                local previous = S.closingClearedSlot
+                S.closingClearedSlot = flag
+                local ok, err = pcall(fn)
+                S.closingClearedSlot = previous
+                if not ok then error(err, 0) end
+            end
+        end
+        srv.kit = { inside = inside, look = look, give = give, pay = pay, remove = remove, pending = pending, pushed = pushed }
         -- Makes the changes of one accepted request on a view. It never refuses: the server decided already.
         local function apply(v, effect)
             for _, t in ipairs(effect.took) do remove(v, t.id, t.count, t.item) end
@@ -9031,6 +9042,12 @@ return function(env)
         function srv.applyDebt(debt)
             local v, p, first = newView(), debt.p, not debt.charged
             v.waiting = {}
+            -- The server sends the total, not the difference. So money that an older request still waits for comes with it.
+            if first and debt.effect.money ~= 0 then
+                for _, older in ipairs(srv.owed) do
+                    if older.number < debt.number and not older.charged then v.money, older.effect.money = v.money + older.effect.money, 0 end
+                end
+            end
             if first then apply(v, debt.effect) else for _, item in ipairs(debt.waiting) do give(v, item) end end
             debt.waiting, debt.charged = v.waiting, true
             local money, detached = v.money ~= S.money, false

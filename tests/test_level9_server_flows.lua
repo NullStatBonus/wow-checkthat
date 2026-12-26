@@ -135,8 +135,10 @@ both("mail: an attachment with a price is taken and paid once", { delay = 1 }, f
     TakeInboxItem(1, 1); TakeInboxItem(1, 1); T.eq(C_Mail.IsCommandPending(), true); ctx.settle()
     T.eq(row(ctx, 1).result, "taken"); T.eq(row(ctx, 2).result, "no-such-mail"); T.eq(C_Mail.IsCommandPending(), false)
     T.eq(GetMoney(), 70); T.eq(C_Item.GetItemCount(60), 1)
-    T.eq(heard(), order("PLAYER_MONEY BAG_UPDATE BAG_UPDATE BAG_UPDATE_DELAYED MAIL_SUCCESS CHAT_MSG_LOOT",
-        "PLAYER_MONEY MAIL_SUCCESS CHAT_MSG_LOOT BAG_UPDATE BAG_UPDATE BAG_UPDATE_DELAYED") .. " UI_ERROR_MESSAGE:" .. ERR_MAIL_DATABASE_ERROR .. " MAIL_FAILED")
+    local refused = " UI_ERROR_MESSAGE:" .. ERR_MAIL_DATABASE_ERROR .. " MAIL_FAILED"
+    -- Forever: the second answer comes before the bags of the first one, which follow after 157 ms.
+    T.eq(heard(), order("PLAYER_MONEY BAG_UPDATE BAG_UPDATE BAG_UPDATE_DELAYED MAIL_SUCCESS CHAT_MSG_LOOT" .. refused,
+        "PLAYER_MONEY MAIL_SUCCESS CHAT_MSG_LOOT" .. refused .. " BAG_UPDATE BAG_UPDATE BAG_UPDATE_DELAYED"))
 end)
 both("mail: full bags and too little money leave the letter as it was", true, function(ctx)
     ctx.character(post({ cod = 30, items = { { id = 60 } } })); TakeInboxItem(1, 1); ctx.settle()

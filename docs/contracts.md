@@ -381,7 +381,8 @@ On both pins, Timer.lua:161 uses a missing countdown initiator for encounter can
 - **Exact builds.** Forever 1.60.1.71619 and Era 1.15.9.71313, from the episodes in `tools/clients/journal.json`. Each event has a time and a frame number.
 - **Earlier build.** Forever 1.60.1.70862, from the timeline that ForeverAPI published (commit `d7ba56e51d12ad74b18ef3b1cc80ac855ce75427`, `dumps/1.60.1.70862/timeline_20261108-200900.json.gz`). Only event names, times and row positions were taken. The file has no arguments and no frame numbers. Set `CT_FOREVERAPI_TIMELINE` to a copy to compare the rows.
 - **`BAG_UPDATE` of the backpack comes in pairs.** After bag 0 there was always one for container -1 on Forever (209 of 209) and -2 on Era (73 of 73). Bags 1 to 4 had none (140 of 140, Forever).
-- **`LOOT_SLOT_CLEARED`** comes twice for each slot on Forever and once on Era. Taking the last thing sends `LOOT_CLOSED` twice on both.
+- **Times.** A recorded frame has one time, because `GetTime()` does not change inside a frame. The journal's times inside a frame (up to 50 ms apart) are the time that the client worked. The simulator does not replay them as a wait. The rows of build 70862 have no frames and keep each time.
+- **`LOOT_SLOT_CLEARED`** comes once or twice for each slot on Forever and once on Era. Taking the last thing sends `LOOT_CLOSED` twice on both.
 - **`QUEST_REMOVED`** came after `QUEST_TURNED_IN` in every exact-build recording. It came before it in two of three turn-ins of build 70862. Both are valid orders.
 - **Not recorded.** No source read a game function between two events. The simulator changes money, items, experience and the quest log right before the first event that tells of them. This is inferred.
 

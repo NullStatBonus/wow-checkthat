@@ -82,34 +82,36 @@ def follows(names, heard):
     return all(any(name == x for x in rest) for name in names)
 
 
-def matches(order, episode, slack=6):
-    """Each place of the episode that holds the order: its first and its last frame."""
-    grouped = []
+def matches(order, episode, slack=1):
+    """Each place of the episode that holds the order: its first and its last frame. slack is for the rounding of the times."""
+    grouped = {}
     for x in episode["follow"]:
-        if grouped and grouped[-1][0] == x["frame"]:
-            grouped[-1][2].append(x["event"])
-        else:
-            grouped.append([x["frame"], x["after"] * 1000, [x["event"]]])
+        grouped.setdefault(x["frame"], (x["after"] * 1000, []))[1].append(x["event"])
+    grouped = sorted((at, number, names) for number, (at, names) in grouped.items())
     want, places = frames(order["events"]), []
-    for start, group in enumerate(grouped):
-        if not follows(want[0][1], group[2]):
-            continue
-        zero = next(x["after"] * 1000 for x in episode["follow"] if x["frame"] == group[0] and x["event"] == want[0][1][0])
-        at, good = start, True
-        for ms, names in want[1:]:
-            at += 1
-            while at < len(grouped) and grouped[at][1] - zero < ms - slack - 60:
-                at += 1
-            while at < len(grouped) and grouped[at][1] - zero <= ms + slack and not follows(names, grouped[at][2]):
-                at += 1
-            if at >= len(grouped) or grouped[at][1] - zero > ms + slack or not follows(names, grouped[at][2]):
-                good = False
-                break
-        if good:
-            places.append((group[0], grouped[at][0]))
+    for zero, first, names in grouped:
+        last = first if follows(want[0][1], names) else None
+        for ms, events in want[1:]:
+            last = None if last is None else next((n for at, n, heard in grouped if n > last and abs(at - zero - ms) <= slack and follows(events, heard)), None)
+        if last is not None:
+            places.append((first, last))
     return places
 
 
+# When the frames of a reply start, in ms after the first one. Read from the recordings by hand, so an order cannot shorten its own check.
+STARTS = {
+    ("forever", "train", "money-late"): (0, 129),
+    ("forever", "buy", "money-late"): (0, 103),
+    ("forever", "mailtake", "bags-late"): (0, 157),
+    ("forever", "mailsend", "money-late"): (0, 189),
+    ("forever", "questreward", "experience-late"): (0, 42, 143, 151, 204),
+    ("forever", "questreward", "experience-first"): (0, 19, 114, 198),
+    ("forever", "questreward", "finished-first"): (0, 59, 93, 226),
+    ("forever", "loot", "slot-first"): (0, 119),
+    ("forever", "loot", "window-closes"): (0, 58),
+    ("forever", "loot", "money"): (0, 218),
+    ("era", "questreward", "removed-last"): (0, 185),
+}  # every other order is one frame
 # Episodes that hold more events than one request explains. Each has its reason, and only these events may be missing.
 MORE = {
     ("train", "money-late"): {"TRAINER_UPDATE"},  # a profession teaches several spells, and each one sends the event
@@ -144,6 +146,7 @@ class Orders(unittest.TestCase):
             if o["from"] in CLIENT:
                 client, build = CLIENT[o["from"]]
                 episode = self.journal[client][build]["episodes"][int(o["episode"])]
+                self.assertEqual(tuple(ms for ms, _ in frames(o["events"])), STARTS.get((client, o["flow"], o["name"]), (0,)), (o["flow"], o["name"]))
                 self.assertTrue(matches(o, episode), (o, [(round(x["after"] * 1000), x["frame"], x["event"]) for x in episode["follow"][:60]]))
                 self.assertEqual(left_out(o, episode) - MORE.get((o["flow"], o["name"]), set()), set(), (o["flow"], o["name"]))
                 if o["asked"]:
@@ -157,6 +160,14 @@ class Orders(unittest.TestCase):
         episode = self.journal["forever"]["1.60.1.71619"]["episodes"][int(o["episode"])]
         without = dict(o, events=o["events"].replace(" PLAYER_MONEY", ""))
         self.assertEqual(left_out(without, episode), {"PLAYER_MONEY"})
+
+    def test_an_order_without_its_last_frame_or_with_another_time_fails(self):
+        o = next(o for o in self.orders if o["name"] == "money-late" and o["flow"] == "buy")
+        episode = self.journal["forever"]["1.60.1.71619"]["episodes"][int(o["episode"])]
+        self.assertIn(" | 103 PLAYER_MONEY", o["events"])
+        self.assertNotEqual((0,), STARTS["forever", "buy", "money-late"])  # what is left without the last frame
+        for bad in ("150", "106", "100"):
+            self.assertEqual(matches(dict(o, events=o["events"].replace("103", bad)), episode), [], bad)
 
     def test_a_wrong_order_does_not_match(self):
         o = next(o for o in self.orders if o["name"] == "removed-last")

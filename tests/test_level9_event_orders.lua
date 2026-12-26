@@ -224,6 +224,41 @@ run("forever", "more bags than the recording had are all told, before BAG_UPDATE
     T.eq(count(42), 3); T.eq(table.concat(got, " "), "0 -1 1 2 BAG_UPDATE_DELAYED")
 end)
 
+-- Replies that overlap.
+run("forever", "a purchase before late loot money cannot make money", function(ctx)
+    ctx.character({ money = 5, merchant = { name = "V", items = { { id = 42, name = "Pelt", price = 10, quantity = 1 } } }, bags = empty(), loot = { { money = 7 } } })
+    ctx.server.plan("loot", { order = "money" })
+    ctx.server.plan("buy", { order = "money-first", delay = 0.01 })
+    local seen = {}
+    on("PLAYER_MONEY", function() seen[#seen + 1] = GetMoney() end)
+    LootSlot(1); ctx.advance(1.01)
+    T.eq(GetMoney(), 5) -- the money of the loot comes 218 ms after the slot
+    BuyMerchantItem(1); ctx.advance(2)
+    T.eq(GetMoney(), 2); T.eq(count(42), 1); T.eq(table.concat(seen, " "), "2")
+end)
+for _, wait in ipairs({ "advance", "settle" }) do
+    run("forever", "two replies that overlap keep their order with ctx." .. wait, function(ctx)
+        ctx.character({ money = 100, merchant = { name = "V", items = { { id = 42, name = "Pelt", price = 10, quantity = 1 } } }, bags = empty() })
+        ctx.server.plan("buy", { order = "money-late" })
+        ctx.server.plan("buy", { order = "money-first", delay = 1.05 })
+        local seen = {}
+        on("PLAYER_MONEY", function() seen[#seen + 1] = GetMoney() .. "/" .. count(42) end)
+        BuyMerchantItem(1); BuyMerchantItem(1)
+        if wait == "advance" then ctx.advance(2) else ctx.settle() end
+        -- The second reply brings the true total, so the late money of the first one has nothing new to tell.
+        T.eq(table.concat(seen, " "), "80/2")
+    end)
+end
+run("forever", "the window still counts its single slot inside LOOT_CLOSED", function(ctx)
+    ctx.character(FLOWS.loot[1])
+    ctx.character({ loot = { { id = 51, name = "Claw", count = 1 } } })
+    ctx.server.plan("loot", { order = "window-closes" })
+    local seen = {}
+    on("LOOT_CLOSED", function() seen[#seen + 1] = GetNumLootItems() end)
+    LootSlot(1); ctx.settle()
+    T.eq(table.concat(seen, " "), "1 1"); T.eq(GetNumLootItems(), 0) -- measured in game: gap I9
+end)
+
 -- ForeverAPI, timeline of 1.60.1.70862, scenario "mailbox open", window 3, positions 104 to 111. The offsets are the source's own.
 local MAILBOX_3 = { { 3039, "MAIL_INBOX_UPDATE" }, { 3039, "MAIL_SUCCESS" }, { 3039, "ITEM_PUSH" }, { 3039, "CHAT_MSG_LOOT" }, { 3039, "BAG_NEW_ITEMS_UPDATED" },
     { 3084, "BAG_UPDATE" }, { 3085, "BAG_UPDATE" }, { 3086, "BAG_UPDATE_DELAYED" } }
@@ -289,7 +324,7 @@ run("forever", "race: two replies overlap and nothing is lost or doubled", funct
     ctx.character(FLOWS.buy[1])
     ctx.server.plan("buy", { order = "money-late" }); ctx.server.plan("buy", { order = "money-first", delay = 1.05 })
     BuyMerchantItem(1); BuyMerchantItem(1)
-    ctx.advance(1.06); T.eq(purse(42)(), "90/2"); ctx.settle(); T.eq(purse(42)(), "80/2")
+    ctx.advance(1.06); T.eq(purse(42)(), "80/2"); ctx.settle(); T.eq(purse(42)(), "80/2")
 end)
 run("forever", "a failure and a lost reply have no recorded order", function(ctx)
     ctx.character(FLOWS.buy[1]); ctx.server.plan("buy", { fail = "sold-out" }); ctx.server.plan("buy", { drop = true })

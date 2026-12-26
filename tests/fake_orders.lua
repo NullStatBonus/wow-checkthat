@@ -2,6 +2,8 @@
 -- One order is one recording. It is a possible order, not the only one, and it does not say why an event came. An event that the model sends and
 -- the recording does not name stays behind the event that the model sends before it, unless M.places says where another recording has it.
 --
+-- A recorded frame has one time: GetTime() does not change inside a frame. The journal also has the time inside the frame, which is the time
+-- that the client worked (up to 50 ms). It is not a wait, so it is not here. The rows of ForeverAPI have no frames and keep each time.
 -- events: frames divided by |. Each starts with its time in ms after the first frame of the reply. X*2 is X two times. Each X gets the next event
 -- of that name that the model has to tell, such as another bag. When all are told, X tells them again from the first one. What the answer of a
 -- stock window adds counts as a repeat. X? is left out when the model has nothing new to tell, such as the
@@ -51,7 +53,7 @@ M.orders = {
         },
         train = {
             { name = "money-between", from = "forever-71619", episode = 396, events = "0 TRAINER_UPDATE*2 PLAYER_MONEY TRAINER_UPDATE +SPELLS_CHANGED" },
-            { name = "money-late", from = "forever-71619", episode = 381, events = "0 TRAINER_UPDATE +SPELLS_CHANGED | 128 TRAINER_UPDATE PLAYER_MONEY TRAINER_UPDATE*3" },
+            { name = "money-late", from = "forever-71619", episode = 381, events = "0 TRAINER_UPDATE +SPELLS_CHANGED | 129 TRAINER_UPDATE PLAYER_MONEY TRAINER_UPDATE*3" },
         },
         mailtake = {
             { name = "bags-late", from = "forever-71619", episode = 228, events = "0 MAIL_INBOX_UPDATE MAIL_SUCCESS CHAT_MSG_LOOT +BAG_NEW_ITEMS_UPDATED | 157 BAG_UPDATE BAG_UPDATE? BAG_UPDATE_DELAYED" },
@@ -67,7 +69,7 @@ M.orders = {
         questreward = {
             { name = "experience-late", from = "forever-71619", episode = 394, events = "0 QUEST_TURNED_IN | 42 QUEST_LOG_UPDATE | 143 PLAYER_XP_UPDATE BAG_UPDATE BAG_UPDATE? BAG_UPDATE_DELAYED QUEST_LOG_UPDATE | 151 QUEST_REMOVED QUEST_LOG_UPDATE | 204 QUEST_FINISHED*2" },
             { name = "experience-first", from = "forever-71619", episode = 357, events = "0 PLAYER_XP_UPDATE BAG_UPDATE BAG_UPDATE? CHAT_MSG_LOOT +BAG_NEW_ITEMS_UPDATED QUEST_TURNED_IN BAG_UPDATE_DELAYED QUEST_LOG_UPDATE | 19 QUEST_REMOVED QUEST_LOG_UPDATE | 114 BAG_UPDATE BAG_UPDATE? BAG_UPDATE_DELAYED | 198 QUEST_FINISHED*2" },
-            { name = "finished-first", from = "forever-71619", episode = 121, events = "0 QUEST_TURNED_IN QUEST_FINISHED*2 | 66 PLAYER_MONEY QUEST_LOG_UPDATE | 93 QUEST_REMOVED QUEST_LOG_UPDATE | 226 BAG_UPDATE BAG_UPDATE_DELAYED" },
+            { name = "finished-first", from = "forever-71619", episode = 121, events = "0 QUEST_TURNED_IN QUEST_FINISHED*2 | 59 PLAYER_MONEY QUEST_LOG_UPDATE | 93 QUEST_REMOVED QUEST_LOG_UPDATE | 226 BAG_UPDATE BAG_UPDATE_DELAYED" },
             { name = "finished-between", from = "forever-70862", rows = { "quest turned in", 1, 120, 217 },
                 events = "0 QUEST_TURNED_IN | 96 ITEM_PUSH CHAT_MSG_LOOT +BAG_NEW_ITEMS_UPDATED | 97 ITEM_PUSH? CHAT_MSG_LOOT? | 100 BAG_UPDATE | 101 BAG_UPDATE_DELAYED | 190 QUEST_FINISHED*2 | 258 BAG_UPDATE | 259 BAG_UPDATE | 260 PLAYER_MONEY PLAYER_XP_UPDATE | 262 BAG_UPDATE_DELAYED QUEST_LOG_UPDATE | 264 QUEST_REMOVED | 270 QUEST_LOG_UPDATE" },
             { name = "removed-first", from = "forever-70862", rows = { "quest turned in", 3, 33, 79 },
@@ -81,7 +83,7 @@ M.orders = {
         loot = {
             { name = "slot-first", from = "forever-71619", episode = 336, events = "0 LOOT_SLOT_CLEARED*2 CHAT_MSG_LOOT | 119 BAG_UPDATE BAG_UPDATE? BAG_UPDATE_DELAYED" },
             { name = "window-closes", from = "forever-71619", episode = 327, events = "0 LOOT_SLOT_CLEARED LOOT_CLOSED*2 | 58 BAG_UPDATE BAG_UPDATE? CHAT_MSG_LOOT +BAG_NEW_ITEMS_UPDATED BAG_UPDATE_DELAYED" },
-            { name = "money", from = "forever-71619", episode = 52, events = "0 LOOT_SLOT_CLEARED*2 | 211 PLAYER_MONEY" },
+            { name = "money", from = "forever-71619", episode = 52, events = "0 LOOT_SLOT_CLEARED*2 | 218 PLAYER_MONEY" },
             { name = "window-closes-40ms", from = "forever-70862", rows = { "loot window", 1, 10, 17 },
                 events = "0 LOOT_SLOT_CLEARED LOOT_CLOSED*2 | 40 ITEM_PUSH | 41 CHAT_MSG_LOOT +BAG_NEW_ITEMS_UPDATED | 43 BAG_UPDATE | 44 BAG_UPDATE_DELAYED" },
         },

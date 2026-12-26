@@ -74,7 +74,7 @@ The player also need not pick hops: the server builds the route [F4].
 | New menu | GOSSIP_SHOW again (assumed; GOSSIP_CLOSED may fire between) |
 | Close | GOSSIP_CLOSED (documented). CloseGossip from the window hide can follow |
 | Flight map | TAXIMAP_OPENED (documented); TAXIMAP_CLOSED |
-| Flight starts | Forever (game): PLAYER_CONTROL_LOST, PLAYER_MONEY; the place of TAXIMAP_CLOSED is not recorded. Era: TAXIMAP_CLOSED, PLAYER_MONEY, PLAYER_CONTROL_LOST; at landing PLAYER_CONTROL_GAINED (assumed order) |
+| Flight starts | Forever (game): PLAYER_CONTROL_LOST, PLAYER_MONEY; the place of TAXIMAP_CLOSED is not recorded. Era: PLAYER_MONEY, TAXIMAP_CLOSED, PLAYER_CONTROL_LOST; at landing PLAYER_CONTROL_GAINED (assumed order) |
 | Flight refused | UI_ERROR_MESSAGE (assumed); map stays |
 | New node | UI_INFO_MESSAGE with ERR_NEWTAXIPATH (assumed event) |
 | Bind asked | GOSSIP_CLOSED, CONFIRM_BINDER with the area name (documented: stock UI shows the popup) |

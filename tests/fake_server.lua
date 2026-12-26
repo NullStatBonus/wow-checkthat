@@ -39,6 +39,8 @@ function M.new(st, client, orders)
         local function run() srv.catchUp(); fn() end
         if st.delayedServer then st.serverQueue[#st.serverQueue + 1] = run else run() end
     end
+    -- When a test settles, the clock stands still and the steps run early. What a step starts still counts from the time of that step.
+    local function now() return math.max(st.now, srv.time or 0) end
     -- One step at a time of the clock. It runs from the clock, or earlier when the test settles. Two steps due together keep their order.
     local function at(due, fn)
         st.seq = st.seq + 1
@@ -48,7 +50,11 @@ function M.new(st, client, orders)
         function step.run()
             for i, s in ipairs(srv.steps) do if s == step then table.remove(srv.steps, i) break end end
             for i, t in ipairs(st.queue) do if t == timer then table.remove(st.queue, i) break end end
-            return fn()
+            local time = srv.time
+            srv.time = due
+            local ok, err = pcall(fn)
+            srv.time = time
+            if not ok then error(err, 0) end
         end
         timer.fn = step.run
         srv.steps[#srv.steps + 1] = step
@@ -174,14 +180,14 @@ function M.new(st, client, orders)
     end
     -- An accepted request reaches the client in a recorded order, frame by frame. Before the events of a frame its part of the change is made.
     local function deliver(recorded, debt)
-        local f, p, start = debt.flow, debt.p, st.now
+        local f, p, start = debt.flow, debt.p, now()
         local function call(name) if f[name] then f[name](p) end end
         local frames = orders.parse(recorded.events)
         local parts, last = split(debt, frames), orders.frameOf(client, frames, f.at)
         local function run(i)
             local fire, heard = st.fireEvent, {}
             if not fire then return end -- the client is closing: srv.sync brings the state
-            st.fireEvent = function(...) heard[#heard + 1] = { n = select("#", ...), ... } end
+            st.fireEvent = function(...) heard[#heard + 1] = { inside = srv.kit.inside(), n = select("#", ...), ... } end
             local ok, err = pcall(function()
                 if i == 1 then
                     call("replied")
@@ -216,7 +222,8 @@ function M.new(st, client, orders)
                 local fine, problem = pcall(function()
                     for n, x in ipairs(sent) do
                         x.event.done = true
-                        if not x.again or count < n then counted(unpack(x.event, 1, x.event.n)) end
+                        local function send() counted(unpack(x.event, 1, x.event.n)) end
+                        if not x.again or count < n then if x.event.inside then x.event.inside(send) else send() end end
                     end
                 end)
                 if st.fireEvent == counted then st.fireEvent = tell end
@@ -272,7 +279,7 @@ function M.new(st, client, orders)
         table.insert(srv.world.log, row)
         if limited(kind) then row.result, row.state = "over-limit", "ignored" return end
         local delay = plan.delay or latency()
-        local due, recorded = st.now + delay, order(kind, plan.order)
+        local due, recorded = now() + delay, order(kind, plan.order)
         for event, times in (recorded and recorded.asked or ""):gmatch("([%u_]+)%*?(%d*)") do
             for _ = 1, tonumber(times) or 1 do say(event) end
         end
