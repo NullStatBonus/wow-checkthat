@@ -542,7 +542,7 @@ return function(env)
     end
 
     -- ===== records =====
-    -- I20 and the journal: the link fields of Forever match the first specialization of the class. Other classes are not measured.
+    -- The link fields of Forever match the first specialization of the class. Other classes are not measured (gap I20).
     function env.itemLink(id, name, quality)
         local colour = client == "forever" and ("nIQ%d:"):format(quality) or (QUAL[quality] or QUAL[1])
         local playerLevel = (S and S.player and S.player.level) or level
