@@ -8,6 +8,9 @@ PYTHON3 ?= python3
 endif
 # JOBS=N sets the number of parallel test processes for make test (default: the number of cores, at most 8; JOBS=1 runs one at a time).
 JOBS ?=
+# The test processes share their decoded JSON files here (tests/decoded_json.lua). CT_DECODED= turns it off.
+CT_DECODED ?= $(CURDIR)/build/decoded
+export CT_DECODED
 AGENT ?= claude
 SKILL_DIR ?=
 BIN_DIR ?=
