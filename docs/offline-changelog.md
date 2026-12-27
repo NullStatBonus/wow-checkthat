@@ -16,7 +16,7 @@ Each section is one merged commit, newest first. Merges that change nothing for 
 
 ### Fewer frames at level 10 on Forever
 
-2026-12-27 · [#PRN](https://github.com/NullStatBonus/wow-checkthat/pull/PRN)
+2026-12-27 · [#1197](https://github.com/NullStatBonus/wow-checkthat/pull/1197)
 
 - **Fixed:** *Speed.* Each bag event made about 20 new frames that stayed. A long test got slower and slower.
 
