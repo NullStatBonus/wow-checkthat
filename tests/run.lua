@@ -226,7 +226,12 @@ local env = "export CT_SLOT_NOTICE=" .. shq(tmp .. "/slot-notice") .. "; "
 env = env .. (testName and ("CT_RUN_TESTNAME=" .. shq(testName) .. " ") or "unset CT_RUN_TESTNAME; ")
 -- -I{} runs one file for each line (it implies one argument at a time). The last line is xargs' own exit code: it stops early
 -- (125 and up) when a job is killed by a signal, and io.popen's close does not give the code in LuaJIT.
-local p = io.popen(env .. "xargs -P " .. jobs .. " -I{} sh " .. shq(script) .. " {} " .. shq(tmp) .. " " .. tostring(prepare) .. " " .. tostring(surfaces) .. " " .. tostring(slots) .. " < " .. shq(tmp .. "/files.txt") .. "; echo \"xargs-exit $?\"")
+-- With enough level 9 files a warmed process runs them in copies of itself (tests/zygote.lua). CT_ZYGOTE=0 turns it off.
+local zygote = io.open("tests/zygote.lua") -- tools/mutate.py puts this runner in an older tree without it
+if zygote then zygote:close() end
+local warm = zygote and surfaces and not testName and os.getenv("CT_ZYGOTE") ~= "0" and os.getenv("CT_FORK") ~= "0" and pcall(require, "ffi")
+local p = warm and io.popen(env .. "luajit tests/zygote.lua " .. shq(tmp) .. " " .. jobs .. " " .. tostring(slots) .. " " .. tostring(prepare) .. " < " .. shq(tmp .. "/files.txt") .. "; echo \"xargs-exit $?\"")
+    or io.popen(env .. "xargs -P " .. jobs .. " -I{} sh " .. shq(script) .. " {} " .. shq(tmp) .. " " .. tostring(prepare) .. " " .. tostring(surfaces) .. " " .. tostring(slots) .. " < " .. shq(tmp .. "/files.txt") .. "; echo \"xargs-exit $?\"")
 
 local limit = jobCount(os.getenv("CT_TIME_LIMIT"))
 local times = {}

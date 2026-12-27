@@ -5,7 +5,7 @@
 local M = {}
 -- Taken now: the fake client hides these from the addon while a test runs.
 local io, os, debug, package, table, string = io, os, debug, package, table, string
-local pairs, ipairs, next, type, tostring, loadstring, collectgarbage = pairs, ipairs, next, type, tostring, loadstring, collectgarbage
+local pairs, ipairs, next, type, tostring, loadstring, collectgarbage, math = pairs, ipairs, next, type, tostring, loadstring, collectgarbage, math
 local ok, ffi = pcall(require, "ffi")
 if os.getenv("CT_FORK") == "0" or not ok or ffi.os == "Windows" then return M end
 local C = ffi.C
@@ -82,6 +82,8 @@ end
 local function wait(pid)
     local status = ffi.new("int[1]")
     while C.waitpid(pid, status, 0) < 0 and ffi.errno() == 4 do end -- EINTR
+    local signal, code = status[0] % 128, math.floor(status[0] / 256) % 256
+    return signal ~= 0 and "it ended with signal " .. signal or code ~= 0 and "it ended with exit code " .. code or "it gave no result"
 end
 local function leave() C.fflush(nil); C._exit(0) end
 
@@ -98,7 +100,8 @@ local function itemData(build)
 end
 
 M.fingerprint = fingerprint
--- call(fn, path) runs fn in a copy of the process and returns the table of plain values it gave, or nil when it gave none.
+-- call(fn, path) runs fn in a copy of the process and returns the table of plain values it gave, or nil and why it gave none.
+-- Without a copy (the system refused one) the second value is nil too.
 function M.call(fn, path)
     C.fflush(nil)
     local pid = C.fork()
@@ -113,10 +116,11 @@ function M.call(fn, path)
         end
         leave()
     end
-    wait(pid)
+    local why = wait(pid)
     local text = read(path)
-    local chunk = text and loadstring(text)
-    return chunk and chunk() or nil
+    local chunk = text and text ~= "" and loadstring(text) -- os.tmpname leaves an empty file
+    if chunk then return chunk() end
+    return nil, why
 end
 
 -- run(forkPoint) runs Runner.run and calls forkPoint once the addon is loaded. It returns a table of plain values.
