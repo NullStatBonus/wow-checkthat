@@ -254,6 +254,15 @@ for line in p:lines() do
         if code == 0 and limit and tonumber(seconds) > limit then
             code, out = 1, ("FAIL  took %s seconds, more than the limit of %d"):format(seconds, limit)
         end
+        if code == 0 and not out:find("%d+ passed") then
+            local source = io.open(pathOf(file), "rb")
+            if source then
+                if source:read("*a"):find("tests/harness.lua", 1, true) then
+                    code, out = 1, out .. "\nFAIL  the file ended before its summary: something called os.exit"
+                end
+                source:close()
+            end
+        end
         if testName and code == NO_MATCH then
             skipped = skipped + 1
         elseif code == 0 then

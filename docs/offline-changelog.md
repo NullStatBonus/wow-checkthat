@@ -17,7 +17,11 @@ A level sets how closely the fake client follows the game. An entry marked "Chan
 - Changed: **When `expectedAbsent` decides.** A global must be absent until the required check passes. The addon or the test can make it after that.
 - Fixed: **Tab numbers in `expectedAbsent`.** `AuctionHouseFrameTab1` to `3` count as absent on Forever. The tabs of that window have names and no numbers.
 
-## 2026-12-27 · [#1203](https://github.com/NullStatBonus/wow-checkthat/pull/1203)
+## 2026-12-27 · [`01f541ef`](https://github.com/NullStatBonus/wow-checkthat/commit/01f541ef) · [#1204](https://github.com/NullStatBonus/wow-checkthat/pull/1204)
+
+- Fixed: **Speed of one small test file.** Since #1194, a repository test file with few tests took up to twice as long on its own. It is as fast as before again.
+
+## 2026-12-27 · [`11debaa2`](https://github.com/NullStatBonus/wow-checkthat/commit/11debaa2) · [#1203](https://github.com/NullStatBonus/wow-checkthat/pull/1203)
 
 - New: **Optional addons in `expectedAbsent`.** A claim can name the addon folder and a Lua file that sets the global. Use it for a global with another name.
 - Changed: **Names that a client never has.** `expectedAbsent` accepts functions that moved into a `C_` namespace. It also accepts windows of the other client and tab numbers that a window does not have.
