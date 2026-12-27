@@ -40,6 +40,8 @@ TOLD = {
     "death": {"PLAYER_DEAD"},
     "release": {"PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_FLAGS_CHANGED", "UNIT_HEALTH"},
     "corpse": {"PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_FLAGS_CHANGED", "UNIT_HEALTH"},
+    "tradeaccept": {"TRADE_ACCEPT_UPDATE", "TRADE_CLOSED", "PLAYER_MONEY"},
+    "tradeclose": {"TRADE_CLOSED", "TRADE_REQUEST_CANCEL", "PLAYER_MONEY"},
     "taxi": {"PLAYER_MONEY", "TAXIMAP_CLOSED", "PLAYER_CONTROL_LOST"},
 }
 # Rows of ForeverAPI's timeline, complete and as they are there: position, ms, event. So these two run without the file.
@@ -110,7 +112,7 @@ ROWS = {
         (38, -7, "CHAT_MSG_COMBAT_XP_GAIN"), (54, 0, "PLAYER_LEVEL_UP"), (116, 100, "PLAYER_LEVEL_CHANGED"),
         (117, 100, "UNIT_LEVEL"), (131, 101, "PLAYER_XP_UPDATE"), (132, 101, "PLAYER_XP_UPDATE")],
 }
-# Lines of LibClassicSwingTimerAPI's logs: (source, session): (line, ms since the session began, event). A death goes on until the release.
+# Lines of published logs, most of them LibClassicSwingTimerAPI's: (source, session): (line, ms since the session began, event). A death goes on until the release.
 LINES = {
     ("era-70003", 2): [(870, 743080, "PLAYER_DEAD"), (874, 743080, "PLAYER_REGEN_ENABLED"), (878, 745996, "PLAYER_ALIVE")],
     ("era-70003", 8): [(1315, 198203, "PLAYER_DEAD"), (1319, 198203, "PLAYER_REGEN_ENABLED"), (1320, 198787, "PLAYER_DEAD"), (1325, 202725, "PLAYER_ALIVE")],
@@ -119,6 +121,11 @@ LINES = {
                             (1921, 469430, "UNIT_SPELLCAST_INTERRUPTED"), (1922, 469430, "UNIT_SPELLCAST_INTERRUPTED")],
     ("forever-70235", 13): [(3473, 192317, "UNIT_SPELLCAST_INTERRUPTED"), (3474, 192317, "UNIT_SPELLCAST_STOP"), (3475, 192517, "UNIT_SPELLCAST_INTERRUPTED"),
                             (3476, 192517, "UNIT_SPELLCAST_INTERRUPTED"), (3477, 192517, "UNIT_SPELLCAST_INTERRUPTED")],
+    # Both sides of one finished trade, then both sides of one cancelled trade. The source has the four as comments. The line is that of the comment.
+    ("forever-wuber", 1): [(31, 15359, "TRADE_CLOSED"), (31, 15359, "TRADE_CLOSED"), (33, 15578, "PLAYER_MONEY")],
+    ("forever-wuber", 2): [(30, 4141, "TRADE_CLOSED"), (30, 4141, "TRADE_CLOSED"), (32, 4394, "PLAYER_MONEY")],
+    ("forever-wuber", 3): [(90, 0, "PLAYER_MONEY"), (90, 0, "TRADE_REQUEST_CANCEL"), (90, 0, "TRADE_CLOSED"), (90, 0, "TRADE_CLOSED")],
+    ("forever-wuber", 4): [(91, 0, "TRADE_CLOSED"), (91, 0, "TRADE_CLOSED"), (92, 107, "PLAYER_MONEY"), (92, 107, "TRADE_REQUEST_CANCEL")],
     ("forever-70170", 2): [(79, 21478, "PLAYER_DEAD"), (83, 21478, "PLAYER_REGEN_ENABLED"), (84, 24606, "PLAYER_ALIVE")],
 }
 CLIENT = {"forever-71619": ("forever", "1.60.1.71619"), "era-71313": ("era", "1.15.9.71313")}

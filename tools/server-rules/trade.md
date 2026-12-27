@@ -131,7 +131,7 @@ All checks run before anything moves, so the trade is all-or-nothing. (If storin
 
 ## Client view
 
-No trade recording exists in `docs/contracts.md`. Nothing below is "game".
+`docs/contracts.md` has one published recording, of an earlier Forever build (see "Recorded" below). Nothing else below is "game".
 
 **Events and their arguments** (documented, Blizzard API documentation and UI code, both clients):
 
@@ -158,7 +158,7 @@ Forever adds currency and transmog events. ForeverCore does nothing for trade cu
 - Offer change: the owner gets `TRADE_PLAYER_ITEM_CHANGED` or `PLAYER_TRADE_MONEY`; the partner gets `TRADE_TARGET_ITEM_CHANGED` or `TRADE_MONEY_CHANGED`. If someone had accepted, `TRADE_ACCEPT_UPDATE(0,0)` follows.
 - First accept: presser `TRADE_ACCEPT_UPDATE(1,0)`, partner `(0,1)`. The wiki says (1,1) shows only to the player who accepts second (documented).
 - Take back: both get `TRADE_ACCEPT_UPDATE` with that side 0. The server only tells the partner.
-- Success: accept update, then ERR_TRADE_COMPLETE (info message) and `TRADE_CLOSED`. The order between them, and whether `TRADE_CLOSED` fires twice, are unknown.
+- Success: accept update, then ERR_TRADE_COMPLETE (info message) and `TRADE_CLOSED`. Forever fires `TRADE_CLOSED` twice in the recording. The order is unknown on Era.
 - Cancel: ERR_TRADE_CANCELLED to both and `TRADE_CLOSED`, or `TRADE_REQUEST_CANCEL` if the window never opened.
 - Refusals when asking (checks 2-16): an error line only, no trade events.
 - No-room failure: the error line, then `TRADE_ACCEPT_UPDATE(0,0)` if the window stays (vmangos, ForeverCore) or `TRADE_CLOSED` (cmangos).
@@ -175,6 +175,10 @@ Forever adds currency and transmog events. ForeverCore does nothing for trade cu
 - Server delay before accept: only vmangos (see accept check 2). Live delay unknown.
 - No request throttle in these sources. Live throttle unknown.
 - Loot trade window for soulbound drops: exists in ForeverCore and in both clients' UI (`END_BOUND_TRADEABLE`). Whether Era 1.15 allows it is unknown.
+
+**The offline server** (`tests/fake_trade.lua`) picks these where the sources disagree or are silent. A full bag leaves the window open with both accepts back. Unique items are not checked, so `too-many-unique` comes only when a test plans it. A press from too far away, or without the money, is not recorded. The accept delay of vmangos is not modeled. An item that cannot be traded gives ERR_TRADE_CANCELLED and the trade goes on. The client shows its own press at once. All requests of a trade arrive in the order they were sent. On Forever a refused request also ends the asker's old trade. A purchase can spend money that is on offer, and the accept then fails. On Era the same amount of money again counts as a change, as in vmangos. A `/reload` ends the trade like a logout, which no source confirms.
+
+**Recorded** (Forever 1.60.1.70938 to 71037, an earlier build, published by an addon author): `TRADE_CLOSED` fires twice at the end of a trade, and `PLAYER_MONEY` follows 100 to 450 ms later. The one who accepted first never hears `TRADE_ACCEPT_UPDATE(1,1)`. A cancelled trade also tells of the money and of `TRADE_REQUEST_CANCEL`, before the two closes on one side and 107 ms after them on the other. The publisher assumes that the first is the side that cancelled. The recording does not say it. Era has no recording.
 
 ## Races
 
