@@ -2314,13 +2314,43 @@ function H.expandParent(name, parent)
     end
     return (name:gsub("%$parent", function() return pname or "" end))
 end
+-- The frames that have had an OnUpdate script, by their place in frames, in rising order: the clock looks only at these, not at each
+-- frame for each step (st.advance). A script table says when its OnUpdate is set and was not there. A frame stays in the list.
+function H.scriptTable(frames)
+    local meta = frames.scriptMeta
+    if not meta then
+        local place, list, listed = setmetatable({}, { __mode = "k" }), {}, {}
+        meta = { place = place, __newindex = function(t, k, v)
+            rawset(t, k, v)
+            local n = k == "OnUpdate" and v and place[t]
+            if not n or listed[n] then return end
+            listed[n] = true
+            local i = #list
+            while i > 0 and list[i] > n do list[i + 1] = list[i]; i = i - 1 end
+            list[i + 1] = n
+        end }
+        frames.scriptMeta, frames.updaters = meta, list
+    end
+    local t = setmetatable({}, meta)
+    meta.place[t] = #frames + 1 -- stubFrame adds the frame next
+    return t
+end
+-- The next place in the rising list after n (step 1) or before it (step -1), or nil. The list can grow while a script runs.
+function H.nextUpdater(list, n, step)
+    local low, high = 1, #list + 1 -- the first entry above n (step 1), or the first at n or above (step -1)
+    while low < high do
+        local mid = math.floor((low + high) / 2)
+        if list[mid] > n or step < 0 and list[mid] == n then high = mid else low = mid + 1 end
+    end
+    return list[step > 0 and low or low - 1]
+end
 function stubFrame(frames, template, name, kind, parent, census, register, initial)
     if template and frames.l8 and type(template) == "string" then noteUnknownTemplate(frames, template) end
     local eventType = frames.eventTypes and frames.eventTypes[kind]
     if eventType then kind = eventType.type end
     local intrinsic = frames.intrinsicBase and frames.intrinsicBase[kind] and kind -- level 10: its frame answers with the type it extends
     if intrinsic then kind = frames.intrinsicBase[intrinsic] end
-    local f = { shown = true, scripts = {}, hooks = {}, attrs = {}, drivers = {}, events = {}, template = template, name = name, kind = kind }
+    local f = { shown = true, scripts = H.scriptTable(frames), hooks = {}, attrs = {}, drivers = {}, events = {}, template = template, name = name, kind = kind }
     if frames.l9 then ws(f).widgetName, ws(f).census = name or false, census or nil end
     if parent then ws(f).parent = parent end
     for method, fn in pairs(frames.kindMethods and frames.kindMethods[kind] or {}) do f[method] = fn end -- tests/fake_stock.lua
@@ -5334,10 +5364,10 @@ function H.clock(st, clock)
             end
             -- W3: On both clients the newer one-shot frame runs before the older counter.
             local reverse = st.level9 and st.surface
-            local i, step = reverse and #st.frames or 1, reverse and -1 or 1
-            while st.frames[i] do
+            local step, list = reverse and -1 or 1, st.frames.updaters or {}
+            local i = H.nextUpdater(list, reverse and #st.frames + 1 or 0, step)
+            while i do
                 local f = st.frames[i]
-                i = i + step
                 local fn = f.scripts.OnUpdate
                 if fn and visible(f) then
                     local ok, err = st.pathCall(H.budgeted, st.scriptBudget, fn, f, elapsed)
@@ -5347,6 +5377,7 @@ function H.clock(st, clock)
                         if not ok and not firstErr then firstErr = tostring(err) end
                     end
                 end
+                i = H.nextUpdater(list, i, step)
             end
         end
         -- Runs the timers due by upto; returns false when the callback limit stopped the wait.
