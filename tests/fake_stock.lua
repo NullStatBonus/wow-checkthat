@@ -242,6 +242,17 @@ return function(st, H, folder, load, open, M)
     if world and world:GetNumPoints() == 0 then world:SetAllPoints() end
     if st.eraDeletePrompt and UIParent:IsEventRegistered("DELETE_ITEM_CONFIRM") then st.eraDeletePrompt:UnregisterAllEvents() end -- UIParent asks now
     layouts()
+    -- These chat windows took the place of the ones that ctx.said() listened to.
+    for i = 1, 10 do
+        local f = rawget(_G, "ChatFrame" .. i)
+        local add = f and f.AddMessage
+        if add then
+            f.AddMessage = function(self, text, ...)
+                if text ~= nil then st.said[#st.said + 1] = tostring(text) end
+                return add(self, text, ...)
+            end
+        end
+    end
     -- The client sends both events once the saved chat windows are read, before an addon can look.
     for _, event in ipairs({ "UPDATE_CHAT_WINDOWS", "UPDATE_FLOATING_CHAT_WINDOWS" }) do
         for i = 1, 10 do
