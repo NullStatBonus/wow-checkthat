@@ -14,6 +14,12 @@ A level sets how closely the fake client follows the game. A test keeps its leve
 
 Each section is one merged commit, newest first. Merges that change nothing for your tests are left out. A pull request adds its own section at the top, without a commit link; the next one fills in that link.
 
+### Fewer frames at level 10 on Forever
+
+2026-12-27 · [#PRN](https://github.com/NullStatBonus/wow-checkthat/pull/PRN)
+
+- **Fixed:** *Speed.* Each bag event made about 20 new frames that stayed. A long test got slower and slower.
+
 ### Faster long waits
 
 2026-12-27 · [#1193](https://github.com/NullStatBonus/wow-checkthat/pull/1193)

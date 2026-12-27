@@ -134,6 +134,12 @@ for _, entry in ipairs(W.BOTH) do
         HideUIPanel(GameMenuFrame)
         T.eq(GameMenuFrame:IsShown(), false)
     end)
+    with("bag events do not make new frames each time", function(ctx)
+        local frames = rawget(CreateFrame("Frame"), "_frames8")
+        local function events() for _ = 1, 10 do ctx.fire("BAG_UPDATE_DELAYED") end; ctx.advance(0.1); return #frames end
+        local first = events() -- each method answers for the first time
+        T.eq(events() - first, 0)
+    end)
     with("closing the settings opens the game menu", function(ctx)
         SettingsPanel:Open(); ctx.advance(0.1)
         T.eq(SettingsPanel:IsShown(), true)

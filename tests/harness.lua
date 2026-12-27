@@ -1564,7 +1564,12 @@ local function member(frames, k)
     return function(self, ...)
         rawset(self, "calls", rawget(self, "calls") or {})
         self.calls[k] = { n = select("#", ...), ... }
-        return stubFrame(frames)
+        if not (frames.st and frames.st.level10) then return stubFrame(frames) end
+        -- At level 10 Blizzard's code makes such calls at each event: one answer for each method, or the client grows all the time.
+        local answers = ws(self).answers or {}
+        ws(self).answers = answers
+        answers[k] = answers[k] or stubFrame(frames)
+        return answers[k]
     end
 end
 
