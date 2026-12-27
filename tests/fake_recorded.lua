@@ -493,13 +493,17 @@ return function(st, rec, ctx)
                 for p in pairs(fill) do if p > n then n = p end end
                 -- A recorded arity alone cannot supply the values absent from a partial harvest.
                 if st.onChosen and e.nReturns then
+                    local unused
                     for p = 1, tonumber(e.nReturns) or 0 do
                         if r[p] == nil then
                             local recordedNil = false
                             for _, pos in ipairs(e.nilReturns or {}) do
                                 if pos == p then recordedNil = true; break end
                             end
-                            if not recordedNil then st.onChosen(path); break end
+                            if not recordedNil then
+                                unused = unused or st.unusedItemInfo and st.unusedItemInfo() or {}
+                                if not unused[p] then st.onChosen(path); break end
+                            end
                         end
                     end
                 end

@@ -2297,7 +2297,14 @@ end
 """, "tests/test_info.lua": """
 local ct = ...
 ct.test("missing", function(ctx)
+    ctx.eq(ctx.ns.read(9000002), "Incomplete")
+end)
+ct.test("published", function(ctx) -- the description comes from the item table of the build (#1208)
     ctx.eq(ctx.ns.read(2589), "Linen Cloth")
+    ctx.eq(select(18, ctx.ns.read(2589)), "")
+    ctx.eq(select(8, ctx.ns.read(2589)), 20)
+    ctx.eq(select(11, ctx.ns.read(2589)), 13)
+    ctx.eq(select(18, ctx.ns.read(889)), "This dusty letter from long ago was never sent.")
 end)
 ct.test("complete", function(ctx)
     C_Item.GetItemInfo(2589) -- test setup alone does not lower confidence
@@ -2310,9 +2317,10 @@ end)
 """, **{client + "-items.json": json.dumps({"items": {"9000001": {
             "name": "Sample", "quality": 0, "nReturns": 18, "sellPrice": 0,
             "isCraftingReagent": False, "itemDescription": "",
-            "nilReturns": [4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16]}}})
+            "nilReturns": [4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16]},
+            "9000002": {"name": "Incomplete", "quality": 0, "nReturns": 18, "nilReturns": [16]}}})
             for client in ct.CLIENT_ALIAS}}, bare=True)
-        for case in ("missing", "complete"):
+        for case in ("missing", "complete", "published"):
             with self.subTest(case=case):
                 code, out, err = self.run_test(folder, "--recordings", folder, "--name", case,
                                                "--confidence-min", "HIGH", "--format", "json")
@@ -2324,6 +2332,32 @@ end)
                     if case == "missing" and client == "era":
                         expected.append("GetItemInfo")
                     self.assertEqual(report["confidence"][client].get("chosenDefaults", []), expected)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_values_that_the_auction_window_does_not_use_are_no_assumption(self):
+        folder = self.folder({"tests/test_token.lua": """
+local ct = ...
+local function window(id, line)
+    local path = debug.getinfo(Accumulate, "S").source:match("^(.*/AddOns/)") .. "Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseSharedTemplates.lua"
+    local read = assert(loadstring(("\\n"):rep(line - 1) .. "local name = C_Item.GetItemInfo(...); return name", path))
+    local name = read(id)
+    return name
+end
+ct.test("the line", { level = 11 }, function(ctx) ctx.eq(window(122284, 359), "WoW Token") end)
+ct.test("another", { level = 11 }, function(ctx) ctx.eq(window(122284, 360), "WoW Token") end)
+ct.test("a hook", { level = 11 }, function(ctx)
+    local target = { ask = function() end }
+    hooksecurefunc(target, "ask", function() return C_Item.GetItemInfo(122284) end)
+    local path = debug.getinfo(Accumulate, "S").source:match("^(.*/AddOns/)") .. "Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseSharedTemplates.lua"
+    assert(loadstring(("\\n"):rep(358) .. "local target = ...; local a = target.ask(), C_Item.GetItemInfo; return a", path))(target)
+end)
+"""}, bare=True)
+        for name, want in (("the line", []), ("another", ["blizzard.C_Item.GetItemInfo"]), ("a hook", None)):
+            with self.subTest(name=name), self.blizzard_code(client="forever"):
+                code, out, err = self.run_test(folder, "--client", "forever", "--confidence", "--format", "json", "--name", name)
+                self.assertEqual(code, 0, out + err)
+                got = json.loads(out)["confidence"]["forever"].get("chosenDefaults", [])
+                self.assertTrue(got) if want is None else self.assertEqual(got, want)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_merchant_confidence_tracks_only_price_dependent_calls(self):

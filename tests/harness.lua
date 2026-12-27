@@ -4323,6 +4323,20 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
     local uiFailure = {}
     st.onUIFailure = function(name, at) return hear(name, uiFailure, at) end
     st.onDefault = function(name, ...) return hear(name, true, ...) end
+    -- One line of Blizzard's pinned auction window takes ten values of GetItemInfo and uses the name, link, quality, level and icon (#1208).
+    -- The two WoW Tokens have no recorded type names. On another line the call counts again.
+    local UNUSED = { [5] = true, [6] = true, [7] = true, [8] = true, [9] = true }
+    for p = 11, 18 do UNUSED[p] = true end
+    st.unusedItemInfo = stockPrefix and function()
+        if st.askedByStock("GetItemInfo") ~= "named" then return end -- an addon's hook or callback asked
+        for level = 3, 24 do
+            local info = debug.getinfo(level, "Sl")
+            if not info then return end
+            if info.source:sub(1, #stockPrefix) == stockPrefix then
+                return info.currentline == 359 and info.source:match("Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseSharedTemplates%.lua$") and UNUSED or nil
+            end
+        end
+    end or nil
     if mocks then st.onMock = function(name, result) return hear(name, "mock", result) end end
     if chosen then
         st.onChosen = function(name, source) return hear(name, "chosen", source) end
@@ -6425,7 +6439,8 @@ local function staticSourceKey(build, fixture)
     return "\0" .. (strict and "static" or "bundled") .. "\0" .. (path or "") .. "\0" .. (fixture or "")
 end
 -- Keep only the observations used by static providers from the larger probe bundle.
-local function recordedGaps(jns, client, build, fixture)
+-- from: only the item rows of the complete reading of that older build.
+local function recordedGaps(jns, client, build, fixture, from)
     if not build then return end
     local path, strict = staticSnapshotPath()
     local cacheKey = "recordedGaps\0" .. (path or "") .. "\0" .. (fixture or "")
@@ -6456,6 +6471,7 @@ local function recordedGaps(jns, client, build, fixture)
             if items and type(items.v) == "table" and items.v.complete == true then
                 capture.items = items.v.items
             end
+            capture.itemBuilds = byBuild
             local trait = { nodes = {}, hashes = {} }
             -- Historical fixtures can fill holes. Current rows take precedence at each provider key.
             for _, source in ipairs(builds) do
@@ -6507,6 +6523,10 @@ local function recordedGaps(jns, client, build, fixture)
         harvestCache[cacheKey] = captures
     end
     local capture = harvestCache[cacheKey][client]
+    if from then
+        local row = capture and capture.itemBuilds[from]
+        return row and type(row.v) == "table" and row.v.complete == true and row.v.items or nil
+    end
     if strict then
         assert(capture and capture.build == build, "wrong static snapshot")
     end
@@ -6514,6 +6534,27 @@ local function recordedGaps(jns, client, build, fixture)
     -- Historical static round trips only. A candidate or explicit snapshot must match the client.
     if fixture == "1.60.1.71309" and not strict and client == "forever" and (build == "1.60.1.71542" or build == "1.60.1.71619")
             and capture and capture.build == "1.60.1.71427" then return capture end
+end
+-- The published item table of the census build (tools/published_items.py, #1208): what no reading has. Returns nil for another build, else a
+-- function that answers the description of an item and whether the older reading of its fields still holds.
+local function publishedItems(jns, client, build)
+    local data = build and decodedFile(jns, normPath(here .. "/../tools/clients/published-items.json"))
+    local own = data and data.clients and data.clients[client]
+    if not own or own.build ~= build then return end
+    local function set(text)
+        local first, last = {}, {}
+        for a, b in (text or ""):gmatch("(%d+)%-?(%d*)") do first[#first + 1], last[#last + 1] = tonumber(a), tonumber(b) or tonumber(a) end
+        return function(id)
+            local low, high = 1, #first
+            while low <= high do
+                local mid = math.floor((low + high) / 2)
+                if id < first[mid] then high = mid - 1 elseif id > last[mid] then low = mid + 1 else return true end
+            end
+            return false
+        end
+    end
+    local none, holds = set(own.none), set(own.reading and own.reading.holds)
+    return function(id) return own.text[tostring(id)] or none(id) and "" or nil, holds(id) end, own.reading and own.reading.build
 end
 function H.harvestData(client, dirs, build)
     if package.loaded["checkthat.recordedBundled"] == false then build = nil end
@@ -6583,9 +6624,23 @@ function H.harvestData(client, dirs, build)
                     entries = {}
                     local capture = recordedGaps(jns, client, pin, fixture)
                     local fields = capture and capture.items
+                    -- A frozen replay (a historical fixture or an explicit snapshot) sees only its own data.
+                    local published, from
+                    if not fixture and not select(2, staticSnapshotPath()) then published, from = publishedItems(jns, client, pin) end
+                    local older = published and from and not fields and recordedGaps(jns, client, pin, nil, from)
                     for k, v in pairs(type(data.items) == "table" and data.items or {}) do
                         local id = tonumber(k)
                         local rec = id and type(v) == "table" and itemRecord(v)
+                        local description, holds
+                        if rec and published then description, holds = published(id) end
+                        if rec and rec.itemDescription == nil then rec.itemDescription = description end
+                        if rec and holds and older and older[k] then -- an older reading fills only what this build's record lacks
+                            local x = assert(jns.Json.Decode(older[k]))
+                            for field, value in pairs({ minLevel = x.l, maxStack = x.s, sellPrice = x.p, bindType = x.b, expansionID = x.x, setID = x.t,
+                                isCraftingReagent = x.r == 1 }) do
+                                if rec[field] == nil then rec[field] = value end
+                            end
+                        end
                         if rec and fields and fields[k] then
                             local x = assert(jns.Json.Decode(fields[k]))
                             rec.minLevel, rec.maxStack, rec.sellPrice = x.l, x.s, x.p

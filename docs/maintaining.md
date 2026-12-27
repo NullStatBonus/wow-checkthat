@@ -321,6 +321,15 @@ Supply both clients together. The extractor preserves earlier levels and retains
 Setup also compares the packaged nine-slice layout data with the two trusted checkouts. After reviewing changes to `Blizzard_SharedXML` and the Camelot adjustments, regenerate with `luajit tools/slice_layouts.lua build/wus-classic_era build/wus-forever tools/clients/slice-layouts.json`. This maintainer command executes the pinned layout files. Use only the verified source trees.
 Setup compares the list of names that a client never has in the same way. Regenerate it with `luajit tools/absent_names.lua build/wus-classic_era build/wus-forever tools/clients/absent-names.json` and review each removed or added name.
 
+#### Published item tables
+
+`tools/clients/published-items.json` holds item descriptions and the list of items whose older I6 reading still holds (#1208). Regenerate it with each census build and each new I6 reading:
+
+1. Download `https://wago.tools/db2/ItemSparse/csv?build=<build>` as `ItemSparse-<build>.csv` into an empty folder. Get the census build of each client, and the build of the last complete Forever I6 reading.
+2. Run `.venv/bin/python -I tools/published_items.py <folder>`.
+
+The command refuses a table whose names or item levels differ from the recorded items, or whose descriptions differ from a reading. The file names its source, build and SHA-256. Do not commit the CSV files.
+
 Update the pins with each census build. See [local setup](offline-and-recordings.md#run-blizzards-own-ui-lua-optional).
 
 For a Forever load-on-demand addon, check its TOC for `[Bootstrap]` before adding a panel to the loader. If the tagged files define entry points without starting the feature or registering handlers at startup, add the reviewed addon to `bootstrap` in `tests/fake_uisource.lua`. Check the game type exclusions and dependencies. Test the unavailable addon path as well as a successful load. This list loads only tagged entries and leaves the rest of the panel to the normal load request.
