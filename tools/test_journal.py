@@ -92,6 +92,17 @@ class Lists(unittest.TestCase):
         self.assertFalse([k for k in own if "0" in k.lstrip("@").split(",")], "slot 0 can crash the game (#844)")
         self.assertNotIn("COMBAT_LOG_EVENT", " ".join(gen_journal.lists(rules, rows, "forever")[2]))
 
+    def test_no_list_asks_for_the_entry_before_the_first(self):
+        """Index 0 most likely crashed both clients, and pcall cannot catch that (docs/contracts.md, Client crash evidence)."""
+        text = (ROOT / "tools/ctprobe/CTJournal/JournalList.lua").read_text(encoding="utf-8")
+        asked = [line.split("|")[0] for block in re.findall(r"reads = \[\[\n(.*?)\]\]", text, re.S) for line in block.splitlines()
+                 if "0" in re.split("[;,]", line.split("|")[3].replace("@", ""))]
+        self.assertTrue(asked)
+        self.assertEqual([n for n in asked if not re.match(r"C_Container\.|C_Item\.GetItem(Sub)?Class", n)], [])
+        found = [("1,0", None), ("player,0", None), ("0", None), ("10", None)]
+        self.assertEqual(gen_journal.templates("GetQuestLogLeaderBoard", found, {}), ["10"])
+        self.assertEqual(gen_journal.templates("C_Container.GetContainerItemInfo", [("0,1", None)], {}), ["0,1"])
+
     def test_the_probe_only_listens_on_classic_era(self):
         """One of its reads crashed 1.15.9.71313, and pcall cannot catch that. Where it does read, the crash report must name the call."""
         lists, probe = gen_journal.render(), (PROBE / "CTJournal/Journal.lua").read_text(encoding="utf-8")
