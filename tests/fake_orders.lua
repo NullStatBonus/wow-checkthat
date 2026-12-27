@@ -36,15 +36,16 @@ M.sources = {
 }
 M.orders = {
     forever = {
-        -- The events of the start and of the result share a frame with UNIT_SPELLCAST_SENT in every recording. The recordings do not say which key press they answer.
+        -- The events of the start and of the result share a frame with UNIT_SPELLCAST_SENT in every complete recording. The recordings do not say which key press they answer.
         cast = {
-            { name = "sent-with-result", from = "forever-71619", episode = 144, events = "0 UNIT_SPELLCAST_SENT CURRENT_SPELL_CAST_CHANGED UNIT_SPELLCAST_SUCCEEDED CURRENT_SPELL_CAST_CHANGED ACTIONBAR_UPDATE_COOLDOWN +ACTIONBAR_UPDATE_STATE SPELL_UPDATE_COOLDOWN*2" },
+            { name = "sent-with-result", from = "forever-71619", episode = 144, events = "0 UNIT_SPELLCAST_SENT CURRENT_SPELL_CAST_CHANGED UNIT_SPELLCAST_SUCCEEDED CURRENT_SPELL_CAST_CHANGED UNIT_POWER_UPDATE? ACTIONBAR_UPDATE_COOLDOWN +ACTIONBAR_UPDATE_STATE SPELL_UPDATE_COOLDOWN*2" },
         },
         caststart = {
             { name = "sent-with-start", from = "forever-71619", episode = 181, events = "0 UNIT_SPELLCAST_SENT UNIT_SPELLCAST_START CURRENT_SPELL_CAST_CHANGED ACTIONBAR_UPDATE_COOLDOWN +ACTIONBAR_UPDATE_STATE SPELL_UPDATE_COOLDOWN" },
         },
         castend = {
             { name = "succeeded-stop", from = "forever-71619", episode = 154, events = "0 UNIT_SPELLCAST_SUCCEEDED UNIT_SPELLCAST_STOP ACTIONBAR_UPDATE_COOLDOWN +ACTIONBAR_UPDATE_STATE" },
+            { name = "power-first", from = "forever-71619", episode = 331, events = "0 UNIT_SPELLCAST_SUCCEEDED UNIT_SPELLCAST_STOP CURRENT_SPELL_CAST_CHANGED UNIT_POWER_UPDATE? ACTIONBAR_UPDATE_COOLDOWN +ACTIONBAR_UPDATE_STATE SPELL_UPDATE_COOLDOWN" },
         },
         hit = {
             { name = "delayed-health", from = "forever-71619", episode = 330, events = "0 UNIT_SPELLCAST_DELAYED? UNIT_HEALTH" },
@@ -135,6 +136,10 @@ M.orders = {
         },
     },
     era = {
+        -- No recording of a kill on this client. The order is the one of WoW Forever.
+        kill = {
+            { name = "assumed", from = "inferred", events = "0 CHAT_MSG_COMBAT_XP_GAIN UNIT_DIED CHAT_MSG_COMBAT_FACTION_CHANGE COMBAT_TEXT_UPDATE FACTION_STANDING_CHANGED UPDATE_FACTION PLAYER_LEVEL_UP PLAYER_LEVEL_CHANGED UNIT_LEVEL PLAYER_XP_UPDATE" },
+        },
         death = {
             { name = "dead-once", from = "era-70003", lines = { 2, 870, 878 }, events = "0 PLAYER_DEAD" },
             { name = "dead-twice-584ms", from = "era-70003", lines = { 8, 1315, 1325 }, events = "0 PLAYER_DEAD | 584 PLAYER_DEAD" },

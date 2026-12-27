@@ -1,2 +1,4 @@
 # Library provenance and the release inventory compare exact bytes.
 CheckThat/Libs/** text=auto eol=lf
+# An empty last column is data.
+tools/clients/open-event-evidence.tsv -whitespace

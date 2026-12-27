@@ -92,7 +92,9 @@ function M.new(st, client, orders)
         world.seed, world.log, world.planned, world.sentAt = world.seed or o.seed or 1, world.log or {}, world.planned or {}, world.sentAt or {}
         world.stock, world.owed = world.stock or {}, world.owed or {}
         world.owed[who] = world.owed[who] or {}
-        srv.owed, srv.on = world.owed[who], true
+        world.mine = world.mine or {}
+        world.mine[who] = world.mine[who] or {} -- what the server keeps for this character alone, such as its last deaths
+        srv.owed, srv.mine, srv.clock, srv.on = world.owed[who], world.mine[who], now, true
         for _, f in pairs(srv.flows) do if f.start then f.start() end end
     end
 
@@ -280,10 +282,12 @@ function M.new(st, client, orders)
         table.insert(srv.world.log, row)
         if limited(kind) then row.result, row.state = "over-limit", "ignored" return end
         local wait = f.wait and f.wait(args) -- a time that the server knows, such as a cast time
-        local delay = plan.delay or wait or latency()
-        local due, recorded = now() + delay, order(kind, plan.order)
+        local delay = plan.delay or latency()
+        -- Work of the server itself is done after its own wait. The client hears of it later, as of any reply.
+        local handled = now() + (wait or delay / 2)
+        local due, recorded = wait and handled + delay / 2 or now() + delay, order(kind, plan.order)
         args.asked = recorded ~= nil and recorded.asked ~= nil -- the client already told what it tells at the request
-        at(wait and due or due - delay / 2, function()
+        at(handled, function()
             local reply, debt
             row.result, reply, debt = f.handle(args, plan.fail)
             row.handled, row.state = st.now, "handled"

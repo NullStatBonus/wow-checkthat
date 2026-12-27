@@ -60,7 +60,7 @@ Channels: power and cooldown are taken when the channel starts. The effect then 
 
 ## Client view
 Event names are documented [W2]. The order is **assumed** unless marked. "Game" orders are in `tests/fake_orders.lua`. They are from Forever. Era has no recording of a cast's order in the current build.
-- Instant success: `UNIT_SPELLCAST_SENT` → `UNIT_SPELLCAST_SUCCEEDED` → cooldown events (`SPELL_UPDATE_COOLDOWN`, `ACTIONBAR_UPDATE_COOLDOWN`) → power and combat log events. Forever (game): `SENT` and `SUCCEEDED` share a frame in every recording. The recordings do not say which key press they answer, so the time from the press to `SENT` is not known.
+- Instant success: `UNIT_SPELLCAST_SENT` → `UNIT_SPELLCAST_SUCCEEDED` → power → cooldown events (`ACTIONBAR_UPDATE_COOLDOWN`, `SPELL_UPDATE_COOLDOWN`). Combat log: order assumed. Forever (game): `SENT` and `SUCCEEDED` share a frame in every complete recording. The recordings do not say which key press they answer, so the time from the press to `SENT` is not known.
 - Cast-time success: `SENT` → `START` → (time) → `SUCCEEDED` → `STOP`. Forever (game): `SENT` and `START` share a frame, and so do `SUCCEEDED` and `STOP`.
 - Channel: `SENT` → `CHANNEL_START` → `SUCCEEDED` → `CHANNEL_UPDATE` (pushback) → `CHANNEL_STOP`. Assumed.
 - Refused at start: `SENT` → `UNIT_SPELLCAST_FAILED` and `UI_ERROR_MESSAGE(type, text)`. No `START`. Assumed order.

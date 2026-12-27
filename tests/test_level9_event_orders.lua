@@ -345,14 +345,14 @@ for _, client in ipairs({ "era", "forever" }) do
         end
     end)
     run(client, "the player stops a cast, and its end changes nothing", function(ctx)
-        ctx.character(caster()); CastSpellByID(9); ctx.advance(1.1); local got = heard(); SpellStopCasting(); ctx.settle()
+        ctx.character(caster(nil, 3000)); CastSpellByID(9); ctx.advance(1.1); local got = heard(); SpellStopCasting(); ctx.settle()
         T.eq(table.concat(got, ", "), "0 STOP"); T.eq(UnitPower("player"), 50); T.eq(ctx.server.log()[2].result, "stopped")
     end)
 end
 for order, want in pairs({ ["interrupted-stop-repeated"] = "0 INTERRUPTED , 0 STOP , 0 INTERRUPTED , 0 INTERRUPTED ",
     ["interrupted-again-200ms"] = "0 INTERRUPTED , 0 STOP , 200 INTERRUPTED , 200 INTERRUPTED , 200 INTERRUPTED " }) do
     run("forever", "an interrupt is told more than once and counts once: " .. order, function(ctx)
-        ctx.character(caster()); CastSpellByID(9); ctx.advance(1.1)
+        ctx.character(caster(nil, 3000)); CastSpellByID(9); ctx.advance(1.1)
         ctx.server.plan("interrupt", { order = order, delay = 0 })
         local got = heard(function() return UnitCastingInfo("player") and "casting" or "" end)
         ctx.server.happen("interrupt", { by = "Creature-0-1-1-1-1-1" }); for _ = 1, 700 do ctx.advance(0.001) end; ctx.settle()
@@ -405,7 +405,7 @@ for _, client in ipairs({ "era", "forever" }) do
     run(client, "damage pushes the cast back, and its end comes later", function(ctx)
         ctx.character(caster(nil, 3000)); CastSpellByID(9); ctx.advance(3) -- started at 1, so 2 s are done
         local _, _, _, first, last = UnitCastingInfo("player")
-        local steps = client == "era" and { 1000, 800, 200 } or { 500, 500, 500 }
+        local steps = client == "era" and { 1000, 800, 600 } or { 500, 500, 500 }
         local total = 0
         for _, more in ipairs(steps) do
             ctx.server.plan("hit", { delay = 0 }); ctx.server.happen("hit", { damage = 5 }); ctx.advance(0)
@@ -415,8 +415,8 @@ for _, client in ipairs({ "era", "forever" }) do
         local got = heard(); ctx.advance(1 + total / 1000 - 0.1); T.eq(#got, 0); ctx.advance(0.2); T.eq(got[1]:match("SUCCEEDED"), "SUCCEEDED"); T.eq(UnitPower("player"), 20)
     end)
     run(client, "walking stops a cast with a cast time", function(ctx)
-        ctx.character(caster()); CastSpellByID(9); ctx.advance(1.1); MoveForwardStart(); T.eq((UnitCastingInfo("player")), nil); MoveForwardStop(); ctx.settle(); T.eq(UnitPower("player"), 50)
-        ctx.character(caster()); MoveForwardStart(); CastSpellByID(9); ctx.settle(); T.eq((UnitCastingInfo("player")), nil); T.eq(UnitPower("player"), 50)
+        ctx.character(caster(nil, 3000)); CastSpellByID(9); ctx.advance(1.1); MoveForwardStart(); T.eq((UnitCastingInfo("player")), nil); MoveForwardStop(); ctx.settle(); T.eq(UnitPower("player"), 50)
+        ctx.character(caster(nil, 3000)); MoveForwardStart(); CastSpellByID(9); ctx.settle(); T.eq((UnitCastingInfo("player")), nil); T.eq(UnitPower("player"), 50)
         local results = {}; for _, x in ipairs(ctx.server.log()) do results[#results + 1] = x.result end
         T.eq(table.concat(results, " "), client == "forever" and "started stopped moving" or "started stopped started stopped"); MoveForwardStop()
     end)
@@ -458,6 +458,87 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(ctx.server.log()[#ctx.server.log()].result, "not-attacking")
     end)
 end
+
+-- Two changes on their way at once: the server decides with what it did already, not with what the client heard.
+local function results(ctx) local out = {}; for _, x in ipairs(ctx.server.log()) do out[#out + 1] = tostring(x.result) end; return table.concat(out, " ") end
+local function power() return UnitPower("player") end
+local function helm(c) c.equipment = { [1] = { id = 100, name = "Helm", durability = 40, maxDurability = 40 } }; return c end
+local function healerNear(c) c.interaction = { type = Enum.PlayerInteractionType.SpiritHealer }; return c end
+local function confirmHealer() C_PlayerInteractionManager.ConfirmationInteraction(Enum.PlayerInteractionType.SpiritHealer) end
+for _, client in ipairs({ "era", "forever" }) do
+    run(client, "overlap: two kills share the rest, the level and the rank", function(ctx)
+        ctx.character(hunter()); ctx.character({ rest = { exhaustion = 100 } })
+        for _ = 1, 2 do ctx.server.happen("kill", { name = "Wolf", xp = 100 }) end; ctx.settle(); T.eq(UnitXP("player"), 300); T.eq(GetXPExhaustion(), nil)
+        ctx.character(hunter({ xpMax = 100 })); ctx.server.happen("kill", { level = 20 }); ctx.server.happen("kill", { level = 21 }); ctx.settle(); T.eq(UnitLevel("player"), 21); T.eq(UnitXP("player"), 195)
+        ctx.character(hunter()); if client == "forever" then ctx.server.plan("kill", { order = "experience-141ms" }) end
+        ctx.server.happen("kill", { reputation = { [72] = 25 }, upTo = 4 }); ctx.server.happen("kill", { reputation = { [72] = -10 } }); for _ = 1, 1600 do ctx.advance(0.001) end; T.eq(standing(), "4/2989")
+    end)
+    run(client, "overlap: death with a second death, a cast, a hit and a kill", function(ctx)
+        ctx.character(helm(graveyard())); local deaths = 0; on("PLAYER_DEAD", function() deaths = deaths + 1 end)
+        ctx.server.happen("death"); ctx.server.happen("death"); ctx.settle(); T.eq(results(ctx), "died already-dead"); T.eq((GetInventoryItemDurability(1)), 36)
+        ctx.character(caster()); ctx.server.happen("death"); CastSpellByID(9); CastSpellByID(8); ctx.server.happen("hit", { damage = 5 }); ctx.server.happen("kill", { xp = 5, name = "Wolf" }); ctx.settle()
+        T.eq(results(ctx):match("died caster%-dead caster%-dead already%-dead credited$") ~= nil, true); T.eq(power(), 50); T.eq(UnitXP("player"), 0)
+        ctx.character(caster(nil, 3000)); CastSpellByID(9); ctx.advance(1.5); ctx.server.happen("death"); ctx.settle(); T.eq(power(), 50); T.eq(results(ctx):match("%S+ %S+ %S+$"), "started stopped died")
+    end)
+    run(client, "overlap: an interrupt that the server took first stops the cast, also when the client hears of it late", function(ctx)
+        ctx.character(caster(nil, 1000)); CastSpellByID(9); ctx.advance(0.6) -- the server started at 0.5 and ends at 1.5
+        ctx.server.plan("interrupt", { delay = 1.7 }); ctx.server.happen("interrupt"); ctx.server.plan("interrupt", { delay = 1.7 }); ctx.server.happen("interrupt"); ctx.advance(3)
+        T.eq(results(ctx), "started stopped interrupted not-casting"); T.eq(power(), 50); T.eq((UnitCastingInfo("player")), nil)
+    end)
+    run(client, "overlap: one way back to life wins", function(ctx)
+        local c = healerNear(helm(graveyard({ ghost = true, health = 1 }))); ctx.character(c); RetrieveCorpse(); confirmHealer(); ctx.settle()
+        T.eq(results(ctx), "revived not-a-ghost"); T.eq((GetInventoryItemDurability(1)), 40)
+        ctx.character(graveyard()); ctx.server.happen("death"); ctx.settle(); ctx.server.happen("offer", { name = "Ann", health = 40 }); ctx.settle(); AcceptResurrect(); RepopMe(); ctx.settle()
+        T.eq(UnitIsDeadOrGhost("player"), false); T.eq(UnitHealth("player"), 40)
+        ctx.character(healerNear(graveyard({ ghost = true, health = 1 }))); confirmHealer(); ctx.character({ interaction = { type = Enum.PlayerInteractionType.Binder } }); ctx.settle()
+        T.eq(results(ctx):match("%S+$"), "healer-unreachable"); T.eq(UnitIsGhost("player"), true)
+        ctx.character(graveyard({ ghost = true, health = 1, cannotBeResurrected = true })); RetrieveCorpse(); ctx.settle(); T.eq(results(ctx):match("%S+$"), "cannot-revive")
+    end)
+    run(client, "a lost start does not stop the server: the cast ends", function(ctx)
+        ctx.character(caster()); ctx.server.plan("caststart", { drop = true }); CastSpellByID(9); for _ = 1, 30 do ctx.advance(0.1) end
+        T.eq(results(ctx), "started cast"); T.eq(power(), 20)
+        ctx.character(caster(nil, 2000)); CastSpellByID(9); ctx.advance(1.5); ctx.server.plan("castend", { drop = true }); ctx.server.happen("hit", { damage = 5 }); for _ = 1, 40 do ctx.advance(0.1) end
+        T.eq(results(ctx):match("started.-$"):match("cast$"), "cast")
+    end)
+    run(client, "a cast keeps the target that it started with", function(ctx)
+        ctx.character(caster(nil, 3000)); CastSpellByID(9); ctx.advance(1.1); ClearTarget(); ctx.settle(); T.eq(results(ctx), "started cast"); T.eq(power(), 20)
+        ctx.character(caster(nil, 3000)); CastSpellByID(9); ctx.advance(1.1); ctx.character({ target = { name = "Ann", reaction = 5, health = 10, maxHealth = 10 } }); ctx.settle(); T.eq(results(ctx), "started cast started cast")
+    end)
+    run(client, "stopping a cast gives back only its own global cooldown", function(ctx)
+        local c = caster({ power = 100 }, 3000); c.spellbook.tabs[1].spells[1].gcd = 5; c.spellbook.tabs[1].spells[1].cooldown = nil; ctx.character(c)
+        local function left() return C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(8).duration or select(2, GetSpellCooldown(8)) end
+        CastSpellByID(8); ctx.settle(); CastSpellByID(9); ctx.advance(1.1); SpellStopCasting(); T.eq(left(), 5); ctx.advance(6); T.eq(left(), 0)
+        ctx.character(caster()); CastSpellByID(8); ctx.settle(); T.eq(left(), 6); ctx.advance(8); T.eq(left(), 0)
+    end)
+    run(client, "a stop that comes too late: the server finished the cast already", function(ctx)
+        ctx.character(caster(nil, 1000)); CastSpellByID(9); ctx.advance(1.7); local got = heard(); SpellStopCasting(); ctx.settle()
+        T.eq((table.concat(got, ", "):gsub("%d+ ", "")), "STOP, SUCCEEDED"); T.eq(power(), 20)
+    end)
+    run(client, "power that the test does not give is full", function(ctx)
+        local c = caster(); c.player.power = nil; ctx.character(c); CastSpellByID(8); ctx.settle(); T.eq(power(), 90)
+    end)
+    run(client, "the way back to life brings half of the mana", function(ctx)
+        ctx.character(graveyard({ ghost = true, health = 1, class = "MAGE", powerType = 0, power = 10, maxPower = 100 })); RetrieveCorpse(); ctx.settle(); T.eq(UnitHealth("player"), 50); T.eq(power(), 50)
+        ctx.character(graveyard({ ghost = true, health = 1, class = "WARRIOR", powerType = 1, power = 30, maxPower = 100 })); RetrieveCorpse(); ctx.settle(); T.eq(power(), 0)
+    end)
+    run(client, "a reload keeps death, power, cooldowns, standing and rest", function(ctx)
+        ctx.character(graveyard()); ctx.server.happen("death"); ctx.settle(); ctx.reload(); T.eq(UnitIsDead("player"), true); T.eq(UnitHealth("player"), 0)
+        for _ = 1, 37 do ctx.advance(10) end; T.eq(UnitIsGhost("player"), true)
+        ctx.character(caster()); CastSpellByID(8); ctx.settle(); ctx.reload(); T.eq(power(), 40); T.eq((C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(8).duration or select(2, GetSpellCooldown(8))), 6)
+        ctx.character(hunter()); ctx.character({ rest = { exhaustion = 500 } }); ctx.server.happen("kill", { level = 20, reputation = { [72] = 25 } }); ctx.settle(); ctx.reload()
+        T.eq(standing(), "5/3015"); T.eq(GetXPExhaustion(), 355)
+    end)
+    run(client, "another character has its own waits", function(ctx)
+        ctx.character(graveyard()); ctx.server.happen("death"); ctx.settle(); ctx.reload({ character = { name = "Second", realm = "Here" } })
+        ctx.character(graveyard()); ctx.server.happen("death"); ctx.settle(); RepopMe(); ctx.settle(); near(GetCorpseRecoveryDelay(), 30, 1)
+        ctx.character({ location = { mapID = 1, x = 0.5, y = 0.5, corpse = { mapID = 1, x = 0.5, y = 0.5, inRange = true } } }); near(GetCorpseRecoveryDelay(), 30, 1)
+        RetrieveCorpse(); ctx.settle(); T.eq(results(ctx):match("%S+$"), "too-soon")
+    end)
+end
+run("era", "a kill tells the experience first, and the level before its change", function(ctx)
+    ctx.character(hunter({ xpMax = 100 })); local got = {}; on("UNIT_DIED CHAT_MSG_COMBAT_XP_GAIN PLAYER_LEVEL_UP PLAYER_LEVEL_CHANGED UNIT_LEVEL PLAYER_XP_UPDATE", function(event) got[#got + 1] = event end)
+    ctx.server.happen("kill", { name = "Wolf", level = 20 }); ctx.settle(); T.eq(table.concat(got, " "), "CHAT_MSG_COMBAT_XP_GAIN UNIT_DIED PLAYER_LEVEL_UP PLAYER_LEVEL_CHANGED UNIT_LEVEL PLAYER_XP_UPDATE")
+end)
 
 -- Death. Two of the three recorded deaths on Era had a second PLAYER_DEAD, 584 and 779 ms after the first one.
 for order, late in pairs({ ["dead-twice-584ms"] = 584, ["dead-twice-779ms"] = 779 }) do

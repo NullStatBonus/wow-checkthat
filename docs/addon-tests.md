@@ -906,6 +906,9 @@ end)
 - **Kills.** `ctx.server.happen("kill", { name = "Wolf", level = 20, reputation = { [72] = 25 } })` gives the experience and the reputation of a kill. `elite = true` doubles the experience, `xp` sets it, and `upTo` is the highest rank that the kill can reach. The faction must be in the character's `reputation`. The level can be new before `PLAYER_XP_UPDATE` comes. Groups, dungeons and quest counts of a kill are not modeled.
 - **What a spell needs.** Give the spell `gcd` in seconds, `needsStanding`, `outOfCombat`, `needsForm` (the index of a form) or `needsStealth`, and the server refuses the cast when the character does not fit. `needs` is the name in a text such as "Missing reagent: %s". The other refusals in the table come only from `ctx.server.plan`.
 - **Damage.** A `hit` pushes a cast back: 1.0 s, then less for each hit, on Era, and 0.5 s on Forever. `castend` then logs `delayed` and runs again at the new end. A `hit` and a `swing` leave at least 1 health, so use `death` and `kill` for the end of a fight. Channels stay outside the server.
+- **The server decides first.** It knows what it did before the client hears of it. So a stop can come too late for a cast that the server finished, and only one of two ways back to life counts. A press near the end of a cast is refused. The queue of WoW Forever for the last 400 ms is not modeled.
+- **A reload** keeps health, power, cooldowns, auras, reputation, rest and death. The 6 minutes to the release go on. Each character has its own waits.
+- **Back to life** brings half of the mana. An offer can say `mana`. Rage is gone.
 - **`ctx.server.log()`** lists each request with `kind`, `by`, `args`, `result` and `state`: `sent`, `handled` (the server did it), `heard` (the client knows it), `lost` or `ignored`.
 - **Failures.** `{ fail = name }` takes a name from the table. A request over the limit gets `over-limit`.
 
@@ -935,10 +938,10 @@ end)
 | `kill` | `happen("kill", { name = "Wolf", level = 20 })` | `credited` | `not-credited` |
 | `death` | `happen("death", { by = "creature" })` | `died` | `already-dead` |
 | `release` | `RepopMe` | `released` | `not-dead`, `no-release` |
-| `corpse` | `RetrieveCorpse` | `revived` | `not-a-ghost`, `no-corpse`, `too-soon`, `too-far` |
+| `corpse` | `RetrieveCorpse` | `revived` | `not-a-ghost`, `no-corpse`, `too-soon`, `too-far`, `cannot-revive` |
 | `offer` | `happen("offer", { name = "Ann", health = 40 })` | `offered` | `not-dead`, `already-offered` |
-| `resurrect` | `AcceptResurrect` | `revived` | `no-offer` |
-| `healer` | `C_PlayerInteractionManager.ConfirmationInteraction` at a spirit healer | `revived` | `not-a-ghost`, `healer-unreachable` |
+| `resurrect` | `AcceptResurrect` | `revived` | `no-offer`, `cannot-revive` |
+| `healer` | `C_PlayerInteractionManager.ConfirmationInteraction` at a spirit healer | `revived` | `not-a-ghost`, `healer-unreachable`, `cannot-revive` |
 
 - **Gossip.** Give an option `opens` with the state it leads to, as `ctx.character` takes it: `{ gossipOptionID = 5, name = "Shop", opens = { merchant = {...} } }`. The window opens with the reply. `coded = true` needs a code, and `cost` is money on Forever.
 - **Quests.** A turn-in needs the quest in `quests`, not only at the giver. Its objectives must be done.
