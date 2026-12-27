@@ -222,6 +222,7 @@ Pass a table as the optional second argument to `ct.test`.
 | `scenario` | Nonempty ID mapped to required assertion labels and optional event deliveries in a [scenario manifest](#require-specific-outcomes). |
 | `predicts` | Nonempty list of plan step IDs for `ct drift --tests ADDON` and [verification](verification.md). |
 | `server` | With `true` or a table, requests go through the [shared server](#shared-server). |
+| `secrets` | With `true`, an operation on a secret value that Forever forbids fails in the addon's code. `ctx.secretAnswers` makes a frame's answers secret. See [secret values](#secret-values). |
 | `delayedServer` | With `true`, supported server-bound changes queue until `ctx.settle()` or a positive `ctx.advance(seconds)`. |
 
 ```lua
@@ -879,6 +880,24 @@ Forever accepts `guild.bank.bonusDepositMoney` in copper. On Era, supply `pvp.in
 At level 9, seed `ctx.character({ quests = ... })` with a quest ID, title, `rewards` and `choices`. Supply item IDs or item tables with fields such as `id`, `count`, `quality`, `usable` and `link`. Pass a quest ID for reward reads, or use the current selection. A log index can identify a header. Test with different IDs and indices to expose mix-ups. See [quest contracts](contracts.md#character-and-c_-state-models) for limits on turn-in and watches.
 
 For a turn-in, give `questgiver.active` the same ID as the logged quest. The active record can override the rewards. Call `SelectActiveQuest(1)` and `GetQuestReward(choiceIndex)`, then `ctx.settle()` if using `delayedServer`. Set `maxStack` on items without a recorded stack limit. Set `player.level` below `player.maxLevel` to test XP. A full bag leaves the transaction open. A same-character reload keeps a completed payout and makes it visible during addon initialization.
+
+### Secret values
+
+On Forever a frame can answer an addon with a secret value, such as a button of Blizzard's in a frame of another addon. An addon that tests or compares it gets an error. Set `secrets = true` to find this offline (`ct.API` 11, level 9 or newer).
+
+```lua
+ct.test("the walk skips a protected frame", { secrets = true }, function(ctx)
+    local other = CreateFrame("Frame", nil, UIParent)
+    ctx.secretAnswers(other, "IsVisible", "GetFrameLevel")
+    ctx.ns.FindTopWindow() -- fails when it runs "if child:IsVisible() then" without a check
+end)
+```
+
+- **`ctx.secretAnswers(frame, ...)`** names the methods that answer the addon and the test with a secret value from now on. Without a name it takes all that can. `false` ends it. The simulator and Blizzard's own code still read the plain answer.
+- **Methods.** `IsShown`, `IsVisible`, `GetFrameLevel`, `GetFrameStrata`, `GetParent`, `GetChildren`, `GetNumChildren`, `GetRegions`, `GetNumRegions`, `GetAlpha`, `GetEffectiveAlpha`, `GetScale`, `GetEffectiveScale`, `GetID`, `IsToplevel`, `GetAttribute`, `GetName`, `GetObjectType`, `IsObjectType`, `HasScript`, `IsForbidden`, `IsProtected`, `CanChangeProtectedState` and `IsAnchoringRestricted`.
+- **What fails.** A boolean test on a secret boolean (`if`, `elseif`, `while`, `until`, `not`, `and`, `or`), a comparison (`==` and `~=` too), arithmetic, `#`, an index, a call and the use as the key of a stored table field. A secret number, text or table counts as true in a boolean test, and a secret nil as false. `type` gives the real type. Joining a secret text or number with `..`, `string.format`, `string.join` or `strjoin` is allowed and gives a secret. This also applies to the secrets of `ctx.character({ secrets = ... })`.
+- **Era** has no secret answers of frames. `ctx.secretAnswers` changes nothing there and returns `false`.
+- **Limits.** The check goes into the addon's Lua files, XML scripts and `loadstring` text, not into the test file: use `issecretvalue` in a test. A setter such as `SetAlpha` or `SetShown` does not follow the game's rules for a secret argument (#1178). A function that ends in `return frame:IsVisible()` takes the answer of its own caller. Only the text of the boolean error is the game's own.
 
 ### Shared server
 
@@ -2306,7 +2325,7 @@ With local client source, restart the test process after you change source files
 - **`ctx.entry` ambiguity.** `ctx.entry` returns `nil` both when an entry is missing and when it returns nothing. Check the boolean return value of `CheckThat.Entry(...)` to confirm registration succeeded.
 - **Sandbox boundaries.** Your test function runs with Lua's standard libraries (`io`, `os`, `require`, etc.). Addon code invoked by `ctx.fire`, `ctx.advance`, `ctx.slash`, and `ctx.reload` runs in the restricted WoW environment without those libraries. A function you call directly from a test (such as `SlashCmdList["HELLOCT"]()`) runs with the test's libraries.
 - **Trust.** `ct test` executes your addon and test Lua with your user permissions. Only run it on code you trust.
-- **Stability.** `ct test`, `ct.API` (`11` adds `server` and `ctx.server`; `10` adds `savedVariablesFile`, `ctx.quit`, `ctx.crash` and `ctx.savedText`; `9` adds optional `ctx.capture`; `8` adds explicit spellcast outcomes, `ctx.itemTextColors` and `ctx.namedTextColors`, `7`: `delayedServer`, `scenario`, `ctx.settle()`, `--confidence-min`; `6`: behavioral UI primitives `ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`; `5`: `predicts` option for `ct drift`; `4`: `failOnError` option; `3`: `ctx.character` and the `state` option; `2`: `ctx.addonSent` and the `level` option; `1` before), `ct.test`, `ct.client`, `ct.interface`, and every `ctx` field are stable: future releases only add to them.
+- **Stability.** `ct test`, `ct.API` (`11` adds `server`, `ctx.server`, `secrets` and `ctx.secretAnswers`; `10` adds `savedVariablesFile`, `ctx.quit`, `ctx.crash` and `ctx.savedText`; `9` adds optional `ctx.capture`; `8` adds explicit spellcast outcomes, `ctx.itemTextColors` and `ctx.namedTextColors`, `7`: `delayedServer`, `scenario`, `ctx.settle()`, `--confidence-min`; `6`: behavioral UI primitives `ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`; `5`: `predicts` option for `ct drift`; `4`: `failOnError` option; `3`: `ctx.character` and the `state` option; `2`: `ctx.addonSent` and the `level` option; `1` before), `ct.test`, `ct.client`, `ct.interface`, and every `ctx` field are stable: future releases only add to them.
 - **Interactions.** Reports count calls to `ctx.moveCursor`, `click`, `hover`, `leave`, `type`, `key`, `drag`, `scroll`, `settle`, `slash` and `entry`, including attempts that raise. Switching hover targets counts once. Use named assertions to verify results.
 - **Confidence audit.** Pass `--confidence` (and optionally `--confidence-min HIGH|PARTIAL|LOW`) to `ct test` to print and gate on a per-client behavioral confidence verdict (`UNTESTED`, `LOW`, `PARTIAL`, `HIGH`) showing scenarios, interactions, unmodeled stubs, typed and chosen defaults, mock matches and misses, guessed keys, nil reads, and handled errors. **What this result covers** gives a level for each type of claim. The threshold uses the overall level. See [What each kind of test can prove](coverage.md#what-each-kind-of-test-can-prove).
 - **Durability alerts.** Set `ctx.character({ equipment = { [16] = { id = 123, pendingAlertStatus = 1 } } })`. Call `UpdateInventoryAlertStatus()` to apply all pending values once. Read the main hand with `GetInventoryAlertStatus(9)`. Use 0 for clear, 1 for warning and 2 for critical. Zero durability still forces 2. A repair clears pending warnings on repaired items.
