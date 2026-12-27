@@ -1674,7 +1674,7 @@ local function indexedChildren(frames, self, regions, shownOnly)
     local ix, out = frameIndex(frames), {}
     for _, f in ipairs(ix.kids[self] or {}) do
         -- The flattened template census includes nested keys. Only real XML children belong in the traversal.
-        if W[f] and not W[f].censusPlaceholder and not H.guessedKeys[f] and W[f].parent == self
+        if W[f] and not W[f].censusPlaceholder and not W[f].noChild and not H.guessedKeys[f] and W[f].parent == self
             and (not shownOnly or f.shown) and (REGION_KINDS[tostring(f.kind):lower()] or false) == regions then
             out[#out + 1] = f
         end
@@ -1727,7 +1727,7 @@ local WIDGET_PARENT = { button = "frame", checkbutton = "button", editbox = "fra
     statusbar = "frame", cooldown = "frame", gametooltip = "frame", colorselect = "frame", messageframe = "frame",
     scrollingmessageframe = "frame", simplehtml = "frame", model = "frame", playermodel = "model", dressupmodel = "playermodel",
     tabardmodel = "playermodel", cinematicmodel = "playermodel", modelscene = "frame", eventframe = "frame", dropdownbutton = "button",
-    itembutton = "button", minimap = "frame", movieframe = "frame", browser = "frame", frame = "region", texture = "region",
+    itembutton = "button", eventbutton = "button", dropdowntogglebutton = "button", auracontainer = "frame", minimap = "frame", movieframe = "frame", browser = "frame", frame = "region", texture = "region",
     masktexture = "texture", line = "texture", fontstring = "region", vectorgraphics = "region", region = "scriptregion", scriptregion = "object",
     animationgroup = "object", animation = "object", font = "object" }
 -- Methods every widget has, whatever its type's census lists.
@@ -5635,6 +5635,7 @@ local XML_REGIONS = { texture = true, fontstring = true, masktexture = true, lin
 -- positive-length group completes or loops at a simulated cycle boundary (callback order measured in gap W9).
 function H.makeAnimGroup(frames, parent)
     local g = stubFrame(frames, nil, nil, nil, parent)
+    ws(g).noChild = true -- a parent has the group, but GetChildren gives frames only
     local state = { playing = false, paused = false, done = false, looping = "NONE", anims = {} }
     if parent then
         local owner = ws(parent)
