@@ -1,5 +1,5 @@
 -- tests/zygote.lua and the client pool of tests/harness.lua: a copy of a warmed process gives the result that a process of its own gives.
-local ns, test, T, finish = dofile("tests/harness.lua")()
+local ns, test, T, finish, H = dofile("tests/harness.lua")()
 
 local HEAD = 'local ns, test, T, finish, H = dofile("tests/harness.lua")()\n'
 local WARM = HEAD .. 'local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)\n'
@@ -159,6 +159,24 @@ local f = io.open("@DIR@/many"); local runs = #f:read("*a"); f:close()
 T.ok(runs <= 13, runs .. " runs of 10 tests")
 finish()]] })
     T.eq(code, 0, out)
+end)
+
+test("a file on its own runs its first tests without a copy, a warmed process does not wait", function()
+    local body = WARM .. [[
+local f = io.open("@DIR@/copies@NAME@", "w")
+for i = 1, 8 do test("t" .. i, function() f:write(H.pool.child and "c" or "-"); f:flush() end) end
+f:close()
+finish()]]
+    local out, code, dir = run({ a = PASS, b = PASS, c = (body:gsub("@NAME@", "")) })
+    T.eq(code, 0, out)
+    local function copies()
+        local f = assert(io.open(dir .. "/copies"))
+        local text = f:read("*a"); f:close()
+        return text
+    end
+    T.eq(copies(), H.pool.fork and "cccccccc" or "--------", "warmed")
+    T.eq(os.execute("env -u CT_TEST_PART luajit '" .. dir .. "/test_level9_c.lua' > /dev/null"), 0)
+    T.eq(copies(), H.pool.fork and "------cc" or "--------", "on its own")
 end)
 
 test("a test cannot change what a later test reads", function()
