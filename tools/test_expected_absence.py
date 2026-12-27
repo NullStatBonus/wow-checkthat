@@ -6,6 +6,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(__file__))
 import ct
@@ -119,8 +120,63 @@ end)
             self.assertEqual(conf["level"], "PARTIAL")
             self.assertTrue(verify.supported_trace(case.get("fidelity", {})))
 
+    def proven(self, client, name):
+        self.core.write_text(f"local _, ns = ...; ns.mode = {name} and 'provider' or 'stock'")
+        required = {client: self.required(name)["era"]}
+        got = ct.addon_tests(str(self.folder), client=client, check_scenarios=required)
+        return ct.confidence_report(got)[client]["level"] == "HIGH"
+
+    def test_names_that_a_client_never_has(self):
+        for client, name, want in (
+                ("era", "GetContainerItemInfo", True), ("forever", "GetContainerItemInfo", True),   # only in C_Container
+                ("era", "GetContainerItemInfos", False),
+                ("era", "AuctionHouseFrame", True),       # its TOC does not allow Classic Era
+                ("era", "AuctionHuoseFrame", False),
+                ("era", "AuctionFrameTab4", True), ("era", "AuctionFrameTab3", False),
+                ("forever", "AuctionHouseFrameTab4", True), ("forever", "AuctionHouseFrameTab3", False),
+                ("forever", "AuctionHuoseFrameTab4", False), ("forever", "AuctionHouseFrameTab04", False)):
+            with self.subTest(client=client, name=name):
+                self.assertEqual(self.proven(client, name), want)
+
+    def test_window_that_loads_on_demand_is_not_absent(self):
+        for client, name in (("era", "AuctionFrame"), ("forever", "AuctionHouseFrame")):
+            rule = ct.absence_rules({client: {"a": {"checks": ["x"], "expectedAbsent": {name: "x"}}}})[client]["a"][name]
+            self.assertTrue(rule.get("present") or rule.get("provider") == name, rule)
+
+    def test_data_of_another_build_proves_no_window(self):
+        path = Path(ct.ROOT) / "tools/clients/absent-names.json"
+        old = json.loads(path.read_text())
+        old["clients"]["era"]["build"] = "1.15.8.1"
+        shutil.copytree(path.parent, self.root / "tools/clients")
+        (self.root / "tools/clients/absent-names.json").write_text(json.dumps(old))
+        with mock.patch.object(ct, "ROOT", str(self.root)):
+            rules = ct.absence_rules({"era": {"a": {"checks": ["x"], "expectedAbsent": {"AuctionHouseFrame": "x", "GetContainerItemInfo": "x"}}}})
+        self.assertEqual(rules["era"]["a"]["AuctionHouseFrame"].get("provider"), "AuctionHouseFrame")
+        self.assertNotIn("provider", rules["era"]["a"]["GetContainerItemInfo"])
+
+    def test_provider_with_another_global_name(self):
+        def level(name="Bags_Data", provider="OptionalBags", read="Bags_Data"):
+            self.core.write_text(f"local _, ns = ...; ns.mode = {read} and 'provider' or 'stock'")
+            required = {"era": {"bags": {"checks": ["uses stock"], "expectedAbsent": {name: {"check": "uses stock", "provider": provider}}}}}
+            self.manifest.write_text(json.dumps(required))
+            got = ct.addon_tests(str(self.folder), client="era", check_scenarios=ct.scenario_requirements(str(self.manifest)))
+            case = ct.scenario_report(got, required)[0]
+            return ct.confidence_report(got)["era"]["level"], case.get("expectedAbsent")
+        self.assertEqual(level(), ("HIGH", {"Bags_Data": "uses stock"}))
+        self.assertEqual(level(name="Bags_Dtaa")[0], "PARTIAL")                       # the addon reads another name
+        self.assertEqual(level(provider="OtherBags")[0], "PARTIAL")                   # not in OptionalDeps
+        self.assertEqual(level(name="CreateFrame", read="CreateFrame and nil")[0], "PARTIAL")   # the client has it
+        claim = {"era": {"a": {"checks": ["x"], "expectedAbsent": {"CreateFrame": {"check": "x", "provider": "OptionalBags"}}}}}
+        self.assertTrue(ct.absence_rules(claim)["era"]["a"]["CreateFrame"].get("present"))
+        sibling = self.root / "OptionalBags"
+        sibling.mkdir()
+        (sibling / "OptionalBags.toc").write_text("## Interface: 11507\n")
+        self.assertEqual(level()[0], "PARTIAL")                                       # installed
+
     def test_reject_invalid_manifest(self):
-        for bad in ([], {}, {"not.a.global": "uses stock"}, {"X": "no check"}, {"X": []}):
+        for bad in ([], {}, {"not.a.global": "uses stock"}, {"X": "no check"}, {"X": []}, {"X": {"check": "uses stock"}},
+                    {"X": {"check": "no check", "provider": "A"}}, {"X": {"check": "uses stock", "provider": ""}},
+                    {"X": {"check": "uses stock", "provider": "A", "other": 1}}):
             template = self.required()
             template["era"]["bags"]["expectedAbsent"] = bad
             self.manifest.write_text(json.dumps(template))

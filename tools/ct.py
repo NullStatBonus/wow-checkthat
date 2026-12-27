@@ -2702,20 +2702,39 @@ def absence_rules(required):
                   if isinstance(case, dict) and "expectedAbsent" in case} for cl, cases in required.items()}
     if not any(rules.values()):
         return {}
-    builds, names = {}, {}
+    builds, names, members = {}, {}, {}
     for cl in CLIENT_ALIAS:
         with open(os.path.join(ROOT, "tools", "clients", cl + ".json"), encoding="utf-8") as f:
             data = json.load(f)
         builds[cl] = data["build"]
         names[cl] = set().union(*(data[key] for key in
                                   ("functions", "namespaces", "tables", "frames", "values", "strings", "fields", "keyed")))
+        members[cl] = {name for key, group in data["namespaces"].items() if key.startswith("C_") for name in group}
     # Reviewed provider exports and legacy probe, documented in docs/contracts.md (#1020).
     aliases = {"EUI_Bags": "EllesmereUIBags", "DFLProfessionJournalNS": "DFLProfessionJournal"}
+    with open(os.path.join(ROOT, "tools", "clients", "absent-names.json"), encoding="utf-8") as f:
+        absent = json.load(f)["clients"]   # make ui-source checks it against Blizzard's code
+
+    def never(cl, name):
+        """The client has the name only inside a C_ namespace, never loads the window, or numbers no tab of the window that high (#1200)."""
+        if name in members[cl]:
+            return True
+        known = absent[cl]
+        if known["build"] != builds[cl]:
+            return False
+        tab = re.fullmatch(r"(\w+?)Tab([1-9][0-9]*)", name)
+        return (name in known["notLoaded"]
+                or tab is not None and (tab[1] in known["notLoaded"] or int(tab[2]) > known["tabs"].get(tab[1], math.inf)))
     legacy = {("forever", build, "ContainerFrame_UpdateItems") for build in ("1.60.1.71427", "1.60.1.71542", "1.60.1.71619")}
-    def rule(cl, name, label):
-        row = dict(check=label, build=builds[cl], client=cl)
+    def rule(cl, name, claim):
+        claim = claim if isinstance(claim, dict) else {"check": claim}
+        row = dict(check=claim["check"], build=builds[cl], client=cl)
         if name in names[cl]:
             row["present"] = True
+        elif "provider" in claim:
+            row["provider"] = claim["provider"]
+        elif never(cl, name):
+            pass
         elif not any(name in group for group in names.values()) and (cl, builds[cl], name) not in legacy:
             row["provider"] = aliases.get(name, name)
         return row
@@ -3045,10 +3064,15 @@ def scenario_requirements(path):
         for name, labels in cases.items():
             if isinstance(labels, dict) and "expectedAbsent" in labels:
                 missing = labels["expectedAbsent"]
+                def valid(claim):
+                    if isinstance(claim, dict):   # the global of an optional addon with another name than its folder (#1201)
+                        if set(claim) != {"check", "provider"} or not isinstance(claim["provider"], str) or not claim["provider"].strip():
+                            return False
+                        claim = claim["check"]
+                    return isinstance(claim, str) and claim in labels["checks"]
                 if (not isinstance(missing, dict) or not missing or not isinstance(labels.get("checks"), list)
-                        or any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key)
-                               or not isinstance(label, str) or label not in labels["checks"]
-                               for key, label in missing.items())):
+                        or any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) or not valid(claim)
+                               for key, claim in missing.items())):
                     raise ValueError(f"{client} scenario {name!r} needs expectedAbsent to map globals to required checks")
                 if set(labels) == {"checks", "expectedAbsent"}:
                     labels = labels["checks"]

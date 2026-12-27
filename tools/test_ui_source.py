@@ -27,7 +27,7 @@ class UISourceTest(unittest.TestCase):
         from threading import Barrier
         with tempfile.TemporaryDirectory() as d, mock.patch.object(ui, "ROOT", Path(d)), \
                 mock.patch.dict(ui.os.environ), mock.patch.object(ui, "check_templates"), \
-                mock.patch.object(ui, "check_layouts"), mock.patch("builtins.print"), \
+                mock.patch.object(ui, "check_layouts"), mock.patch.object(ui, "check_absent"), mock.patch("builtins.print"), \
                 mock.patch("sys.argv", ["ui_source.py", "--toolkit", "build/test.zip"]):
             census = ui.ROOT / "tools/clients"
             census.mkdir(parents=True)
@@ -335,6 +335,19 @@ class UISourceTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "slice-layouts.json"):
                     ui.check_layouts(ui.ROOT)
             self.assertEqual(layouts.read_bytes(), b"committed")
+
+    def test_absent_name_drift_stops_setup_without_rewriting_data(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(ui, "ROOT", Path(folder)):
+            names = ui.ROOT / "tools/clients/absent-names.json"
+            names.parent.mkdir(parents=True)
+            names.write_bytes(b"committed")
+            with mock.patch.object(ui.subprocess, "run", side_effect=lambda args, **kwargs: Path(args[-1]).write_bytes(data)):
+                data = b"committed"
+                ui.check_absent(ui.ROOT)
+                data = b"changed"
+                with self.assertRaisesRegex(ValueError, "absent-names.json"):
+                    ui.check_absent(ui.ROOT)
+            self.assertEqual(names.read_bytes(), b"committed")
 
     def test_source_guard_catches_losses_hidden_by_equal_totals(self):
         hook = ("defaulted", "client hook (nothing)")
