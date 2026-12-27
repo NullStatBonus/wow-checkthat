@@ -9111,7 +9111,9 @@ return function(env)
         end
         -- Takes money from a view. Returns the reason when there is too little.
         local function pay(v, cost)
-            if spendable() - (S.money - v.money) < cost then return "not-enough-money" end
+            -- The server does not hold back money on offer in a trade. The accept checks it again.
+            local offer = srv.on and d.GetPlayerTradeMoney() or 0
+            if spendable() + offer - (S.money - v.money) < cost then return "not-enough-money" end
             v.money = v.money - cost
         end
         -- Takes the price from a view. Returns the reason when it cannot.
@@ -9309,7 +9311,7 @@ return function(env)
                 local n = v.spent[c.id or c.name]
                 if n and not c.header then c.count = math.max(0, (c.count or 0) - n); spent[#spent + 1] = { c, n } end
             end
-            if S.trade and (S.trade.playerMoney or 0) > S.money then S.trade.playerMoney = S.money end
+            if not srv.on and S.trade and (S.trade.playerMoney or 0) > S.money then S.trade.playerMoney = S.money end
             local parts = first and debt.flow.parts or {}
             if first and debt.flow.commit then debt.flow.commit(p) end
             for _, part in ipairs(parts) do part.commit(p) end

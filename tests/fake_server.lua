@@ -96,6 +96,7 @@ function M.new(st, client, orders)
         world.owed[who] = world.owed[who] or {}
         world.mine = world.mine or {}
         world.mine[who] = world.mine[who] or {} -- what the server keeps for this character alone, such as its last deaths
+        srv.lines = {}
         srv.owed, srv.mine, srv.clock, srv.who, srv.on = world.owed[who], world.mine[who], now, who, true
         for _, f in pairs(srv.flows) do if f.start then f.start() end end
     end
@@ -126,6 +127,7 @@ function M.new(st, client, orders)
             local dead = flow.dead and (player.dead or player.ghost) and flow.dead or nil
             local result = forced or dead or call("check", p) or flow.stage(v, p)
             if result then
+                call("refused", p, result, forced ~= nil) -- what a refusal changes on the server, planned by a test or not
                 local known = world.accepted or 0
                 return result, function()
                     call("replied", p)
@@ -289,15 +291,25 @@ function M.new(st, client, orders)
         -- Work of the server itself is done after its own wait. The client hears of it later, as of any reply.
         local handled = now() + (wait or delay / 2)
         local due = direct and now() + (plan.delay or delay / 2) or wait and handled + delay / 2 or now() + delay
+        -- The requests and the answers of one line keep their order, as on one connection.
+        local line = f.line and (srv.lines[f.line] or { handled = 0, heard = 0 })
+        if line then
+            srv.lines[f.line] = line
+            if not direct and line.handled > handled then due, handled = due + line.handled - handled, line.handled end
+            if not direct then line.handled = handled end
+        end
         local recorded = order(kind, plan.order or f.order and f.order(args))
         args.asked = recorded ~= nil and recorded.asked ~= nil -- the client already told what it tells at the request
         local function work()
             local reply, debt
             row.result, reply, debt = f.handle(args, plan.fail)
             row.handled, row.state = st.now, "handled"
+            if line and line.handled == handled then line.handled = 0 end -- ctx.settle() does not wait for the clock
             if plan.drop then row.state = "lost" return end
+            if line then due = math.max(due, line.heard); line.heard = due end
             at(due, function()
                 row.heard, row.state = st.now, "heard"
+                if line and line.heard == due then line.heard = 0 end
                 if not reply then return end
                 -- A debt that is done came with another answer. Then the client heard of it already.
                 if not recorded or not debt or f.plain and f.plain(args) or debt.done or debt.charged or not st.fireEvent then return reply() end
