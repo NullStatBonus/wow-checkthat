@@ -885,6 +885,7 @@ local function run(spec, opts)
     local function resetStateHistory()
         stateHistory, serverWorld = {}, {}
         if l9 and spec.state ~= nil then stateHistory[1] = { "character", spec.state } end
+        if l9 and spec.clientState ~= nil then stateHistory[#stateHistory + 1] = { "capi", spec.clientState } end -- ctx.state before the addon loads (#1211)
     end
     resetStateHistory()
     local function replayState(st)
@@ -893,7 +894,7 @@ local function run(spec, opts)
             local model = st[h[1]]
             if model then
                 local ok, err = pcall(model.set, h[2])
-                if not ok then error(tostring(err), 0) end
+                if not ok then error((h[2] == spec.clientState and "clientState: " or "") .. tostring(err), 0) end
                 if h.line then
                     local chat = model.get().chat
                     chat.lines = chat.lines or {}

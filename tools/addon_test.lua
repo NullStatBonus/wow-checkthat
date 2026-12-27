@@ -25,7 +25,7 @@ package.loaded["checkthat.staticSnapshot"] = job.staticSnapshot
 package.loaded["checkthat.bundledSnapshot"] = job.bundledSnapshot
 
 local OPTIONS = { mocks = true, savedVariables = true, checkThat = true, clients = true, uncachedItems = true, character = true, perCharacter = true,
-    level = true, state = true, failOnError = true, predicts = true, delayedServer = true, scenario = true, optionalDeps = true, savedVariablesFile = true, server = true, secrets = true }
+    level = true, state = true, failOnError = true, predicts = true, delayedServer = true, scenario = true, optionalDeps = true, savedVariablesFile = true, server = true, secrets = true, clientState = true }
 local CLIENTS = { era = true, forever = true }
 local LOAD_ORDER = { early = true, late = true, missing = true } -- when CheckThat's global is there (docs/addon-tests.md)
 local tests = {}
@@ -60,7 +60,7 @@ local function readSaved(name, path)
 end
 -- The test file's `...`: fields are only added, never removed or changed in meaning.
 -- client and interface say which client this run of the file is for, so a file can pick its mocks before it registers tests.
-local ct = { API = 11, client = job.client, interface = job.interface } -- 11: server and ctx.server, secrets and ctx.secretAnswers; 10: savedVariablesFile, ctx.quit, ctx.crash and ctx.savedText; 9: optional ctx.capture; 8: castResult; 7: scenario, delayedServer, ctx.settle, behavioral coverage; 6: ctx behavioral primitives; 5: predicts option; 4: failOnError; 3: ctx.character/state; 2: ctx.addonSent/level
+local ct = { API = 11, client = job.client, interface = job.interface } -- 11: server and ctx.server, secrets and ctx.secretAnswers, clientState; 10: savedVariablesFile, ctx.quit, ctx.crash and ctx.savedText; 9: optional ctx.capture; 8: castResult; 7: scenario, delayedServer, ctx.settle, behavioral coverage; 6: ctx behavioral primitives; 5: predicts option; 4: failOnError; 3: ctx.character/state; 2: ctx.addonSent/level
 local serverProblem = assert(loadfile(here .. "/tests/fake_server.lua"))().problem
 function ct.test(name, options, fn)
     if fn == nil then fn, options = options, nil end
@@ -68,7 +68,7 @@ function ct.test(name, options, fn)
     if type(fn) ~= "function" then error(("ct.test %q: the last value is the test function"):format(name), 2) end
     if options ~= nil and type(options) ~= "table" then error(("ct.test %q: the options are a table"):format(name), 2) end
     for k in pairs(options or {}) do
-        if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError, predicts, delayedServer, scenario, savedVariablesFile, server or secrets)"):format(name, tostring(k)), 2) end
+        if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError, predicts, delayedServer, scenario, savedVariablesFile, server, secrets or clientState)"):format(name, tostring(k)), 2) end
     end
     local order = (options or {}).checkThat
     if type(order) == "table" then -- { api = n }: CheckThat's API as an older version had it (#339)
@@ -116,6 +116,12 @@ function ct.test(name, options, fn)
     local secrets = (options or {}).secrets
     if secrets ~= nil and type(secrets) ~= "boolean" then error(("ct.test %q: secrets is true or false"):format(name), 2) end
     if secrets and (lvl or job.level or Runner.DEFAULT) < 9 then error(("ct.test %q: secrets needs offline level 9"):format(name), 2) end
+    local areas = (options or {}).clientState
+    if areas ~= nil and type(areas) ~= "table" then error(("ct.test %q: clientState is a table of ctx.state areas, such as { gameRules = { ... } }"):format(name), 2) end
+    for _, k in ipairs({ "incomingChat", "incomingAddon", "incomingReportResult" }) do
+        if areas and areas[k] ~= nil then error(("ct.test %q: clientState fires no events, so it cannot take %s. Use ctx.state in the test"):format(name, k), 2) end
+    end
+    if areas and (lvl or job.level or Runner.DEFAULT) < 9 then error(("ct.test %q: clientState needs offline level 9"):format(name), 2) end
     local sc = (options or {}).scenario
     if sc ~= nil and (type(sc) ~= "string" or sc == "") then
         error(("ct.test %q: scenario is a non-empty string"):format(name), 2)
@@ -326,7 +332,7 @@ for index, t in ipairs(tests) do
     end
     if forClient and named then
         local spec = { toc = job.toc, uiHelpers = job.uiHelpers, level = t.level, mocks = t.options.mocks, savedVariables = t.options.savedVariables, savedFiles = t.savedFiles,
-            uncachedItems = t.options.uncachedItems, state = t.options.state, character = t.options.character, perCharacter = t.options.perCharacter,
+            uncachedItems = t.options.uncachedItems, state = t.options.state, clientState = t.options.clientState, character = t.options.character, perCharacter = t.options.perCharacter,
             delayedServer = t.options.delayedServer, server = t.options.server, secrets = t.options.secrets, recordings = job.recordings, steps = { { hook = "test" } } }
         local foe = t.options.failOnError
         if job.forceErrors then foe = true elseif foe == nil then foe = job.failOnError end
