@@ -52,6 +52,37 @@ for _, entry in ipairs(W.BOTH) do
         box:SetScrollPercentage(0); ctx.advance(1)
         T.eq(bar:GetScrollPercentage(), 0, "the bar follows the list")
     end)
+    with("the login leaves no taint, and a table that the addon replaces is tainted", function(ctx)
+        ctx.assertClean()
+        local name = client == "era" and "QUEST_WATCH_LIST" or "FOLLOWER_QUALITY_COLORS"
+        _G[name] = {}
+        ctx.fire("VARIABLES_LOADED") -- on Forever, Blizzard's code writes its own table over it: the taint stays
+        T.raises(ctx.assertClean, "tainted global " .. name)
+    end)
+    with("a number that Blizzard's code writes is the one that an addon reads, and it is tainted only when an addon called that code", function(ctx)
+        T.eq(STREAMING_CURRENT_STATUS, 0)
+        ctx.fire("STREAMING_ICON", 1)
+        T.eq(STREAMING_CURRENT_STATUS, 1, "the event")
+        T.eq((issecurevariable("STREAMING_CURRENT_STATUS")), true); ctx.assertClean()
+        StreamingIcon:GetScript("OnEvent")(StreamingIcon, "STREAMING_ICON", 2)
+        T.eq(STREAMING_CURRENT_STATUS, 2, "the call")
+        T.raises(ctx.assertClean, "tainted global STREAMING_CURRENT_STATUS")
+    end)
+    with("an addon's tooltip line comes once, from a setter and from Blizzard's own code", function(ctx)
+        if client == "era" then return end -- no TooltipDataProcessor there
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tip) tip:AddLine("ADDON") end)
+        TooltipDataProcessor.AddTooltipPostCall(TooltipDataProcessor.AllTypes, function(tip) tip:AddLine("ALL") end)
+        local function count(fn)
+            GameTooltip:SetOwner(UIParent, "ANCHOR_NONE"); fn()
+            local n = { ADDON = 0, ALL = 0 }
+            for i = 1, GameTooltip:NumLines() do local t = _G["GameTooltipTextLeft" .. i]:GetText(); if n[t] then n[t] = n[t] + 1 end end
+            return n.ADDON .. " " .. n.ALL
+        end
+        T.eq(count(function() GameTooltip:SetHyperlink("item:2589") end), "1 1", "SetHyperlink")
+        T.eq(count(function()
+            GameTooltip:ProcessInfo({ tooltipData = { type = Enum.TooltipDataType.Item, id = 2589, lines = { { type = 0, leftText = "Linen Cloth" } } } })
+        end), "1 1", "ProcessInfo")
+    end)
     with("ctx.said() hears the chat windows that the login built", function(ctx)
         local n = #ctx.said()
         print("one"); DEFAULT_CHAT_FRAME:AddMessage("two", 1, 0, 0); ChatFrame2:AddMessage("three")

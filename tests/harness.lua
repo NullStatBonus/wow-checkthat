@@ -2499,6 +2499,30 @@ function H.taint(st)
             for k in pairs(snap) do snap[k] = rawget(tbl, k) end
         end
     end
+    -- Level 10: a global that Blizzard's own code writes. The value is the client's, unless an addon or a test called that code.
+    -- An addon's earlier change stays recorded. The nearest function that is not Blizzard's or the fake client's decides; an event or a timer ends the search.
+    function st.clientWrite(name, value)
+        local known = st.secureValue
+        if known and st.secure[name] then
+            if known[name] ~= nil and rawget(_G, name) ~= known[name] then st.tainted[name] = true end
+            local addon, level = st.taintedExec, 2
+            local stock = st.uiSource and st.uiSource.folder and "@" .. st.uiSource.folder .. "/"
+            while not addon do
+                local info = debug.getinfo(level, "Sf")
+                if not info then break end
+                if info.func == st.pathCall then
+                    local above = debug.getinfo(level + 1, "f")
+                    if not (above and above.func == st.secureRun) then break end -- securecall keeps the path of its caller
+                elseif info.what ~= "C" and not (stock and info.source:sub(1, #stock) == stock)
+                    and not info.source:find("/fake_[%w_]+%.lua$") and not info.source:find("/harness%.lua$") and not info.source:find("/entry_runner%.lua$") then
+                    addon = true
+                end
+                level = level + 1
+            end
+            if addon then st.tainted[name] = true else known[name] = value end
+        end
+        rawset(_G, name, value)
+    end
     function st.checkTaint()
         local prev = H.budgetPaused
         H.budgetPaused = true
@@ -3805,6 +3829,7 @@ end
         if not handled then error(err, 0) end
     end
     local function secureRun(fn, ...) return secureDone(st.pathCall(xpcall, fn, H.noteError, ...)) end
+    st.secureRun = secureRun
     st.secureRun = secureRun
     _G.securecall = function(f, ...)
         if type(f) == "string" then f = rawget(_G, f) end
@@ -6133,8 +6158,8 @@ end
 -- arguments>) <body> end, named after the file so the nil-read report and the error lines point at it.
 -- The body is read with Lua 5.1's string escapes (tools/lua51_check.lua fixText), as a .lua file is. Each finding and a body that
 -- does not compile go to warnings (a list), and that handler is left out, as the game leaves it out with an error.
-local lua51, xmlDofile, xmlCompile = nil, dofile, loadstring
-function H.compileXmlScripts(def, file, warnings, rewrite)
+local lua51, xmlDofile, xmlCompile, xmlSetfenv = nil, dofile, loadstring, setfenv
+function H.compileXmlScripts(def, file, warnings, rewrite, scope)
     lua51 = lua51 or xmlDofile(here .. "/../tools/lua51_check.lua")
     for _, s in ipairs(def.scripts or {}) do
         if s.body and s.body:match("%S") and not s.method and not s.func then
@@ -6144,11 +6169,12 @@ function H.compileXmlScripts(def, file, warnings, rewrite)
             local body = lua51.fixText(s.body)
             local code = "return function(" .. (HANDLER_ARGS[s.handler] or "self, ...") .. ") " .. body .. "\nend"
             local chunk, err = xmlCompile(rewrite and rewrite(code, file) or code, "@" .. file) -- rewrite gives only code that compiles
+            if chunk and scope then xmlSetfenv(chunk, scope) end -- the global table that Blizzard's scripts write to (level 10)
             if chunk then s.compiled = chunk()
             elseif warnings then warnings[#warnings + 1] = ("%s: the %s handler does not compile, so it is left out: %s"):format(file, tostring(s.handler), tostring(err)) end
         elseif not s.method and not s.func then s.empty = true end
     end
-    for _, c in ipairs(def.children or {}) do H.compileXmlScripts(c, file, warnings, rewrite) end
+    for _, c in ipairs(def.children or {}) do H.compileXmlScripts(c, file, warnings, rewrite, scope) end
 end
 
 -- Offline level 8 (#373): the game data CTProbe's /ctp harvest recorded (ct recordings writes <client>-maps.json and

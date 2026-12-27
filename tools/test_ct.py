@@ -4206,6 +4206,12 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
             code, out, _ = self.run_test(self.folder({"tests/test_loop.lua": 'local ct = ...\nct.test("loop", function() while true do end end)\n'}, bare=True), "--client", "era", "--name", "loop")
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL  era      tests/test_loop.lua: ran longer than 2 seconds, so it was stopped", out)
+        loop = self.folder({"tests/test_loop.lua": 'local ct = ...\nct.test("loop", function() while true do end end)\n'}, bare=True)
+        with unittest.mock.patch.dict(os.environ, CT_TEST_TIMEOUT="1"):
+            self.assertIn("ran longer than 1 seconds, so it was stopped", self.run_test(loop, "--client", "era")[1])
+        with unittest.mock.patch.dict(os.environ, CT_TEST_TIMEOUT="0"):
+            code, _, err = self.run_test(loop, "--client", "era")
+        self.assertNotEqual(code, 0); self.assertIn("CT_TEST_TIMEOUT must be a whole number of seconds from 1 to 99999 (it is 0)", err)
         code, out, _ = self.run_test(self.folder({"tests/test_a.lua": 'error("broke")\n'}, bare=True), "--client", "era", "--name", "nothing here")
         self.assertNotIn("interface None", out)
 

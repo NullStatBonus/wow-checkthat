@@ -166,6 +166,8 @@ return function(st, H, folder, load, open, M)
             elseif type(value) == "table" and type(global) == "table" and value ~= global and rawget(value, "_frames8") then
                 rawset(_G, name, value) -- a frame that a file makes with CreateFrame: the recorded one only stood in for it
                 rawset(env, name, nil)
+            elseif type(value) ~= "table" and type(value) ~= "function" and type(name) == "string" and rawget(_G, name) ~= nil then
+                rawset(env, name, nil) -- a number, text or flag: Blizzard's code and an addon read the same one. The client's recorded value stays
             end
         end
     end
@@ -200,8 +202,9 @@ return function(st, H, folder, load, open, M)
     st.frames.recorded10, st.frames.rebuilt10 = {}, {}
     for _, f in ipairs(st.frames) do st.frames.recorded10[f] = true end
     -- Every template first: a frame can use one of an addon that this order builds later.
+    local scope = st.clientWrite and setmetatable({}, { __index = _G, __newindex = function(_, k, v) st.clientWrite(k, v) end })
     for _, item in ipairs(parsed[key]) do
-        H.compileXmlScripts(item.def, item.path)
+        H.compileXmlScripts(item.def, item.path, nil, nil, scope)
         if item.def.virtual then H.xmlWidget(item.def) end
     end
     for _, item in ipairs(parsed[key]) do if not item.def.virtual and not item.def.intrinsic then
@@ -242,6 +245,17 @@ return function(st, H, folder, load, open, M)
     if world and world:GetNumPoints() == 0 then world:SetAllPoints() end
     if st.eraDeletePrompt and UIParent:IsEventRegistered("DELETE_ITEM_CONFIRM") then st.eraDeletePrompt:UnregisterAllEvents() end -- UIParent asks now
     layouts()
+    -- Blizzard's processor keeps its callbacks to itself. The tooltip's own setters, such as SetHyperlink, read the lists of the client (#1188).
+    local processor = rawget(_G, "TooltipDataProcessor")
+    if processor and st.frames.postCalls then
+        for name, key in pairs({ AddTooltipPreCall = "preCalls", AddTooltipPostCall = "postCalls", AddLinePreCall = "linePreCalls", AddLinePostCall = "linePostCalls" }) do
+            local add, calls = processor[name], st.frames[key]
+            processor[name] = function(kind, fn)
+                add(kind, fn)
+                if kind and type(fn) == "function" then calls[kind] = calls[kind] or {}; table.insert(calls[kind], fn) end
+            end
+        end
+    end
     -- These chat windows took the place of the ones that ctx.said() listened to.
     for i = 1, 10 do
         local f = rawget(_G, "ChatFrame" .. i)
