@@ -146,6 +146,11 @@ on(BOTH, "a wrong request of a test says what is wrong", true, function(ctx)
         { "chatjoin", {}, "needs channel" }, { "chatmod", { channel = "Club", what = "sing" }, "what is" }, { "chataddon", { text = "x" }, "needs a prefix" } }) do T.raises(function() act("Ann", x[1], x[2]) end, x[3]) end
     T.raises(function() act("Me", "chatsend", { text = "x" }) end, "name another player")
 end)
+on(BOTH, "Blizzard's chat window shows the answers", { delay = 1 }, function(ctx)
+    local function shows(text) for i = 1, ChatFrame1:GetNumMessages() do if (ChatFrame1:GetMessageInfo(i)):find(text, 1, true) then return true end end return false end
+    alone(ctx); ctx.character({ group = { members = { { name = "Ann", leader = true } } } }); C_ChatInfo.SendChatMessage("over here", "PARTY"); T.eq(shows("over here"), false); ctx.settle(); T.eq(shows("over here"), true); ctx.server.act("Ann", "chatsend", { type = "WHISPER", text = "secret plan" }); ctx.settle(); T.eq(shows("secret plan"), true)
+    C_ChatInfo.SendChatMessage("Hi", "WHISPER", nil, " "); ctx.settle(); T.eq(shows(ERR_CHAT_PLAYER_NOT_FOUND_S:format(" ")), true); ctx.slash("/join Club"); ctx.settle(); T.eq(shows(CHAT_YOU_JOINED_NOTICE_BN:format(1, "1. Club")), true)
+end, true)
 on(BOTH, "without the server option nothing comes back", nil, function(ctx, heard)
     alone(ctx); heard(); say("Hi")(); C_ChatInfo.SendAddonMessage("CT", "x", "PARTY"); T.eq(#ctx.sent(), 1); T.eq(#ctx.addonSent(), 1); T.eq(heard(), ""); JoinPermanentChannel("Club"); T.eq((GetChannelName("Club")), 1); T.eq(heard(), "CHANNEL_UI_UPDATE"); LeaveChannelByName("Club"); T.eq(heard(), "CHANNEL_LEFT:1,Club | CHANNEL_UI_UPDATE")
 end)
