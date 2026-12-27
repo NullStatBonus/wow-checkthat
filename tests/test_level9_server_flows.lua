@@ -311,6 +311,41 @@ both("mail: the form cannot be cleared while the letter is on its way", { delay 
     SetSendMailShowing(true); C_Container.PickupContainerItem(0, 1); ClickSendMailItemButton(1); SendMail("Friend", "Hi", ""); ClearSendMail(); ctx.settle()
     T.eq(row(ctx).result, "sent"); T.eq(GetMoney(), 70); T.eq(C_Item.GetItemCount(42), 0); T.eq(HasSendMailItem(1), false)
 end)
+-- Recorded on Forever 1.60.1.71619 (journal episodes 190 and 234, #1168). The slot of each attachment unlocks before MAIL_SEND_SUCCESS.
+local function letter(ctx, slots)
+    ctx.character(shop({ merchant = false, bags = { [0] = { size = 4, slots = slots } }, mail = { open = true, draft = { price = 30 } } }))
+    SetSendMailShowing(true)
+    for slot = 1, #slots do C_Container.PickupContainerItem(0, slot); ClickSendMailItemButton() end
+end
+local function lockedIn(slot) local i = C_Container.GetContainerItemInfo(0, slot); return i and i.isLocked end
+local TWO = function() return { { id = 42, name = "Pelt", count = 3, maxStack = 10 }, { id = 43, name = "Claw", count = 1 } } end
+both("mail: an attached item stays in the bag, locked, until the server answers", { delay = 1 }, function(ctx)
+    letter(ctx, TWO()); ctx.settle() -- the pick-ups have told their own locks
+    local got = {}
+    local f = CreateFrame("Frame")
+    for _, e in ipairs({ "ITEM_LOCK_CHANGED", "ITEM_UNLOCKED", "MAIL_SEND_SUCCESS", "BAG_UPDATE_DELAYED" }) do f:RegisterEvent(e) end
+    f:SetScript("OnEvent", function(_, e, bag, slot) got[#got + 1] = slot and ("%s %d %d"):format(e, bag, slot) or e end)
+    T.eq(HasSendMailItem(1) and HasSendMailItem(2), true); T.eq(lockedIn(1), true); T.eq(lockedIn(2), true)
+    T.eq(C_Item.IsLocked({ bagID = 0, slotIndex = 1 }), true); T.eq(C_Item.GetItemCount(42), 3)
+    C_Container.PickupContainerItem(0, 1); T.eq(CursorHasItem(), false)
+    SendMail("Friend", "Hi", ""); ctx.advance(0.6)
+    T.eq(row(ctx).state, "handled"); T.eq(lockedIn(1), true); T.eq(C_Item.GetItemCount(42), 3); T.eq(table.concat(got, ", "), "")
+    ctx.settle()
+    T.eq(table.concat(got, ", ", 1, 5), "ITEM_LOCK_CHANGED 0 1, ITEM_UNLOCKED 0 1, ITEM_LOCK_CHANGED 0 2, ITEM_UNLOCKED 0 2, MAIL_SEND_SUCCESS")
+    T.eq(got[#got], "BAG_UPDATE_DELAYED")
+    T.eq(C_Item.GetItemCount(42), 0); T.eq(C_Item.GetItemCount(43), 0); T.eq(HasSendMailItem(1), false); T.eq(GetMoney(), 70)
+end)
+both("mail: a refused letter keeps its locked items in the form", { delay = 1 }, function(ctx)
+    letter(ctx, TWO()); ctx.server.plan("mailsend", { fail = "recipient-not-found" }); SendMail("Nobody", "Hi", ""); ctx.settle()
+    T.eq(row(ctx).result, "recipient-not-found"); T.eq(HasSendMailItem(1), true); T.eq(lockedIn(1), true); T.eq(C_Item.GetItemCount(42), 3)
+    ClickSendMailItemButton(1, true); T.eq(lockedIn(1), false); T.eq(lockedIn(2), true); T.eq(HasSendMailItem(1), false)
+    ClearSendMail(); T.eq(lockedIn(2), false); T.eq(C_Item.GetItemCount(43), 1)
+end)
+both("mail: the lock ends with the mailbox, a reload or a new mailbox of the test", { delay = 1 }, function(ctx)
+    letter(ctx, TWO()); CloseMail(); T.eq(lockedIn(1), false); T.eq(lockedIn(2), false); T.eq(HasSendMailItem(1), false)
+    letter(ctx, TWO()); ctx.character({ mail = { open = true } }); T.eq(lockedIn(1), false); T.eq(C_Item.GetItemCount(42), 3)
+    letter(ctx, TWO()); ctx.reload(); T.eq(lockedIn(1), false); T.eq(C_Item.GetItemCount(42), 3)
+end)
 both("mail: what a handler of the answer types is for the next letter", true, function(ctx)
     ctx.character(shop({ merchant = false, mail = { open = true, draft = { price = 30, money = 20 } } }))
     local f = CreateFrame("Frame"); f:RegisterEvent("MAIL_SEND_SUCCESS"); f:SetScript("OnEvent", function() SetSendMailMoney(90); SendMail("Friend", "Again", "") end)
