@@ -1,7 +1,7 @@
 # Party and raid groups
 A player invites others, answers an invite, leaves or removes members, hands over the lead, turns a party into a raid, arranges raid subgroups and assistants, and runs ready checks.
 
-Reading guide: "Era" rules come from two 1.12 emulators ([V] and [C]). Each is a **1.12 rule, not confirmed for 1.15**. "Forever" rules come from ForeverCore [F]. No rule here is confirmed by a live recording: our recordings have nothing on this flow.
+Reading guide: "Era" rules come from two 1.12 emulators ([V] and [C]). Each is a **1.12 rule, not confirmed for 1.15**. "Forever" rules come from ForeverCore [F]. No check here is confirmed by a live recording. The order of a few events is (see "Recorded").
 
 ## Request
 | Action | Era (client 1.15) | Forever (client 1.60) |
@@ -157,6 +157,10 @@ Documented notes:
 - `READY_CHECK_CONFIRM` fires twice for a player in your own subgroup (raid token and party token). [W1]
 - The wiki says the time left is usually 30 s. [F] uses 35 s. **Disagreement.**
 - The starter's own UI does not show the answer buttons. At finish without preemption, a non-starter whose answer frame is still open (no answer) gets the chat line READY_CHECK_YOU_WERE_AFK; unit frames still waiting turn to "away". `GROUP_LEFT` closes the frame. (Era and Forever UI, [U6])
+
+**The offline server** (`tests/fake_group.lua`) picks these where the sources disagree or are silent. An invitation of yourself gives `no-such-player`. A second invitation joins the same pending group. On Era a removed player hears ERR_UNINVITE_YOU, and a pair ends without a line. On Forever the player who leaves a pair hears only ERR_LEFT_GROUP_YOU, and the one who stays hears ERR_GROUP_DISBANDED. A ready check lasts 30 seconds and every member hears each answer. The client itself ends the check. All requests of a group arrive in the order they were sent.
+
+**Recorded** (Forever 1.60.1.70938 to 71037, an earlier build, published by an addon author): an invitation tells `PARTY_INVITE_REQUEST` and then the system line in one frame. At the end of the player's group `CANCEL_SUMMON` always comes with the system line. The empty roster came 37 to 157 ms earlier in 18 of 20 cases. Others hear the line of a new member before the roster. Era has no recording.
 
 ## Limits and timing
 - Party 5, raid 40, 8 subgroups of 5. All.
