@@ -258,9 +258,9 @@ local function secretErr() error("attempt to perform arithmetic or comparison on
 local SECRET_MT = { __metatable = false, __add = secretErr, __sub = secretErr, __mul = secretErr, __div = secretErr, __mod = secretErr,
     __pow = secretErr, __unm = secretErr, __lt = secretErr, __le = secretErr, __concat = secretErr, __len = secretErr,
     __tostring = function() return "<secret>" end }
-local function makeSecret(v)
+local function makeSecret(v, mt)
     if SECRET_VALUES[v] then return v end
-    local box = setmetatable({}, SECRET_MT)
+    local box = setmetatable({}, mt or SECRET_MT)
     SECRET_VALUES[box] = { value = v }
     return box
 end
@@ -864,6 +864,7 @@ return function(env)
         if sex == 1 then return values.None end
         return nil
     end
+    assert(env.loadfile(env.root .. "/tests/fake_secret_frames.lua"))()(st, client, env.root, SECRET_VALUES, makeSecret)
     def("issecretvalue", function(_, v) return SECRET_VALUES[v] ~= nil end)
     -- Addon tables retain their metatables. Only stock aura maps intercept ordinary indexing.
     do

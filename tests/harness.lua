@@ -4125,7 +4125,7 @@ function H.tocFiles(toc, opts)
             local xdir = path:match("^(.*)/[^/]+$")
             for _, item in ipairs(X.items(X.parse(text, opts.xmlCaseless), opts.l9, nil, opts.l9)) do
                 if item.kind == "widget" then
-                    H.compileXmlScripts(item.def, path, opts.warnings)
+                    H.compileXmlScripts(item.def, path, opts.warnings, opts.rewrite)
                     out[#out + 1] = { widget = item.def, file = path }
                 elseif item.file then
                     local ok, err = add(xdir, item.file)
@@ -6072,7 +6072,7 @@ end
 -- The body is read with Lua 5.1's string escapes (tools/lua51_check.lua fixText), as a .lua file is. Each finding and a body that
 -- does not compile go to warnings (a list), and that handler is left out, as the game leaves it out with an error.
 local lua51, xmlDofile, xmlCompile = nil, dofile, loadstring
-function H.compileXmlScripts(def, file, warnings)
+function H.compileXmlScripts(def, file, warnings, rewrite)
     lua51 = lua51 or xmlDofile(here .. "/../tools/lua51_check.lua")
     for _, s in ipairs(def.scripts or {}) do
         if s.body and s.body:match("%S") and not s.method and not s.func then
@@ -6080,12 +6080,13 @@ function H.compileXmlScripts(def, file, warnings)
                 if warnings then warnings[#warnings + 1] = m end
             end
             local body = lua51.fixText(s.body)
-            local chunk, err = xmlCompile("return function(" .. (HANDLER_ARGS[s.handler] or "self, ...") .. ") " .. body .. "\nend", "@" .. file)
+            local code = "return function(" .. (HANDLER_ARGS[s.handler] or "self, ...") .. ") " .. body .. "\nend"
+            local chunk, err = xmlCompile(rewrite and rewrite(code, file) or code, "@" .. file)
             if chunk then s.compiled = chunk()
             elseif warnings then warnings[#warnings + 1] = ("%s: the %s handler does not compile, so it is left out: %s"):format(file, tostring(s.handler), tostring(err)) end
         elseif not s.method and not s.func then s.empty = true end
     end
-    for _, c in ipairs(def.children or {}) do H.compileXmlScripts(c, file, warnings) end
+    for _, c in ipairs(def.children or {}) do H.compileXmlScripts(c, file, warnings, rewrite) end
 end
 
 -- Offline level 8 (#373): the game data CTProbe's /ctp harvest recorded (ct recordings writes <client>-maps.json and
