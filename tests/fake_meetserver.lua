@@ -578,15 +578,15 @@ return function(st, client, d, k)
                 if q.status == "confirm" then watch(slot, q) end
             elseif row and row.served then show(slot, nil) end
         end
-        if mine.inside then mine.inside.heard = true; enter(mine.inside) elseif S.instance and S.instance.served then S.instance = nil end
+        if mine.inside then mine.inside.heard = true; enter(mine.inside) end
         fade()
         if mine.duel then
             mine.duel.heard = true
             showDuel(mine.duel)
             if mine.duel.out then watchRange(mine.duel) end
         elseif screen().duel and screen().duel.served then screen().duel = nil end
-        if mine.summon and mine.summon.due > st.now then mine.summon.heard = true; showSummon(mine.summon)
-        elseif S.player.summon and S.player.summon.served then S.player.summon, mine.summon = nil, nil end
+        if mine.summon then mine.summon.heard = true; showSummon(mine.summon)
+        elseif S.player.summon and S.player.summon.served then S.player.summon = nil end
     end
 
     -- ===== the functions of the game =====
