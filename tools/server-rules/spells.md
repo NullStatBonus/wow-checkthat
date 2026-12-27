@@ -31,9 +31,9 @@ The player uses an action button, a spellbook entry, or `/cast`. The server chec
 16. Target checks, if there is a unit target: a stronger buff is already on it (`stronger-buff`, SPELL_FAILED_AURA_BOUNCED); target must be dead (`target-not-dead`); level too low or high; flying target; `line-of-sight` (SPELL_FAILED_LINE_OF_SIGHT); target in combat for "peaceful only" spells; `tapped` (another player owns the creature); dead/alive wrong, creature type wrong or friend/enemy wrong (`bad-target`, "Invalid target"). Era [V4]
     - vmangos adds facing rules for a few spells: must be behind, or in front of the target.
 17. Mounted: on a flight path the cast fails (`on-taxi`). On a mount, vmangos dismounts the player and goes on; cmangos refuses the cast, unless the spell may be used while mounted. **Disagreement.** [V5][C4]
-18. Items: the used item still exists and has charges; potion at full health or full power (`already-full-health`, `already-full-power`); the right weapon (SPELL_FAILED_EQUIPPED_ITEM_CLASS), a usable item target, a spell focus object, reagents, tools. Era [V6][C4]
+18. Items: the used item still exists and has charges; potion at full health or full power (`already-full-health`, `already-full-power`; the 1.15 and 1.60 clients have no text of that name, so the offline server does not model them); the right weapon (SPELL_FAILED_EQUIPPED_ITEM_CLASS), a usable item target, a spell focus object, reagents, tools. Era [V6][C4]
 19. Range. `out-of-range` (SPELL_FAILED_OUT_OF_RANGE), `too-close` (SPELL_FAILED_TOO_CLOSE), `not-facing` (SPELL_FAILED_UNIT_NOT_INFRONT). Melee spells need melee reach and facing. Era [V6][C5]
-20. Power. `no-power`: SPELL_FAILED_NO_POWER, shown as "Not enough mana" (rage, energy). A health cost must leave at least 1 health (this one fails as caster-state). Combo-point finishers need points on that target (`no-combo-points`). Item uses cost nothing. Era [V6][C5]
+20. Power. `no-power`: the clients have no SPELL_FAILED_NO_POWER text. They have ERR_OUT_OF_MANA, ERR_OUT_OF_RAGE and ERR_OUT_OF_ENERGY, shown as "Not enough mana" (rage, energy). A health cost must leave at least 1 health (this one fails as caster-state). Combo-point finishers need points on that target (`no-combo-points`). Item uses cost nothing. Era [V6][C5]
 21. Control effects: stunned, confused, fleeing, charmed, silenced, pacified, each with its own SPELL_FAILED_ text. Some spells that remove the effect may be used. Era [V8]
 22. Dead-corpse, taming, pet-needed and dispel rules of special spells. `nothing-to-dispel` when there is nothing to remove. vmangos [V5]
 23. Aiming at a trade window item works only during a trade. vmangos [V5]
@@ -59,13 +59,13 @@ Order (Era) [V2][V9][V10]:
 Channels: power and cooldown are taken when the channel starts. The effect then ticks. A broken channel gives nothing back.
 
 ## Client view
-Event names are documented [W2]. The order is **assumed** unless marked. Contracts have no recording of cast events.
-- Instant success: `UNIT_SPELLCAST_SENT` → `UNIT_SPELLCAST_SUCCEEDED` → cooldown events (`SPELL_UPDATE_COOLDOWN`, `ACTIONBAR_UPDATE_COOLDOWN`) → power and combat log events.
-- Cast-time success: `SENT` → `START` → (time) → `SUCCEEDED` → `STOP`. Assumed.
+Event names are documented [W2]. The order is **assumed** unless marked. "Game" orders are in `tests/fake_orders.lua`. They are from Forever. Era has no recording of a cast's order in the current build.
+- Instant success: `UNIT_SPELLCAST_SENT` → `UNIT_SPELLCAST_SUCCEEDED` → power → cooldown events (`ACTIONBAR_UPDATE_COOLDOWN`, `SPELL_UPDATE_COOLDOWN`). Combat log: order assumed. Forever (game): `SENT` and `SUCCEEDED` share a frame in every complete recording. The recordings do not say which key press they answer, so the time from the press to `SENT` is not known.
+- Cast-time success: `SENT` → `START` → (time) → `SUCCEEDED` → `STOP`. Forever (game): `SENT` and `START` share a frame, and so do `SUCCEEDED` and `STOP`.
 - Channel: `SENT` → `CHANNEL_START` → `SUCCEEDED` → `CHANNEL_UPDATE` (pushback) → `CHANNEL_STOP`. Assumed.
 - Refused at start: `SENT` → `UNIT_SPELLCAST_FAILED` and `UI_ERROR_MESSAGE(type, text)`. No `START`. Assumed order.
-- Refused by the client itself (cooldown, busy): `UI_ERROR_MESSAGE`, no `SENT` (documented). Whether `FAILED` or `FAILED_QUIET` fires: unknown.
-- Interrupted during the cast: `STOP` and `INTERRUPTED` (and often `FAILED`), may repeat. Order unknown.
+- Refused by the client itself (cooldown, busy): Forever (game): `FAILED`, `CURRENT_SPELL_CAST_CHANGED`, `UI_ERROR_MESSAGE` in the frame of the call, no `SENT`. A melee ability on a target too far away gave the same.
+- Interrupted during the cast: Forever (earlier build 70235): `INTERRUPTED`, `STOP`, then `INTERRUPTED` two times in the same millisecond, or three times 200 ms later.
 - Failed at the end check: `FAILED` or `INTERRUPTED`, then `STOP`. Assumed.
 - Pushback: `UNIT_SPELLCAST_DELAYED`; `UnitCastingInfo` then shows a later end time.
 - The number in `UI_ERROR_MESSAGE` changes between patches. Match the text. (documented) [W4]

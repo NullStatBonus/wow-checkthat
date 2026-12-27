@@ -8,7 +8,7 @@
 -- st.server.world outlives a reload or a new login (the runner hands it to the next client): stock, waiting plans, limits and the log.
 local M = {}
 local KINDS = { buy = true, sell = true, buyback = true, repair = true, train = true, bankslot = true, banktab = true, loot = true, questreward = true,
-    mailtake = true, maildelete = true, mailreturn = true, mailsend = true, questaccept = true, questabandon = true, taxi = true, gossip = true }
+    hit = true, swing = true, offer = true, resurrect = true, healer = true, kill = true, cast = true, caststart = true, castend = true, interrupt = true, death = true, release = true, corpse = true, mailtake = true, maildelete = true, mailreturn = true, mailsend = true, questaccept = true, questabandon = true, taxi = true, gossip = true }
 local function number(v) return type(v) == "number" and v >= 0 and v < math.huge end
 -- What is wrong with the server option of a test, or nil:
 -- true, or { delay = seconds or { least, most }, seed = n, limits = { [flow] = { count =, seconds = } } }
@@ -92,7 +92,9 @@ function M.new(st, client, orders)
         world.seed, world.log, world.planned, world.sentAt = world.seed or o.seed or 1, world.log or {}, world.planned or {}, world.sentAt or {}
         world.stock, world.owed = world.stock or {}, world.owed or {}
         world.owed[who] = world.owed[who] or {}
-        srv.owed, srv.on = world.owed[who], true
+        world.mine = world.mine or {}
+        world.mine[who] = world.mine[who] or {} -- what the server keeps for this character alone, such as its last deaths
+        srv.owed, srv.mine, srv.clock, srv.on = world.owed[who], world.mine[who], now, true
         for _, f in pairs(srv.flows) do if f.start then f.start() end end
     end
 
@@ -166,7 +168,7 @@ function M.new(st, client, orders)
             parts[#parts + 1] = { kind = kind, flow = does, p = debt.p, number = debt.number, effect = e, frame = orders.frameOf(client, frames, event) }
         end
         part(f.at, debt.kind, { spent = effect.spent }, { commit = f.commit })
-        for _, x in ipairs(f.parts or {}) do part(x.event, "part", {}, x) end
+        for _, x in ipairs(f.parts or {}) do part(type(x.event) == "function" and x.event(debt.p) or x.event, "part", {}, x) end
         if effect.money ~= 0 then part("PLAYER_MONEY", "part", { money = effect.money }, {}) end
         if #effect.took + #effect.gave > 0 then part("BAG_UPDATE", "part", { took = effect.took, gave = effect.gave }, {}) end
         for i, d in ipairs(srv.owed) do
@@ -187,6 +189,7 @@ function M.new(st, client, orders)
         local function run(i)
             local fire, heard = st.fireEvent, {}
             if not fire then return end -- the client is closing: srv.sync brings the state
+            if i > last and f.over and f.over(p) then return end
             st.fireEvent = function(...) heard[#heard + 1] = { inside = srv.kit.inside(), n = select("#", ...), ... } end
             local ok, err = pcall(function()
                 if i == 1 then
@@ -271,17 +274,20 @@ function M.new(st, client, orders)
         return false
     end
     -- shown is what the log says of the request. The log keeps "the server did it" (handled) apart from "the client heard of it" (heard).
-    function srv.send(kind, args, shown)
+    function srv.send(kind, args, shown, by)
         local f = flow(kind)
         if srv.onUse then srv.onUse(kind) end
         local plan = srv.world.planned[kind] and table.remove(srv.world.planned[kind], 1) or {}
-        local row = { kind = kind, by = "player", args = shown, sent = st.now, state = "sent", source = "server rules" }
+        local row = { kind = kind, by = by or "player", args = shown, sent = st.now, state = "sent", source = "server rules" }
         table.insert(srv.world.log, row)
         if limited(kind) then row.result, row.state = "over-limit", "ignored" return end
+        local wait = f.wait and f.wait(args) -- a time that the server knows, such as a cast time
         local delay = plan.delay or latency()
-        local due, recorded = now() + delay, order(kind, plan.order)
+        -- Work of the server itself is done after its own wait. The client hears of it later, as of any reply.
+        local handled = now() + (wait or delay / 2)
+        local due, recorded = wait and handled + delay / 2 or now() + delay, order(kind, plan.order)
         args.asked = recorded ~= nil and recorded.asked ~= nil -- the client already told what it tells at the request
-        at(due - delay / 2, function()
+        at(handled, function()
             local reply, debt
             row.result, reply, debt = f.handle(args, plan.fail)
             row.handled, row.state = st.now, "handled"
@@ -299,6 +305,20 @@ function M.new(st, client, orders)
         for event, times in (recorded and recorded.asked or ""):gmatch("([%u_]+)%*?(%d*)") do
             for _ = 1, tonumber(times) or 1 do say(event) end
         end
+    end
+    -- What the server starts by itself, such as a death. ctx.server.plan can plan it like a request.
+    function srv.happen(kind, args)
+        local f = flow(kind)
+        if not f.world then
+            local names = {}
+            for name, x in pairs(srv.flows) do if x.world then names[#names + 1] = name end end
+            table.sort(names)
+            error(kind .. " starts with the player. The server alone starts: " .. table.concat(names, ", "), 0)
+        end
+        args = f.world(args or {})
+        local shown = {}
+        for k, v in pairs(args) do shown[k] = v end
+        srv.send(kind, args, shown, "server")
     end
     -- Another player's request. It reaches the server at once. The player's own client hears nothing of it.
     function srv.act(who, kind, args)

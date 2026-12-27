@@ -1,0 +1,533 @@
+# What outside sources show of the events that no recording of the current build has (#1130). One row for each event, publication and build.
+# declaration and payload_types: Blizzard's documentation says that the event exists and what it carries. It says nothing of when it comes.
+# sightings: a count in a list of an earlier build. It has no time and no order.
+# trace_windows and trace_occurrences: the event is in a published log with times. A log can be cut, so a missing event proves nothing.
+# simulator_orders: the orders of tests/fake_orders.lua that replay the event, with their tests.
+client	event	publication	build	declaration	payload_types	sightings	trace_windows	trace_occurrences	simulator_orders
+era	ACHIEVEMENT_EARNED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number, bool?				
+era	ACTIONBAR_PAGE_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	ACTIVE_PLAYER_SPECIALIZATION_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	ACTIVE_TALENT_GROUP_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number, number				
+era	ADDON_ACTION_BLOCKED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring				
+era	ADDON_ACTION_FORBIDDEN	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring				
+era	ARENA_OPPONENT_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring				
+era	ARENA_PREP_OPPONENT_SPECIALIZATIONS	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	AUCTION_HOUSE_CLOSED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	AUCTION_HOUSE_SHOW	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	AZERITE_ESSENCE_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	AZERITE_ITEM_EXPERIENCE_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	AzeriteItemLocation, number, number				
+era	BAG_SLOT_FLAGS_UPDATED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number				
+era	BANKFRAME_CLOSED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	BANKFRAME_OPENED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	BANK_BAG_SLOT_FLAGS_UPDATED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number				
+era	BN_CHAT_MSG_ADDON	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, number				
+era	BOSS_KILL	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number, cstring				
+era	CANCEL_LOOT_ROLL	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number				
+era	CANCEL_PLAYER_COUNTDOWN	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	WOWGUID, bool, string?				
+era	CHALLENGE_MODE_COMPLETED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	CHALLENGE_MODE_RESET	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number				
+era	CHALLENGE_MODE_START	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number				
+era	CHARACTER_POINTS_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number				
+era	CHAT_MSG_ADDON	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, number, number, cstring, number				
+era	CHAT_MSG_ADDON_LOGGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, number, number, cstring, number				
+era	CHAT_MSG_BG_SYSTEM_ALLIANCE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_BG_SYSTEM_HORDE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_BG_SYSTEM_NEUTRAL	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_BN_INLINE_TOAST_BROADCAST	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_BN_WHISPER	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_BN_WHISPER_INFORM	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_CHANNEL	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_CHANNEL_NOTICE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_COMBAT_HONOR_GAIN	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_COMMUNITIES_CHANNEL	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_CURRENCY	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_EMOTE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_GUILD	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_INSTANCE_CHAT	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_INSTANCE_CHAT_LEADER	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_MONEY	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_MONSTER_EMOTE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_MONSTER_PARTY	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_MONSTER_SAY	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_MONSTER_WHISPER	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_MONSTER_YELL	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_OFFICER	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_PARTY	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_PARTY_LEADER	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_RAID	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_RAID_BOSS_EMOTE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_RAID_BOSS_WHISPER	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_RAID_LEADER	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_RAID_WARNING	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_SAY	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_SKILL	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_TEXT_EMOTE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_WHISPER	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_WHISPER_INFORM	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CHAT_MSG_YELL	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool				
+era	CINEMATIC_START	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	bool, CameraModeAspectRatio				
+era	CINEMATIC_STOP	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	CLEAR_BOSS_EMOTES	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	COMBAT_LOG_EVENT_UNFILTERED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	COMBAT_RATING_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	COMBO_TARGET_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number, number?				
+era	CRAFT_CLOSE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	CRAFT_SHOW	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	CRAFT_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	CRITERIA_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	DAMAGE_METER_COMBAT_SESSION_UPDATED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	DamageMeterType, number				
+era	DAMAGE_METER_CURRENT_SESSION_UPDATED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	DAMAGE_METER_RESET	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	DISABLE_XP_GAIN	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	DISPLAY_EVENT_TOASTS	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	ECLIPSE_DIRECTION_CHANGE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring				
+era	ENABLE_XP_GAIN	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	ENCOUNTER_END	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number, cstring, number, number, number, table				
+era	ENCOUNTER_START	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number, cstring, number, number				
+era	ENCOUNTER_TIMELINE_EVENT_ADDED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	EncounterTimelineEventInfo				
+era	ENCOUNTER_TIMELINE_EVENT_STATE_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	EncounterTimelineEventID				
+era	ENCOUNTER_WARNING	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	EncounterWarningInfo				
+era	EQUIPMENT_SETS_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	EQUIPMENT_SWAP_FINISHED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	bool, number?				
+era	FORBIDDEN_NAME_PLATE_UNIT_ADDED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenType				
+era	FRIENDLIST_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	GAME_PAD_ACTIVE_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	bool				
+era	GET_ITEM_INFO_RECEIVED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number, bool				
+era	GLYPH_ADDED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number				
+era	GLYPH_REMOVED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number				
+era	GLYPH_UPDATED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number				
+era	GOSSIP_CLOSED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	bool				
+era	GOSSIP_SHOW	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	textureKit?				
+era	GROUP_FORMED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number, WOWGUID				
+era	GROUP_JOINED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number, WOWGUID				
+era	GROUP_LEFT	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number, WOWGUID				
+era	GROUP_ROSTER_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	GUILDBANKBAGSLOTS_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	GUILDBANKFRAME_CLOSED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	GUILD_CHALLENGE_COMPLETED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number, number, number, number				
+era	GUILD_MOTD	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring				
+era	GUILD_ROSTER_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	bool				
+era	HEARTHSTONE_BOUND	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	HONOR_XP_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	HOUSE_EDITOR_MODE_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	HouseEditorMode				
+era	INCOMING_RESURRECT_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	INCOMING_SUMMON_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	INSPECT_READY	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	WOWGUID				
+era	INSTANCE_ENCOUNTER_ENGAGE_UNIT	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	INSTANCE_GROUP_SIZE_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	INVENTORY_SEARCH_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	ITEM_TEXT_BEGIN	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	ITEM_TEXT_READY	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	LEARNED_SPELL_IN_SKILL_LINE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number, luaIndex, bool				
+era	LFG_PROPOSAL_DONE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	LFG_PROPOSAL_FAILED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	LFG_PROPOSAL_SHOW	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	LFG_PROPOSAL_SUCCEEDED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	LFG_ROLE_CHECK_SHOW	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	bool				
+era	LOOT_HISTORY_ROLL_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number, number				
+era	LOOT_HISTORY_ROLL_COMPLETE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	LOOT_ROLLS_COMPLETE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number				
+era	LOSS_OF_CONTROL_ADDED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant, luaIndex				
+era	LOSS_OF_CONTROL_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	MAIL_CLOSED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	MAIL_SHOW	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	MAP_EXPLORATION_UPDATED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	MASTERY_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	MINIMAP_UPDATE_TRACKING	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	MIRROR_TIMER_PAUSE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, number				
+era	MIRROR_TIMER_START	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, number, number, number, number, cstring				
+era	MIRROR_TIMER_STOP	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring				
+era	NAME_PLATE_UNIT_ADDED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenType				
+era	NAME_PLATE_UNIT_REMOVED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenType				
+era	NEUTRAL_FACTION_SELECT_RESULT	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	bool				
+era	NEW_RECIPE_LEARNED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number, luaIndex?, number?				
+era	OPEN_MASTER_LOOT_LIST	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PARTY_INVITE_REQUEST	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, bool, bool, bool, bool, bool, WOWGUID				
+era	PARTY_LEADER_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PARTY_LOOT_METHOD_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PARTY_MEMBER_DISABLE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	PARTY_MEMBER_ENABLE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	PET_BAR_HIDEGRID	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PET_BAR_UPDATE_COOLDOWN	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PET_BATTLE_CLOSE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PET_BATTLE_OPENING_DONE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PET_BATTLE_OPENING_START	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PET_SPECIALIZATION_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PET_STABLE_SHOW	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PET_STABLE_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PET_UI_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PLAYERBANKSLOTS_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number				
+era	PLAYER_ALIVE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PLAYER_ALIVE	LibClassicSwingTimerAPI classic-era-2026-10-02	1.15.9.70003				4	6	
+era	PLAYER_CAN_GLIDE_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	bool				
+era	PLAYER_CONTROL_GAINED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PLAYER_CONTROL_LOST	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PLAYER_DAMAGE_DONE_MODS	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	PLAYER_DEAD	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PLAYER_DEAD	CheckThat tests/fake_orders.lua (era-70003)	1.15.9.70003						death dead-once, death dead-twice-584ms, death dead-twice-779ms
+era	PLAYER_DEAD	LibClassicSwingTimerAPI classic-era-2026-10-02	1.15.9.70003				3	5	
+era	PLAYER_DIFFICULTY_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PLAYER_ENTERING_BATTLEGROUND	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PLAYER_FARSIGHT_FOCUS_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PLAYER_FLAGS_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	PLAYER_FOCUS_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PLAYER_GUILD_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	PLAYER_IS_GLIDING_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	bool				
+era	PLAYER_LEVEL_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number, number				
+era	PLAYER_LEVEL_UP	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number, number, number, number, number, number, number, number, number, number				
+era	PLAYER_LOOT_SPEC_UPDATED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PLAYER_MOUNT_DISPLAY_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PLAYER_ROLES_ASSIGNED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PLAYER_SPECIALIZATION_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	PLAYER_TOTEM_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	luaIndex				
+era	PLAYER_UNGHOST	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PLAYER_UNGHOST	LibClassicSwingTimerAPI classic-era-2026-10-02	1.15.9.70003				3	3	
+era	PLAYER_UPDATE_RESTING	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	PLAY_MOVIE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number				
+era	QUEST_ACCEPTED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number, number				
+era	QUEST_ACCEPT_CONFIRM	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, number				
+era	QUEST_AUTOCOMPLETE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number				
+era	QUEST_DETAIL	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number?				
+era	QUEST_GREETING	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	RAID_BOSS_EMOTE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, number, bool				
+era	RAID_BOSS_WHISPER	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, number, bool				
+era	RAID_ROSTER_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	RAID_TARGET_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	READY_CHECK	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, time_t				
+era	READY_CHECK_CONFIRM	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant, bool				
+era	READY_CHECK_FINISHED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	bool				
+era	ROLE_CHANGED_INFORM	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring, cstring, cstring, cstring				
+era	ROLE_POLL_BEGIN	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	cstring				
+era	RUNE_POWER_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number, bool?				
+era	RUNE_TYPE_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number				
+era	RUNE_UPDATED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	EngravingData?				
+era	SCENARIO_COMPLETED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number?, number?, number?				
+era	SCENARIO_CRITERIA_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number				
+era	SCENARIO_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	bool?				
+era	SOCKET_INFO_SUCCESS	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	SPELL_ACTIVATION_OVERLAY_GLOW_HIDE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number				
+era	SPELL_ACTIVATION_OVERLAY_GLOW_SHOW	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number				
+era	SPELL_POWER_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	SPELL_RANGE_CHECK_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	SpellIdentifier, bool, bool				
+era	SPELL_UPDATE_CHARGES	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	SPELL_UPDATE_ICON	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number?				
+era	SPELL_UPDATE_USES	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number, number?				
+era	START_AUTOREPEAT_SPELL	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	START_LOOT_ROLL	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number, number, number?				
+era	START_PLAYER_COUNTDOWN	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	WOWGUID, time_t, time_t, bool, string?				
+era	START_TIMER	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	StartTimerType, time_t, time_t				
+era	STOP_AUTOREPEAT_SPELL	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	TAXIMAP_OPENED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number				
+era	TOOLTIP_DATA_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number?				
+era	TRACKED_HOUSE_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	WOWGUID?				
+era	TRADE_CLOSED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	TRADE_MONEY_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	TRADE_SHOW	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	TRADE_SKILL_SHOW	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	TRADE_SKILL_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	TRAINER_CLOSED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	TRAINER_SERVICE_INFO_NAME_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	TRAINER_SHOW	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	TRAINER_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	TRAIT_CONFIG_LIST_UPDATED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	TRAIT_CONFIG_UPDATED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number				
+era	UNIT_ABSORB_AMOUNT_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_ATTACK	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_ATTACK_POWER	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_ATTACK_SPEED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_CLASSIFICATION_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_CONNECTION	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant, bool				
+era	UNIT_DAMAGE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_DEFENSE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_DISPLAYPOWER	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_ENTERED_VEHICLE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant, bool, bool, number, WOWGUID, bool, bool				
+era	UNIT_ENTERING_VEHICLE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant, bool, bool, number, WOWGUID, bool, bool				
+era	UNIT_EXITED_VEHICLE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_EXITING_VEHICLE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_FACTION	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_HEAL_ABSORB_AMOUNT_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_HEAL_PREDICTION	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_IN_RANGE_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant, bool				
+era	UNIT_LEVEL	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_MAXPOWER	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant, cstring				
+era	UNIT_NAME_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_PET	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_PET_TRAINING_POINTS	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_PHASE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_POWER_BAR_HIDE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_POWER_BAR_SHOW	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_RANGEDDAMAGE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_RANGED_ATTACK_POWER	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_SPELLCAST_CHANNEL_START	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant, WOWGUID, number, number?				
+era	UNIT_SPELLCAST_CHANNEL_STOP	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant, WOWGUID, number, WOWGUID, number?				
+era	UNIT_SPELLCAST_CHANNEL_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant, WOWGUID, number, number?				
+era	UNIT_SPELLCAST_DELAYED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant, WOWGUID, number, number?				
+era	UNIT_SPELLCAST_EMPOWER_START	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant, WOWGUID, number, number?				
+era	UNIT_SPELLCAST_EMPOWER_STOP	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant, WOWGUID, number, bool, WOWGUID, number?				
+era	UNIT_SPELLCAST_EMPOWER_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant, WOWGUID, number, number?				
+era	UNIT_SPELLCAST_FAILED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant, WOWGUID, number, number?				
+era	UNIT_SPELLCAST_INTERRUPTED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant, WOWGUID, number, WOWGUID, number?				
+era	UNIT_SPELLCAST_INTERRUPTIBLE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_SPELLCAST_NOT_INTERRUPTIBLE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_SPELLCAST_RETICLE_CLEAR	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant, WOWGUID, number				
+era	UNIT_SPELLCAST_RETICLE_TARGET	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant, WOWGUID, number				
+era	UNIT_SPELLCAST_START	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant, WOWGUID, number, number?				
+era	UNIT_SPELLCAST_STOP	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant, WOWGUID, number, number?				
+era	UNIT_SPELL_HASTE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_STATS	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UNIT_TARGETABLE_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UnitTokenVariant				
+era	UPDATE_ALL_UI_WIDGETS	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	UPDATE_BATTLEFIELD_SCORE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	UPDATE_BATTLEFIELD_STATUS	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	number				
+era	UPDATE_BONUS_ACTIONBAR	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	UPDATE_EXHAUSTION	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	UPDATE_INVENTORY_ALERTS	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	UPDATE_MULTI_CAST_ACTIONBAR	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	UPDATE_POSSESS_BAR	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	UPDATE_SHAPESHIFT_COOLDOWN	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	UPDATE_SHAPESHIFT_FORMS	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	UPDATE_SHAPESHIFT_USABLE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	UPDATE_STEALTH	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	UPDATE_UI_WIDGET	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	UIWidgetInfo				
+era	UPDATE_VEHICLE_ACTIONBAR	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	VEHICLE_UPDATE	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	WEAPON_ENCHANT_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	WEAPON_SLOT_CHANGED	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+era	ZONE_CHANGED_NEW_AREA	Blizzard_APIDocumentationGenerated 7ad9be45	1.15.9.71313	yes	none				
+forever	ACCOUNT_MONEY	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	ACTIONBAR_PAGE_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	ACTIVE_COMBAT_CONFIG_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number				
+forever	ACTIVE_PLAYER_SPECIALIZATION_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	ADDON_ACTION_FORBIDDEN	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring				
+forever	ADDON_ACTION_FORBIDDEN	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			39			
+forever	ARCHAEOLOGY_CLOSED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	ARENA_CROWD_CONTROL_SPELL_UPDATE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant, number				
+forever	ARENA_PREP_OPPONENT_SPECIALIZATIONS	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	ARTIFACT_XP_UPDATE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	AZERITE_ESSENCE_UPDATE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	AZERITE_ITEM_EXPERIENCE_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	AzeriteItemLocation, number, number				
+forever	BAG_CLOSED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	BagIndex				
+forever	BAG_CLOSED	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			5			
+forever	BAG_SLOT_FLAGS_UPDATED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number				
+forever	BANK_BAG_SLOT_FLAGS_UPDATED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number				
+forever	BANK_TABS_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	BankType				
+forever	BANK_TAB_SETTINGS_UPDATED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	BankType				
+forever	BN_CHAT_MSG_ADDON	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, number				
+forever	BN_CHAT_MSG_ADDON	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			927			
+forever	BN_CHAT_MSG_ADDON	ForeverAPI d7ba56e5 timeline	1.60.1.70862				8	10	
+forever	BN_FRIEND_ACCOUNT_ONLINE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number, bool				
+forever	BN_FRIEND_ACCOUNT_ONLINE	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			20			
+forever	BOSS_KILL	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number, cstring				
+forever	CANCEL_ALL_LOOT_ROLLS	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	CANCEL_ALL_LOOT_ROLLS	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			53			
+forever	CANCEL_LOOT_ROLL	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number				
+forever	CANCEL_LOOT_ROLL	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			89			
+forever	CANCEL_PLAYER_COUNTDOWN	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	WOWGUID, bool, string?				
+forever	CHALLENGE_MODE_COMPLETED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	CHALLENGE_MODE_RESET	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number				
+forever	CHALLENGE_MODE_START	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number				
+forever	CHARACTER_POINTS_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number				
+forever	CHAT_MSG_ADDON_LOGGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, number, number, cstring, number				
+forever	CHAT_MSG_BG_SYSTEM_ALLIANCE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_BG_SYSTEM_HORDE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_BG_SYSTEM_NEUTRAL	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_BG_SYSTEM_NEUTRAL	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			1			
+forever	CHAT_MSG_BN_INLINE_TOAST_BROADCAST	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_BN_WHISPER	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_BN_WHISPER	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			1			
+forever	CHAT_MSG_BN_WHISPER_INFORM	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_COMBAT_HONOR_GAIN	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_COMBAT_HONOR_GAIN	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			1			
+forever	CHAT_MSG_COMBAT_HONOR_GAIN	ForeverAPI d7ba56e5 timeline	1.60.1.70862				1	1	
+forever	CHAT_MSG_CURRENCY	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_CURRENCY	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			7			
+forever	CHAT_MSG_CURRENCY	ForeverAPI d7ba56e5 timeline	1.60.1.70862				1	1	
+forever	CHAT_MSG_EMOTE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_EMOTE	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			1			
+forever	CHAT_MSG_INSTANCE_CHAT	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_INSTANCE_CHAT_LEADER	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_MONSTER_WHISPER	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_OFFICER	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_OFFICER	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			64			
+forever	CHAT_MSG_OFFICER	ForeverAPI d7ba56e5 timeline	1.60.1.70862				3	4	
+forever	CHAT_MSG_PARTY	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_PARTY	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			922			
+forever	CHAT_MSG_PARTY	ForeverAPI d7ba56e5 timeline	1.60.1.70862				6	9	
+forever	CHAT_MSG_PARTY_LEADER	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_PARTY_LEADER	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			63			
+forever	CHAT_MSG_RAID	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_RAID_BOSS_EMOTE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_RAID_BOSS_WHISPER	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_RAID_LEADER	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_RAID_WARNING	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_SAY	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_SAY	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			37			
+forever	CHAT_MSG_TEXT_EMOTE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, cstring, cstring, cstring, cstring, number, number, cstring, number, number, WOWGUID, number, bool, bool, bool, bool, DiscordChatInfo				
+forever	CHAT_MSG_TEXT_EMOTE	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			32			
+forever	CLEAR_BOSS_EMOTES	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	COMBO_TARGET_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	COMBO_TARGET_CHANGED	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			126			
+forever	COMBO_TARGET_CHANGED	ForeverAPI d7ba56e5 timeline	1.60.1.70862				5	5	
+forever	CONFIRM_LOOT_ROLL	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number, number, cstring				
+forever	CONFIRM_LOOT_ROLL	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			1			
+forever	COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number, number?				
+forever	DISABLE_XP_GAIN	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	ECLIPSE_DIRECTION_CHANGE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring				
+forever	ENABLE_XP_GAIN	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	ENCOUNTER_END	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number, cstring, number, number, number, table				
+forever	ENCOUNTER_END	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			26			
+forever	ENCOUNTER_END	ForeverAPI d7ba56e5 timeline	1.60.1.70862				3	3	
+forever	ENCOUNTER_END	LibClassicSwingTimerAPI forever-2026-10-06	1.60.1.70235				1	1	
+forever	ENCOUNTER_START	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number, cstring, number, number				
+forever	ENCOUNTER_START	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			26			
+forever	ENCOUNTER_START	ForeverAPI d7ba56e5 timeline	1.60.1.70862				3	3	
+forever	ENCOUNTER_START	LibClassicSwingTimerAPI forever-2026-10-06	1.60.1.70235				1	1	
+forever	ENCOUNTER_TIMELINE_EVENT_ADDED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	EncounterTimelineEventInfo				
+forever	ENCOUNTER_TIMELINE_EVENT_STATE_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	EncounterTimelineEventID				
+forever	ENCOUNTER_WARNING	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	EncounterWarningInfo				
+forever	EQUIPMENT_SETS_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	EQUIPMENT_SWAP_FINISHED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	bool, number?				
+forever	FORBIDDEN_NAME_PLATE_UNIT_ADDED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenType				
+forever	FORBIDDEN_NAME_PLATE_UNIT_ADDED	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			47			
+forever	GAME_PAD_ACTIVE_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	bool				
+forever	GARRISON_BUILDING_ACTIVATABLE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, number				
+forever	GARRISON_FOLLOWER_ADDED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	GarrisonFollower, cstring, cstring, number, number, bool, textureKit, number				
+forever	GARRISON_MISSION_FINISHED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number, number				
+forever	GARRISON_TALENT_COMPLETE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number, bool				
+forever	GARRISON_TALENT_UPDATE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number				
+forever	GUILD_CHALLENGE_COMPLETED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number, number, number, number				
+forever	GUILD_PARTY_STATE_UPDATED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	bool				
+forever	HEARTHSTONE_BOUND	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	HEARTHSTONE_BOUND	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			1			
+forever	HONOR_LEVEL_UPDATE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	bool				
+forever	HONOR_XP_UPDATE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant				
+forever	HOUSE_EDITOR_MODE_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	HouseEditorMode				
+forever	HOUSE_LEVEL_FAVOR_UPDATED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	HouseLevelFavor				
+forever	INCOMING_RESURRECT_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant				
+forever	INCOMING_RESURRECT_CHANGED	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			16			
+forever	INCOMING_SUMMON_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant				
+forever	INCOMING_SUMMON_CHANGED	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			15			
+forever	INPUT_DEVICE_INTERFACE_TRANSITION	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	InputDeviceInterfaceType, InputDeviceInterfaceType				
+forever	INSTANCE_ENCOUNTER_ENGAGE_UNIT	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	INSTANCE_GROUP_SIZE_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	INSTANCE_GROUP_SIZE_CHANGED	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			20			
+forever	INSTANCE_GROUP_SIZE_CHANGED	ForeverAPI d7ba56e5 timeline	1.60.1.70862				1	1	
+forever	INVENTORY_SEARCH_UPDATE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	ITEM_TEXT_BEGIN	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	ITEM_TEXT_BEGIN	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			2			
+forever	ITEM_TEXT_READY	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	ITEM_TEXT_READY	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			2			
+forever	LFG_PROPOSAL_DONE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	LFG_PROPOSAL_FAILED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	LFG_PROPOSAL_SHOW	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	LFG_PROPOSAL_SUCCEEDED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	LFG_QUEUE_STATUS_UPDATE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	LFG_ROLE_CHECK_SHOW	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	bool				
+forever	LOOT_HISTORY_UPDATE_DROP	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number, number				
+forever	LOOT_HISTORY_UPDATE_DROP	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			411			
+forever	LOOT_ROLLS_COMPLETE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number				
+forever	LOOT_ROLLS_COMPLETE	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			89			
+forever	LUA_WARNING	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring				
+forever	LUA_WARNING	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			3			
+forever	MAIL_CLOSED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	MAJOR_FACTION_RENOWN_LEVEL_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number, number, number				
+forever	MAJOR_FACTION_UNLOCKED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number				
+forever	MASTERY_UPDATE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	MIRROR_TIMER_PAUSE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, number				
+forever	NEUTRAL_FACTION_SELECT_RESULT	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	bool				
+forever	OPEN_MASTER_LOOT_LIST	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	PARTY_MEMBER_DISABLE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant				
+forever	PARTY_MEMBER_DISABLE	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			137			
+forever	PET_BAR_HIDEGRID	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	PET_BAR_SHOWGRID	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	PET_BATTLE_CLOSE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	PET_BATTLE_OPENING_DONE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	PET_BATTLE_OPENING_START	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	PET_UI_UPDATE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	PLAYER_CAN_GLIDE_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	bool				
+forever	PLAYER_ENTERING_BATTLEGROUND	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	PLAYER_FARSIGHT_FOCUS_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	PLAYER_FOCUS_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	PLAYER_FOCUS_CHANGED	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			2			
+forever	PLAYER_HOUSE_LIST_UPDATED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	table				
+forever	PLAYER_IS_GLIDING_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	bool				
+forever	PLAYER_MAP_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number, number				
+forever	PLAYER_MAP_CHANGED	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			53			
+forever	PLAYER_SWING_RANGE_UPDATE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	PlayerSwingType, bool, bool				
+forever	PLAY_MOVIE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number				
+forever	PVP_MATCH_STATE_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	QUEST_ACCEPT_CONFIRM	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, number				
+forever	QUEST_AUTOCOMPLETE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number				
+forever	RAID_BOSS_EMOTE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, number, bool				
+forever	RAID_BOSS_WHISPER	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, cstring, number, bool				
+forever	RAID_ROSTER_UPDATE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	READY_CHECK	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring, time_t				
+forever	READY_CHECK_CONFIRM	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant, bool				
+forever	READY_CHECK_FINISHED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	bool				
+forever	ROLE_POLL_BEGIN	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	cstring				
+forever	RUNE_POWER_UPDATE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number, bool?				
+forever	RUNE_TYPE_UPDATE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number				
+forever	SCENARIO_COMPLETED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number?, number?, number?				
+forever	SCENARIO_CRITERIA_UPDATE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number				
+forever	SOCKET_INFO_SUCCESS	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	SOCKET_INFO_UPDATE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	SPELL_ACTIVATION_OVERLAY_GLOW_HIDE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number				
+forever	SPELL_ACTIVATION_OVERLAY_GLOW_SHOW	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number				
+forever	SPELL_POWER_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	SPELL_POWER_CHANGED	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			6			
+forever	SPELL_RANGE_CHECK_UPDATE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	SpellIdentifier, bool, bool				
+forever	SPELL_UPDATE_ICON	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number?				
+forever	SPELL_UPDATE_ICON	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			355			
+forever	SPELL_UPDATE_ICON	ForeverAPI d7ba56e5 timeline	1.60.1.70862				4	4	
+forever	START_LOOT_ROLL	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number, number, number?				
+forever	START_LOOT_ROLL	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			89			
+forever	START_PLAYER_COUNTDOWN	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	WOWGUID, time_t, time_t, bool, string?				
+forever	START_TIMER	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	StartTimerType, time_t, time_t				
+forever	STOP_MOVIE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	TRACKED_HOUSE_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	WOWGUID?				
+forever	TRAIT_CONFIG_UPDATED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number				
+forever	TRAIT_CONFIG_UPDATED	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			3			
+forever	UNIT_CONNECTION	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant, bool				
+forever	UNIT_CONNECTION	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			2			
+forever	UNIT_ENTERED_VEHICLE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant, bool, bool, number, WOWGUID, bool, bool				
+forever	UNIT_ENTERING_VEHICLE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant, bool, bool, number, WOWGUID, bool, bool				
+forever	UNIT_EXITED_VEHICLE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant				
+forever	UNIT_EXITING_VEHICLE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant				
+forever	UNIT_HEAL_ABSORB_AMOUNT_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant				
+forever	UNIT_POWER_BAR_HIDE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant				
+forever	UNIT_POWER_BAR_SHOW	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant				
+forever	UNIT_POWER_POINT_CHARGE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant				
+forever	UNIT_SPELLCAST_EMPOWER_START	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant, WOWGUID, number, UnitCastBarID?				
+forever	UNIT_SPELLCAST_EMPOWER_STOP	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant, WOWGUID, number, bool, WOWGUID, UnitCastBarID?				
+forever	UNIT_SPELLCAST_EMPOWER_UPDATE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant, WOWGUID, number, UnitCastBarID?				
+forever	UNIT_SPELLCAST_INTERRUPTIBLE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant				
+forever	UNIT_SPELLCAST_NOT_INTERRUPTIBLE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant				
+forever	UNIT_TARGETABLE_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UnitTokenVariant				
+forever	UNIT_TARGETABLE_CHANGED	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			4			
+forever	UPDATE_BATTLEFIELD_SCORE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	UPDATE_BATTLEFIELD_STATUS	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	number				
+forever	UPDATE_INVENTORY_ALERTS	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	UPDATE_INVENTORY_ALERTS	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			2			
+forever	UPDATE_MASTER_LOOT_LIST	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	UPDATE_MULTI_CAST_ACTIONBAR	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	UPDATE_POSSESS_BAR	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	UPDATE_SHAPESHIFT_COOLDOWN	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	UPDATE_SHAPESHIFT_COOLDOWN	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			20620			
+forever	UPDATE_SHAPESHIFT_COOLDOWN	ForeverAPI d7ba56e5 timeline	1.60.1.70862				51	102	
+forever	UPDATE_SHAPESHIFT_FORM	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	UPDATE_SHAPESHIFT_FORM	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			1136			
+forever	UPDATE_SHAPESHIFT_FORM	ForeverAPI d7ba56e5 timeline	1.60.1.70862				12	28	
+forever	UPDATE_SHAPESHIFT_FORMS	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	UPDATE_SHAPESHIFT_FORMS	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			57			
+forever	UPDATE_SHAPESHIFT_FORMS	ForeverAPI d7ba56e5 timeline	1.60.1.70862				1	1	
+forever	UPDATE_SHAPESHIFT_USABLE	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	UPDATE_SHAPESHIFT_USABLE	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			333			
+forever	UPDATE_SHAPESHIFT_USABLE	ForeverAPI d7ba56e5 timeline	1.60.1.70862				12	12	
+forever	UPDATE_STEALTH	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	UPDATE_STEALTH	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			12			
+forever	UPDATE_UI_WIDGET	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	UIWidgetInfo				
+forever	VIGNETTE_MINIMAP_UPDATED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	WOWGUID, bool				
+forever	VOICE_CHAT_CHANNEL_MEMBER_SPEAKING_STATE_CHANGED	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	VoiceChatID, VoiceChatID, bool				
+forever	ZONE_CHANGED_INDOORS	Blizzard_APIDocumentationGenerated 2b3f0932	1.60.1.71619	yes	none				
+forever	ZONE_CHANGED_INDOORS	ForeverAPI d7ba56e5 events ledger	1.60.1.70862			313			

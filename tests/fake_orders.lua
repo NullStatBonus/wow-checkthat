@@ -10,6 +10,7 @@
 -- message of a second item. BAG_UPDATE? is the update of container -1 (Era: -2) that the game sends after the one of bag 0 only.
 -- +X is an event without arguments that the model does not send itself. It comes with the event before it. asked: what the client says at once, before the server knows of the request.
 -- rows: scenario, window, first and last position in the timeline of 70862. Its times and the order of its rows are kept as they are.
+-- lines: session, first and last line of a published log.
 -- from: a key of M.sources. episode: the place in that build's list (tools/test_event_orders.py compares the order with it).
 -- The first order of a flow is the default. tools/server-rules/README.md says what each kind of evidence is worth.
 local M = {}
@@ -24,10 +25,44 @@ M.sources = {
     -- An earlier build of the same client. Only event names and times were taken, from a file that others recorded and published.
     ["forever-70862"] = { kind = "earlier build", build = "1.60.1.70862",
         at = "ForeverAPI commit d7ba56e51d12ad74b18ef3b1cc80ac855ce75427, dumps/1.60.1.70862/timeline_20261108-200900.json.gz", frames = "inferred" },
+    -- Logs of an addon's own tests, published with it. Only event names, times and line numbers were taken.
+    ["era-70003"] = { kind = "earlier build", build = "1.15.9.70003",
+        at = "LibClassicSwingTimerAPI commit 4312a585eaa12c036d784d27f915f1ab6232002a, docs/evidence/SwingTestLog-classic-era-2026-10-02.lua", frames = "inferred" },
+    ["forever-70170"] = { kind = "earlier build", build = "1.60.1.70170",
+        at = "LibClassicSwingTimerAPI commit 4312a585eaa12c036d784d27f915f1ab6232002a, docs/evidence/SwingTestLog-forever-2026-10-02.lua", frames = "inferred" },
+    ["forever-70235"] = { kind = "earlier build", build = "1.60.1.70235",
+        at = "LibClassicSwingTimerAPI commit 4312a585eaa12c036d784d27f915f1ab6232002a, docs/evidence/SwingTestLog-forever-2026-10-06.lua", frames = "inferred" },
     inferred = { kind = "inferred", build = "none", at = "no recording", frames = "inferred" },
 }
 M.orders = {
     forever = {
+        -- The events of the start and of the result share a frame with UNIT_SPELLCAST_SENT in every complete recording. The recordings do not say which key press they answer.
+        cast = {
+            { name = "sent-with-result", from = "forever-71619", episode = 144, events = "0 UNIT_SPELLCAST_SENT CURRENT_SPELL_CAST_CHANGED UNIT_SPELLCAST_SUCCEEDED CURRENT_SPELL_CAST_CHANGED UNIT_POWER_UPDATE? ACTIONBAR_UPDATE_COOLDOWN +ACTIONBAR_UPDATE_STATE SPELL_UPDATE_COOLDOWN*2" },
+        },
+        caststart = {
+            { name = "sent-with-start", from = "forever-71619", episode = 181, events = "0 UNIT_SPELLCAST_SENT UNIT_SPELLCAST_START CURRENT_SPELL_CAST_CHANGED ACTIONBAR_UPDATE_COOLDOWN +ACTIONBAR_UPDATE_STATE SPELL_UPDATE_COOLDOWN" },
+        },
+        castend = {
+            { name = "succeeded-stop", from = "forever-71619", episode = 154, events = "0 UNIT_SPELLCAST_SUCCEEDED UNIT_SPELLCAST_STOP ACTIONBAR_UPDATE_COOLDOWN +ACTIONBAR_UPDATE_STATE" },
+            { name = "power-first", from = "forever-71619", episode = 331, events = "0 UNIT_SPELLCAST_SUCCEEDED UNIT_SPELLCAST_STOP CURRENT_SPELL_CAST_CHANGED UNIT_POWER_UPDATE? ACTIONBAR_UPDATE_COOLDOWN +ACTIONBAR_UPDATE_STATE SPELL_UPDATE_COOLDOWN" },
+        },
+        hit = {
+            { name = "delayed-health", from = "forever-71619", episode = 330, events = "0 UNIT_SPELLCAST_DELAYED? UNIT_HEALTH" },
+        },
+        kill = {
+            { name = "experience-at-once", from = "forever-71619", episode = 331, events = "0 UNIT_DIED CHAT_MSG_COMBAT_XP_GAIN PLAYER_XP_UPDATE" },
+            { name = "experience-141ms", from = "forever-70862", rows = { "boss end", 1, 150, 232 },
+                events = "0 CHAT_MSG_COMBAT_XP_GAIN | 13 UNIT_DIED | 24 CHAT_MSG_COMBAT_FACTION_CHANGE COMBAT_TEXT_UPDATE FACTION_STANDING_CHANGED UPDATE_FACTION | 141 PLAYER_XP_UPDATE*2" },
+            { name = "died-after-reputation", from = "forever-70862", rows = { "boss end", 3, 171, 208 },
+                events = "0 CHAT_MSG_COMBAT_XP_GAIN | 19 CHAT_MSG_COMBAT_FACTION_CHANGE COMBAT_TEXT_UPDATE FACTION_STANDING_CHANGED UPDATE_FACTION UNIT_DIED | 22 PLAYER_XP_UPDATE" },
+            { name = "level-before-experience", from = "forever-70862", rows = { "level up", 2, 38, 132 },
+                events = "0 CHAT_MSG_COMBAT_XP_GAIN | 7 PLAYER_LEVEL_UP | 107 PLAYER_LEVEL_CHANGED UNIT_LEVEL | 108 PLAYER_XP_UPDATE*2" },
+        },
+        interrupt = {
+            { name = "interrupted-stop-repeated", from = "forever-70235", lines = { 11, 1919, 1922 }, events = "0 UNIT_SPELLCAST_INTERRUPTED UNIT_SPELLCAST_STOP UNIT_SPELLCAST_INTERRUPTED*2" },
+            { name = "interrupted-again-200ms", from = "forever-70235", lines = { 13, 3473, 3477 }, events = "0 UNIT_SPELLCAST_INTERRUPTED UNIT_SPELLCAST_STOP | 200 UNIT_SPELLCAST_INTERRUPTED*3" },
+        },
         buy = {
             { name = "goods-first", from = "forever-71619", episode = 270, events = "0 CHAT_MSG_LOOT +BAG_NEW_ITEMS_UPDATED BAG_UPDATE PLAYER_MONEY BAG_UPDATE_DELAYED" },
             { name = "money-first", from = "forever-71619", episode = 206, events = "0 PLAYER_MONEY BAG_UPDATE BAG_UPDATE? CHAT_MSG_LOOT +BAG_NEW_ITEMS_UPDATED BAG_UPDATE_DELAYED" },
@@ -87,11 +122,29 @@ M.orders = {
             { name = "window-closes-40ms", from = "forever-70862", rows = { "loot window", 1, 10, 17 },
                 events = "0 LOOT_SLOT_CLEARED LOOT_CLOSED*2 | 40 ITEM_PUSH | 41 CHAT_MSG_LOOT +BAG_NEW_ITEMS_UPDATED | 43 BAG_UPDATE | 44 BAG_UPDATE_DELAYED" },
         },
+        death = {
+            { name = "dead-once", from = "forever-70170", lines = { 2, 79, 84 }, events = "0 PLAYER_DEAD" },
+        },
+        release = {
+            { name = "released", from = "forever-71619", episode = 278, events = "0 PLAYER_ALIVE PLAYER_FLAGS_CHANGED*2 UNIT_HEALTH" },
+        },
+        corpse = {
+            { name = "revived", from = "forever-71619", episode = 279, events = "0 PLAYER_FLAGS_CHANGED PLAYER_UNGHOST UNIT_HEALTH" },
+        },
         taxi = {
             { name = "money-last", from = "forever-71619", episode = 275, events = "0 PLAYER_CONTROL_LOST PLAYER_MONEY" },
         },
     },
     era = {
+        -- No recording of a kill on this client. The order is the one of WoW Forever.
+        kill = {
+            { name = "assumed", from = "inferred", events = "0 CHAT_MSG_COMBAT_XP_GAIN UNIT_DIED CHAT_MSG_COMBAT_FACTION_CHANGE COMBAT_TEXT_UPDATE FACTION_STANDING_CHANGED UPDATE_FACTION PLAYER_LEVEL_UP PLAYER_LEVEL_CHANGED UNIT_LEVEL PLAYER_XP_UPDATE" },
+        },
+        death = {
+            { name = "dead-once", from = "era-70003", lines = { 2, 870, 878 }, events = "0 PLAYER_DEAD" },
+            { name = "dead-twice-584ms", from = "era-70003", lines = { 8, 1315, 1325 }, events = "0 PLAYER_DEAD | 584 PLAYER_DEAD" },
+            { name = "dead-twice-779ms", from = "era-70003", lines = { 10, 1504, 1514 }, events = "0 PLAYER_DEAD | 779 PLAYER_DEAD" },
+        },
         loot = {
             { name = "bag-first", from = "era-71313", episode = 9, events = "0 BAG_UPDATE BAG_UPDATE? LOOT_SLOT_CLEARED LOOT_CLOSED*2 CHAT_MSG_LOOT BAG_UPDATE_DELAYED" },
         },

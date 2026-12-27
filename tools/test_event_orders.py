@@ -12,11 +12,13 @@ import re
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ORDER = re.compile(r'\{ name = "([\w-]+)", from = "([\w-]+)", (?:episode = (\d+)|rows = \{ "([^"]+)", (\d+), (\d+), (\d+) \}),'
+ORDER = re.compile(r'\{ name = "([\w-]+)", from = "([\w-]+)",(?: (?:episode = (\d+)|rows = \{ "([^"]+)", (\d+), (\d+), (\d+) \}|lines = \{ (\d+), (\d+), (\d+) \}),)?'
                    r'(?: asked = "([^"]+)",)?\s+events = "([^"]+)" \}')
 # The events that an order must account for. This list does not come from the orders: an event of the recording that an order leaves out is an error.
 GOODS = {"PLAYER_MONEY", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "CHAT_MSG_LOOT", "ITEM_PUSH", "BAG_NEW_ITEMS_UPDATED"}
 QUEST = {"QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_FINISHED", "QUEST_LOG_UPDATE", "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP", "PLAYER_LEVEL_CHANGED", "UNIT_LEVEL"}
+CAST = {"UNIT_SPELLCAST_" + x for x in ("SENT", "START", "SUCCEEDED", "STOP", "FAILED", "FAILED_QUIET", "INTERRUPTED", "DELAYED")} | {
+    "CURRENT_SPELL_CAST_CHANGED", "UNIT_POWER_UPDATE", "ACTIONBAR_UPDATE_COOLDOWN", "ACTIONBAR_UPDATE_STATE", "SPELL_UPDATE_COOLDOWN"}
 TOLD = {
     "buy": GOODS | {"MERCHANT_UPDATE"},
     "sell": GOODS | {"MERCHANT_UPDATE"},
@@ -28,6 +30,16 @@ TOLD = {
     "questreward": GOODS | QUEST,
     "questaccept": {"QUEST_ACCEPTED", "QUEST_LOG_UPDATE", "QUEST_FINISHED"},
     "loot": GOODS | {"LOOT_READY", "LOOT_OPENED", "LOOT_SLOT_CLEARED", "LOOT_CLOSED"},
+    "hit": {"UNIT_SPELLCAST_DELAYED", "UNIT_HEALTH"},
+    "kill": {"UNIT_DIED", "CHAT_MSG_COMBAT_XP_GAIN", "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP", "PLAYER_LEVEL_CHANGED", "UNIT_LEVEL",
+             "CHAT_MSG_COMBAT_FACTION_CHANGE", "COMBAT_TEXT_UPDATE", "FACTION_STANDING_CHANGED", "UPDATE_FACTION"},
+    "cast": CAST,
+    "caststart": CAST,
+    "castend": CAST,
+    "interrupt": CAST,
+    "death": {"PLAYER_DEAD"},
+    "release": {"PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_FLAGS_CHANGED", "UNIT_HEALTH"},
+    "corpse": {"PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_FLAGS_CHANGED", "UNIT_HEALTH"},
     "taxi": {"PLAYER_MONEY", "TAXIMAP_CLOSED", "PLAYER_CONTROL_LOST"},
 }
 # Rows of ForeverAPI's timeline, complete and as they are there: position, ms, event. So these two run without the file.
@@ -37,6 +49,77 @@ ROWS = {
     ("mailbox open", 3, 104, 111): [
         (104, 3039, "MAIL_INBOX_UPDATE"), (105, 3039, "MAIL_SUCCESS"), (106, 3039, "ITEM_PUSH"), (107, 3039, "CHAT_MSG_LOOT"),
         (108, 3039, "BAG_NEW_ITEMS_UPDATED"), (109, 3084, "BAG_UPDATE"), (110, 3085, "BAG_UPDATE"), (111, 3086, "BAG_UPDATE_DELAYED")],
+    # Only the events of the flow.
+    ("vendor open", 2, 82, 94): [
+        (82, 1186, "PLAYER_MONEY"), (83, 1187, "MERCHANT_UPDATE"), (92, 1189, "BAG_UPDATE"),
+        (94, 1191, "BAG_UPDATE_DELAYED")],
+    ("vendor open", 2, 122, 134): [
+        (122, 1337, "PLAYER_MONEY"), (131, 1340, "BAG_UPDATE"), (132, 1341, "BAG_UPDATE"),
+        (133, 1342, "MERCHANT_UPDATE"), (134, 1344, "BAG_UPDATE_DELAYED")],
+    ("vendor open", 3, 169, 186): [
+        (169, 123, "UPDATE_INVENTORY_DURABILITY"), (170, 123, "UPDATE_INVENTORY_DURABILITY"), (171, 123, "UPDATE_INVENTORY_DURABILITY"),
+        (172, 123, "UPDATE_INVENTORY_DURABILITY"), (173, 123, "UPDATE_INVENTORY_DURABILITY"), (174, 123, "UPDATE_INVENTORY_DURABILITY"),
+        (175, 123, "UPDATE_INVENTORY_DURABILITY"), (176, 123, "PLAYER_MONEY"), (177, 123, "UPDATE_INVENTORY_DURABILITY"),
+        (178, 123, "UPDATE_INVENTORY_DURABILITY"), (179, 124, "UPDATE_INVENTORY_DURABILITY"), (180, 124, "UPDATE_INVENTORY_DURABILITY"),
+        (181, 124, "UPDATE_INVENTORY_DURABILITY"), (182, 124, "UPDATE_INVENTORY_DURABILITY"), (183, 124, "UPDATE_INVENTORY_DURABILITY"),
+        (184, 124, "UPDATE_INVENTORY_DURABILITY"), (185, 124, "UPDATE_INVENTORY_DURABILITY"), (186, 124, "UPDATE_INVENTORY_DURABILITY")],
+    ("mailbox open", 3, 117, 124): [
+        (117, 3410, "MAIL_INBOX_UPDATE"), (118, 3410, "MAIL_SUCCESS"), (119, 3410, "ITEM_PUSH"),
+        (120, 3410, "CHAT_MSG_LOOT"), (121, 3410, "BAG_NEW_ITEMS_UPDATED"), (122, 3412, "BAG_UPDATE"),
+        (123, 3413, "BAG_UPDATE"), (124, 3414, "BAG_UPDATE_DELAYED")],
+    ("quest turned in", 1, 120, 217): [
+        (120, 0, "QUEST_TURNED_IN"), (123, 96, "ITEM_PUSH"), (124, 96, "CHAT_MSG_LOOT"),
+        (125, 96, "BAG_NEW_ITEMS_UPDATED"), (126, 97, "ITEM_PUSH"), (127, 97, "CHAT_MSG_LOOT"),
+        (128, 100, "BAG_UPDATE"), (129, 101, "BAG_UPDATE_DELAYED"), (133, 190, "QUEST_FINISHED"),
+        (136, 190, "QUEST_FINISHED"), (206, 258, "BAG_UPDATE"), (207, 259, "BAG_UPDATE"),
+        (209, 260, "PLAYER_MONEY"), (210, 260, "PLAYER_XP_UPDATE"), (212, 262, "BAG_UPDATE_DELAYED"),
+        (214, 262, "QUEST_LOG_UPDATE"), (216, 264, "QUEST_REMOVED"), (217, 270, "QUEST_LOG_UPDATE")],
+    ("quest turned in", 3, 33, 79): [
+        (33, -134, "PLAYER_MONEY"), (34, -134, "PLAYER_XP_UPDATE"), (39, -130, "QUEST_LOG_UPDATE"),
+        (43, -129, "QUEST_REMOVED"), (44, -124, "QUEST_LOG_UPDATE"), (48, -71, "BAG_UPDATE"),
+        (50, -69, "BAG_UPDATE"), (51, -69, "BAG_UPDATE_DELAYED"), (58, 0, "QUEST_TURNED_IN"),
+        (59, 10, "QUEST_FINISHED"), (62, 10, "QUEST_FINISHED"), (65, 50, "ITEM_PUSH"),
+        (66, 50, "CHAT_MSG_LOOT"), (67, 50, "BAG_NEW_ITEMS_UPDATED"), (68, 50, "ITEM_PUSH"),
+        (69, 51, "CHAT_MSG_LOOT"), (70, 51, "BAG_NEW_ITEMS_UPDATED"), (71, 51, "ITEM_PUSH"),
+        (72, 51, "CHAT_MSG_LOOT"), (73, 51, "BAG_NEW_ITEMS_UPDATED"), (74, 51, "ITEM_PUSH"),
+        (75, 51, "CHAT_MSG_LOOT"), (76, 51, "BAG_NEW_ITEMS_UPDATED"), (77, 53, "BAG_UPDATE"),
+        (78, 54, "BAG_UPDATE"), (79, 55, "BAG_UPDATE_DELAYED")],
+    ("quest turned in", 2, 165, 206): [
+        (165, -32, "PLAYER_MONEY"), (166, -32, "PLAYER_XP_UPDATE"), (167, -30, "BAG_UPDATE"),
+        (168, -29, "BAG_UPDATE"), (170, -28, "BAG_UPDATE"), (171, -27, "BAG_UPDATE"),
+        (173, -26, "BAG_UPDATE_DELAYED"), (174, -25, "QUEST_LOG_UPDATE"), (178, -24, "QUEST_REMOVED"),
+        (179, -19, "QUEST_LOG_UPDATE"), (182, -4, "BAG_UPDATE"), (184, -4, "ITEM_PUSH"),
+        (185, -3, "CHAT_MSG_LOOT"), (186, -3, "BAG_NEW_ITEMS_UPDATED"), (187, -3, "ITEM_PUSH"),
+        (188, -2, "CHAT_MSG_LOOT"), (189, -2, "BAG_NEW_ITEMS_UPDATED"), (190, -2, "ITEM_PUSH"),
+        (191, -2, "CHAT_MSG_LOOT"), (192, -2, "BAG_NEW_ITEMS_UPDATED"), (193, -2, "ITEM_PUSH"),
+        (194, -2, "CHAT_MSG_LOOT"), (195, -2, "BAG_NEW_ITEMS_UPDATED"), (200, 0, "QUEST_TURNED_IN"),
+        (201, 1, "QUEST_FINISHED"), (204, 1, "QUEST_FINISHED"), (206, 2, "BAG_UPDATE_DELAYED")],
+    ("loot window", 1, 10, 17): [
+        (10, 139, "LOOT_SLOT_CLEARED"), (11, 139, "LOOT_CLOSED"), (12, 139, "LOOT_CLOSED"),
+        (13, 179, "ITEM_PUSH"), (14, 180, "CHAT_MSG_LOOT"), (15, 180, "BAG_NEW_ITEMS_UPDATED"),
+        (16, 182, "BAG_UPDATE"), (17, 183, "BAG_UPDATE_DELAYED")],
+    ("boss end", 1, 150, 232): [
+        (150, 12, "CHAT_MSG_COMBAT_XP_GAIN"), (152, 25, "UNIT_DIED"), (187, 36, "CHAT_MSG_COMBAT_FACTION_CHANGE"),
+        (188, 36, "COMBAT_TEXT_UPDATE"), (189, 36, "FACTION_STANDING_CHANGED"), (190, 36, "UPDATE_FACTION"),
+        (231, 153, "PLAYER_XP_UPDATE"), (232, 153, "PLAYER_XP_UPDATE")],
+    ("boss end", 3, 171, 208): [
+        (171, 3, "CHAT_MSG_COMBAT_XP_GAIN"), (192, 22, "CHAT_MSG_COMBAT_FACTION_CHANGE"), (193, 22, "COMBAT_TEXT_UPDATE"),
+        (194, 22, "FACTION_STANDING_CHANGED"), (195, 22, "UPDATE_FACTION"), (197, 22, "UNIT_DIED"),
+        (208, 25, "PLAYER_XP_UPDATE")],
+    ("level up", 2, 38, 132): [
+        (38, -7, "CHAT_MSG_COMBAT_XP_GAIN"), (54, 0, "PLAYER_LEVEL_UP"), (116, 100, "PLAYER_LEVEL_CHANGED"),
+        (117, 100, "UNIT_LEVEL"), (131, 101, "PLAYER_XP_UPDATE"), (132, 101, "PLAYER_XP_UPDATE")],
+}
+# Lines of LibClassicSwingTimerAPI's logs: (source, session): (line, ms since the session began, event). A death goes on until the release.
+LINES = {
+    ("era-70003", 2): [(870, 743080, "PLAYER_DEAD"), (874, 743080, "PLAYER_REGEN_ENABLED"), (878, 745996, "PLAYER_ALIVE")],
+    ("era-70003", 8): [(1315, 198203, "PLAYER_DEAD"), (1319, 198203, "PLAYER_REGEN_ENABLED"), (1320, 198787, "PLAYER_DEAD"), (1325, 202725, "PLAYER_ALIVE")],
+    ("era-70003", 10): [(1504, 46323, "PLAYER_DEAD"), (1508, 46323, "PLAYER_REGEN_ENABLED"), (1509, 47102, "PLAYER_DEAD"), (1514, 50140, "PLAYER_ALIVE")],
+    ("forever-70235", 11): [(1919, 469430, "UNIT_SPELLCAST_INTERRUPTED"), (1920, 469430, "UNIT_SPELLCAST_STOP"),
+                            (1921, 469430, "UNIT_SPELLCAST_INTERRUPTED"), (1922, 469430, "UNIT_SPELLCAST_INTERRUPTED")],
+    ("forever-70235", 13): [(3473, 192317, "UNIT_SPELLCAST_INTERRUPTED"), (3474, 192317, "UNIT_SPELLCAST_STOP"), (3475, 192517, "UNIT_SPELLCAST_INTERRUPTED"),
+                            (3476, 192517, "UNIT_SPELLCAST_INTERRUPTED"), (3477, 192517, "UNIT_SPELLCAST_INTERRUPTED")],
+    ("forever-70170", 2): [(79, 21478, "PLAYER_DEAD"), (83, 21478, "PLAYER_REGEN_ENABLED"), (84, 24606, "PLAYER_ALIVE")],
 }
 CLIENT = {"forever-71619": ("forever", "1.60.1.71619"), "era-71313": ("era", "1.15.9.71313")}
 
@@ -44,7 +127,7 @@ CLIENT = {"forever-71619": ("forever", "1.60.1.71619"), "era-71313": ("era", "1.
 def orders():
     with open(os.path.join(ROOT, "tests", "fake_orders.lua"), encoding="utf-8") as f:
         text = f.read()
-    keys = ("name", "from", "episode", "scenario", "window", "first", "last", "asked", "events")
+    keys = ("name", "from", "episode", "scenario", "window", "first", "last", "session", "line", "until", "asked", "events")
     out = []
     for m in ORDER.finditer(text):
         flow = re.findall(r"\n        (\w+) = \{\n", text[:m.start()])[-1]
@@ -112,7 +195,18 @@ STARTS = {
     ("forever", "loot", "money"): (0, 218),
     ("era", "questreward", "removed-last"): (0, 185),
 }  # every other order is one frame
-# Episodes that hold more events than one request explains: how many more of each, and why.
+# The events that the simulator adds because the recording has them and the model does not send them (+X), by flow. Written down here, so a lost + is an error.
+ADDED = {
+    "cast": {"ACTIONBAR_UPDATE_STATE": 1},
+    "caststart": {"ACTIONBAR_UPDATE_STATE": 1},
+    "castend": {"ACTIONBAR_UPDATE_STATE": 2},
+    "buy": {"BAG_NEW_ITEMS_UPDATED": 3},
+    "train": {"SPELLS_CHANGED": 2},
+    "mailtake": {"BAG_NEW_ITEMS_UPDATED": 3},
+    "mailsend": {"MAIL_SUCCESS": 2},
+    "questreward": {"BAG_NEW_ITEMS_UPDATED": 10},
+    "loot": {"BAG_NEW_ITEMS_UPDATED": 2},
+}# Episodes that hold more events than one request explains: how many more of each, and why.
 MORE = {
     ("train", "money-late"): {"TRAINER_UPDATE": 5},  # a profession teaches several spells, and each one sends the event
     ("mailsend", "together"): {"BAG_UPDATE": 4},  # the letter had eight attachments
@@ -131,12 +225,21 @@ def left_out(order, episode):
     return min(found, key=lambda more: sum(more.values()))
 
 
+def of_player(episode):
+    """The episode without the events of other units: the client tells a unit event for each unit ID that names the same unit."""
+    def other(x):
+        unit = (x.get("v") or [None])[0]
+        return x["event"].startswith("UNIT_") and isinstance(unit, str) and unit != "player"
+    return dict(episode, follow=[x for x in episode["follow"] if not other(x)])
+
+
 class Orders(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.orders, cls.text = orders()
         with open(os.path.join(ROOT, "tools", "clients", "journal.json"), encoding="utf-8") as f:
-            cls.journal = json.load(f)["clients"]
+            journal = json.load(f)["clients"]
+        cls.journal = {c: {b: dict(d, episodes=[of_player(e) for e in d["episodes"]]) for b, d in builds.items()} for c, builds in journal.items()}
 
     def test_every_order_is_read(self):
         self.assertEqual(len(self.orders), self.text.count("events = \""))
@@ -186,6 +289,14 @@ class Orders(unittest.TestCase):
         for bad in ("150", "106", "100"):
             self.assertEqual(matches(dict(o, events=o["events"].replace("103", bad)), episode), [], bad)
 
+    def test_the_added_events_are_marked(self):
+        added = {}
+        for o in self.orders:
+            for event in re.findall(r"\+([A-Z_]+)", o["events"]):
+                flow = added.setdefault(o["flow"], {})
+                flow[event] = flow.get(event, 0) + 1
+        self.assertEqual(added, ADDED)
+
     def test_a_wrong_order_does_not_match(self):
         o = next(o for o in self.orders if o["name"] == "removed-last")
         episode = self.journal["era"]["1.15.9.71313"]["episodes"][int(o["episode"])]
@@ -207,9 +318,21 @@ class Orders(unittest.TestCase):
 
     def test_the_kept_rows_have_the_orders(self):
         kept = [o for o in self.orders if o["scenario"] and row_key(o) in ROWS]
-        self.assertEqual(sorted(o["name"] for o in kept), ["bags-45ms", "update-between"])
+        self.assertEqual(sorted(o["name"] for o in kept), sorted(o["name"] for o in self.orders if o["from"] == "forever-70862"))
         for o in kept:
             self.assertEqual(differences(o, [row[1:] for row in ROWS[row_key(o)]]), [], o["name"])
+
+    def test_the_kept_lines_have_the_orders(self):
+        kept = [o for o in self.orders if o["session"]]
+        self.assertEqual({(o["from"], int(o["session"])) for o in kept}, set(LINES))
+        for o in kept:
+            lines = LINES[o["from"], int(o["session"])]
+            self.assertEqual((lines[0][0], lines[-1][0]), (int(o["line"]), int(o["until"])), o["name"])
+            self.assertEqual(differences(o, [row[1:] for row in lines]), [], o["name"])
+        twice = next(o for o in kept if o["name"] == "dead-twice-584ms")
+        rows = [row[1:] for row in LINES["era-70003", 8]]
+        for bad in ("0 PLAYER_DEAD", "0 PLAYER_DEAD | 779 PLAYER_DEAD", "0 PLAYER_DEAD*2"):
+            self.assertNotEqual(differences(dict(twice, events=bad), rows), [], bad)
 
     def test_an_order_without_a_recorded_event_fails(self):
         o = next(o for o in self.orders if o["name"] == "update-between")
@@ -229,7 +352,9 @@ class Orders(unittest.TestCase):
             events = traces[scenario][window - 1]["events"][first - 1:last]
             self.assertEqual(differences(o, [(row[0], row[1]) for row in events]), [], o["name"])
             if row_key(o) in ROWS:
-                self.assertEqual([(first + i, row[0], row[1]) for i, row in enumerate(events)], ROWS[row_key(o)])
+                kept = ROWS[row_key(o)]
+                told = TOLD[o["flow"]] | {row[2] for row in kept}
+                self.assertEqual([(first + i, row[0], row[1]) for i, row in enumerate(events) if row[1] in told], kept)
 
 
 if __name__ == "__main__":
