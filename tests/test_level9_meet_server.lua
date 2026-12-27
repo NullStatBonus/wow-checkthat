@@ -100,6 +100,7 @@ end)
 on(BOTH, "a duel ends with a death by someone else and with a far summon", { delay = 0.1 }, function(ctx, heard)
     local function fight() alone(ctx); ctx.server.act("Ann", "duelask"); ctx.settle(); AcceptDuel(); ctx.advance(5); heard() end
     fight(); ctx.server.happen("death"); ctx.settle(); T.eq(heard(), "DUEL_FINISHED"); T.eq(ctx.state().duel, nil); ctx.advance(1); ctx.server.act("Ann", "duelcancel"); T.eq(result(ctx), "no-duel")
+    alone(ctx); heard(); ctx.server.happen("death"); ctx.settle(); T.eq(heard(), "")
     fight(); offer(ctx, { far = false }); C_SummonInfo.ConfirmSummon(); ctx.advance(3); T.eq(heard():find("DUEL_FINISHED"), nil)
     offer(ctx); C_SummonInfo.ConfirmSummon(); ctx.advance(6); T.eq(heard():find("DUEL_FINISHED | " .. DUEL_WINNER_RETREAT:format("Ann", "Me"), 1, true) ~= nil, true)
 end)
