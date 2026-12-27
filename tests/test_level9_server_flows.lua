@@ -346,6 +346,70 @@ both("mail: the lock ends with the mailbox, a reload or a new mailbox of the tes
     letter(ctx, TWO()); ctx.character({ mail = { open = true } }); T.eq(lockedIn(1), false); T.eq(C_Item.GetItemCount(42), 3)
     letter(ctx, TWO()); ctx.reload(); T.eq(lockedIn(1), false); T.eq(C_Item.GetItemCount(42), 3)
 end)
+-- Another reply can change the stack that lies in the send form, or the form can go while the letter is on its way (#1168).
+local function atBoth(ctx, slots, size, merchant)
+    ctx.character(shop({ merchant = merchant or { name = "V", items = {} }, bags = { [0] = { size = size or 4, slots = slots } }, mail = { open = true, draft = { price = 30 } } }))
+    SetSendMailShowing(true)
+end
+local function attach(slot) C_Container.PickupContainerItem(0, slot); ClickSendMailItemButton() end
+local function pelts(...) local out = {}; for i, n in ipairs({ ... }) do out[i] = { id = 42, name = "Pelt", count = n, maxStack = 10, sellPrice = 5 } end return out end
+local function sent(ctx) local box = ctx.character().mail; return box.sent and box.sent[#box.sent] end
+local function shows(slot) local i = C_Container.GetContainerItemInfo(0, slot); return i and i.stackCount .. (i.isLocked and " locked" or "") or "empty" end
+if not BLIZZARD then -- Blizzard's windows close the vendor when the mailbox opens
+both("mail: a sale that takes a part of an attached stack leaves the rest in the letter", { delay = 1 }, function(ctx)
+    for _, fail in ipairs({ false, "recipient-not-found" }) do
+        atBoth(ctx, pelts(5, 3)); C_Container.SplitContainerItem(0, 2, 1); SellCursorItem(); ctx.advance(0.1); ClearCursor(); attach(2)
+        if fail then ctx.server.plan("mailsend", { fail = fail }) end
+        SendMail("Friend", "Hi", ""); ctx.settle(); T.eq(shows(1), "5")
+        if fail then
+            T.eq(row(ctx).result, fail); T.eq(shows(2), "2 locked"); T.eq((select(4, GetSendMailItem(1))), 2); ClearSendMail(); T.eq(shows(2), "2")
+        else T.eq(row(ctx).result, "sent"); T.eq(shows(2), "empty"); T.eq(sent(ctx).items[1].count, 2); T.eq(sent(ctx).items[1].locked, nil) end
+    end
+end)
+both("mail: a purchase takes its price from the free stack, not from the attached one", { delay = 1 }, function(ctx)
+    atBoth(ctx, pelts(3, 5), 4, { name = "V", items = { { id = 50, name = "Ring", price = 0, extendedCost = true, costs = { { id = 42, count = 2 } } } } })
+    attach(1); BuyMerchantItem(1, 1); ctx.settle()
+    T.eq(row(ctx).result, "bought"); T.eq(shows(1), "3 locked"); T.eq(shows(2), "3")
+    SendMail("Friend", "Hi", ""); ctx.settle(); T.eq(row(ctx).result, "sent"); T.eq(shows(1), "empty")
+end)
+both("mail: an item that was sold and bought back is not locked", { delay = 1 }, function(ctx)
+    atBoth(ctx, pelts(3)); use(0, 1); attach(1); ctx.settle()
+    T.eq(row(ctx).result, "sold"); T.eq(HasSendMailItem(1), false)
+    BuybackItem(1); ctx.settle(); T.eq(shows(1), "3")
+end)
+end
+both("mail: a letter that is refused after its form went gives the items back", { delay = 1 }, function(ctx)
+    for _, leave in ipairs({ CloseMail, function() ctx.character({ mail = { open = true, draft = { price = 30 } } }) end }) do
+        letter(ctx, TWO()); ctx.server.plan("mailsend", { fail = "recipient-not-found" }); SendMail("Nobody", "Hi", ""); leave()
+        T.eq(lockedIn(1), true); ctx.settle()
+        T.eq(row(ctx).result, "recipient-not-found"); T.eq(lockedIn(1), false); T.eq(lockedIn(2), false); T.eq(HasSendMailItem(1), false); T.eq(C_Item.GetItemCount(42), 3)
+    end
+end)
+both("mail: a letter on its way keeps its items when the test sets a new mailbox", { delay = 1 }, function(ctx)
+    letter(ctx, TWO()); SendMail("Friend", "Hi", ""); ctx.character({ mail = { open = true } }); ctx.settle()
+    T.eq(row(ctx).result, "sent"); T.eq(GetMoney(), 70); T.eq(C_Item.GetItemCount(42), 0); T.eq(sent(ctx).items[1].id, 42)
+    letter(ctx, TWO()); ctx.server.plan("mailsend", { fail = "recipient-not-found", drop = true }); SendMail("Friend", "Hi", ""); ctx.character({ mail = { open = true } }); ctx.settle()
+    T.eq(lockedIn(1), true); ctx.reload(); T.eq(lockedIn(1), false); T.eq(lockedIn(2), false)
+end)
+both("mail: new bags of the test keep the form right", { delay = 1 }, function(ctx)
+    letter(ctx, TWO()); ctx.character({ bags = { [0] = { size = 4, slots = { TWO()[1] } } } })
+    T.eq(lockedIn(1), true); T.eq(HasSendMailItem(1), true); T.eq(HasSendMailItem(2), false)
+    SendMail("Friend", "Hi", ""); ctx.settle(); T.eq(row(ctx).result, "sent"); T.eq(C_Item.GetItemCount(42), 0)
+end)
+both("mail: the slots unlock also when another answer came first", true, function(ctx)
+    ctx.character(shop({ merchant = false, bags = { [0] = { size = 4, slots = TWO() } }, mail = { open = true, draft = { price = 30 }, { subject = "Gold", money = 5 } } }))
+    SetSendMailShowing(true); attach(1); ctx.settle()
+    local n, f = 0, CreateFrame("Frame"); f:RegisterEvent("ITEM_UNLOCKED"); f:SetScript("OnEvent", function() n = n + 1 end)
+    ctx.server.plan("mailsend", { delay = 1 }); ctx.server.plan("mailtake", { delay = 0.4 })
+    SendMail("Friend", "Hi", ""); ctx.advance(0.55); TakeInboxMoney(1); ctx.advance(0.42)
+    T.eq(row(ctx, 2).state, "heard"); T.eq(row(ctx, 1).state, "handled"); ctx.settle()
+    T.eq(row(ctx, 1).result, "sent"); T.eq(n, 1); T.eq(shows(1), "empty")
+end)
+both("mail: a cleared form puts a part of a stack back on the stack that it locked", { delay = 1 }, function(ctx)
+    ctx.character(shop({ merchant = false, bags = { [0] = { size = 1, slots = pelts(3) } }, mail = { open = true, draft = { price = 30 } } })); SetSendMailShowing(true)
+    C_Container.SplitContainerItem(0, 1, 1); ClickSendMailItemButton(); attach(1); T.eq(shows(1), "2 locked")
+    ClearSendMail(); T.eq(shows(1), "3"); T.eq(HasSendMailItem(1), false); T.eq(HasSendMailItem(2), false)
+end)
 both("mail: what a handler of the answer types is for the next letter", true, function(ctx)
     ctx.character(shop({ merchant = false, mail = { open = true, draft = { price = 30, money = 20 } } }))
     local f = CreateFrame("Frame"); f:RegisterEvent("MAIL_SEND_SUCCESS"); f:SetScript("OnEvent", function() SetSendMailMoney(90); SendMail("Friend", "Again", "") end)
