@@ -12,6 +12,11 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
+## 2026-12-27 · [#1197](https://github.com/NullStatBonus/wow-checkthat/pull/1197)
+
+- Changed: **Speed with Blizzard's code.** A group of tests that share data no longer runs each test twice.
+- Fixed: **Frames on Forever at level 10.** Each bag event made about 20 new frames that stayed, so long tests got slower. The frames are now used again.
+
 ## 2026-12-27 · [`94118f0c`](https://github.com/NullStatBonus/wow-checkthat/commit/94118f0c) · [#1194](https://github.com/NullStatBonus/wow-checkthat/pull/1194)
 
 - Changed: **Speed of the test suite.** The repository's Lua tests start from clients that are already built. One group of 23 files uses 40 seconds of processor time instead of 58.

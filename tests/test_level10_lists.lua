@@ -134,6 +134,26 @@ for _, entry in ipairs(W.BOTH) do
         HideUIPanel(GameMenuFrame)
         T.eq(GameMenuFrame:IsShown(), false)
     end)
+    with("bag events do not make new frames each time", function(ctx)
+        local frames = rawget(CreateFrame("Frame"), "_frames8")
+        local function events() for _ = 1, 10 do ctx.fire("BAG_UPDATE_DELAYED") end; ctx.advance(0.1); return #frames end
+        local first = events() -- each method answers for the first time
+        T.eq(events() - first, 0)
+    end)
+    with("a method that sets something answers one object, a method that makes something a new one", function()
+        local frame = AchievementAlertSystem -- a placeholder: it takes any method
+        local set, setup = frame.SetNoSuchThing, frame.SetUpNoSuchThing
+        T.ok(set and setup, "a placeholder takes any method")
+        T.ok(rawequal(set(frame), set(frame)), "Set")
+        T.ok(not rawequal(setup(frame), setup(frame)), "SetUp")
+    end)
+    with("each alert system is an object of its own", function()
+        local heard = 0
+        T.ok(AchievementAlertSystem ~= LootAlertSystem)
+        hooksecurefunc(LootAlertSystem, "AddAlert", function() heard = heard + 1 end)
+        AchievementAlertSystem:AddAlert(1)
+        T.eq(heard, 0, "a hook on another alert system")
+    end)
     with("closing the settings opens the game menu", function(ctx)
         SettingsPanel:Open(); ctx.advance(0.1)
         T.eq(SettingsPanel:IsShown(), true)
