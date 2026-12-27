@@ -1564,8 +1564,9 @@ local function member(frames, k)
     return function(self, ...)
         rawset(self, "calls", rawget(self, "calls") or {})
         self.calls[k] = { n = select("#", ...), ... }
-        if not (frames.st and frames.st.level10) then return stubFrame(frames) end
-        -- At level 10 Blizzard's code makes such calls at each event: one answer for each method, or the client grows all the time.
+        -- At level 10 Blizzard's code makes such calls at each event: one answer for each method, or the client grows all the time. Only for
+        -- a method that acts. One that makes an object gives a new one each time (AlertFrame:AddQueuedAlertFrameSubSystem).
+        if not (frames.st and frames.st.level10 and (k:find("^Set") or k:find("^Update") or k:find("^Refresh"))) then return stubFrame(frames) end
         local answers = ws(self).answers or {}
         ws(self).answers = answers
         answers[k] = answers[k] or stubFrame(frames)

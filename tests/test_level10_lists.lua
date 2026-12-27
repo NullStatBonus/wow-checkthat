@@ -140,6 +140,13 @@ for _, entry in ipairs(W.BOTH) do
         local first = events() -- each method answers for the first time
         T.eq(events() - first, 0)
     end)
+    with("each alert system is an object of its own", function()
+        local heard = 0
+        T.ok(AchievementAlertSystem ~= LootAlertSystem)
+        hooksecurefunc(LootAlertSystem, "AddAlert", function() heard = heard + 1 end)
+        AchievementAlertSystem:AddAlert(1)
+        T.eq(heard, 0, "a hook on another alert system")
+    end)
     with("closing the settings opens the game menu", function(ctx)
         SettingsPanel:Open(); ctx.advance(0.1)
         T.eq(SettingsPanel:IsShown(), true)
