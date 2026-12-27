@@ -24,6 +24,13 @@ ct.test("text anchors", { level = 9 }, function(ctx)
     local after = label("After"); after:SetPoint("TOPLEFT", wrapped, "BOTTOMLEFT", 0, -4)
     local centered = label("Centered"); centered:SetPoint("TOP", 0, -200)
     local under = label("Under"); under:SetPoint("TOP", centered, "BOTTOM", 0, -2)
+    -- A title in each kind of font the picture knows, and one letter at a scale that does not divide evenly.
+    local big = CreateFont("TextTestFont"); big:SetFont("Fonts\\FRIZQT__.TTF", 30, "")
+    local small = CreateFrame("Frame", nil, f); small:SetScale(0.7); small:SetSize(200, 200); small:SetPoint("TOPLEFT", 10, -400)
+    for i, font in ipairs({ "GameFontNormalHuge", "QuestTitleFont", "TextTestFont" }) do
+        local title = small:CreateFontString(nil, "OVERLAY", font); title:SetText("T" .. i); title:SetPoint("TOPLEFT", 60 * i, 0)
+        local line = small:CreateFontString(nil, "OVERLAY", "GameFontNormal"); line:SetText("L" .. i); line:SetPoint("TOPLEFT", title, "BOTTOMLEFT")
+    end
     local capped = label("Capped text that would need several lines in this narrow window but may take one")
     capped:SetPoint("TOPLEFT", 10, -300); capped:SetWidth(60); capped:SetMaxLines(1)
     local next = label("Next"); next:SetPoint("TOPLEFT", capped, "BOTTOMLEFT", 0, -4)
@@ -33,9 +40,12 @@ ct.test("text anchors", { level = 9 }, function(ctx)
     rows[40]:SetPoint("TOPLEFT", 200, 0)
     for i = 39, 1, -1 do rows[i]:SetPoint("TOPLEFT", rows[i + 1], "BOTTOMLEFT", 0, -2) end
     ctx.eq(rows[1]:GetRect() ~= nil, true, "a long chain has a place")
-    local deep
-    for i = 1, 700 do local s = label("") ; if deep then s:SetPoint("TOP", deep, "BOTTOM") else s:SetPoint("TOP") end; deep = s end
-    ctx.eq(pcall(deep.GetRect, deep), true, "a chain past the limit raises nothing")
+    -- The first of these is past the limit. Asking it first must not cost the later ones their place.
+    local deep = {}
+    for i = 1, 700 do deep[i] = label(i == 300 and "Deep" or "") end
+    deep[700]:SetPoint("TOP")
+    for i = 699, 1, -1 do deep[i]:SetPoint("TOP", deep[i + 1], "BOTTOM") end
+    ctx.eq(pcall(deep[1].GetRect, deep[1]), true, "a chain past the limit raises nothing")
     local one, two = CreateFrame("Frame", nil, f), CreateFrame("Frame", nil, f)
     one:SetPoint("LEFT", two, "RIGHT"); pcall(two.SetPoint, two, "LEFT", one, "RIGHT")
     ctx.eq(pcall(one.GetRect, one), true, "frames anchored to each other raise nothing")
@@ -77,6 +87,15 @@ class VisualTextAnchors(unittest.TestCase):
                 capped = at["Capped"]
                 self.assertAlmostEqual(at["Next"]["y"], capped["y"] + capped["h"] + 4, 2)
                 self.assertLess(capped["h"], 1.5 * capped["size"])
+                for i in "123":
+                    title, line = at["T" + i], at["L" + i]
+                    self.assertAlmostEqual(title["h"], title["size"], 2)
+                    self.assertAlmostEqual(title["w"], title["size"], 2)  # two letters, half the size each
+                    self.assertAlmostEqual(line["y"], title["y"] + title["size"], 2)
+                    self.assertAlmostEqual(line["h"], line["size"], 2)
+                self.assertGreater(at["T3"]["size"], 20)
+                self.assertEqual([at[k]["intrinsicX"] for k in ("First", "Centered")], [0, 0.5])
+                self.assertNotIn("Unresolved", at["Deep"].get("approx", ""))
                 self.assertAlmostEqual(at["Under"]["y"], at["Centered"]["y"] + at["Centered"]["h"] + 2, 2)
                 self.assertAlmostEqual(at["Row 1"]["y"], at["Row 40"]["y"] + 39 * (at["Row 40"]["h"] + 2), 1)
                 self.assertIn("Estimated", below["approx"])

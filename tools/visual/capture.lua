@@ -144,7 +144,39 @@ end
 
 local function snapshot(W, rect, scale, level, strata, size, mouse)
     local frames = M.frames
-    local memo, ids, nodes, byId, targets, eligible = {textSize=true}, {}, {}, {}, {}, {}
+    -- The font that draws the text of a widget, as { path, size }, and its font object. The size places what is anchored to the text too.
+    local function fontOf(f, enabled)
+        local w, s, label = W[f], W[f].s9 or {}, W[W[f].buttonLabel]
+        local font=w.font or label and label.font
+        local obj=slot(s,"FontObject") or label and slot(label.s9 or {},"FontObject")
+        if rawget(f,"template")=="PanelTabButtonTemplate" then
+            local style=not enabled and "DisabledFont" or frames.st.hovered==f and "HighlightFont" or "NormalFont"
+            -- A button style set by the addon precedes the inherited XML label font.
+            obj=slot(s,style.."Object") or obj or stockTab[style]
+        end
+        if type(obj)=="string" then
+            -- Font names can have recorded metrics even when the global is absent.
+            local ref=rawget(_G,obj)
+            if not W[ref] then font=font or (frames.fonts or {})[obj] end
+            obj=ref
+        end
+        if type(obj)=="table" and W[obj] then
+            font=font or W[obj].font or (frames.fonts or {})[harness.widgetName(obj)]
+        elseif not font and type(obj)=="table" then
+            -- CreateFont stores its metrics outside the widget registry.
+            -- Inspect fields directly so capture never calls an addon getter.
+            local path,height=rawget(obj,"fontPath"),rawget(obj,"fontSize")
+            if type(path)=="string" and type(height)=="number" and height>0 and height<math.huge then
+                font={path,height}
+            end
+        end
+        return font or (frames.fonts or {})[rawget(f,"template")],obj
+    end
+    local function textSize(f)
+        local font=fontOf(f)
+        return font and tonumber(font[2]) or size(f)
+    end
+    local memo, ids, nodes, byId, targets, eligible = {textSize=textSize}, {}, {}, {}, {}, {}
     local owners, ownerById = {}, {}
     local screen = assert(rect(rawget(_G, "UIParent"),0,memo), "visual capture needs UIParent")
     local function bounds(f) return rect(f, 0, memo) end
@@ -317,22 +349,9 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
                     end
                 end
                 if text and text ~= "" and not (W[parent] and (W[parent].buttonLabel==f or W[parent].editBoxLabel==f)) then
-                    local label=W[w.buttonLabel]
-                    local font=w.font or label and label.font
-                    local obj=slot(s,"FontObject") or label and slot(label.s9 or {},"FontObject")
-                    local template=rawget(f,"template")
-                    if template=="PanelTabButtonTemplate" then
-                        n.approx=n.approx or "Estimated tab artwork and text width"
-                        local style=not n.enabled and "DisabledFont" or frames.st.hovered==f and "HighlightFont" or "NormalFont"
-                        -- A button style set by the addon precedes the inherited XML label font.
-                        obj=slot(s,style.."Object") or obj or stockTab[style]
-                    end
-                    if type(obj)=="string" then
-                        -- Font names can have recorded metrics even when the global is absent.
-                        local ref=rawget(_G,obj)
-                        if not W[ref] then font=font or (frames.fonts or {})[obj] end
-                        obj=ref
-                    end
+                    local label,template=W[w.buttonLabel],rawget(f,"template")
+                    if template=="PanelTabButtonTemplate" then n.approx=n.approx or "Estimated tab artwork and text width" end
+                    local font,obj=fontOf(f,n.enabled)
                     -- FontStyles.xml supplies this color when the label has no override.
                     if not n.color and ((obj and (obj==rawget(_G,"GameFontNormal") or obj==rawget(_G,"GameFontNormalSmall")))
                         or template=="UIPanelButtonTemplate" or template=="PanelTabButtonTemplate") then
@@ -342,17 +361,6 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
                             if type(r)=="number" and type(g)=="number" and type(b)=="number" then n.color={r,g,b,1} end
                         end
                     end
-                    if type(obj)=="table" and W[obj] then
-                        font=font or W[obj].font or (frames.fonts or {})[harness.widgetName(obj)]
-                    elseif not font and type(obj)=="table" then
-                        -- CreateFont stores its metrics outside the widget registry.
-                        -- Inspect fields directly so capture never calls an addon getter.
-                        local path,height=rawget(obj,"fontPath"),rawget(obj,"fontSize")
-                        if type(path)=="string" and type(height)=="number" and height>0 and height<math.huge then
-                            font={path,height}
-                        end
-                    end
-                    font=font or (frames.fonts or {})[rawget(f,"template")]
                     local from=label and label.s9 or s
                     if obj==from.initialFont then obj=nil end
                     local named=obj or template or label and rawget(w.buttonLabel,"template")

@@ -309,7 +309,7 @@ end
 -- multiplies them (wiki: API Region GetEffectiveScale); the getters divide it again, as the game answers in the frame's units.
 -- fix/final-regress: memo holds the rectangles found in this one evaluation. A frame anchored twice to the same chain of frames
 -- (two points to a previous strip, Spoken's fade) took 2^depth steps without it; the answer is the same.
--- memo.textSize (the pictures, #1170): a font string without a size takes the estimated size of its text, so what is anchored to it lies
+-- memo.textSize (the pictures, #1170) answers the font size of a widget. With it a font string without a size takes the estimated size of its text, so what is anchored to it lies
 -- beside or below the text. The getters keep the size a font string reads back (gap W23).
 -- A chain may be long (each row of a list hangs on the row before it). A frame met again while its own rectangle is being found has none.
 local MAX_ANCHOR_DEPTH = 500 -- keeps clear of LuaJIT's stack limit
@@ -321,6 +321,7 @@ local function rectOf(self, depth, memo)
     local hit = memo[self]
     if hit ~= nil then return hit or nil end
     memo[self] = false
+    if depth == MAX_ANCHOR_DEPTH then memo.cut = memo.cut or {} end
     local r = computeRect(self, depth, memo)
     -- A scroll child without its own anchors sits at the top left of its scroll frame, and the scroll offsets move it
     -- (measured on both clients, gap W23).
@@ -338,6 +339,11 @@ local function rectOf(self, depth, memo)
         end
     end
     memo[self] = r or false
+    if memo.cut then
+        -- Too deep from here is not too deep from there: a question that starts nearer to the end of the chain finds the place.
+        if not r then memo.cut[#memo.cut + 1] = self end
+        if depth == 1 then for _, f in ipairs(memo.cut) do memo[f] = nil end; memo.cut = nil end
+    end
     return r
 end
 computeRect = function(self, depth, memo)
@@ -372,8 +378,9 @@ computeRect = function(self, depth, memo)
     local sized = memo.textSize and kindOf(self) == "fontstring"
     local textW, textH = sized and w == 0 and not stretchW, sized and h == 0 and not stretchH
     local grow = textW and (left and 0 or right and 1 or .5) -- the side the text grows from
-    if textW then w = unbounded(self) * sc end
-    if textH then h = textHeight(self, stretchW and (right - left) / sc or w / sc) * sc end
+    if textW then w = unbounded(self, nil, memo.textSize(self)) * sc end
+    -- Only a width that something else gives wraps the text.
+    if textH then h = textHeight(self, stretchW and (right - left) / sc or W[self] and W[self].w or 0, memo.textSize(self)) * sc end
     if not left and not right and cx then left = cx - w / 2 end
     if left and not right then right = left + w elseif right and not left then left = right - w end
     if not bottom and not top and cy then bottom = cy - h / 2 end
@@ -446,15 +453,17 @@ local function rawText(self)
     if W[self] and W[self].buttonLabel then return W[self].buttonLabel:GetText() end
     return rawget(self, "text")
 end
-function unbounded(self, text)
-    local w, size = 0, fontSize(self)
+function unbounded(self, text, size)
+    local w = 0
+    size = size or fontSize(self)
     for _, line in ipairs(visibleLines(text or rawText(self), size)) do w = math.max(w, line.letters * size * 0.5 + line.inline) end
     return w
 end
 local function wraps(self) local v = slots(self).WordWrap; return v == nil or v[1] ~= false end
-local function lineCount(self, width)
+local function lineCount(self, width, size)
     if textOf(self) == "" then return 0 end
-    local n, size = 0, fontSize(self)
+    local n = 0
+    size = size or fontSize(self)
     width = width or W[self] and W[self].w or 0
     for _, line in ipairs(visibleLines(rawText(self), size)) do
         local lw = line.letters * size * 0.5 + line.inline
@@ -462,11 +471,11 @@ local function lineCount(self, width)
     end
     return n
 end
-function textHeight(self, width)
+function textHeight(self, width, size)
     local most = slots(self).MaxLines
-    local n = lineCount(self, width)
+    local n = lineCount(self, width, size)
     if most and most[1] and most[1] > 0 then n = math.min(n, most[1]) end
-    return n * fontSize(self)
+    return n * size
 end
 local function boundedWidth(self)
     local w, width = unbounded(self), W[self] and W[self].w or 0
