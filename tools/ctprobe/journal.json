@@ -20,7 +20,7 @@
  ],
  "listenOnly": {
   "note": "Clients where the probe makes no read of its own and repeats none, with the reason. READS is no need there.",
-  "era": "One of the probe's own reads crashed 1.15.9.71313 twice (2026-12-26), with the same address each time. A third login made the same reads without a crash, so a clean run proves nothing. The likely read is GetQuestLogLeaderBoard(0) with a quest that has no objectives, and the lists no longer ask for index 0. That is inferred from the crash reports and nobody should try it in the game. See docs/contracts.md and #844."
+  "era": "One of the probe's own reads crashed 1.15.9.71313 twice (2026-12-26), with the same address each time. A third login made the same reads without a crash, so a clean run proves nothing. The likely read is GetQuestLogLeaderBoard(0) with a quest that has no objectives, and the lists now ask for index 0 only of bags and item classes. That is inferred from the crash reports, and nobody should try it in the game. See docs/contracts.md, Client crash evidence."
  },
  "noisyEvents": "COMBAT_LOG_EVENT COMBAT_LOG_EVENT_UNFILTERED",
  "situations": {

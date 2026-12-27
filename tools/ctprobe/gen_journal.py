@@ -46,12 +46,13 @@ def policy(group):
     return out
 
 
-def templates(name, found, own, client):
+def templates(name, found, own):
     if name in own and re.search("item|location", own[name]):
         return own[name].split(";")
-    # A lone index 0 crashed both clients: GetCombatRatingBonus(0) on Forever (#424) and most likely GetQuestLogLeaderBoard(0) on Classic Era
-    # (#844, docs/contracts.md). A list that counts from 1 reads before its start. So only bags and item classes get it.
-    keys = [k for k, _ in found if re.fullmatch(r"[\w,.]*", k) and (k != "0" or re.match(r"C_Container\.|C_Item\.GetItem(Sub)?Class", name))]
+    # Index 0 can crash the client: GetCombatRatingBonus(0) on Forever (#424), most likely GetQuestLogLeaderBoard(0) on Classic Era
+    # (docs/contracts.md, Client crash evidence). So only bags and item classes get it.
+    zero = re.match(r"C_Container\.|C_Item\.GetItem(Sub)?Class", name)
+    keys = [k for k, _ in found if re.fullmatch(r"[\w,.]*", k) and (zero or "0" not in k.split(","))]
     if re.match(r"C_Item\.|GetItem|GetDetailedItem", name) and not re.search("Class|QualityColor|SetInfo|InventorySlot", name):
         keys = list(dict.fromkeys(re.sub(r"^\d+", "item", k) for k in keys))  # the answer for any other item makes the game ask the server
     return [k or "-" for k in keys[:TEMPLATES]] or [k for k in own.get(name, "").split(";") if k]
@@ -77,7 +78,7 @@ def lists(rules, rows, client):
         elif kind in ("api", "cApi") and answer in OURS and name not in skipped:
             if name in also or how in ("alone", "review"):
                 found = sorted(measured.get(name, {}).items(), key=lambda kv: (evidence.empty(kv[1]["v"]), len(kv[0]), kv[0]))
-                reads.append("%s|%s|%s|%s" % (name, place, may.get(name, "t"), ";".join(templates(name, found, own, client))))
+                reads.append("%s|%s|%s|%s" % (name, place, may.get(name, "t"), ";".join(templates(name, found, own))))
                 undecided += [name] * (name not in may)
             elif place not in rules["noActionSituations"] and not no_action.search(name):
                 watch[name] = place

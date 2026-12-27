@@ -208,6 +208,10 @@ ct.test("a table keeps the game's field names only, and a table of another addon
     local bad = setmetatable({}, { __tostring = function() error("no") end, __index = function() error("no") end })
     pcall(C_FriendList.GetFriendInfoByIndex, bad)
     ctx.eq(ctx.mockCalls("C_FriendList.GetFriendInfoByIndex"), calls + 1, "not repeated")
+    C_FriendList.GetFriendInfoByIndex(0)
+    ctx.eq(ctx.mockCalls("C_FriendList.GetFriendInfoByIndex"), calls + 2, "index 0 can crash the game, so it is not repeated")
+    C_FriendList.GetFriendInfoByIndex(2)
+    ctx.eq(ctx.mockCalls("C_FriendList.GetFriendInfoByIndex"), calls + 4, "index 2 is")
     C_Item.GetItemCount(4242); ctx.ok(row("C_Item.GetItemCount", 4242), "the next read is still noted")
     if GetQuestsCompleted then local mine = { note = "Zqxnote" }; GetQuestsCompleted(mine) end
     never(ctx, { "zqx", "987651" })

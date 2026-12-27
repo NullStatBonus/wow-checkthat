@@ -1284,8 +1284,8 @@ test("/ctp shapes records the count and the types of read-only returns, spread o
     walk(s)
 end)
 
-test("/ctp shapes and values make no lone index 0 call on Forever, and keep it on Era", function()
-    for _, c in ipairs({ { "forever", false }, { "era", true } }) do
+test("/ctp shapes and values make no lone index 0 call", function()
+    for _, c in ipairs({ { "forever", false }, { "era", false } }) do
         local st = probe({ client = c[1], widgets = true, clock = { frameStep = 1 / 32 } })
         local got = {}
         local function spy(n) got[n] = {}; return function(...) if select("#", ...) == 1 then got[n][tostring((...))] = true end end end

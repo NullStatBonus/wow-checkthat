@@ -215,11 +215,11 @@ On Classic Era 1.15.9.71313, a development inventory scan terminated during a na
 CTJournal version 1 crashed the same build twice on 2026-12-26, at another place than the scan above. **Likely cause, inferred from the game's two text reports and not reproduced:** `GetQuestLogLeaderBoard(0)` while the selected quest has no objectives.
 
 - Both reports stop at the same instruction, in a function that got one value, the number 0.
-- The address is one record of 328 bytes before a null list. So index 0 became -1, and the list was empty.
+- The address is one record of 328 bytes before a null list. This fits index 0 becoming -1 on an empty list.
 - Two registers hold 783. Quest 783 only asks the player to speak with someone, so it has no objectives.
 - A third login made the same call without a crash. The selected quest then had an objective, and the call returned three nils.
 
-Do not pass index 0 to a function that counts from 1. `pcall` does not catch this. Forever crashed the same way on `GetCombatRatingBonus(0)` (#424).
+Do not pass index 0 to a function that counts from 1. `pcall` does not catch a crash of the client. Forever also crashed on a lone index 0: a dump named `GetCombatRatingBonus(0)` (#424). CTProbe and CTJournal ask for index 0 only of bags and item classes.
 
 ### Forever 71427 capture and replay
 

@@ -409,10 +409,12 @@ end
 local function again(row, ...)
     local known = seen.calls[row.name]
     if known and known.count >= ROWS then return end
+    local bags = row.name:find("^C_Container%.") or row.name:find("^C_Item%.GetItemClass") or row.name:find("^C_Item%.GetItemSubClass")
     local args, id = pack(...), here
     for i = 1, args.n do
         local v = args[i]
         if isSecret(v) then return end
+        if not bags and type(v) == "number" and v <= 0 then return end -- index 0 can crash the game (docs/contracts.md, Client crash evidence)
         local kind, spot = type(v), type(v) == "table" and place3(v)
         if spot then id = id .. "," .. signature(spot)
         elseif kind == "string" or kind == "number" or kind == "boolean" or kind == "nil" then id = id .. "," .. tostring(v)

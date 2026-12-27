@@ -1051,8 +1051,8 @@ local function shapeJobs(name)
     add("player", "player")
     add("target", "target")
     add("1", 1)
-    -- Forever crashes the client on a lone index 0 (GetCombatRatingBonus(0), #424): no lone 0 there, except bag 0
-    if (tonumber((select(4, GetBuildInfo()))) or 0) < 16000 or name:find("Container", 1, true) or name:find("Bag", 1, true) then add("0", 0) end
+    -- A lone index 0 can crash the client (GetCombatRatingBonus(0) on Forever, #424; docs/contracts.md): none, except bag 0
+    if name:find("Container", 1, true) or name:find("Bag", 1, true) then add("0", 0) end
     add("1,1", 1, 1)
     if name:find("Inventory", 1, true) then -- equipment slots 1 to 19, alone and after a unit
         for slot = 1, 19 do add("slot:" .. slot, slot); add("player,slot:" .. slot, "player", slot) end
@@ -1252,8 +1252,8 @@ local function valueJobs(name)
         if extra.only then return jobs end
     end
     add(); add("player"); add("target")
-    -- Forever crashes the client on a lone index 0 (GetCombatRatingBonus(0), #424): no lone 0 there, except bag 0
-    if (tonumber((select(4, GetBuildInfo()))) or 0) < 16000 or name:find("Container", 1, true) or name:find("Bag", 1, true) then add("0") end
+    -- A lone index 0 can crash the client (GetCombatRatingBonus(0) on Forever, #424; docs/contracts.md): none, except bag 0
+    if name:find("Container", 1, true) or name:find("Bag", 1, true) then add("0") end
     add("1"); add("2"); add("1", "1"); add("1", "2"); add("player", "1")
     local unitFn = name:find("^Unit") or name:find("^GetUnit") or name:find("%.Unit") or name:find("%.GetUnit")
     if unitFn then
