@@ -4548,7 +4548,11 @@ local function cloneSurface(s)
     return c
 end
 local decodeSurface
+local Pool = { list = {}, asked = {}, surfaces = {} } -- surfaces: one for each client, which every pooled client of it shares
+H.pool = Pool
 function H.clientSurface(client, root)
+    local e = Pool.child and (root == nil or root == ".") and Pool.surfaces[client]
+    if e and not e.handed then e.handed = true; return e.surface end
     root = root or "."
     local cache = surfaceCache()
     local key = root .. "\0" .. tostring(client)
@@ -7205,6 +7209,7 @@ end
 
 -- Undo list for the running test: H.stub and T.finally push here, test() unwinds it after the test, pass or fail.
 local undo, running = {}, false
+function H.undoList() return undo end
 function H.stubbed() return #undo > 0 end -- the running test changed something it will put back
 -- Puts everything back, newest first. Returns the last error of a cleanup.
 function H.unwind()
@@ -7227,6 +7232,7 @@ end
 function H.stub(t, key, value)
     assert(running, "H.stub outside a test: it would be undone after the first test")
     local old = rawget(t, key)
+    if t ~= _G and t ~= hostPackage.loaded then H.pool.stubs = true end -- _G and the settings are compared
     undo[#undo + 1] = function() rawset(t, key, old) end
     rawset(t, key, value)
 end
@@ -7388,6 +7394,141 @@ local function firstDiff(a, b, path)
     return nil
 end
 
+-- Clients built ahead of a test. CT_POOL=0 turns this off. test() runs each test in a copy of the process (tools/fork_tests.lua), so the parent can keep
+-- one finished client for each kind and each test uses it up in its own copy: a fork costs a few milliseconds, a new client 150 to 300.
+-- A test that asks for a kind the parent does not hold ends its copy at once. The parent builds that client and starts the test again.
+do
+    local Fork = hostLoadfile and hostLoadfile(here .. "/../tools/fork_tests.lua")
+    Fork = Fork and (hostOs.getenv("CT_POOL") ~= "0") and Fork() or {}
+    Pool.fork = Fork.available and Fork or nil
+    local FLAGS = { widgets = true, gameData = true, level8 = true, level9 = true }
+    local build, KEEP = H.stubClient, 4
+    local dbg, _G, setmetatable, rawset, next = debug, _G, setmetatable, rawset, next
+    -- The state of the widget model that points to the newest client.
+    local cells = {}
+    for i = 1, 255 do
+        local n = dbg.getupvalue(H.state9.setFrames, i)
+        if not n then break end
+        if n == "cursor" or n == "frameList" then cells[#cells + 1] = i end
+    end
+    assert(#cells == 2)
+    local function capture()
+        local c = { errorState = H.errorState, activeFrames = H.activeFrames, pointerSet = H.state9.pointerSet }
+        for _, i in ipairs(cells) do local _, v = dbg.getupvalue(H.state9.setFrames, i); c[i] = { v } end
+        return c
+    end
+    local function apply(c)
+        H.errorState, H.activeFrames, H.state9.pointerSet = c.errorState, c.activeFrames, c.pointerSet
+        for _, i in ipairs(cells) do dbg.setupvalue(H.state9.setFrames, i, c[i][1]) end
+    end
+    local function shallow(t) local c = {}; for k, v in next, t do c[k] = v end; return c end
+    local function equal(a, b)
+        for k, v in next, a do if b[k] ~= v then return false end end
+        for k in next, b do if a[k] == nil then return false end end
+        return true
+    end
+    local function same(a, b)
+        if a == b then return true end
+        if type(a) ~= "table" or type(b) ~= "table" then return false end
+        for k, v in next, a do if not same(v, b[k]) then return false end end
+        for k in next, b do if a[k] == nil then return false end end
+        return true
+    end
+    -- The kind of client these options ask for, or nil for options that only a new client can serve.
+    local function kind(opts)
+        local surface, clock = opts.client, ""
+        local client, source = type(surface) == "table" and surface.client or surface, ""
+        if type(client) ~= "string" then return nil end
+        for k in next, FLAGS do if opts[k] ~= true then return nil end end
+        for k, v in next, opts do
+            if k == "clock" then
+                if type(v) ~= "table" or dbg.getmetatable(v) then return nil end
+                local list = {}
+                for ck, cv in next, v do
+                    if type(cv) ~= "number" and type(cv) ~= "string" and type(cv) ~= "boolean" then return nil end
+                    list[#list + 1] = tostring(ck) .. "=" .. type(cv) .. ("%.17g"):format(type(cv) == "number" and cv or 0) .. tostring(cv)
+                end
+                table.sort(list)
+                clock = "clock:" .. table.concat(list, ",")
+            elseif k == "uiSource" then
+                if type(v) ~= "string" and v ~= false then return nil end
+                source = tostring(v)
+            elseif not FLAGS[k] and k ~= "client" then return nil end
+        end
+        return client .. "|" .. source .. "|" .. clock, client
+    end
+    -- What a build reads besides its options: a changed setting of these means another client.
+    local function settings()
+        local out = {}
+        for k, v in next, hostPackage.loaded do if type(k) == "string" and type(v) ~= "table" and type(v) ~= "function" and k:find("^checkthat%.") then out[#out + 1] = k .. "=" .. tostring(v) end end
+        table.sort(out)
+        return table.concat(out, ";")
+    end
+    -- In the parent, between two tests.
+    function Pool.add(want)
+        local base, back, from = shallow(_G), H.snapshot(), wSerial
+        local cell = capture()
+        local clock
+        if want.clock then clock = {}; for k, v in next, want.clock do clock[k] = v end end
+        local shared = Pool.surfaces[want.client] or { surface = H.clientSurface(want.client) }
+        Pool.surfaces[want.client] = shared
+        local surface = shared.surface
+        local st = build({ client = surface, clock = clock, uiSource = want.uiSource, widgets = true, gameData = true, level8 = true, level9 = true })
+        local e = { kind = want.kind, client = want.client, st = st, from = from, to = wSerial, shared = shared, clock = clock, base = base,
+            settings = settings(), enter = H.snapshot(), cells = capture() }
+        back(true)
+        apply(cell)
+        shared.copy = cloneSurface(surface) -- a build adds only the caches of its templates
+        table.insert(Pool.list, 1, e)
+        base, back = nil, nil
+        Pool.rest()
+        local old = Pool.list[KEEP + 1]
+        if old then
+            for f, n in next, shallow(WBORN) do if n > old.from and n <= old.to then W[f] = nil; WBORN[f] = nil end end
+            Pool.list[KEEP + 1] = nil
+        end
+    end
+    -- A copy shares the parent's memory until one of them writes to it, and the collector writes to every object: the parent keeps it off.
+    local kept
+    function Pool.rest()
+        local count = collectgarbage("count")
+        if not kept or count > 1.5 * kept then collectgarbage("collect"); kept = collectgarbage("count") end
+        collectgarbage("stop")
+    end
+    function H.stubClient(opts)
+        if not Pool.child or type(opts) ~= "table" then
+            local main = hostPackage.loaded["checkthat.poolMain"] -- a run of the entry runner has a harness of its own
+            if main and main.child then main.built = true end
+            return build(opts)
+        end
+        local want, client = kind(opts)
+        if not want or Pool.stubs then return build(opts) end
+        local e, now = nil, settings()
+        for _, c in ipairs(Pool.list) do if c.kind == want and not c.used and c.settings == now and equal(_G, c.base) then e = c; break end end
+        if not e then
+            if equal(_G, Pool.start) and not Pool.tried[want] and (not opts.clock and not opts.uiSource or Pool.asked[want]) then
+                local clock
+                if opts.clock then clock = {}; for k, v in next, opts.clock do clock[k] = v end end
+                Fork.abort({ want = { kind = want, client = client, clock = clock, uiSource = opts.uiSource } })
+            end
+            Pool.askedNow = want
+            return build(opts)
+        end
+        local s = opts.client
+        if s ~= e.shared.surface and type(s) == "table" or not same(e.shared.surface, e.shared.copy) then
+            -- The test changed the surface it was given, or uses one of its own.
+            return build(opts)
+        end
+        e.used, Pool.usedKind = true, want
+        e.enter(true)
+        apply(e.cells)
+        if opts.clock then -- the test keeps its own clock table: the client reads and writes that one from now on
+            for k in next, shallow(e.clock) do e.clock[k] = nil end
+            setmetatable(e.clock, { __index = opts.clock, __newindex = opts.clock })
+        end
+        return e.st
+    end
+end
 return function()
     local ns = {}
     local T, fails, pass = {}, 0, 0
@@ -7429,20 +7570,72 @@ return function()
     -- tests/run.lua runs a very large file in parts: part i of n runs every n-th test (CT_TEST_PART="i/n").
     local part, parts, position = (hostOs.getenv("CT_TEST_PART") or ""):match("^(%d+)/(%d+)$")
     part, parts, position = tonumber(part), tonumber(parts), 0
+    -- Whether the nth test from here on will run here: the same choice as test() makes for its part and the name filter.
+    function H.willRun(n, name)
+        local i, of = (hostOs.getenv("CT_TEST_PART") or ""):match("^(%d+)/(%d+)$")
+        i, of = tonumber(i), tonumber(of)
+        return not (i and (position + n) % of ~= i % of) and not (pattern and not name:find(pattern, 1, true))
+    end
     local function test(name, fn)
+        if position == 0 then -- read at the first test: a warmed process loads this file before it knows its part
+            part, parts = (hostOs.getenv("CT_TEST_PART") or ""):match("^(%d+)/(%d+)$")
+            part, parts = tonumber(part), tonumber(parts)
+        end
         position = position + 1
         if part and position % parts ~= part % parts then return end
         if pattern and not name:find(pattern, 1, true) then return end
         if batch and not (name:lower():find("%f[%a]" .. client .. "%f[%A]") or name:find(suffix, 1, true)) then return end
-        running = true
-        local ok, err = xpcall(fn, trace)
-        running = false
-        for i = #undo, 1, -1 do
-            local uok, uerr = pcall(undo[i])
-            if not uok then
-                ok, err = false, (ok and "" or tostring(err) .. "\n") .. "cleanup failed: " .. tostring(uerr)
+        local function whole()
+            running = true
+            local ok, err = xpcall(fn, trace)
+            running = false
+            for i = #undo, 1, -1 do
+                local uok, uerr = pcall(undo[i])
+                if not uok then
+                    ok, err = false, (ok and "" or tostring(err) .. "\n") .. "cleanup failed: " .. tostring(uerr)
+                end
+                undo[i] = nil
             end
-            undo[i] = nil
+            return ok, err
+        end
+        local ok, err
+        local Fork = Pool.fork and H.forkTests and not batch and Pool.fork
+        if Fork then
+            Pool.tried, Pool.path = {}, Pool.path or hostOs.tmpname()
+            Pool.stubs = nil
+            for _ = 1, 8 do
+                Pool.start = {}
+                for k, v in next, _G do Pool.start[k] = v end
+                local r = Fork.call(function()
+                    Pool.child = true
+                    hostPackage.loaded["checkthat.poolMain"] = Pool
+                    collectgarbage("restart", -1)
+                    local before = Fork.fingerprint({ fn }, H.forkTests)
+                    if not before then return { changed = true } end
+                    local cok, cerr = whole()
+                    if Fork.fingerprint({ fn }, H.forkTests) ~= before then return { changed = true } end
+                    return { ok = cok and true or false, err = tostring(cerr), used = Pool.usedKind, cold = Pool.built, asked = Pool.askedNow }
+                end, Pool.path)
+                if r and r.want then
+                    Pool.tried[r.want.kind] = true
+                    if r.want.held then H.forkHeld(r.want.level, r.want.toc) else Pool.add(r.want) end
+                else
+                    if r and r.ok ~= nil then
+                        ok, err = r.ok, r.err
+                        -- A client the pool cannot serve is built with cold traces in the copy: a file of such tests runs faster in one process.
+                        if r.used then Pool.cold = -1e9 elseif r.cold then Pool.cold = (Pool.cold or 0) + 1 end
+                        if (Pool.cold or 0) >= 2 then H.forkTests = nil; collectgarbage("restart", -1) end
+                        if r.asked then Pool.asked[r.asked] = true end
+                        for i, e in ipairs(Pool.list) do if e.kind == r.used then table.insert(Pool.list, 1, table.remove(Pool.list, i)); break end end
+                    end
+                    break
+                end
+            end
+        end
+        if ok == nil then
+            if Fork then collectgarbage("restart", -1) end
+            ok, err = whole()
+            if Fork then Pool.rest() end
         end
         -- A private comparison counts only after assertions and cleanup succeed.
         if batch then

@@ -137,14 +137,20 @@ local ERA, FOREVER = "tests/fixtures/MockAddon/Hook.toc", "tests/fixtures/MockAd
 -- read, gives its own spec, or changes a local that it reads later. CT_FORK=0 turns this off.
 local Fork = dofile("tools/fork_tests.lua")
 local waiting, HELD = {}, 2 -- the newest clients: each holds its own memory
-local forkFile = Fork.available and os.tmpname()
-if forkFile then os.remove(forkFile) end
+local forkFile, tmpname, remove = nil, os.tmpname, os.remove
 local skip = { [_G] = true, [T] = true, [H] = true, [Runner] = true, [package] = true, [test] = true, [Fork] = true }
 for _, lib in ipairs({ string, table, math, os, io, debug, coroutine, package.loaded }) do skip[lib] = true end
+local function settings() return tostring(package.loaded["checkthat.measuredValuesFile"]) .. tostring(package.loaded["checkthat.recordedBundled"]) .. tostring(package.loaded["checkthat.historicalFixture"]) end
+local warmSettings = settings()
 local function held(level, toc)
     local key = level .. "\0" .. toc
     for i, c in ipairs(waiting) do
         if c.key == key then table.insert(waiting, 1, table.remove(waiting, i)); return c end
+    end
+    local pool = H.pool
+    if pool.child and not pool.tried["held" .. key] and settings() == warmSettings then
+        Fork.path = pool.path
+        Fork.abort({ want = { kind = "held" .. key, held = true, level = level, toc = toc } })
     end
     local c = { key = key }
     local back = H.snapshot()
@@ -159,8 +165,10 @@ local function held(level, toc)
     waiting[HELD + 1] = nil
     return c
 end
+H.forkHeld = held
 local function forked(level, fn, toc, withClient)
-    if not forkFile or H.stubbed() or level < 9 then return nil end
+    if not Fork.available or H.stubbed() or level < 9 then return nil end
+    if not forkFile then forkFile = tmpname(); remove(forkFile) end -- on first use: a copy of a warmed process needs a name of its own
     local c = held(level, toc)
     if c.failed then return nil end
     return Fork.call(function()
@@ -210,7 +218,10 @@ local function flush()
     local list = queue
     queue = {}
     local together, alone = {}, {}
-    for _, e in ipairs(list) do if e.solo then alone[#alone + 1] = e else together[#together + 1] = e end end
+    -- A part of a file (or a run by test name) runs only the hooks of the tests it reports.
+    local mine = {}
+    for i, e in ipairs(list) do if H.willRun(i, e.name) then mine[#mine + 1] = e end end
+    for _, e in ipairs(mine) do if e.solo then alone[#alone + 1] = e else together[#together + 1] = e end end
     local found = {} -- found[entry][client index][level] = the step result
     local function record(set, ci, level, pick)
         local got, index = stepsOf(level, BOTH[ci][2], set, pick)
@@ -312,5 +323,7 @@ local api = { decode = decode, inventory = inventory, widgetColor = widgetColor,
     withState = withState, REC = REC, tmpTree = tmpTree, final = final }
 skip[api] = true -- the helpers hold the waiting clients: nothing a test changes
 for _, v in pairs(api) do if type(v) == "function" then skip[v] = true end end
+skip[H.pool] = true
+H.forkTests = skip
 return api
 end

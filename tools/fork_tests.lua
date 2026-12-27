@@ -98,6 +98,13 @@ local function itemData(build)
 end
 
 M.fingerprint = fingerprint
+-- In a copy that call started: ends it now and gives result to the caller.
+function M.abort(result)
+    local f = io.open(M.path, "wb")
+    f:write("return ", encode(result))
+    f:close()
+    leave()
+end
 -- call(fn, path) runs fn in a copy of the process and returns the table of plain values it gave, or nil when it gave none.
 function M.call(fn, path)
     C.fflush(nil)
@@ -105,6 +112,7 @@ function M.call(fn, path)
     if pid < 0 then return nil end
     if pid == 0 then
         C.alarm(TIMEOUT)
+        M.path = path
         local ok, result = pcall(fn)
         if ok and type(result) == "table" then
             local f = io.open(path, "wb")
