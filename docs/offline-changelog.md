@@ -12,7 +12,7 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-27 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+## 2026-12-27 · [#1214](https://github.com/NullStatBonus/wow-checkthat/pull/1214)
 
 - New: **Item descriptions.** `GetItemInfo` answers the description from the published item table of the same build.
 - Fixed: **Forever item data.** Prices, stack sizes and other fields work again for 15,862 items. Before, tests that read them stopped at PARTIAL.
