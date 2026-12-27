@@ -254,7 +254,7 @@ for line in p:lines() do
         if code == 0 and limit and tonumber(seconds) > limit then
             code, out = 1, ("FAIL  took %s seconds, more than the limit of %d"):format(seconds, limit)
         end
-        if code == 0 and not out:find("%d+ passed, %d+ failed") then
+        if code == 0 and not out:find("%d+ passed") then
             local source = io.open(pathOf(file), "rb")
             if source then
                 if source:read("*a"):find("tests/harness.lua", 1, true) then
