@@ -97,7 +97,7 @@ With `ct test --ui-source`, the runner SHALL verify the selected client checkout
 
 ### Requirement: Require pinned sources for offline plans on request
 
-The offline plan command SHALL accept an opt-in source requirement for level 9. Level 10 SHALL always have it. Each selected TOC SHALL identify a matching pinned client and JUnit SHALL identify its commit.
+The offline plan command SHALL accept an opt-in source requirement for level 9. Levels 10 and 11 SHALL always have it. Each selected TOC SHALL identify a matching pinned client and JUnit SHALL identify its commit.
 
 #### Scenario: Both clients load the same helper
 - **WHEN** the plan requests both clients and checks a Blizzard helper before and after reload

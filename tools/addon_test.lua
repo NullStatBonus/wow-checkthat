@@ -1,5 +1,5 @@
 -- The Lua side of ct test (#273): runs one test file of an addon against one TOC. Each test is a fresh load of the addon in the
--- fake client at the newest offline level, with one hook step that calls the test function with ctx (docs/addon-tests.md).
+-- fake client at the default offline level (Runner.DEFAULT), with one hook step that calls the test function with ctx (docs/addon-tests.md).
 --
 --   luajit tools/addon_test.lua JOB.json
 --   JOB: { "toc": path, "file": path, "out": path, "client": "era"|"forever"?, "interface": n?, "addon": name?, "testDir": path?, "name": text?,
@@ -80,7 +80,7 @@ function ct.test(name, options, fn)
     elseif order ~= nil and not LOAD_ORDER[order] then
         error(("ct.test %q: checkThat is \"early\", \"late\", \"missing\" or { api = n }, got %s"):format(name, tostring(order)), 2)
     end
-    local lvl = (options or {}).level -- an older offline level a test keeps (ct test runs the newest by default)
+    local lvl = (options or {}).level -- the offline level of this test, when it is not the default
     if lvl ~= nil and (type(lvl) ~= "number" or lvl % 1 ~= 0 or lvl < 7 or lvl > Runner.LEVEL) then
         error(("ct.test %q: level is a whole number from 7 to %d"):format(name, Runner.LEVEL), 2)
     end
@@ -115,7 +115,7 @@ function ct.test(name, options, fn)
     if serverErr then error(("ct.test %q: %s"):format(name, serverErr), 2) end
     local secrets = (options or {}).secrets
     if secrets ~= nil and type(secrets) ~= "boolean" then error(("ct.test %q: secrets is true or false"):format(name), 2) end
-    if secrets and (lvl or job.level or Runner.LEVEL) < 9 then error(("ct.test %q: secrets needs offline level 9"):format(name), 2) end
+    if secrets and (lvl or job.level or Runner.DEFAULT) < 9 then error(("ct.test %q: secrets needs offline level 9"):format(name), 2) end
     local sc = (options or {}).scenario
     if sc ~= nil and (type(sc) ~= "string" or sc == "") then
         error(("ct.test %q: scenario is a non-empty string"):format(name), 2)
@@ -127,13 +127,13 @@ function ct.test(name, options, fn)
     local from, files = (options or {}).savedVariablesFile, nil
     if from ~= nil then
         if options.savedVariables ~= nil then error(("ct.test %q: use savedVariables or savedVariablesFile, not both"):format(name), 2) end
-        if (lvl or job.level or Runner.LEVEL) < 9 then error(("ct.test %q: savedVariablesFile needs offline level 9"):format(name), 2) end
+        if (lvl or job.level or Runner.DEFAULT) < 9 then error(("ct.test %q: savedVariablesFile needs offline level 9"):format(name), 2) end
         if type(from) ~= "table" then from = { account = from } end
         for k in pairs(from) do if k ~= "account" and k ~= "character" then error(("ct.test %q: savedVariablesFile takes account and character, got %s"):format(name, tostring(k)), 2) end end
         files = { account = from.account ~= nil and readSaved(name, from.account) or nil, character = from.character ~= nil and readSaved(name, from.character) or nil }
         if not next(files) then error(("ct.test %q: savedVariablesFile is a path, or { account = path, character = path }"):format(name), 2) end
     end
-    tests[#tests + 1] = { name = name, options = options or {}, fn = fn, savedFiles = files, level = lvl or job.level or Runner.LEVEL }
+    tests[#tests + 1] = { name = name, options = options or {}, fn = fn, savedFiles = files, level = lvl or job.level or Runner.DEFAULT }
 end
 
 local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, handledErrors = {}, guessedKeys = {}, chosenDefaults = {}, mockAnswers = {}, touched = {}, warnings = {}, skippedScenarios = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
@@ -228,7 +228,7 @@ end
 if not job.pinnedSource then
     for _, t in ipairs(tests) do
         if selected(t) and t.level >= 10 and t.level <= Runner.LEVEL then
-            out.needsUiSource, out.error = true, Runner.needsSource(job.client)
+            out.needsUiSource, out.error = true, Runner.needsSource(job.client, t.level)
             finish(1)
         end
     end

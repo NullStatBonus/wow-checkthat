@@ -32,10 +32,12 @@ local getinfo, getlocal, realMetatable = debug.getinfo, debug.getlocal, debug.ge
 local nativePcall, nativeXpcall = pcall, xpcall
 
 -- The newest offline level. A plan without a level runs at level 1, so its results do not change.
-Runner.LEVEL = 10
+Runner.LEVEL = 11
+-- What ct test runs when a test names no level. Level 11 is opt-in: which level is the default is the owner's decision (#1142).
+Runner.DEFAULT = 10
 -- Level 10 is level 9 with Blizzard's own UI code on every load (#1129). Without the code it stops: it never uses the packaged copies alone.
-function Runner.needsSource(client)
-    return ("offline level 10 runs Blizzard's own UI code, and the code for %s is not set up. Run once: ct setup --ui-source %s. To run without the code, name level 9"):format(client, client)
+function Runner.needsSource(client, level)
+    return ("offline level %d runs Blizzard's own UI code, and the code for %s is not set up. Run once: ct setup --ui-source %s. To run without the code, name level 9"):format(level or 10, client, client)
 end
 -- The CheckThat API level each public function came in (docs/agent-integration.md, "Since api"). ct test's checkThat = { api = n }
 -- leaves out every function above n. tools/test_ct.py fails when Facts.API() has a function this list lacks.
@@ -686,6 +688,9 @@ local function run(spec, opts)
     local l8 = level >= 8 -- level 8: typed widget methods, dependencies and TOC conditions, default answers (#367, #368, #370, #371, #374)
     local l9 = level >= 9 -- level 9: typed function defaults, next-frame timers, Blizzard frame state (#385, #386, #388, #390-#393)
     local l10 = level >= 10 -- level 10: Blizzard's own UI code is required (#1129)
+    -- Level 11 (#1142): the shared server answers with a delay, also when the test names no server option, and an assumed answer that Blizzard's code
+    -- asks for counts, as one that the addon asks for does.
+    if level >= 11 and spec.server == nil then spec = setmetatable({ server = true }, { __index = spec }) end
     local hidden = hiddenNames(strict)
     local groups = spec.groups or { { steps = spec.steps } }
     local grouped = spec.groups ~= nil
@@ -1611,6 +1616,7 @@ local function run(spec, opts)
                 end
                 ok, err = login(reloading)
                 if l9 then st.frames.tick9 = (st.frames.tick9 or 0) + 1 end -- the first frame in the world passes before a test acts
+                st.countStock = level >= 11 -- from here on: the login builds every window, whatever the test is about
                 for n in pairs(cur.fresh) do
                     if not ok or cur.nilCounts[n] ~= 1 or rawget(_G, n) == nil then cur.fresh[n] = nil end
                 end
@@ -2749,7 +2755,7 @@ local function run(spec, opts)
     if badLevel then
         loadErr = ("offline level %s is not supported (this runner knows 1 to %d)"):format(tostring(spec.level), Runner.LEVEL)
     elseif l10 and not uiSource then
-        loadErr = Runner.needsSource(surface and surface.client or "era")
+        loadErr = Runner.needsSource(surface and surface.client or "era", level)
     elseif spec.groups and spec.steps then
         loadErr = "a block holds steps or groups, not both"
     elseif spec.groups and (type(spec.groups) ~= "table" or #spec.groups == 0) then
@@ -3117,7 +3123,7 @@ local function run(spec, opts)
         local fix = l10 and ". Run ct setup --ui-source " .. surface.client or ". Check tools/ui_source.py --prepare " .. surface.client
         if l10 then
             ok = false
-            table.insert(results, 1, { step = 0, kind = "source", ok = false, detail = "offline level 10 loaded none of Blizzard's own UI code (" .. reason .. ")" .. fix })
+            table.insert(results, 1, { step = 0, kind = "source", ok = false, detail = "offline level " .. level .. " loaded none of Blizzard's own UI code (" .. reason .. ")" .. fix })
         else
             runWarnings[#runWarnings + 1] = "CT_UI_SOURCE_" .. surface.client:upper() .. ": " .. reason .. ". Using packaged fallback" .. fix
         end
@@ -3191,7 +3197,8 @@ local function main()
     local spec, err = jns.Json.Decode(text)
     if not spec then io.stderr:write(err, "\n"); os.exit(2) end
     -- Verification supplies the target selected from the addon TOCs, independent of the plan.
-    local measured, chosen, mocks = arg[3] and {}, arg[3] and {}, arg[3] and {}
+    -- Level 11 always names its assumed answers.
+    local measured, chosen, mocks = arg[3] and {}, (arg[3] or (tonumber(spec.level) or 1) >= 11) and {} or nil, arg[3] and {}
     local result, Json = Runner.run(spec, { root = here, interface = tonumber(arg[2]), addonName = arg[3],
         checkThat = arg[3] and "early" or nil, forceErrors = arg[3] ~= nil and (spec.level or 1) >= 9,
         measuredCalls = measured, chosenDefaults = chosen, mockAnswers = mocks })

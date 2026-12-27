@@ -3832,6 +3832,59 @@ end)
         self.assertIn("the runner wrote no result", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_level_11_waits_for_the_server_and_level_10_keeps_its_result(self):
+        case = """ct.test("%s", { level = %d }, function(ctx)
+    ctx.character({ money = 100, bags = { [0] = { size = 4, slots = {} } }, merchant = { name = "Shop", items = { { id = 9000001, price = 80, numAvailable = 1 } } } })
+    %s
+end)
+"""
+        trusting = 'ctx.ns.buy(); ctx.settle(); ctx.eq(ctx.ns.spent, 80, "what the addon counted")'
+        failed = 'ctx.server.plan("buy", { fail = "cannot-store" }); ctx.ns.%s(); ctx.advance(0.2); ctx.eq(ctx.server.log()[1].result, "cannot-store", "the reply"); ctx.eq(ctx.ns.spent, 0, "nothing was bought")'
+        patient = 'ctx.ns.wait(); ctx.settle(); ctx.eq(ctx.ns.spent, 80, "what the addon counted")'
+        d = self.folder({
+            "Core.lua": """local _, ns = ...
+ns.spent = 0
+function ns.buy() local before = GetMoney(); BuyMerchantItem(1); ns.spent = before - GetMoney() end
+function ns.trust() BuyMerchantItem(1); ns.spent = 80 end
+function ns.wait()
+    local before, f = GetMoney(), CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_MONEY")
+    f:SetScript("OnEvent", function() ns.spent = before - GetMoney() end)
+    BuyMerchantItem(1)
+end
+""",
+            "tests/test_late.lua": "local ct = ...\n" + "".join(case % row for row in (
+                ("trusting", 10, trusting), ("trusting late", 11, trusting), ("patient", 11, patient), ("patient failed", 11, failed % "wait"), ("trusting failed", 11, failed % "trust")))}, bare=True)
+        with self.blizzard_code():
+            code, out, err = self.run_test(d, "--client", "era", "--confidence", "--format", "json")
+            text = self.run_test(d, "--client", "era", "--confidence", "--name", "patient")[1]
+        self.assertEqual(code, 1, out + err)
+        data = json.loads(out)
+        self.assertEqual({t["name"]: t["ok"] for t in data["tests"]}, {"trusting": True, "trusting late": False, "patient": True, "patient failed": True, "trusting failed": False})
+        details = {t["name"]: t["detail"] for t in data["tests"]}
+        self.assertIn("what the addon counted: expected 80, got 0", details["trusting late"])
+        self.assertIn("nothing was bought: expected 0, got 80", details["trusting failed"])
+        self.assertIn("serverRules.buy", data["confidence"]["era"]["chosenDefaults"])
+        self.assertNotEqual(data["confidence"]["era"]["types"]["server"], "NOT_CHECKED")
+        self.assertIn("follow server rules from documents and emulators, not a reading of the game: buy", text)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_level_11_counts_an_assumed_answer_that_blizzard_s_code_asks_for(self):
+        d = self.folder({"tests/test_stock.lua": 'local ct = ...\n' + "".join(
+            'ct.test("at %d", { level = %d }, function(ctx) ctx.ok(Accumulate() ~= nil, "an answer") end)\n' % (n, n) for n in (10, 11))}, bare=True)
+        plain = 'function Accumulate() local _, now = UnitStat("player", 1); return now or 0 end\n'
+        tail = 'function Accumulate() return UnitStat("player", 1) end\n'  # LuaJIT keeps no frame of this function
+        for lua, level, want in ((plain, 10, "HIGH"), (plain, 11, "PARTIAL"), (tail, 11, "PARTIAL")):
+            with self.blizzard_code(lua):
+                with self.subTest(lua=lua, level=level):
+                    code, out, err = self.run_test(d, "--client", "era", "--confidence", "--name", "at %d" % level, "--format", "json")
+                    self.assertEqual(code, 0, out + err)
+                    row = json.loads(out)["confidence"]["era"]
+                    self.assertEqual((row["level"], row.get("chosenDefaults", [])), (want, ["blizzard.UnitStat"] if level == 11 else []))
+        with self.blizzard_code(plain):
+            self.assertIn("Blizzard's own code asked for these assumed answers: UnitStat", self.run_test(d, "--client", "era", "--confidence", "--name", "at 11")[1])
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_an_addon_error_the_handler_gets_fails_a_level_10_test_unless_it_opts_out(self):
         body = 'pcall(securecallfunction, function() error("ADDON-BUG") end)'
         for level, option, passes in ((10, "", False), (10, ", failOnError = false", True), (9, "", True), (9, ", failOnError = true", False)):
@@ -3870,7 +3923,7 @@ end)
         self.assertEqual(code, 0, out)
         self.assertIn("note: CT_TEST_LEVEL=8", err)
         self.assertEqual(data["sharedLevel"], 8)
-        with unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL=str(self.newest())):
+        with unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL=str(ct.default_level())):
             self.assertNotIn("CT_TEST_LEVEL", self.run_test(d, "--client", "era")[2])
         with unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL="99"):
             code, out, _ = self.run_test(d, "--client", "era", "--name", "shared")
@@ -4816,8 +4869,8 @@ class OfflineBlock(unittest.TestCase):
         self.assertNotIn("matches multiple builds", out.stderr)
         self.assertEqual(self.run_cli(both, "--build", "9.9").returncode, 2)
 
-    def test_schema_accepts_levels_1_to_10_only(self):
-        for lv, ok in ((1, True), (2, True), (3, True), (4, True), (5, True), (6, True), (7, True), (8, True), (9, True), (10, True), (11, False), (0, False), ("2", False)):
+    def test_schema_accepts_levels_1_to_11_only(self):
+        for lv, ok in ((1, True), (2, True), (3, True), (4, True), (5, True), (6, True), (7, True), (8, True), (9, True), (10, True), (11, True), (12, False), (0, False), ("2", False)):
             p = self.plan(lambda o: o.__setitem__("level", lv))
             self.assertEqual(not ct.validate(p), ok, lv)
 
@@ -4840,6 +4893,33 @@ class OfflineBlock(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "has no interface for forever"):
                 ct.offline_plan(p, os.path.join(ROOT, "tests", "fixtures"), client="forever")
 
+    def test_a_level_11_block_says_which_replies_follow_server_rules(self):
+        with tempfile.TemporaryDirectory() as d, AddonTests.blizzard_code(self):
+            os.mkdir(os.path.join(d, "Shop"))
+            for name, text in (("Shop.toc", "## Interface: 11509\nShop.lua\n"), ("Shop.lua", "Shop = {}\n"), ("hooks.lua", """return { buy = function(ctx)
+    ctx.character({ money = 100, bags = { [0] = { size = 4, slots = {} } }, merchant = { name = "Shop", items = { { id = 9000001, price = 80, numAvailable = 1 } } } })
+    BuyMerchantItem(1)
+    local before = GetMoney()
+    ctx.settle()
+    return before, GetMoney()
+end }
+""")):
+                with open(os.path.join(d, "Shop", name), "w", encoding="utf-8") as f:
+                    f.write(text)
+            for level, money in ((10, 20), (11, 100)):
+                p = self.plan()
+                p["offline"] = {"toc": "Shop/Shop.toc", "level": level, "hooks": "Shop/hooks.lua",
+                                "steps": [{"label": "The purchase", "hook": "buy", "returns": [money, 20]}]}
+                self.assertEqual(ct.validate(p), [])
+                path = os.path.join(d, "plan%d.yaml" % level)
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(p, f)
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                    code = ct.main(["offline", path, "--addons", d])
+                self.assertEqual(code, 0, err.getvalue())
+                self.assertEqual("follow server rules from documents and emulators, not a reading of the game: buy" in err.getvalue(), level == 11, err.getvalue())
+
     def test_the_level_7_keys_need_level_7_and_their_shape(self):
         def block(level, **keys):
             def m(o):
@@ -4861,7 +4941,8 @@ class OfflineBlock(unittest.TestCase):
         with open(os.path.join(ROOT, "schema", "test-plan.schema.json"), encoding="utf-8") as f:
             levels = json.load(f)["properties"]["offline"]["properties"]["level"]["enum"]
         self.assertEqual(levels, list(range(1, newest + 1)))
-        self.assertIn("level: %d" % newest, ct.OFFLINE_LEVEL_WARNING)
+        self.assertIn("level: %d" % ct.default_level(), ct.OFFLINE_LEVEL_WARNING)
+        self.assertLess(ct.default_level(), newest, "level 11 is opt-in until the owner makes it the default (#1142)")
 
     def test_a_mock_may_take_and_return_tables(self):
         def m(o):

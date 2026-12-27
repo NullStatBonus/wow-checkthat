@@ -4245,6 +4245,9 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
         end
         if file and st.testPrefix and file:sub(1, #st.testPrefix) == st.testPrefix then return false end
     end
+    local function fromStock(fn)
+        return stockPrefix and type(fn) == "function" and debug.getinfo(fn, "S").source:sub(1, #stockPrefix) == stockPrefix
+    end
     local observed = setmetatable({}, { __mode = "kv" })
     st.observeTestCall = function(fn, field, kind)
         if type(fn) ~= "function" then return fn end
@@ -4257,7 +4260,7 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
         if fn == nativePcall then return st.level9 and testPcall or fn end
         if fn == nativeXpcall then return st.level9 and testXpcall or fn end
         if not observed[fn] then
-            if addonSource(debug.getinfo(fn, "S").source) then
+            if addonSource(debug.getinfo(fn, "S").source) or st.countStock and fromStock(fn) then
                 observed[fn] = function(...) return testDispatch(fn, ...) end
             else
                 observed[fn] = fn
@@ -4265,7 +4268,30 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
         end
         return observed[fn]
     end
+    -- Whether Blizzard's code called the function that hear reports. "return UnitStat(unit)" leaves no frame of the Blizzard function, so the
+    -- dispatchers below hold it. Levels here: 1 this function, 2 hear, 3 the stub, 4 its caller.
+    local function stockCaller()
+        for level = 4, 13 do
+            local info = debug.getinfo(level, "Sf")
+            if not info then return false end
+            local file, fn = info.source, info.func
+            if file == modelPrefix .. "harness.lua" then
+                -- A script handler or a secure call: the function that it runs is in its first locals.
+                if fn == runScript or fn == st.secureRun or fn == testDispatch or fn == testPcall or fn == testXpcall then
+                    local _, target = debug.getlocal(level, fn == runScript and 3 or 1)
+                    if fromStock(target) then return true end
+                end
+            elseif file:sub(1, 1) == "@" and file:sub(1, #modelPrefix + 5) ~= modelPrefix .. "fake_" then
+                return file:sub(1, #stockPrefix) == stockPrefix
+            end
+        end
+        return false
+    end
     hear = function(name, defaulted, ...)
+        -- Level 11: Blizzard's code asked, and the answer is assumed. A result that such a window shows rests on it too (#1142).
+        -- A mixin method is Blizzard's own Lua, often an empty hook, and so are the names of stockEmpty. They are no answers of the client or the server.
+        if st.countStock and chosen and stockPrefix and (type(defaulted) == "boolean" or defaulted == "chosen") and not name:find("Mixin.", 1, true)
+            and not (st.stockEmpty and st.stockEmpty[name]) and stockCaller() then chosen["blizzard." .. name] = true end
         local trace = st.traceGap and (type(defaulted) == "boolean" or defaulted == "chosen" or defaulted == "mock")
         local mock = trace and defaulted == "mock" and (...) or nil
         -- The first file frame above the stub decides: test code is skipped, anything else counts. A tail call (return GetCVar(x))

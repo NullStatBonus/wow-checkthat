@@ -111,7 +111,7 @@ The runner SHALL load an XML file named on a TOC line by loading each `Script` a
 - **THEN** the command exits 2 and says that covers needs the specs folder
 
 ### Requirement: Runner answers by the plan's offline level
-The offline block MAY declare `level`, a whole number from 1 to 10 (`Runner.LEVEL`, the newest). A block without `level` SHALL run at level 1, so its results do not change: `GetBuildInfo` returns interface 11507 and `issecurevariable` returns false for every name. The JSON result SHALL carry the level and the interface the addon read. `ct.py offline` SHALL print a warning to stderr when the block has no `level`.
+The offline block MAY declare `level`, a whole number from 1 to 11 (`Runner.LEVEL`, the newest). A block without `level` SHALL run at level 1, so its results do not change: `GetBuildInfo` returns interface 11507 and `issecurevariable` returns false for every name. The JSON result SHALL carry the level and the interface the addon read. `ct.py offline` SHALL print a warning to stderr when the block has no `level`.
 
 #### Scenario: Era and Forever interfaces at level 2
 - **WHEN** a block with `level: 2` names a TOC that says `## Interface: 11509`, and another names one that says `## Interface: 16001`
@@ -716,12 +716,12 @@ At level 8, where the client has a function and level 7 left a stub that answers
 - **WHEN** a block mocks `UnitLevel` to 12
 - **THEN** `UnitLevel("player")` is 12
 
-### Requirement: ct test runs the newest level and a test may keep an older one
-`ct test` SHALL run each test at the newest level unless its options hold `level` (a whole number from 7 to the newest). For the tests whose options hold no `level`, the environment variable `CT_TEST_LEVEL` SHALL set the level, and the run SHALL name a level other than the newest in a note and in the JSON output (`sharedLevel`). `verify-addon` SHALL ignore the variable. `ct.API` SHALL be 3. At level 8 and above `ctx.addonSent()` SHALL return the addon messages sent so far, each `{ prefix, message, chatType, target }`. At level 9 the option `state` SHALL set the starting character state, in the shape `ctx.character` takes, and the runner SHALL apply it again at each reload.
+### Requirement: ct test runs the default level and a test may name another one
+`ct test` SHALL run each test at the default level (`Runner.DEFAULT`, 10) unless its options hold `level` (a whole number from 7 to the newest, 11). For the tests whose options hold no `level`, the environment variable `CT_TEST_LEVEL` SHALL set the level, and the run SHALL name a level other than the default in a note and in the JSON output (`sharedLevel`). `verify-addon` SHALL ignore the variable. `ct.API` SHALL be 3. At level 8 and above `ctx.addonSent()` SHALL return the addon messages sent so far, each `{ prefix, message, chatType, target }`. At level 9 the option `state` SHALL set the starting character state, in the shape `ctx.character` takes, and the runner SHALL apply it again at each reload.
 
 #### Scenario: A test keeps level 7
-- **WHEN** a test file has a test with `{ level = 7 }`, one with `{ level = 8 }`, one without, and one with `{ level = 11 }`
-- **THEN** the first runs at level 7, the second at level 8, the third at level 10, and the file fails with "level is a whole number from 7 to 10"
+- **WHEN** a test file has a test with `{ level = 7 }`, one with `{ level = 8 }`, one without, and one with `{ level = 12 }`
+- **THEN** the first runs at level 7, the second at level 8, the third at level 10, and the file fails with "level is a whole number from 7 to 11"
 
 #### Scenario: CT_TEST_LEVEL keeps the other tests at an older level
 - **WHEN** `CT_TEST_LEVEL` is 8 and a test file has a test with `{ level = 9 }` and one without
@@ -792,6 +792,17 @@ Level 10 SHALL run the pinned Blizzard UI code of the client on the first load a
 #### Scenario: Only level 9 tests
 - **WHEN** every test of a file has `{ level = 9 }` and the code is not set up
 - **THEN** the tests run and pass as before
+
+### Requirement: Level 11 waits for the server and counts more assumed answers
+Level 11 SHALL be level 10 with the shared server on for each test and each plan block, also when the test names no `server` option. A test MAY set the `server` option for another delay. After the login, an assumed answer of a client function that Blizzard's code asks for SHALL go into `chosenDefaults` as `blizzard.<name>` and SHALL cap the confidence at PARTIAL. The report SHALL say which replies follow server rules from documents and emulators. Levels 1 to 10 SHALL keep their results.
+
+#### Scenario: An addon that does not wait for the reply
+- **WHEN** an addon reads its money right after `BuyMerchantItem`, in the same test at level 10 and at level 11
+- **THEN** the test passes at level 10 and fails at level 11
+
+#### Scenario: Blizzard's code asks for an assumed answer
+- **WHEN** a test calls a function of Blizzard's code that reads `UnitStat`
+- **THEN** the client can score HIGH at level 10, and scores PARTIAL at level 11 with `blizzard.UnitStat` in `chosenDefaults`
 
 ### Requirement: Level 10 builds the login screen from Blizzard's files
 At level 10 the fake client SHALL build every frame of the addons that load at login from Blizzard's XML and Lua, in load order. Each global function, table and frame SHALL exist once, so a hook or a change of an addon reaches the calls that Blizzard's code makes. A recorded child that the login builds again SHALL leave its parent. A key that nothing set on a frame of the login SHALL read nil when the methods of its widget type are recorded. A guess that Blizzard's own code makes SHALL NOT count against the addon. A window that the login could not finish SHALL be a warning that names the place. Values that a logged-in client always has and nobody measured SHALL go to Blizzard's own code only. Levels 1 to 9 SHALL keep their frames.
