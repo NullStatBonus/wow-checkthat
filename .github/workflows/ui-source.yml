@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 env:
-  CT_TIME_LIMIT: 300 # seconds for one test file. The slowest took 141 on 2026-12-24.
+  CT_TIME_LIMIT: 600 # seconds for one test file. The slowest took 340 on 2026-12-27 (test_level10_window_checks.lua, a new and long check).
 
 jobs:
   changed:
