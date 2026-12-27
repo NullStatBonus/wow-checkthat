@@ -276,6 +276,15 @@ on(BOTH, "the target is the member it names, and a loot method must exist", true
     ctx.server.act("Ann", "grouponline"); T.eq(ctx.server.act("Ann", "grouploot", { method = 999 }), "ignored-silently")
 end)
 
+on(BOTH, "a group that the test sets drops what was on its way", { delay = 1 }, function(ctx, heard)
+    for _, wait in ipairs({ 0, 0.7 }) do party(ctx, "Ann"); api("LeaveParty")(); ctx.advance(wait); ctx.character({ group = { members = { { name = "Zed" } } } }); heard(); ctx.advance(3); T.eq(names(), "Zed"); T.eq(heard(), "") end
+end)
+on(BOTH, "a subgroup holds five, and the GUID of a unit counts", true, function(ctx)
+    solo(ctx); local five = crowd(5, { subgroup = 1 }); ctx.server.act("Ann", "groupinvite", { raid = true, members = five }); ctx.settle(); AcceptGroup(); ctx.settle(); T.eq(subgroupOf("M5"), 1); T.eq(subgroupOf("Ann"), 2); T.eq(subgroupOf("Me"), 2)
+    solo(ctx); T.raises(function() ctx.server.act("Ann", "groupinvite", { raid = true, members = crowd(6, { subgroup = 1 }) }) end, "holds 5")
+    C_PartyInfo.InviteUnit("Ann"); ctx.settle(); ctx.server.act("Ann", "groupanswer"); ctx.settle(); ctx.server.act("Ann", "groupleave"); ctx.advance(1); ctx.character({ target = { name = "Ann", player = true, guid = "Player-1-ZZ" } }); C_PartyInfo.InviteUnit("Ann"); ctx.settle(); ctx.server.act("Ann", "groupanswer"); ctx.settle(); T.eq(UnitGUID("party1"), "Player-1-ZZ")
+end)
+
 -- UIParent does not open this popup by itself in the simulator yet (#1143), so the test shows it as Blizzard's handler does.
 on(BOTH, "the stock popup of an invitation joins the group, and closing it declines", true, function(ctx)
     solo(ctx); ctx.server.act("Ann", "groupinvite"); ctx.settle(); StaticPopup_Show("PARTY_INVITE", "Ann"); local name = StaticPopup_Visible("PARTY_INVITE"); _G[name .. "Button1"]:Click(); ctx.settle(); T.eq(names(), "Ann"); T.eq(StaticPopup_Visible("PARTY_INVITE") == nil, true)

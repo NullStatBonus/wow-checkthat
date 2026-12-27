@@ -10,7 +10,8 @@ return function(st, client, d, k)
     local fire = k.fire
     local RIGHTS = { "canInvite", "canRemove", "canPromote", "canDemote", "canEditMOTD", "canEditPublicNote", "canEditOfficerNote", "canViewOfficerNote",
         "canEditGuildInfo", "isOfficer" }
-    local FIELDS = { "name", "rank", "rankIndex", "ranks", "motd", "infoText" }
+    local FIELDS = { "name", "rank", "rankIndex", "ranks", "rankFlags", "motd", "infoText", "canReplaceMaster" }
+    local DEFAULT = { "Guild Master", "Officer", "Veteran", "Member", "Initiate" }
     local MOTD, NOTE, INFO, RANK, MOST_RANKS, FEWEST_RANKS = 128, 31, 500, 15, 10, forever and 2 or 5
     local function me() return (d.UnitName("player")) end
     local function copy(t) if type(t) ~= "table" then return t end; local c = {}; for key, v in pairs(t) do c[key] = copy(v) end; return c end
@@ -23,9 +24,10 @@ return function(st, client, d, k)
     local function member(g, name) for i, m in ipairs(g.members) do if m.name == name or isMe(m) and name == me() then return m, i end end end
     local function belongs(g, name) return name == me() or member(g, name) ~= nil end
     local function rankOf(g, name) if name == me() then return g.rankIndex or 1 end; return member(g, name).rankIndex or 1 end
-    local function lowest(g) return math.max(#(g.ranks or {}) - 1, 1) end
+    local function ranksOf(g) return g.ranks and #g.ranks > 0 and g.ranks or DEFAULT end
+    local function lowest(g) return math.max(#ranksOf(g) - 1, 1) end
     local function setRank(g, name, rank)
-        local m, label = member(g, name), (g.ranks or {})[rank + 1]
+        local m, label = member(g, name), ranksOf(g)[rank + 1]
         if m then m.rankIndex, m.rank = rank, label end
         if name ~= me() then return end
         g.rankIndex, g.rank = rank, label
@@ -37,36 +39,63 @@ return function(st, client, d, k)
     end
     local function others(g) local n = 0; for _, m in ipairs(g.members) do if not isMe(m) then n = n + 1 end end; return n end
     local function set(g) srv.mine.guild, srv.mine.guildInvites = g, {} end
-    -- The server knows a name in any case.
+    -- The server knows a name in any case, with or without the realm of the player. The player is always me().
+    local function key(name)
+        local realm = "-" .. (_G.GetRealmName() or ""):gsub("%s", ""):lower()
+        name = name:lower()
+        return #realm > 1 and name:sub(-#realm) == realm and name:sub(1, -#realm - 1) or name
+    end
     local function proper(name)
         if type(name) ~= "string" then return name end
         local g = guild()
-        for _, m in ipairs(g and g.members or {}) do if m.name:lower() == name:lower() then return m.name end end
-        for other in pairs(g and srv.mine.guildInvites or {}) do if other:lower() == name:lower() then return other end end
-        return me():lower() == name:lower() and me() or name
+        if key(name) == key(me()) then return me() end
+        for _, m in ipairs(g and g.members or {}) do if key(m.name) == key(name) then return isMe(m) and me() or m.name end end
+        for other in pairs(g and srv.mine.guildInvites or {}) do if key(other) == key(name) then return other end end
+        return name
     end
     -- What ctx.character set is new to the server. served marks what the server told the client.
-    local function adopt()
-        local shown = S.guild
-        if shown and not shown.served then
-            shown.served, shown.members, srv.mine.guildShown = true, shown.members or {}, true
-            set(copy(shown))
-        elseif not shown and srv.mine.guildShown then srv.mine.guild, srv.mine.guildShown = nil, nil end -- the test took it away
-        local asked = S.guildInvitation
-        if asked and not asked.served then
-            asked.served, srv.mine.askedShown = true, true
-            srv.mine.guildAsked = { from = asked.inviter, guild = copy(asked.guild) }
-        elseif not asked and srv.mine.askedShown then srv.mine.guildAsked, srv.mine.askedShown = nil, nil end
-    end
+    -- guildShown is the name that the client shows. guildEpoch counts the guilds of the test: a request to an older one is dropped.
     local TOKENS = { "target", "focus", "mouseover", "party1", "party2", "party3", "party4" }
     local function unit(name) for _, token in ipairs(TOKENS) do if d.UnitName(token) == name then return token end end end
+    local function identify(m)
+        if isMe(m) then m.guid = m.guid or d.UnitGUID("player") return end
+        local guids, token = srv.mine.guids or {}, unit(m.name)
+        srv.mine.guids = guids
+        m.guid = m.guid or token and d.UnitGUID(token) or guids[m.name] or st.newMember({ name = m.name }).guid
+        guids[m.name] = m.guid
+    end
+    local function adopt()
+        local shown, mine = S.guild, srv.mine
+        if shown and not shown.served then
+            shown.served, shown.members, mine.guildShown = true, shown.members or {}, shown.name
+            for _, m in ipairs(shown.members) do identify(m) end
+            set(copy(shown))
+            mine.guildEpoch = (mine.guildEpoch or 0) + 1
+        elseif not shown and mine.guildShown then -- the test took it away
+            mine.guild, mine.guildShown, mine.guildEpoch = nil, nil, (mine.guildEpoch or 0) + 1
+        elseif shown and shown.name ~= mine.guildShown then -- the older model gave the guild a new name
+            if mine.guild and mine.guild.name == mine.guildShown then mine.guild.name = shown.name end
+            mine.guildShown = shown.name
+        end
+        local asked = S.guildInvitation
+        if asked and not asked.served then
+            asked.served, mine.guildAskedShown = true, true
+            mine.guildAsked = { from = asked.inviter, guild = copy(asked.guild) }
+        elseif not asked and mine.guildAskedShown then mine.guildAsked, mine.guildAskedShown = nil, nil end
+    end
 
     -- ===== what the client hears =====
     -- The client keeps its own order and selection of the members.
     local function show(p)
         local new, shown = p.guild, S.guild
+        for _, token in ipairs(TOKENS) do -- the same player as a unit
+            local r, name = k.unitRec(token), d.UnitName(token)
+            local m = new and r and name and name ~= me() and member(new, name)
+            if m then r.guildName, r.guildRank, r.guildRankIndex = new.name, m.rank, m.rankIndex
+            elseif r and name and (p.name == name or p.ended) and r.guildName == p.from then r.guildName, r.guildRank, r.guildRankIndex = nil, nil, nil end
+        end
         if not new then S.guild, srv.mine.guildShown = nil, nil return end
-        srv.mine.guildShown = true
+        srv.mine.guildShown = new.name
         new = copy(new)
         if not shown or shown.name ~= new.name then S.guild = new; new.served = true return end
         local selected = shown.members[shown.selection or 0]
@@ -111,6 +140,8 @@ return function(st, client, d, k)
         for name in ("not-in-guild ignored-silently " .. (flow.failures or "")):gmatch("%S+") do failures[name] = true end
         flow.failures, flow.line, flow.done = failures, "guild", flow.done or "done"
         flow.stage = function(v, p)
+            adopt()
+            if p.sentTo and p.sentTo ~= (srv.mine.guildEpoch or 0) then return "ignored-silently" end -- the test set another guild since
             if not flow.outside and not guild() then return "not-in-guild" end
             return stage(p, guild(), actor(p))
         end
@@ -118,7 +149,7 @@ return function(st, client, d, k)
         flow.commit = flow.commit or show
         flow.events = flow.events or function() fire("GUILD_ROSTER_UPDATE", true) end
         flow.failed = flow.failed or function(p, result)
-            local line = not p.who and not QUIET[result] and LINES[result]
+            local line = not p.who and not QUIET[result] and not (flow.silent and flow.silent(p)) and LINES[result]
             if line then say(line, p.name) end
         end
         flow.direct = function(args, who)
@@ -147,7 +178,7 @@ return function(st, client, d, k)
         stage = function(p, g, by)
             p.name = proper(p.name)
             if p.name == me() then
-                if not p.who then return "target-in-guild" end
+                if not p.who then return g and "target-in-guild" or "not-in-guild" end
                 p.mine = true
                 return g and "target-in-guild" or srv.mine.guildAsked and "target-already-invited" or nil
             end
@@ -162,13 +193,18 @@ return function(st, client, d, k)
             if not can(g, by, "canInvite") then return "no-permission" end
         end,
         accepted = function(p, _, by)
-            if p.mine then srv.mine.guildAsked = { from = p.who, guild = st.newGuild(p.guild) } else srv.mine.guildInvites[p.name] = by end
+            if p.mine then
+                local new = st.newGuild(p.guild)
+                new.members = new.members or {}
+                if #new.members == 0 then new.members[1] = { name = p.who, rankIndex = 0, online = true } end
+                srv.mine.guildAsked = { from = p.who, guild = new }
+            else srv.mine.guildInvites[p.name] = by end
         end,
         commit = function(p)
             local asked = srv.mine.guildAsked
             if not p.mine or not asked then return end
             if S.player.autoDeclineGuild then srv.mine.guildAsked, p.mine = nil, nil return end -- the client declines by itself
-            S.guildInvitation, srv.mine.askedShown = { inviter = asked.from, guild = copy(asked.guild), served = true }, true
+            S.guildInvitation, srv.mine.guildAskedShown = { inviter = asked.from, guild = copy(asked.guild), served = true }, true
         end,
         events = function(p)
             local v = S.guildInvitation
@@ -185,7 +221,11 @@ return function(st, client, d, k)
             if not guild() or not srv.mine.guildInvites[who] then error("guildanswer: " .. who .. " has no invitation to the player's guild", 0) end
         end,
         stage = function(p, g)
-            if p.who then return (not g or not srv.mine.guildInvites[p.who]) and "ignored-silently" or nil end
+            if p.who then
+                local token = unit(p.who)
+                local elsewhere = token and ((k.unitRec(token) or {}).guildName or not d.UnitCanCooperate("player", token))
+                return (not g or not srv.mine.guildInvites[p.who] or p.answer == "yes" and elsewhere) and "ignored-silently" or nil
+            end
             if g or not srv.mine.guildAsked then return "ignored-silently" end
         end,
         refused = function(p) if not p.who then srv.mine.guildAsked = nil elseif guild() then srv.mine.guildInvites[p.who] = nil end end,
@@ -195,6 +235,7 @@ return function(st, client, d, k)
                 if p.answer == "no" then return end
                 local m = copy(p.unit or {})
                 m.name, m.online, m.note = p.who, true, ""
+                identify(m)
                 g.members[#g.members + 1] = m
                 setRank(g, p.who, lowest(g))
             else
@@ -203,7 +244,9 @@ return function(st, client, d, k)
                 if p.answer == "no" then return end
                 g = asked.guild
                 g.members = g.members or {}
-                if #g.members > 0 and not member(g, me()) then
+                if not g.ranks or #g.ranks == 0 then g.ranks = copy(DEFAULT) end
+                for _, m in ipairs(g.members) do m.rank = m.rank or g.ranks[(m.rankIndex or 1) + 1]; identify(m) end
+                if not member(g, me()) then
                     g.members[#g.members + 1] = { name = me(), guid = d.UnitGUID("player"), isSelf = true, online = true, note = "", level = d.UnitLevel("player"), class = select(2, d.UnitClass("player")) }
                 end
                 set(g)
@@ -240,8 +283,9 @@ return function(st, client, d, k)
             if rankOf(g, by) == 0 and (by ~= me() or others(g) > 0) then return "leader-cannot-leave" end
         end,
         accepted = function(p, g, by)
-            p.ended = rankOf(g, by) == 0
+            local ended = rankOf(g, by) == 0
             drop(p, g, by)
+            p.ended = ended
         end,
         events = function(p)
             if p.mine then if p.ended then out("ERR_GUILD_DISBANDED") else out("ERR_GUILD_QUIT_S", p.from) end return end
@@ -278,6 +322,7 @@ return function(st, client, d, k)
             if p.rank and not belongs(g, p.name) then return "ignored-silently" end
             if p.rank then
                 if type(p.rank) ~= "number" or p.rank < 2 or not (g.ranks or {})[p.rank] then return "ignored-silently" end
+                if rankOf(g, p.name) == 0 or rankOf(g, p.name) == p.rank - 1 then return "ignored-silently" end -- the leader changes with guildleader only
                 p.step = p.rank - 1 < rankOf(g, p.name) and "up" or "down"
             end
             if not can(g, by, p.step == "up" and "canPromote" or "canDemote") then return "no-permission" end
@@ -320,7 +365,7 @@ return function(st, client, d, k)
         failures = "no-permission",
         done = "disbanded",
         stage = function(_, g, by) if rankOf(g, by) ~= 0 then return "no-permission" end end,
-        accepted = function() set(nil) end,
+        accepted = function(p, g) p.from, p.ended = g.name, true; set(nil) end,
         events = function() out("ERR_GUILD_DISBANDED") end,
         failed = function(p, result) if not p.who and not forever then say(LINES[result]) end end,
     })
@@ -340,6 +385,8 @@ return function(st, client, d, k)
             if not can(g, by, "canEditGuildInfo") then return "no-permission" end
         end,
         accepted = function(p, g) g.infoText = p.text end,
+        silent = function() return forever end,
+        commit = function(p) if not p.who then show(p) end end, -- the others read it with the next roster
         events = function() end, -- the server sends no notice
     })
     define("guildnote", "name text public", {
@@ -350,32 +397,98 @@ return function(st, client, d, k)
             if not member(g, p.name) then return "not-a-member" end
         end,
         accepted = function(p, g) member(g, p.name)[p.public and "note" or "officerNote"] = p.text end,
+        -- On Era only the one who wrote it gets a new roster.
+        commit = function(p) if forever or not p.who then show(p) end end,
+        events = function(p) if forever or not p.who then fire("GUILD_ROSTER_UPDATE", true) end end,
     })
-    -- The control window of the leader. change makes the change on the client, with its rights and its selection.
+    -- The control window of the leader. what is add, delete, save, up or down. index is the rank, from 1.
     define("guildranks", "", {
         failures = "no-permission",
         args = function() error("another player cannot guildranks", 0) end,
+        silent = function(p) return forever and p.what ~= "save" end,
         stage = function(p, g)
             if g.rankIndex ~= 0 then return "no-permission" end
-            local n = #(g.ranks or {})
-            if p.what == "add" and n >= MOST_RANKS or p.what == "delete" and (n <= FEWEST_RANKS or p.index == 1 or not forever and p.index ~= n) then return "ignored-silently" end
-            if (p.what == "add" or p.what == "save") and type(p.text) == "string" and #p.text > RANK then return "ignored-silently" end
+            local n, what = #ranksOf(g), p.what
+            local named = type(p.text) == "string" and p.text ~= ""
+            if named and #p.text > RANK then return "ignored-silently" end
+            if what == "add" then return (n >= MOST_RANKS or not named) and "ignored-silently" or nil end
+            if type(p.index) ~= "number" or not ranksOf(g)[p.index] then return "ignored-silently" end
+            if what == "delete" and (n <= FEWEST_RANKS or p.index == 1 or not forever and p.index ~= n) then return "ignored-silently" end
+            p.to = what == "up" and p.index - 1 or what == "down" and p.index + 1 or p.index
+            if what ~= "save" and what ~= "delete" and (p.index == 1 or p.to == 1 or p.to > n) then return "ignored-silently" end
         end,
         accepted = function(p, g)
-            if p.what == "add" then table.insert(g.ranks, p.text)
+            local index, to = p.index, p.to
+            g.ranks, g.rankFlags = g.ranks and #g.ranks > 0 and g.ranks or copy(DEFAULT), g.rankFlags or {}
+            local ranks, flags = g.ranks, g.rankFlags
+            if p.what == "add" then ranks[#ranks + 1] = p.text
+            elseif p.what == "save" then
+                if type(p.text) == "string" and p.text ~= "" then ranks[index] = p.text end
+                flags[index] = p.flags or flags[index]
             elseif p.what == "delete" then
-                table.remove(g.ranks, p.index)
-                for _, m in ipairs(g.members) do if (m.rankIndex or 1) >= p.index then m.rankIndex = m.rankIndex - 1 end end
-            elseif p.text and p.text ~= "" then g.ranks[p.index] = p.text end
-            for _, m in ipairs(g.members) do m.rank = g.ranks[(m.rankIndex or 1) + 1] end
-            g.rank = g.ranks[1]
+                for i = index, #ranks do flags[i] = flags[i + 1] end
+                table.remove(ranks, index)
+                -- A member who still had the rank gets the one that takes its place, or the lowest.
+                for _, m in ipairs(g.members) do
+                    local rank = m.rankIndex or 1
+                    if rank >= index then rank = rank - 1 end
+                    m.rankIndex = math.min(rank, #ranks - 1)
+                end
+            else
+                ranks[index], ranks[to], flags[index], flags[to] = ranks[to], ranks[index], flags[to], flags[index]
+                for _, m in ipairs(g.members) do
+                    local rank = (m.rankIndex or 1) + 1
+                    m.rankIndex = (rank == index and to or rank == to and index or rank) - 1
+                end
+            end
+            for _, m in ipairs(g.members) do m.rank = ranks[(m.rankIndex or 1) + 1] end
+            g.rank = ranks[1]
         end,
-        commit = function(p) p.change() end,
-        events = function() end,
+        commit = function(p)
+            show(p)
+            local g, index = S.guild, p.index
+            if not g then return end
+            local selected, rights = g.selectedRank or 1, g.bank and g.bank.rankPermissions
+            if p.what == "add" then d.GuildControlSetRank(#g.ranks)
+            elseif p.what == "save" then if selected == index then g.draftFlags = nil end
+            elseif p.what == "delete" then
+                if rights then for i = index, #g.ranks + 1 do rights[i] = rights[i + 1] end end
+                if selected > index or selected > #g.ranks then g.selectedRank = selected - 1 end
+                if selected == index then g.draftFlags = nil end
+            else
+                if rights then rights[index], rights[p.to] = rights[p.to], rights[index] end
+                if selected == index then g.selectedRank = p.to elseif selected == p.to then g.selectedRank = index end
+            end
+        end,
+        events = function() fire("GUILD_RANKS_UPDATE"); fire("GUILD_ROSTER_UPDATE", false) end,
+    })
+    -- A member of the second rank takes over from a leader who is away. canReplaceMaster of the guild says that it is possible.
+    define("guildtakeover", "", {
+        failures = "no-permission",
+        args = function() error("another player cannot guildtakeover", 0) end,
+        stage = function(_, g) if g.rankIndex == 0 or not g.canReplaceMaster then return "no-permission" end end,
+        accepted = function(p, g)
+            for _, m in ipairs(g.members) do if m.rankIndex == 0 then p.old = m.name; setRank(g, m.name, lowest(g)) end end
+            setRank(g, me(), 0)
+            g.canReplaceMaster = false
+        end,
+        events = function(p)
+            say("ERR_GUILD_LEADER_REPLACED", p.old or "", me())
+            fire("GUILD_ROSTER_UPDATE", true)
+            fire("GUILD_RANKS_UPDATE")
+        end,
+    })
+    -- The client asks for the roster. The answer has all that the server knows.
+    define("guildroster", "", {
+        args = function() error("another player cannot guildroster", 0) end,
+        stage = function() end,
+        accepted = function() end,
+        events = function() fire("GUILD_ROSTER_UPDATE", false) end,
+        failed = function(_, result) if forever and result == "not-in-guild" then say(LINES[result]) end end,
     })
     -- A member logs in or out.
     define("guildonline", "online", {
-        stage = function(p, g, by) if (member(g, by).online == true) == (p.online ~= false) then return "ignored-silently" end end,
+        stage = function(p, g, by) if by == me() or (member(g, by).online == true) == (p.online ~= false) then return "ignored-silently" end end,
         accepted = function(p, g, by) member(g, by).online = p.online ~= false end,
         events = function(p)
             if p.online == false then say("ERR_FRIEND_OFFLINE_S", p.who) else say("ERR_FRIEND_ONLINE_SS", p.who, p.who) end
@@ -397,17 +510,22 @@ return function(st, client, d, k)
             end
         end
     end
-    local function send(kind, p) srv.send(kind, p, copy(p)) end
+    local function send(kind, p)
+        local shown = copy(p)
+        p.sentTo = srv.mine.guildEpoch or 0
+        srv.send(kind, p, shown)
+    end
     -- A name with or without its realm, in any case, as the roster has it. A unit token gives the name of the unit.
     local function named(who)
         if type(who) ~= "string" or who == "" then return end
         for _, m in ipairs(S.guild and S.guild.members or {}) do
-            local full = tostring(m.name):lower()
-            if full == who:lower() or full:match("^[^-]+") == who:lower() then return m.name end
+            if key(m.name) == key(who) or key(m.name):match("^[^-]+") == key(who) then return isMe(m) and me() or m.name end
         end
         return d.UnitName(who) or who
     end
-    local function byGUID(guid) for _, m in ipairs(S.guild and S.guild.members or {}) do if m.guid == guid then return m.name end end end
+    local function byGUID(guid)
+        for _, m in ipairs(S.guild and S.guild.members or {}) do if m.guid == guid then return isMe(m) and me() or m.name end end
+    end
     local function toMember(kind, more)
         return function(who)
             local name = named(who)
@@ -425,7 +543,7 @@ return function(st, client, d, k)
     end)
     local function answer(value)
         if not S.guildInvitation then return end
-        S.guildInvitation, srv.mine.askedShown = nil, nil
+        S.guildInvitation, srv.mine.guildAskedShown = nil, nil
         send("guildanswer", { answer = value })
     end
     request("AcceptGuild", function() answer("yes") end)
@@ -441,19 +559,16 @@ return function(st, client, d, k)
     request("GuildSetMOTD C_GuildInfo.SetMOTD", function(message) send("guildmotd", { text = message }) end)
     request("SetGuildInfoText C_GuildInfo.SetInfoText", function(message) send("guildinfo", { text = message }) end)
     request("C_GuildInfo.SetNote", function(guid, message, public) if byGUID(guid) then send("guildnote", { name = byGUID(guid), text = message, public = public == true }) end end)
-    for name, what in pairs({ GuildControlAddRank = "add", GuildControlDelRank = "delete", GuildControlSaveRank = "save" }) do
-        local older = d[name]
+    for name, what in pairs({ GuildControlAddRank = "add", GuildControlDelRank = "delete", GuildControlSaveRank = "save", GuildControlShiftRankUp = "up", GuildControlShiftRankDown = "down" }) do
         request(name, function(value)
-            local index = type(value) == "number" and value or d.GuildControlGetRank()
+            local selected = d.GuildControlGetRank()
+            local index = type(value) == "number" and value or selected
+            if what == "add" and (type(value) ~= "string" or value == "") then return end
             if what == "delete" and d.GetNumMembersInRank(index) > 0 then return end -- the client tests this, the server does not
-            srv.send("guildranks", { what = what, index = index, text = type(value) == "string" and value or nil, change = function()
-                if S.guild then S.guild.minRanks = S.guild.minRanks or FEWEST_RANKS end
-                older(value)
-            end },
-                { what = what, index = index, text = value })
+            send("guildranks", { what = what, index = index, text = type(value) == "string" and value or nil, flags = what == "save" and copy(S.guild and S.guild.draftFlags) or nil })
         end)
     end
-    -- The older model takes the lead over. The server then reads the guild again.
-    local takeover = d.ReplaceGuildMaster
-    request("ReplaceGuildMaster", function() takeover(); if S.guild then S.guild.served = nil end end)
+    request("ReplaceGuildMaster", function() if d.CanReplaceGuildMaster() then send("guildtakeover", {}) end end)
+    -- C_GuildInfo.GuildRoster is in tests/fake_capi_state.lua.
+    function st.askRoster() adopt(); send("guildroster", {}) end
 end

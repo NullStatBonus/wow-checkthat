@@ -13,7 +13,7 @@ local KINDS = { buy = true, sell = true, buyback = true, repair = true, train = 
     tradeask = true, tradeanswer = true, tradeoffer = true, tradeaccept = true, tradeclose = true,
     groupinvite = true, groupanswer = true, groupleave = true, groupremove = true, groupleader = true, groupassist = true, groupconvert = true, groupmove = true, grouploot = true, grouponline = true,
     groupready = true, groupreadyanswer = true, guildinvite = true, guildanswer = true, guildleave = true, guildremove = true, guildrank = true, guildleader = true, guilddisband = true,
-    guildmotd = true, guildinfo = true, guildnote = true, guildranks = true, guildonline = true }
+    guildmotd = true, guildinfo = true, guildnote = true, guildranks = true, guildtakeover = true, guildroster = true, guildonline = true }
 local function number(v) return type(v) == "number" and v >= 0 and v < math.huge end
 -- What is wrong with the server option of a test, or nil:
 -- true, or { delay = seconds or { least, most }, seed = n, limits = { [flow] = { count =, seconds = } } }
@@ -299,7 +299,7 @@ function M.new(st, client, orders)
         if line then
             srv.lines[f.line] = line
             if not direct and line.handled > handled then due, handled = due + line.handled - handled, line.handled end
-            if not direct then line.handled = handled end
+            if not direct then line.handled, line.owner = handled, args end
         end
         local recorded = order(kind, plan.order or f.order and f.order(args))
         args.asked = recorded ~= nil and recorded.asked ~= nil -- the client already told what it tells at the request
@@ -307,7 +307,7 @@ function M.new(st, client, orders)
             local reply, debt
             row.result, reply, debt = f.handle(args, plan.fail)
             row.handled, row.state = st.now, "handled"
-            if line and line.handled == handled then line.handled = 0 end -- ctx.settle() does not wait for the clock
+            if line and line.owner == args then line.handled = 0 end -- ctx.settle() does not wait for the clock
             if plan.drop then row.state = "lost" return end
             if line then
                 -- The next answer waits for the last frame of this one.

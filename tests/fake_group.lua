@@ -20,12 +20,14 @@ return function(st, client, d, k)
     local function officer(g, name) local m = member(g, name); return g.leader == name or g.raid and m ~= nil and (m.assist or g.everyone) == true end
     local function online(m) return not m.offline end
     local function count(g, subgroup) local n = 0; for _, m in ipairs(g.members) do if m.subgroup == subgroup then n = n + 1 end end; return n end
-    local function room(g) for i = 1, 8 do if count(g, i) < SUBGROUP then return i end end end
+    -- taken counts the places of members who are still to be added.
+    local function room(g) for i = 1, 8 do if count(g, i) + (g.taken and g.taken[i] or 0) < SUBGROUP then return i end end end
     local function full(g) return #g.members >= (g.raid and RAID or PARTY) end
     -- given is what the test said of a member who was there before.
     local function add(g, name, rec, given)
         given = given or {}
         local n = g.raid and (given.subgroup or room(g)) or 1
+        if g.taken and given.subgroup then g.taken[n] = g.taken[n] - 1 end
         g.members[#g.members + 1] = { name = name, rec = rec, subgroup = n, assist = g.raid and given.assist or nil, offline = given.connected == false or nil }
     end
     -- A group without other members is only the open invitations of its leader.
@@ -51,7 +53,7 @@ return function(st, client, d, k)
         local r = type(given) == "table" and st.newMember(given) or token and copy((k.unitRec(token))) or st.newMember({ name = name })
         local known = srv.mine.guids or {}
         srv.mine.guids = known
-        if not (given and given.guid) then r.guid = known[name] or r.guid end
+        if not token and not (given and given.guid) then r.guid = known[name] or r.guid end
         known[name] = r.guid
         return r
     end
@@ -59,7 +61,7 @@ return function(st, client, d, k)
     local function adopt()
         local shown = S.group
         if shown and not shown.served then
-            shown.served = true
+            shown.served, srv.mine.groupEpoch = true, (srv.mine.groupEpoch or 0) + 1
             local g = begin(me())
             g.raid, g.everyone, g.loot, g.master = shown.type == "raid", shown.everyoneAssist, shown.lootMethod, shown.lootMaster
             for _, e in ipairs(k.roster()) do
@@ -69,7 +71,9 @@ return function(st, client, d, k)
                 srv.mine.guids[e.rec.name] = e.rec.guid
             end
             srv.mine.groupShown = true
-        elseif not shown and srv.mine.groupShown then srv.mine.group, srv.mine.groupShown = nil, nil end -- the test took it away
+        elseif not shown and srv.mine.groupShown then -- the test took it away
+            srv.mine.group, srv.mine.groupShown, srv.mine.groupEpoch = nil, nil, (srv.mine.groupEpoch or 0) + 1
+        end
         local asked = S.invitation
         if asked and not asked.served then
             asked.served, srv.mine.askedShown = true, true
@@ -137,7 +141,13 @@ return function(st, client, d, k)
         for name in flow.failures:gmatch("%S+") do failures[name] = true end
         flow.failures, flow.line = failures, "group"
         flow.done = flow.done or "done"
-        local accepted = flow.accepted
+        -- A request to a group that the test replaced is dropped.
+        local accepted, stage = flow.accepted, flow.stage
+        flow.stage = function(v, p)
+            adopt()
+            if p.sentTo and p.sentTo ~= (srv.mine.groupEpoch or 0) then return flow.failures["ignored-silently"] and "ignored-silently" or flow.failures["not-in-group"] and "not-in-group" or "no-invite" end
+            return stage(v, p)
+        end
         flow.accepted = function(p) accepted(p); snapshot(p) end
         flow.commit = flow.commit or show
         flow.events = flow.events or tell
@@ -175,13 +185,15 @@ return function(st, client, d, k)
             if args.members ~= nil and type(args.members) ~= "table" then error("groupinvite: members is a list of names or units", 0) end
             args.name = args.name or me()
             if args.name ~= me() then return inGroup("groupinvite", who) end
-            local seen = { [who:lower()] = true, [me():lower()] = true }
+            local seen, places = { [who:lower()] = true, [me():lower()] = true }, {}
             for _, v in ipairs(args.members or {}) do
                 local name = type(v) == "table" and v.name or v
                 if type(name) ~= "string" or seen[name:lower()] then error("groupinvite: each of the members needs a name of their own", 0) end
                 seen[name:lower()] = true
                 local n = type(v) == "table" and v.subgroup
                 if n and (type(n) ~= "number" or n < 1 or n > 8 or n % 1 ~= 0) then error("groupinvite: a subgroup is 1 to 8", 0) end
+                if n then places[n] = (places[n] or 0) + 1 end
+                if n and places[n] > SUBGROUP then error("groupinvite: a subgroup holds 5 players", 0) end
             end
         end,
         stage = function(_, p)
@@ -265,10 +277,12 @@ return function(st, client, d, k)
                 add(g, p.who, record(p.who, p.unit))
             else
                 g = begin(p.asked.from)
-                g.raid = p.asked.raid
+                g.raid, g.taken = p.asked.raid, {}
+                for _, v in ipairs(p.asked.others) do if v.subgroup then g.taken[v.subgroup] = (g.taken[v.subgroup] or 0) + 1 end end
                 add(g, p.asked.from, p.asked.rec)
                 for _, v in ipairs(p.asked.others) do add(g, v.name, record(v.name, v), v) end
                 add(g, me(), {})
+                g.taken = nil
             end
         end,
         commit = function(p) if p.answer == "yes" then show(p) end end,
@@ -482,7 +496,11 @@ return function(st, client, d, k)
             end
         end
     end
-    local function send(kind, p) local shown = copy(p); srv.send(kind, p, shown) end
+    local function send(kind, p)
+        local shown = copy(p)
+        p.sentTo = srv.mine.groupEpoch or 0
+        srv.send(kind, p, shown)
+    end
     -- A unit token, or a name with or without its realm.
     local function named(who)
         if type(who) ~= "string" or who == "" then return end

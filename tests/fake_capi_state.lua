@@ -13542,7 +13542,7 @@ return function(env)
         if S.toasts[1] then return copy(S.toasts[1]) end
     end)
     def("C_EventToastManager.RemoveCurrentToast", function() table.remove(S.toasts, 1) end)
-    def("C_GuildInfo.GuildRoster", function() fire("GUILD_ROSTER_UPDATE", false) end)
+    def("C_GuildInfo.GuildRoster", function() if st.server.on then st.askRoster() else fire("GUILD_ROSTER_UPDATE", false) end end)
     -- GuildInfoDocumentation supplies the completion payload. Communities reads
     -- the same count from the existing character guild challenge records.
     capi.areas.guildChallenge = function(v)
