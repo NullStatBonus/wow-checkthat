@@ -144,7 +144,7 @@ end
 
 local function snapshot(W, rect, scale, level, strata, size, mouse)
     local frames = M.frames
-    local memo, ids, nodes, byId, targets, eligible = {}, {}, {}, {}, {}, {}
+    local memo, ids, nodes, byId, targets, eligible = {textSize=true}, {}, {}, {}, {}, {}
     local owners, ownerById = {}, {}
     local screen = assert(rect(rawget(_G, "UIParent"),0,memo), "visual capture needs UIParent")
     local function bounds(f) return rect(f, 0, memo) end
@@ -366,17 +366,8 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
                     n.size=(font and tonumber(font[2]) or size(f))*scale(f)
                     n.align=slot(s,"JustifyH",kind=="EditBox" and "LEFT" or "CENTER")
                     n.valign=slot(s,"JustifyV","MIDDLE")
-                    if r and kind=="FontString" and (r.w==0 or r.h==0) then
-                        local point=s.points and s.points[1] and s.points[1].point or "CENTER"
-                        if r.w==0 then
-                            n.w=harness.state9.X.GetUnboundedStringWidth(f)*scale(f)
-                            n.intrinsicX=point:find("LEFT") and 0 or point:find("RIGHT") and 1 or .5
-                            n.x=n.x-n.intrinsicX*n.w
-                        end
-                        if r.h==0 then
-                            n.h=n.size*math.max(1,harness.state9.X.GetNumLines(f))
-                            n.y=n.y-(point:find("TOP") and 0 or point:find("BOTTOM") and n.h or n.h/2)
-                        end
+                    if r and r.textSized then
+                        n.intrinsicX=r.textGrow or nil
                         n.approx="Estimated intrinsic text size"
                     end
                 end
