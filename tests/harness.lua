@@ -7482,6 +7482,9 @@ do
         for k in next, b do if a[k] == nil then return false end end
         return true
     end
+    -- Whether a source folder is the whole UI code of a client, not the few files of a test.
+    local ERA, FOREVER = hostOs.getenv("CT_UI_SOURCE_ERA"), hostOs.getenv("CT_UI_SOURCE_FOREVER")
+    local function real(dir) return dir and (dir == ERA or dir == FOREVER) end
     -- The kind of client these options ask for, or nil for options that only a new client can serve.
     local function kind(opts)
         local surface, clock = opts.client, ""
@@ -7499,7 +7502,7 @@ do
                 table.sort(list)
                 clock = "clock:" .. table.concat(list, ",")
             elseif k == "uiSource" then
-                if type(v) ~= "string" and v ~= false then return nil end
+                if type(v) ~= "string" and v ~= false or real(v) then return nil end
                 source = tostring(v)
             elseif not FLAGS[k] and k ~= "client" then return nil end
         end
@@ -7546,11 +7549,15 @@ do
     function H.stubClient(opts)
         if not Pool.child or type(opts) ~= "table" then
             local main = hostPackage.loaded["checkthat.poolMain"] -- a run of the entry runner has a harness of its own
-            if main and main.child then main.built = true end
+            if main and main.child then
+                main.built = true
+                if type(opts) == "table" and real(opts.uiSource) then main.source = true end
+            end
             return build(opts)
         end
         local want, client = kind(opts)
-        if not want or Pool.stubs then return build(opts) end
+        if real(opts.uiSource) then Pool.source = true end -- Blizzard's code: too big to copy for each test
+        if not want or Pool.stubs then Pool.built = true; return build(opts) end
         local e, now = nil, settings()
         for _, c in ipairs(Pool.list) do if c.kind == want and not c.used and c.settings == now and equal(_G, c.base) then e = c; break end end
         if not e then
@@ -7665,13 +7672,14 @@ return function()
                 if not before then return { changed = true } end
                 local cok, cerr = whole()
                 if Fork.fingerprint(roots, H.forkTests) ~= before then return { changed = true } end
-                return { ok = cok and true or false, err = tostring(cerr), used = Pool.usedKind, cold = Pool.built, want = Pool.wantNow, held = Pool.heldNow }
+                return { ok = cok and true or false, err = tostring(cerr), used = Pool.usedKind, cold = Pool.built, source = Pool.source, want = Pool.wantNow, held = Pool.heldNow }
             end, Pool.path)
             if r and r.ok ~= nil then
                 ok, err = r.ok, r.err
                 -- A client built in the copy is built with cold traces: a file whose tests mostly do that runs faster in one process.
+                -- So does a file that loads Blizzard's code: a copy of such a client costs more than it saves.
                 Pool.cold = (Pool.cold or 0) + (r.cold and 1 or r.used and -1 or 0)
-                if Pool.cold >= 3 then H.forkTests = nil; collectgarbage("restart", -1)
+                if r.source or Pool.cold >= 3 then H.forkTests = nil; collectgarbage("restart", -1)
                 else
                     if r.held then H.forkHeld(r.held.level, r.held.toc) end
                     if r.want then if Pool.asked[r.want.kind] then Pool.add(r.want) end; Pool.asked[r.want.kind] = true end

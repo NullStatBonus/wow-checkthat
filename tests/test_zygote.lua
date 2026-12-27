@@ -83,6 +83,17 @@ end) finish()]] })
     T.eq(code, 0, out)
 end)
 
+test("helpers that a test loads after a stub read what the test set", function()
+    local out, code = run({ a = PASS, b = PASS, c = HEAD .. [[
+test("a", function()
+    local getenv, asked = os.getenv, false
+    H.stub(os, "getenv", function(key) if key == "CT_CALIBRATION_LOG" then asked = true end return getenv(key) end)
+    dofile("tests/level9_helpers.lua")(test, T, H, finish)
+    T.ok(asked, "the helpers read the environment again")
+end) finish()]] })
+    T.eq(code, 0, out)
+end)
+
 test("a test cannot change what a later test reads", function()
     local out, code = run({ a = PASS, b = PASS,
         c = WARM .. [[

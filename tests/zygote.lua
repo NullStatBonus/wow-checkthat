@@ -68,7 +68,8 @@ local function child(file, part)
         if path == "tests/harness.lua" then return function() return ns, test, T, finish, H end end
         if path == "tests/level9_helpers.lua" then
             return function(t, ...)
-                if t ~= test then return realDofile(path)(t, ...) end
+                -- A test that stubs something first (os.getenv, a setting) loads helpers of its own: they read it while they load.
+                if t ~= test or H.stubbed() then return realDofile(path)(t, ...) end
                 use(plain, helped)
                 H.forkTests = forkTests
                 return W
