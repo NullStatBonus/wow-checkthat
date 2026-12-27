@@ -1566,7 +1566,7 @@ local function member(frames, k)
         self.calls[k] = { n = select("#", ...), ... }
         -- At level 10 Blizzard's code makes such calls at each event: one answer for each method, or the client grows all the time. Only for
         -- a method that acts. One that makes an object gives a new one each time (AlertFrame:AddQueuedAlertFrameSubSystem).
-        if not (frames.st and frames.st.level10 and (k:find("^Set") or k:find("^Update") or k:find("^Refresh"))) then return stubFrame(frames) end
+        if not (frames.st and frames.st.level10 and (k:find("^Set") and not k:find("^Set[Uu]p") or k:find("^Update") or k:find("^Refresh"))) then return stubFrame(frames) end
         local answers = ws(self).answers or {}
         ws(self).answers = answers
         answers[k] = answers[k] or stubFrame(frames)
@@ -7703,7 +7703,7 @@ return function()
             end
             return ok, err
         end
-        local ok, err
+        local ok, err, failed
         local Fork = Pool.fork and H.forkTests and not batch and Pool.fork
         if Fork then
             Pool.path = Pool.path or hostOs.tmpname()
@@ -7720,14 +7720,14 @@ return function()
                 local before = Fork.fingerprint(roots, H.forkTests)
                 if not before then return { changed = true } end
                 local cok, cerr = whole()
-                if Fork.fingerprint(roots, H.forkTests) ~= before then return { changed = true, source = Pool.source } end
+                if Fork.fingerprint(roots, H.forkTests) ~= before then return { changed = true, source = Pool.source, failed = not cok and tostring(cerr) or nil } end
                 return { ok = cok and true or false, err = tostring(cerr), used = Pool.usedKind, cold = Pool.built, source = Pool.source, want = Pool.wantNow, held = Pool.heldNow }
             end, Pool.path)
             if r and r.ok ~= nil then
                 ok, err = r.ok, r.err
                 -- A client built in the copy is built with cold traces: a file whose tests mostly do that runs faster in one process.
                 -- So does a file that loads Blizzard's code: a copy of such a client costs more than it saves.
-                Pool.cold = (Pool.cold or 0) + (r.cold and 1 or r.used and -1 or 0)
+                Pool.cold = math.max(-3, (Pool.cold or 0) + (r.cold and 1 or r.used and -1 or 0))
                 if r.source or Pool.cold >= 3 then H.forkTests = nil; collectgarbage("restart", -1)
                 else
                     if r.held then H.forkHeld(r.held.level, r.held.toc) end
@@ -7737,12 +7737,14 @@ return function()
             elseif r and r.changed then
                 -- This test runs a second time below. A file whose tests share a table would run each of them twice.
                 Pool.cold = (Pool.cold or 0) + 2
+                failed = r.failed -- the first run can leave a file that makes the second one pass
                 if r.source or Pool.cold >= 3 then H.forkTests = nil end
             elseif not r and why then ok, err = false, "the copy of the process that ran this test did not finish: " .. why end -- never run it again: it could pass
         end
         if ok == nil then
             if Fork then collectgarbage("restart", -1) end
             ok, err = whole()
+            if ok and failed then ok, err = false, failed end
             if Fork and H.forkTests then Pool.rest() end -- it stops the garbage collector, which only a parent of copies can do without
         end
         -- A private comparison counts only after assertions and cleanup succeed.

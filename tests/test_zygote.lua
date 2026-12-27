@@ -118,6 +118,49 @@ finish()]] })
     T.eq(code, 0, out)
 end)
 
+test("a test that fails in its copy fails, also when its second run would pass", function()
+    local out, code = run({ a = PASS, b = PASS, c = WARM .. [[
+local seen = {}
+test("first run only", function()
+    seen.x = true
+    local f = io.open("@DIR@/ran")
+    if not f then io.open("@DIR@/ran", "w"):close(); error("lost failure") end
+end)
+finish()]] })
+    T.eq(code, 1, out)
+    T.ok(out:find("lost failure", 1, true), out)
+end)
+
+test("copies stop soon: at once with Blizzard's code, and also after many good copies", function()
+    local out, code = run({ a = PASS, b = PASS, c = WARM .. [[
+local seen = {}
+for i = 1, 6 do
+    test("t" .. i, function()
+        H.pool.source = true
+        seen[i] = true
+        local f = io.open("@DIR@/source", "a"); f:write("x"); f:close()
+    end)
+end
+local f = io.open("@DIR@/source"); T.eq(#f:read("*a"), 7, "runs of 6 tests"); f:close()
+finish()]], d = WARM .. [[
+local seen = {}
+H.pool.cold = nil
+for i = 1, 12 do
+    test("good" .. i, function() H.stubClient({ client = "era", widgets = true, gameData = true, level8 = true, level9 = true }) end)
+end
+T.ok(H.pool.cold < 0, "the pool gave clients: " .. tostring(H.pool.cold))
+for i = 1, 10 do
+    test("t" .. i, function()
+        seen[i] = true
+        local f = io.open("@DIR@/many", "a"); f:write("x"); f:close()
+    end)
+end
+local f = io.open("@DIR@/many"); local runs = #f:read("*a"); f:close()
+T.ok(runs <= 13, runs .. " runs of 10 tests")
+finish()]] })
+    T.eq(code, 0, out)
+end)
+
 test("a test cannot change what a later test reads", function()
     local out, code = run({ a = PASS, b = PASS,
         c = WARM .. [[

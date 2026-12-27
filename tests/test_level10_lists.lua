@@ -140,6 +140,13 @@ for _, entry in ipairs(W.BOTH) do
         local first = events() -- each method answers for the first time
         T.eq(events() - first, 0)
     end)
+    with("a method that sets something answers one object, a method that makes something a new one", function()
+        local frame = AchievementAlertSystem -- a placeholder: it takes any method
+        local set, setup = frame.SetNoSuchThing, frame.SetUpNoSuchThing
+        T.ok(set and setup, "a placeholder takes any method")
+        T.ok(rawequal(set(frame), set(frame)), "Set")
+        T.ok(not rawequal(setup(frame), setup(frame)), "SetUp")
+    end)
     with("each alert system is an object of its own", function()
         local heard = 0
         T.ok(AchievementAlertSystem ~= LootAlertSystem)
