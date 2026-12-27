@@ -7718,6 +7718,7 @@ return function(env)
             { state = function() return S end, fire = fire, setCursor = setCursor, cursorSource = cursorSource, spendable = spendable, unitRec = unitRec, same = same })
         assert(env.loadfile(env.root .. "/tests/fake_group.lua"))()(st, client, d,
             { state = function() return S end, fire = fire, unitRec = unitRec, roster = groupRoster, startReady = startReady, finishReady = finishReady })
+        assert(env.loadfile(env.root .. "/tests/fake_guild.lua"))()(st, client, d, { state = function() return S end, fire = fire, unitRec = unitRec })
     end
     do
         local function confirmDeletion(item, guid)
@@ -22303,6 +22304,7 @@ return function(env)
         end
         return copy(v)
     end
+    function st.newGuild(v) return build.guild(v) end
     function build.guildInvitation(v)
         need(type(v) == "table" and type(v.inviter) == "string" and v.inviter ~= "", "guildInvitation needs an inviter name")
         need(type(v.guild) == "table" and type(v.guild.name) == "string" and v.guild.name ~= "", "guildInvitation.guild needs a guild name")

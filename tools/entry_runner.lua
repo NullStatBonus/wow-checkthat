@@ -1324,6 +1324,7 @@ local function run(spec, opts)
                 state.reputation, state.rest, state.auras = liveChar.reputation, liveChar.rest, liveChar.auras
                 state.cooldowns.spells = liveChar.cooldowns.spells
                 state.group, state.invitation = liveChar.group, liveChar.invitation
+                state.guild, state.guildInvitation = liveChar.guild, liveChar.guildInvitation
                 for _, key in ipairs({ "health", "power", "dead", "ghost", "releaseAt", "reclaimAt", "resurrectOffer" }) do state.player[key] = liveChar.player[key] end
                 if state.location and liveChar.location then state.location.corpse = liveChar.location.corpse end
                 if previous and not switched and st.capi and previous.capi then st.capi.get().bank = previous.capi.get().bank end
