@@ -12,7 +12,7 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-27 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+## 2026-12-27 · [#1203](https://github.com/NullStatBonus/wow-checkthat/pull/1203)
 
 - New: **Optional addons in `expectedAbsent`.** A claim can name the addon folder that makes the global, for a global with another name.
 - Changed: **Names that a client never has.** `expectedAbsent` accepts functions that moved into a `C_` namespace. It also accepts windows of the other client and tab numbers that a window does not have.
