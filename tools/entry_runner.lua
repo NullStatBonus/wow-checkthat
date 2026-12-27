@@ -1133,13 +1133,16 @@ local function run(spec, opts)
         local unchecked = l9 and opts.chosenDefaults and events
             and uncheckedPayload(ev, events[ev], fieldKinds, ...) and ev
         local track = opts.eventSequence or unchecked
+        local answer = cur.st.auctionAnswer and cur.st.foreignCode and cur.st.auctionAnswer(ev)
         local function observe(fn)
             if cur.st.traceGap then cur.st.traceGap(ev, nil, fn) end
+            if answer and cur.st.foreignCode(fn) then cur.st.auctionUsed() end
+            if answer then cur.st.eventListener = fn end -- forwards of this listener are observed, too
             if not track or observed then return end
             observed = addonHandler(fn, unchecked)
             if l9 then cur.st.eventListener = fn end
         end
-        if l9 then cur.st.observeListener = track and observe or nil end
+        if l9 then cur.st.observeListener = (track or answer) and observe or nil end
         if l9 and (ev == "PLAYER_ENTERING_WORLD" or ev == "PLAYER_LEAVING_WORLD") then
             cur.st.inWorld = ev == "PLAYER_ENTERING_WORLD"
         end
@@ -1593,6 +1596,8 @@ local function run(spec, opts)
             if spec.server then
                 -- A rule answers, not a recording, so the run cannot count as checked against the game.
                 st.server.onUse = function(kind) if opts.chosenDefaults then opts.chosenDefaults["serverRules." .. kind] = true end end
+                -- Only Blizzard's window asked, and nothing here used the answer so far (#1202): named in the report, without an effect on the score.
+                st.server.onWindow = level >= 11 and opts.windowAnswers and function(kind) opts.windowAnswers["serverRules." .. kind] = true end or nil
                 st.server.start(spec.server, serverWorld, charKey(curChar))
             end
             if spec.mockAfterLoad then
@@ -2244,6 +2249,7 @@ local function run(spec, opts)
                 end,
                 log = function()
                     if not l9 or not cur.st.server.on then error("ctx.server.log: set the server option of the test first, such as server = true", 2) end
+                    if cur.st.auctionUsed then cur.st.auctionUsed() end
                     return copyValue(serverWorld.log)
                 end,
             },
@@ -2343,7 +2349,10 @@ local function run(spec, opts)
             -- the live state. It stays across ctx.reload.
             state = function(c)
                 if not l9 then error("ctx.state needs offline level 9", 2) end
-                if c == nil then return cur.st.capi.get() end
+                if c == nil then
+                    if cur.st.auctionUsed then cur.st.auctionUsed() end -- the test can read the answer of a query here (#1202)
+                    return cur.st.capi.get()
+                end
                 if type(c) ~= "table" then error("ctx.state: the state is a table such as { warMode = true, mounts = { ... } }", 2) end
                 local ok, evs = pcall(cur.st.capi.set, c)
                 if not ok then error(tostring(evs), 2) end
@@ -3208,9 +3217,11 @@ local function main()
     -- Verification supplies the target selected from the addon TOCs, independent of the plan.
     -- Level 11 always names its assumed answers.
     local measured, chosen, mocks = arg[3] and {}, (arg[3] or (tonumber(spec.level) or 1) >= 11) and {} or nil, arg[3] and {}
+    local windows = chosen and {}
     local result, Json = Runner.run(spec, { root = here, interface = tonumber(arg[2]), addonName = arg[3],
         checkThat = arg[3] and "early" or nil, forceErrors = arg[3] ~= nil and (spec.level or 1) >= 9,
-        measuredCalls = measured, chosenDefaults = chosen, mockAnswers = mocks })
+        measuredCalls = measured, chosenDefaults = chosen, mockAnswers = mocks, windowAnswers = windows })
+    result.windowAnswers = windows and next(windows) and windows or nil
     result.measuredCalls, result.chosenDefaults, result.mockAnswers = measured, chosen, mocks
     io.write(Json.Encode(result), "\n")
     os.exit(result.ok and 0 or 1)

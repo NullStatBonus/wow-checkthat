@@ -3713,13 +3713,13 @@ end)
         self.assertIn("level is a whole number from 7 to %d" % self.newest(), out)
 
     @contextlib.contextmanager
-    def blizzard_code(self, lua='function Accumulate() return "from the pinned code" end\n'):
-        """A small stand-in for the pinned Era code, so level 10 is tested without Blizzard's. Yields its folder."""
+    def blizzard_code(self, lua='function Accumulate() return "from the pinned code" end\n', client="era"):
+        """A small stand-in for the pinned code of one client (Era), so level 10 is tested without Blizzard's. Yields its folder."""
         import ui_source
         with tempfile.TemporaryDirectory() as d:
             shared = os.path.join(d, "code", "Interface", "AddOns", "Blizzard_SharedXMLBase")
             os.makedirs(shared)
-            with open(os.path.join(ROOT, "tools", "clients", "era.json"), encoding="utf-8") as f:
+            with open(os.path.join(ROOT, "tools", "clients", client + ".json"), encoding="utf-8") as f:
                 build = json.load(f)["build"]
             for path, text in ((os.path.join(shared, "Blizzard_SharedXMLBase.toc"), "## Title: Shared\nHelpers.lua\n"),
                                (os.path.join(shared, "Helpers.lua"), lua), (os.path.join(d, "code", "version.txt"), build)):
@@ -3730,9 +3730,10 @@ end)
             ui_source.git(code, "config", "core.autocrlf", "false")
             ui_source.git(code, "add", ".")
             ui_source.git(code, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "pinned code")
-            pins = {"era": ("absent", ui_source.git(code, "rev-parse", "HEAD")), "forever": ("absent", "0" * 40)}
+            pins = {c: ("absent", ui_source.git(code, "rev-parse", "HEAD") if c == client else "0" * 40) for c in ("era", "forever")}
             with unittest.mock.patch.object(ui_source, "PINS", pins), \
-                    unittest.mock.patch.dict(os.environ, CT_UI_SOURCE_ERA=str(code), CT_UI_SOURCE_FOREVER="", CT_UI_CACHE=os.path.join(d, "none"), CT_TEST_LEVEL=""):
+                    unittest.mock.patch.dict(os.environ, CT_UI_CACHE=os.path.join(d, "none"), CT_TEST_LEVEL="",
+                                             **{"CT_UI_SOURCE_" + c.upper(): str(code) if c == client else "" for c in ("era", "forever")}):
                 yield str(code)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
@@ -3867,6 +3868,111 @@ end
         self.assertIn("serverRules.buy", data["confidence"]["era"]["chosenDefaults"])
         self.assertNotEqual(data["confidence"]["era"]["types"]["server"], "NOT_CHECKED")
         self.assertIn("follow server rules from documents and emulators, not a reading of the game: buy", text)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_a_query_of_blizzard_s_window_counts_only_when_the_addon_or_the_test_uses_it(self):
+        window = "function Accumulate(callback) GetOwnerAuctionItems(); if CTFrame then CTFrame:Show() end; if callback then local x = callback(); return x end end\n"   # a name that the fake client takes from Blizzard's code
+        addon = """local _, ns = ...
+function ns.read() local n = GetNumAuctionItems("owner"); return n end
+function ns.tail() return GetNumAuctionItems("owner") end
+function ns.ask() GetOwnerAuctionItems() end
+function ns.tip() GameTooltip:SetOwner(UIParent, "ANCHOR_NONE"); GameTooltip:SetAuctionItem("owner", 1) end
+function ns.frame(fn) CreateFrame("Frame", "CTFrame"):Hide(); CTFrame:SetScript("OnShow", fn) end
+function ns.hear() ns.heard = true end
+function ns.listen(event, fn)
+    local f = CreateFrame("Frame"); f:RegisterEvent(event); f:SetScript("OnEvent", fn or ns.hear)
+    return f
+end
+"""
+        cases = {   # what the test does: whether the query counts
+            "only": ("Accumulate()", False),
+            "closed": ("Accumulate(); CloseAuctionHouse()", False),
+            "other event": ('ctx.ns.listen("AUCTION_HOUSE_CLOSED"); Accumulate(); ctx.settle(); CloseAuctionHouse()', False),
+            "addon reads later": ("Accumulate(); ctx.settle(); ctx.ns.read()", True),
+            "addon read before": ("ctx.ns.read(); Accumulate()", True),
+            "addon reads in a tail call": ("Accumulate(); ctx.settle(); ctx.ns.tail()", True),
+            "addon hooks the window": ('hooksecurefunc("Accumulate", ctx.ns.read); Accumulate()', True),
+            "addon hooks it with a tail call": ('hooksecurefunc("Accumulate", ctx.ns.tail); Accumulate()', True),
+            "addon hooks the request with a tail call": ('hooksecurefunc("GetOwnerAuctionItems", ctx.ns.tail); Accumulate()', True),
+            "window shows a frame of the addon": ("ctx.ns.frame(ctx.ns.tail); Accumulate()", True),
+            "window shows a frame that reads nothing": ("ctx.ns.frame(function() end); Accumulate()", False),
+            "addon hears": ('ctx.ns.listen("AUCTION_OWNED_LIST_UPDATE"); Accumulate(); ctx.settle(); ctx.ok(ctx.ns.heard, "heard")', True),
+            "addon asks too": ("Accumulate(); ctx.settle(); ctx.ns.ask()", True),
+            "addon function that hands the value to the window": ("Accumulate(ctx.ns.tail)", False),
+            "addon function called by the window": ("Accumulate(function() ctx.ns.n = ctx.ns.read() end)", True),
+            "addon request called by the window": ("Accumulate(function() return GetBidderAuctionItems() end)", True),
+            "addon hears through EventRegistry": ('EventRegistry:RegisterFrameEventAndCallback("AUCTION_OWNED_LIST_UPDATE", ctx.ns.hear, ctx.ns); Accumulate(); ctx.settle(); ctx.ok(ctx.ns.heard, "heard")', True),
+            "addon hears in a hook": ('local f = ctx.ns.listen("AUCTION_OWNED_LIST_UPDATE", GetTime); f:HookScript("OnEvent", ctx.ns.hear); Accumulate(); ctx.settle(); ctx.ok(ctx.ns.heard, "heard")', True),
+            "text made code hears": ('ctx.ns.listen("AUCTION_OWNED_LIST_UPDATE", loadstring("CTHEARD = true")); Accumulate(); ctx.settle(); ctx.ok(CTHEARD, "heard")', True),
+            "window after a reload": ("Accumulate(); ctx.settle(); ctx.reload()", False),
+            "test reads the log after a reload": ("Accumulate(); ctx.settle(); ctx.reload(); ctx.server.log()", True),
+            "test plans before a reload": ('ctx.server.plan("auctionquery", { delay = 1 }); ctx.reload(); ctx.state({ auctions = { open = true, owner = {} } }); Accumulate()', True),
+            "test reads": ('Accumulate(); ctx.settle(); GetNumAuctionItems("owner")', True),
+            "addon shows the tooltip": ("Accumulate(); ctx.settle(); ctx.ns.tip()", True),
+            "window shows a tooltip": ('local row = CreateFrame("Frame", nil, CreateFrame("Frame", "AuctionFrame")); Accumulate(); ctx.settle(); '
+                                       'GameTooltip:SetOwner(row, "ANCHOR_RIGHT"); GameTooltip:SetHyperlink("item:6948")', True),
+            "other tooltip": ('CreateFrame("Frame", "AuctionFrame"); Accumulate(); ctx.settle(); GameTooltip:SetOwner(UIParent, "ANCHOR_RIGHT"); GameTooltip:SetHyperlink("item:6948")', False),
+            "test reads the state": ("Accumulate(); ctx.settle(); ctx.state()", True),
+            "test plans": ('ctx.server.plan("auctionquery", { delay = 1 }); Accumulate()', True),
+            "test reads the log": ("Accumulate(); ctx.settle(); ctx.server.log()", True),
+        }
+        d = self.folder({"Core.lua": addon, "tests/test_window.lua": "local ct = ...\n" + "".join(
+            f'ct.test("case {name}.", {{ level = 11 }}, function(ctx) ctx.state({{ auctions = {{ open = true, owner = {{}} }} }}); {body}; ctx.settle() end)\n'
+            for name, (body, _) in cases.items())}, bare=True)
+        def row(*args):
+            code, out, err = self.run_test(d, "--client", "era", "--confidence", "--format", "json", *args)
+            self.assertEqual(code, 0, out + err)
+            return json.loads(out)["confidence"]["era"]
+        with self.blizzard_code(window):
+            for name, (_, counts) in cases.items():
+                with self.subTest(name=name):
+                    got = row("--name", f"case {name}.")
+                    self.assertEqual((got.get("chosenDefaults", []), got.get("windowAnswers", [])),
+                                     (["serverRules.auctionquery"], []) if counts else ([], ["serverRules.auctionquery"]))
+                    self.assertEqual(got["level"], "PARTIAL" if counts else "HIGH")
+            both = row()   # one test uses the answer
+            self.assertEqual((both["level"], both["chosenDefaults"], "windowAnswers" in both), ("PARTIAL", ["serverRules.auctionquery"], False))
+            quiet = self.folder({"tests/test_window.lua": "local ct = ...\n" + "".join(
+                f'ct.test("{name}", {options}, function(ctx) ctx.state({{ auctions = {{ open = true, owner = {{}} }} }}); Accumulate(); ctx.settle() end)\n'
+                for name, options in (("one", "{ level = 11 }"), ("two", "{ level = 11 }"), ("old", "{ level = 10, server = true }")))}, bare=True)
+            for name, want in (("one", "HIGH"), ("o", "PARTIAL"), ("old", "PARTIAL")):   # "o" is in every name
+                with self.subTest(name=name):
+                    code, out, err = self.run_test(quiet, "--client", "era", "--confidence", "--format", "json", "--name", name)
+                    self.assertEqual(code, 0, out + err)
+                    self.assertEqual(json.loads(out)["confidence"]["era"]["level"], want)
+            text = self.run_test(d, "--client", "era", "--confidence", "--name", "case only.")[1]
+        self.assertIn("only Blizzard's own window asked for these assumed replies", text)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_a_query_of_the_forever_window_counts_only_when_it_is_used(self):
+        window = """function Accumulate(kind)
+    if kind == "bid" then C_AuctionHouse.QueryOwnedAuctions({}); C_AuctionHouse.PlaceBid(123, 100); C_AuctionHouse.CloseAuctionHouse(); return end
+    C_AuctionHouse.SendBrowseQuery({ searchString = "", sorts = {}, filters = {} })
+end
+"""
+        cases = {
+            "only": ("Accumulate()", False),
+            "read": ("Accumulate(); ctx.settle(); C_AuctionHouse.GetBrowseResults()", True),
+            "hear": ('listen("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); Accumulate(); ctx.settle(); ctx.ok(heard, "heard")', True),
+            "tooltip": ("Accumulate(); ctx.settle(); C_TooltipInfo.GetItemKey(4577, 5)", True),
+            "hear a refusal": ('listen("AUCTION_HOUSE_SHOW_ERROR"); for _ = 1, 101 do Accumulate(); ctx.advance(0.55) end; ctx.ok(heard, "heard")', True),
+            "waiting bid": ('Accumulate("bid")', True),
+        }
+        d = self.folder({"tests/test_window.lua": """local ct = ...
+local heard
+local function listen(e) local f = CreateFrame("Frame"); f:RegisterEvent(e); f:SetScript("OnEvent", function() heard = true end) end
+""" + "".join(f"""ct.test("case {name}.", {{ level = 11 }}, function(ctx)
+    ctx.state({{ auctions = {{ open = true, rows = {{ {{ auctionID = 123, itemID = 4577, itemLevel = 5, name = "Bow", buyoutAmount = 100 }} }} }} }}); {body}; ctx.settle()
+end)
+""" for name, (body, _) in cases.items())}, bare=True)
+        with self.blizzard_code(window, "forever"):
+            for name, (_, counts) in cases.items():
+                with self.subTest(name=name):
+                    code, out, err = self.run_test(d, "--client", "forever", "--confidence", "--format", "json", "--name", f"case {name}.")
+                    self.assertEqual(code, 0, out + err)
+                    got = json.loads(out)["confidence"]["forever"]
+                    self.assertEqual("serverRules.auctionquery" in got.get("chosenDefaults", []), counts, got)
+                    self.assertEqual(got.get("windowAnswers", []), [] if counts else ["serverRules.auctionquery"])
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_level_11_counts_an_assumed_answer_that_blizzard_s_code_asks_for(self):

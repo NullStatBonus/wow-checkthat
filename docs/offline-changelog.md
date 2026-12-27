@@ -12,7 +12,11 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-27 · [#1206](https://github.com/NullStatBonus/wow-checkthat/pull/1206)
+## 2026-12-27 · [#1209](https://github.com/NullStatBonus/wow-checkthat/pull/1209)
+
+- Changed: **Queries of Blizzard's auction window.** At level 11 they no longer lower the score when your addon and your test use no auction data. The report still names them.
+
+## 2026-12-27 · [`a1a0c41a`](https://github.com/NullStatBonus/wow-checkthat/commit/a1a0c41a) · [#1206](https://github.com/NullStatBonus/wow-checkthat/pull/1206)
 
 - Changed: **When `expectedAbsent` decides.** A global must be absent until the required check passes. The addon or the test can make it after that.
 - Fixed: **Tab numbers in `expectedAbsent`.** `AuctionHouseFrameTab1` to `3` count as absent on Forever. The tabs of that window have names and no numbers.

@@ -136,7 +136,7 @@ function ct.test(name, options, fn)
     tests[#tests + 1] = { name = name, options = options or {}, fn = fn, savedFiles = files, level = lvl or job.level or Runner.DEFAULT }
 end
 
-local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, handledErrors = {}, guessedKeys = {}, chosenDefaults = {}, mockAnswers = {}, touched = {}, warnings = {}, skippedScenarios = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
+local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, handledErrors = {}, guessedKeys = {}, chosenDefaults = {}, windowAnswers = {}, mockAnswers = {}, touched = {}, warnings = {}, skippedScenarios = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
 if job.checkScenarios or job.trackMeasurements then out.measuredCalls = {} end
 local trace
 if job.gapTrace then
@@ -159,6 +159,7 @@ local function scenarioCalls(calls, run)
         evidence[key] = names
         names[#names + 1] = name
     end
+    for api in pairs(calls.windowAnswers) do out.windowAnswers[api] = true end
     for api in pairs(calls.chosenDefaults) do
         out.chosenDefaults[api] = true
         add("chosenDefaults", api)
@@ -337,11 +338,11 @@ for index, t in ipairs(tests) do
         spec.absenceRules = checks and job.absenceRules and job.absenceRules[t.options.scenario]
         local sequence = job.eventSequences and job.eventSequences[t.options.scenario]
         local matched = sequence and {}
-        local calls = checks and { measuredCalls = {}, chosenDefaults = {}, mockAnswers = {} } or out
+        local calls = checks and { measuredCalls = {}, chosenDefaults = {}, windowAnswers = {}, mockAnswers = {} } or out
         local review = job.checkpoints and job.checkpoints[t.options.scenario]
         local observer = review and dofile(here .. "/tools/plan_observer.lua")(here, review)
         local visual = job.visual and (not job.visual.verify or review) and assert(loadfile(here .. "/tools/visual/capture.lua"))(here, Json, job.visual, t.name, review, t.options.scenario)
-        local options = { visual = visual, prepare = visual and visual.prepare, uiSource = pinnedSource(t), eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
+        local options = { visual = visual, prepare = visual and visual.prepare, uiSource = pinnedSource(t), eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, windowAnswers = calls.windowAnswers, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early", observer = observer,
             testCallbacks = callbacks, gapTrace = trace, testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true }
         local plain = Fork.available and not (checks or observer or visual or trace or sequence)
@@ -353,7 +354,7 @@ for index, t in ipairs(tests) do
                 if selected(tests[j]) and groupKey(tests[j].options) == key then group[#group + 1] = tests[j] end
             end
             if #group > 1 then
-                local own = { chosenDefaults = {}, mockAnswers = {}, measuredCalls = calls.measuredCalls and {} }
+                local own = { chosenDefaults = {}, windowAnswers = {}, mockAnswers = {}, measuredCalls = calls.measuredCalls and {} }
                 for k, v in pairs(own) do options[k] = v end
                 local done = Fork.run(group, job.out .. ".fork", function(forkPoint)
                     options.forkPoint = forkPoint
