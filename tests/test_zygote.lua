@@ -106,6 +106,14 @@ end
 T.eq(#seen, 10)
 local f = io.open("@DIR@/runs"); local runs = #f:read("*a"); f:close()
 T.ok(runs <= 13, runs .. " runs of 10 tests")
+local keep, last, fell = {}, 0, false
+for i = 1, 200 do -- small objects: the collector does a little work for each one, and starts at twice the memory in use
+    for j = 1, 1e5 do keep.last = { i, j } end
+    fell = collectgarbage("count") < last
+    if fell then break end
+    last = collectgarbage("count")
+end
+T.ok(fell, "the garbage collector runs again")
 finish()]] })
     T.eq(code, 0, out)
 end)
