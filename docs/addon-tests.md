@@ -1905,7 +1905,7 @@ Forever supports additional state in `ctx.character`.
 
 ### Tooltip and collection updates
 
-When an addon calls `C_Item.GetItemInfo` or its Era alias, Level 9 checks the entire result against the recorded return count and nil positions. If a recorded value is missing after replay, the call appears under `chosenDefaults` and confidence cannot exceed PARTIAL. This applies even if the addon reads only the name. Lua cannot identify which results the caller uses. Recorded nils, zero, false and empty text are valid.
+When an addon calls `C_Item.GetItemInfo` or its Era alias, Level 9 checks the entire result against the recorded return count and nil positions. If a recorded value is missing after replay, the call appears under `chosenDefaults` and confidence cannot exceed PARTIAL. This applies even if the addon reads only the name. Lua cannot identify which results the caller uses. Recorded nils, zero, false and empty text are valid. The item description comes from the published item table of the same build. Every bundled Era item is complete. On Forever, 15,862 of 20,294 are.
 
 Level 9 uses the recorded stack limit and unit sell price when available. To test resale on both clients independently of recording coverage, use `ctx.character({merchant={}, money=0, bags={[0]={slots={{id=2589, count=3, sellPrice=13}}}}})`. Selling this stack pays 39 copper. Set `sellPrice=0` to make an item unsellable.
 
