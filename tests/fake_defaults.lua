@@ -693,10 +693,10 @@ return function(env)
         if client == "forever" then return 0 end
         return true
     end
-    d["C_ChatInfo.SendAddonMessage"] = sendAddon
+    d["C_ChatInfo.SendAddonMessage"] = function(prefix, message, chatType, target) return sendAddon(prefix, message, chatType, target) end
     d["C_ChatInfo.SendAddonMessageLogged"] = function(prefix, message, chatType, target) return sendAddon(prefix, message, chatType, target, true) end
     d["C_ChatInfo.AreOutgoingAddonChatMessagesRestricted"] = function() return false end
-    d.SendAddonMessage = sendAddon
+    d.SendAddonMessage = d["C_ChatInfo.SendAddonMessage"]
 
     -- Items: quality colours and class names, the same for every player.
     local measuredQuality = env.qualityColors -- the census's colours (#369), keyed "0" to "8"

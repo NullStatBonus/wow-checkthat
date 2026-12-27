@@ -115,6 +115,7 @@ function M.new(st, client, orders)
     end
     -- A flow of one player: { failures, check(p), stage(v, p), accepted(p), commit(p), done = name, dead = name }, and what the client says:
     -- replied(p), say(p), announce(p), events(p), shown(p), failed(p, result).
+    -- fleeting(p) is true for a line of chat: when its reply is lost, nothing is left of it.
     -- at is the event that tells of commit. parts = { { event =, commit(p), events(p) } } are changes with an event of their own.
     -- stage decides once, on the server, against what the player has then. It makes the change on a view and returns the reason when it cannot.
     -- The view records what was taken and given, and that same record reaches the client later. So nothing the player does before the reply can
@@ -309,7 +310,11 @@ function M.new(st, client, orders)
             row.result, reply, debt = f.handle(args, plan.fail)
             row.handled, row.state = st.now, "handled"
             if line and line.owner == args then line.handled = 0 end -- ctx.settle() does not wait for the clock
-            if plan.drop then row.state = "lost" return end
+            if plan.drop then
+                row.state = "lost"
+                if debt and f.fleeting and f.fleeting(args) then debt.done = true end -- it changed nothing, so no later answer brings it
+                return
+            end
             if line then
                 -- The next answer waits for the last frame of this one.
                 due = math.max(due, line.heard)

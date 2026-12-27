@@ -17,7 +17,11 @@ return function(st, client, d, k)
 
     -- ===== who is who =====
     local TOKENS = { "target", "focus", "mouseover", "party1", "party2", "party3", "party4" }
-    local function unit(name) for _, token in ipairs(TOKENS) do if d.UnitName(token) and same(d.UnitName(token), name) then return token end end end
+    local function unitName(token)
+        local name, realm = d.UnitName(token)
+        return name and realm and realm ~= "" and name .. "-" .. realm or name
+    end
+    local function unit(name) for _, token in ipairs(TOKENS) do if unitName(token) and same(unitName(token), name) then return token end end end
     local function guidOf(name)
         if name == me() then return d.UnitGUID("player") end
         local token, guids = unit(name), srv.mine.guids or {}
@@ -30,10 +34,15 @@ return function(st, client, d, k)
         name = name:match("^%s*(.-)%s*$")
         if same(name, me()) then return me() end
         local token = unit(name)
-        if token then return (d.UnitName(token)) end
+        if token then return unitName(token) end
         for _, g in ipairs({ srv.mine.group or {}, srv.mine.guild or {} }) do
             for _, m in ipairs(g.members or {}) do if same(m.name, name) then return m.name end end
         end
+        -- One player has one name, however a request writes it.
+        local people = srv.world.people or {}
+        srv.world.people = people
+        for _, known in ipairs(people) do if same(known, name) then return known end end
+        people[#people + 1] = name
         return name
     end
     local function inGroup(name) for _, m in ipairs((srv.mine.group or {}).members or {}) do if m.name == name then return m end end end
@@ -42,12 +51,19 @@ return function(st, client, d, k)
         if name == me() then return g end
         for _, m in ipairs(g and g.members or {}) do if m.name == name then return m end end
     end
+    local function offline(name)
+        if name == me() then return false end
+        local token, m, g = unit(name), inGroup(name), inGuild(name)
+        return token ~= nil and not d.UnitIsConnected(token) or m ~= nil and m.offline == true or g ~= nil and g.online == false
+    end
     local function actor(p) return p.who or me() end
 
     -- ===== channels =====
     local function channels() srv.world.channels = srv.world.channels or {}; return srv.world.channels end
     local function shownRow(name)
-        for i, c in ipairs(S.channels or {}) do if type(c) == "table" and c.name:lower() == name:lower() then return c, i end end
+        for i, c in ipairs(S.channels or {}) do
+            if type(c) == "table" and (c.name:lower() == name:lower() or c.shortcut and c.shortcut:lower() == name:lower()) then return c, i end
+        end
     end
     -- which is a name, or the number that the client shows.
     local function nameOf(which)
@@ -55,14 +71,14 @@ return function(st, client, d, k)
         return c and c.name or type(which) == "string" and which or nil
     end
     local function at(list, name) for i, v in ipairs(list) do if v == name then return i end end end
-    local function make(name) return { name = name, members = {}, moderators = {}, banned = {}, announce = true } end
+    local function make(name) return { name = name, members = {}, moderators = {}, banned = {}, temporary = {}, announce = true } end
     local function enter(c, name)
         c.members[#c.members + 1] = name
         if #c.members == 1 and not c.zone then c.owner, c.moderators[name] = name, true end
     end
     local function leaveChannel(c, name)
         table.remove(c.members, at(c.members, name))
-        c.moderators[name] = nil
+        c.moderators[name], c.temporary[name] = nil, nil
         if #c.members == 0 and not c.zone then channels()[c.name:lower()] = nil
         elseif c.owner == name then c.owner = c.members[1]; c.moderators[c.owner] = true; return c.owner end
     end
@@ -70,13 +86,23 @@ return function(st, client, d, k)
     local function adopt()
         st.adoptGroup()
         st.adoptGuild()
-        local heard = srv.mine.channels or {}
-        srv.mine.channels = heard
+        local heard, before = srv.mine.channels or {}, srv.mine.chatName
+        srv.mine.channels, srv.mine.chatName = heard, me()
+        if before and before ~= me() then -- the test gave the player another name
+            for _, c in pairs(channels()) do
+                local i = at(c.members, before)
+                if i then
+                    c.members[i], c.owner = me(), c.owner == before and me() or c.owner
+                    for _, list in ipairs({ c.moderators, c.temporary }) do list[me()], list[before] = list[before], nil end
+                end
+            end
+        end
         for _, row in ipairs(S.channels or {}) do
             local id = type(row) == "table" and row.name and row.name:lower()
-            if id and not heard[id] then
-                heard[id] = true
-                local c = channels()[id] or make(row.name)
+            if id and not row.served then -- the server marks the rows it knows, so a row without the mark is of the test
+                heard[id], row.served = true, true
+                local c = channels()[id]
+                if not c or row.roster then c = make(row.name) end
                 channels()[id] = c
                 c.zone, c.password = (row.zoneChannelID or 0) > 0 and row.zoneChannelID or nil, row.password or c.password
                 for _, m in ipairs(row.roster or {}) do
@@ -102,10 +128,15 @@ return function(st, client, d, k)
         local row, i = shownRow(name)
         fire(one and "CHAT_MSG_CHANNEL_NOTICE_USER" or "CHAT_MSG_CHANNEL_NOTICE", k.payload(token, row or { name = name }, i, { name = one, playerName2 = two }))
     end
+    -- What the server tells of a channel at this moment. The reply brings it later, and by then the channel can be another one.
+    local function picture(c)
+        local moderators = copy(c.moderators)
+        return { name = c.name, zone = c.zone, owner = c.owner, announce = c.announce, members = copy(c.members), moderators = moderators }
+    end
     local function refresh(c)
         local row = shownRow(c.name)
         if not row then return end
-        row.owner, row.moderator, row.served = c.owner == me(), c.moderators[me()] == true, true
+        row.owner, row.moderator = c.owner == me(), c.moderators[me()] == true
         local roster = {}
         for i, name in ipairs(c.members) do roster[i] = { name = name, owner = c.owner == name, moderator = c.moderators[name] == true, guid = guidOf(name) } end
         row.roster = roster
@@ -114,7 +145,10 @@ return function(st, client, d, k)
         local row, i = shownRow(name)
         srv.mine.channels[name:lower()] = nil
         if row then table.remove(S.channels, i) end
-        for id in pairs(S.chatWindows or {}) do d.RemoveChatWindowChannel(id, name) end
+        for id in pairs(S.chatWindows or {}) do
+            d.RemoveChatWindowChannel(id, name)
+            if row and row.shortcut then d.RemoveChatWindowChannel(id, row.shortcut) end
+        end
         return row ~= nil
     end
 
@@ -132,7 +166,7 @@ return function(st, client, d, k)
             adopt()
             who = proper(who)
             if who == me() then error(kind .. ": name another player. The player's own lines come from the addon", 0) end
-            if (inGroup(who) or {}).offline then error(kind .. ": " .. who .. " is offline. Send grouponline first", 0) end
+            if offline(who) then error(kind .. ": " .. who .. " is offline", 0) end
             if flow.args then flow.args(args, who) end
             local p = copy(args)
             p.who = who
@@ -154,9 +188,7 @@ return function(st, client, d, k)
             if type(p.target) ~= "string" or not p.target:find("%S") then return "player-not-found" end
             p.target = proper(p.target)
             local token = unit(p.target)
-            local m = inGroup(p.target)
-            local g = p.target ~= me() and inGuild(p.target)
-            if token and not d.UnitIsConnected(token) or m and m.offline or g and g.online == false then return "player-not-found" end
+            if offline(p.target) then return "player-not-found" end
             if token and not d.UnitCanCooperate("player", token) and p.target ~= me() then return forever and "player-not-found" or "wrong-faction" end
             return nil, "WHISPER_INFORM"
         elseif kind == "GUILD" or kind == "OFFICER" then
@@ -174,13 +206,14 @@ return function(st, client, d, k)
             local sender = group and #group.members > 0 and inGroup(by)
             if not sender then return "ignored-silently" end
             local instance = (S.group or {}).category == 2
+            if forever and p.prefix then return nil, kind ~= "PARTY" and kind or sender.subgroup == (inGroup(me()) or {}).subgroup and kind or nil end -- any group will do
             if kind ~= "PARTY" and kind ~= "INSTANCE_CHAT" and not group.raid or (kind == "INSTANCE_CHAT") ~= instance then return "ignored-silently" end
             local leader = group.leader == by
             if kind == "RAID_WARNING" then
                 if not (leader or sender.assist or group.everyone) then return "ignored-silently" end
                 return nil, kind
             end
-            if kind == "PARTY" and sender.subgroup ~= inGroup(me()).subgroup then return nil end -- the server sends it to one subgroup of a raid
+            if kind == "PARTY" and sender.subgroup ~= (inGroup(me()) or {}).subgroup then return nil end -- the server sends it to one subgroup of a raid
             return nil, leader and kind .. "_LEADER" or kind
         elseif kind == "CHANNEL" then
             local c = p.target and channels()[tostring(p.target):lower()]
@@ -200,12 +233,12 @@ return function(st, client, d, k)
     -- One line in the chat. about is the player that the line names.
     local function line(kind, message, about, channel)
         local world = srv.world
-        world.chatLine = (world.chatLine or 0) + 1
+        local chat = st.capi.get().chat
+        chat.lines = chat.lines or {}
+        repeat world.chatLine = (world.chatLine or 0) + 1 until not chat.lines[world.chatLine] -- a test can bring lines of its own
         local row, i
         if channel then row, i = shownRow(channel) end
         local r = { name = about, guid = guidOf(about), text = message, lineID = world.chatLine, distribution = kind }
-        local chat = st.capi.get().chat
-        chat.lines = chat.lines or {}
         chat.lines[r.lineID] = r
         fire("CHAT_MSG_" .. kind, k.payload(message, row, i, r))
     end
@@ -222,6 +255,7 @@ return function(st, client, d, k)
     define("chatsend", "text type target", {
         failures = "muted player-not-found wrong-faction ignored not-member",
         done = "sent",
+        fleeting = function(p) return not p.flag end,
         args = function(args, who) args.type = args.type or "SAY"; checkType("chatsend", args, who) end,
         stage = function(p, by)
             if by == me() then
@@ -271,7 +305,7 @@ return function(st, client, d, k)
             elseif result == "player-not-found" then say("ERR_CHAT_PLAYER_NOT_FOUND_S", tostring(p.target or ""))
             elseif result == "wrong-faction" then say("ERR_CHAT_WRONG_FACTION")
             elseif result == "not-member" then notice("NOT_MEMBER", tostring(p.target or ""))
-            elseif result == "ignored" then -- the client of the other player dropped it and said so
+            elseif result == "ignored" and p.type == "WHISPER" then -- the client of the other player dropped it and said so
                 line("WHISPER_INFORM", p.text, p.target)
                 line("IGNORED", text("CHAT_IGNORED", p.target), p.target)
             end
@@ -280,10 +314,12 @@ return function(st, client, d, k)
     define("chataddon", "text type target prefix logged", {
         failures = "muted player-not-found not-member",
         done = "sent",
+        fleeting = function() return true end,
         args = function(args, who)
             args.type = args.type or "PARTY"
             checkType("chataddon", args, who)
             if type(args.prefix) ~= "string" or args.prefix == "" or #args.prefix > PREFIX then error("chataddon needs a prefix of 1 to 16 bytes", 0) end
+            if args.type == "EMOTE" or args.type == "RAID_WARNING" or args.type == "CHANNEL" and not forever then error("chataddon: the client has no addon message of the type " .. args.type, 0) end
             if #args.text > LONGEST then error("chataddon: the text has at most 255 bytes", 0) end
         end,
         stage = function(p, by)
@@ -305,36 +341,50 @@ return function(st, client, d, k)
 
     -- ===== joining and leaving a channel =====
     local function badName(name)
-        if type(name) ~= "string" or name == "" then return true end
+        if type(name) ~= "string" or name == "" or name:find("-", 1, true) then return true end
         if forever then return name:find("^%d") ~= nil or #name > 31 end
         return not name:find("^[%a\128-\255]")
     end
     local function needName(kind) return function(args) if type(args.channel) ~= "string" then error(kind .. " needs channel, the name of the channel", 0) end end end
+    -- Joins on their way count for the most channels of the client.
+    local function joining(n) st.joining = math.max(0, (st.joining or 0) + n) end
     define("chatjoin", "channel password", {
+        -- A logout ends the temporary channels, a reload does not.
+        start = function()
+            local world = srv.world
+            if not world.loggedOut then return end
+            world.loggedOut = nil
+            for _, c in pairs(copy(channels())) do
+                for name in pairs(copy(c.temporary)) do leaveChannel(c, name) end
+            end
+            local mine = S.channels or {}
+            for i = #mine, 1, -1 do if mine[i].temporary then table.remove(mine, i) end end
+        end,
         failures = "invalid-name already-member banned wrong-password",
         done = "joined",
         args = needName("chatjoin"),
         stage = function(p, by)
-            if badName(p.channel) then return "invalid-name" end
             local c = channels()[p.channel:lower()]
-            if not c then return end
+            if not c then return badName(p.channel) and "invalid-name" or nil end
             p.channel = c.name
             if at(c.members, by) then return c.zone and "ignored-silently" or "already-member" end
             if c.banned[by] then return "banned" end
             if c.password and c.password ~= (p.password or "") then return "wrong-password" end
         end,
-        accepted = function(p, by)
+        accepted = function(p)
             local id = p.channel:lower()
             local c = channels()[id] or make(p.channel)
             if #c.members == 0 and p.password and p.password ~= "" then c.password = p.password end
             channels()[id] = c
-            enter(c, by or actor(p))
-            p.at = c
+            enter(c, actor(p))
+            c.temporary[actor(p)] = p.temporary
+            p.at = picture(c)
         end,
         commit = function(p)
             if p.who then return refresh(p.at) end
+            joining(-1)
             S.channels = S.channels or {}
-            if not shownRow(p.channel) then S.channels[#S.channels + 1] = { name = p.channel, zoneChannelID = p.at.zone } end
+            if not shownRow(p.channel) then S.channels[#S.channels + 1] = { name = p.channel, zoneChannelID = p.at.zone, temporary = p.temporary, served = true } end
             srv.mine.channels[p.channel:lower()] = true
             refresh(p.at)
             if p.frame then d.AddChatWindowChannel(p.frame, p.channel) end
@@ -349,6 +399,7 @@ return function(st, client, d, k)
             fire("CHANNEL_UI_UPDATE")
         end,
         failed = function(p, result)
+            if not p.who then joining(-1) end
             if p.who or result == "ignored-silently" then return end
             if result == "already-member" then return notice("PLAYER_ALREADY_MEMBER", p.channel, me()) end
             if result == "wrong-password" then fire("CHANNEL_PASSWORD_REQUEST", p.channel) end
@@ -364,7 +415,10 @@ return function(st, client, d, k)
             if not c or not at(c.members, by) then return "not-member" end
             p.at, p.channel = c, c.name
         end,
-        accepted = function(p) p.owner = leaveChannel(p.at, actor(p)) end,
+        accepted = function(p)
+            p.owner = leaveChannel(p.at, actor(p))
+            p.at = picture(p.at)
+        end,
         commit = function(p)
             p.row, p.index = shownRow(p.channel)
             if p.who then return refresh(p.at) end
@@ -382,7 +436,7 @@ return function(st, client, d, k)
             if p.display then fire("CHANNEL_LEFT", p.display, p.channel) end
             fire("CHANNEL_UI_UPDATE")
         end,
-        failed = function(p) if not p.who then notice("NOT_MEMBER", p.channel) end end,
+        failed = function(p, result) if not p.who and result == "not-member" then notice("NOT_MEMBER", p.channel) end end,
     })
     -- The owner and the moderators run a channel. what is one of these, name the player it is about.
     local ACTS = { kick = "PLAYER_KICKED", ban = "PLAYER_BANNED", unban = "PLAYER_UNBANNED", invite = "PLAYER_INVITED", owner = "OWNER_CHANGED", moderator = "SET_MODERATOR",
@@ -399,14 +453,14 @@ return function(st, client, d, k)
             if not c or not at(c.members, by) then return "not-member" end
             p.at, p.channel, p.name = c, c.name, p.name and proper(p.name)
             if what == "invite" then
-                local token = unit(p.name)
-                if token and not d.UnitIsConnected(token) then return "target-not-found" end
+                if offline(p.name) then return "target-not-found" end
                 if at(c.members, p.name) then return "already-member" end
                 return c.banned[p.name] and "target-banned" or nil
             end
             if what == "owner" and c.owner ~= by then return "not-owner" end
-            if not c.moderators[by] then return "not-moderator" end
+            if what ~= "owner" and not c.moderators[by] then return "not-moderator" end
             if what == "password" or what == "announce" then return end
+            if offline(p.name) then return "target-not-found" end
             if what == "unban" then return not c.banned[p.name] and (forever and "target-not-found" or "not-banned") or nil end
             if not at(c.members, p.name) then return "target-not-found" end
             if p.name == c.owner and by ~= c.owner then return "not-owner" end
@@ -423,11 +477,13 @@ return function(st, client, d, k)
                 if what == "ban" then c.banned[p.name] = true end
                 p.owner = leaveChannel(c, p.name)
             end
-            p.announce = c.announce
+            p.at = picture(c)
         end,
         commit = function(p)
             p.mine = p.name == me()
             p.row, p.index = shownRow(p.channel)
+            p.unheard = p.what == "invite" and p.mine and ignores(p.who) -- the client drops an invitation of a player it ignores
+            if p.unheard then return end
             if p.what == "invite" and p.mine then
                 S.channels = S.channels or {}
                 S.channels.invites = S.channels.invites or {}
@@ -438,11 +494,12 @@ return function(st, client, d, k)
         events = function(p)
             local what = p.what
             if what == "invite" then
+                if p.unheard then return end
                 if p.mine then fire("CHANNEL_INVITE_REQUEST", p.channel, p.who) elseif not p.who then notice("PLAYER_INVITED", p.channel, p.name) end
                 return
             end
             if not p.row then return end
-            local token = what == "announce" and not p.announce and "ANNOUNCEMENTS_OFF" or ACTS[what]
+            local token = what == "announce" and not p.at.announce and "ANNOUNCEMENTS_OFF" or ACTS[what]
             local both = what == "kick" or what == "ban" or what == "unban"
             fire("CHAT_MSG_CHANNEL_NOTICE_USER", k.payload(token, p.row, p.index, { name = p.name or actor(p), playerName2 = both and actor(p) or nil }))
             if p.mine and (what == "kick" or what == "ban") then fire("CHANNEL_UI_UPDATE")
@@ -503,13 +560,19 @@ return function(st, client, d, k)
             end
         end
     end
-    request("JoinPermanentChannel JoinTemporaryChannel JoinChannelByName", function(_, name, password, frame)
-        if type(name) ~= "string" or not name:find("%S") or #(S.channels or {}) >= MOST_CHANNELS then return end
-        d.DeclineChannelInvite(name)
-        send("chatjoin", { channel = name, password = password, frame = frame })
-        local row = shownRow(name)
-        return row and row.zoneChannelID or 0, row and row.name or name
-    end)
+    local function join(temporary)
+        return function(_, name, password, frame)
+            if type(name) ~= "string" or not name:find("%S") or #(S.channels or {}) + (st.joining or 0) >= MOST_CHANNELS then return end
+            d.DeclineChannelInvite(name)
+            joining(1)
+            local shown = shownRow(name)
+            send("chatjoin", { channel = shown and shown.name or name, password = password, frame = frame, temporary = temporary })
+            local row = shownRow(name)
+            return row and row.zoneChannelID or 0, row and row.name or name
+        end
+    end
+    request("JoinPermanentChannel JoinChannelByName", join())
+    request("JoinTemporaryChannel", join(true))
     request("LeaveChannelByName", function(older, which)
         local c = k.findChannel(S.channels or {}, which)
         if c and c.leavePrevented then return older(which) end

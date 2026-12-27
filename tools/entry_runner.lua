@@ -1724,6 +1724,8 @@ local function run(spec, opts)
                 end
             end
             if opts.observer and openRun then opts.observer.reload(cur.facts) end
+            local server = cur.st.server -- level 9
+            if server and server.world then server.world.loggedOut = kind ~= "reload" end
             local rok, rerr = asAddon(reloadNow, mocks, counts, character, kind)
             if not rok then error(("the %s failed: "):format(kind == "reload" and kind or "login after the " .. kind) .. tostring(rerr), 2) end
             ctx.ns = cur.ns
