@@ -985,6 +985,7 @@ end
 -- Runs every indexed file in the sandbox. Returns the sandbox table E (what the files defined) and { loaded = {...}, skipped = { id = error } }.
 function M.sandbox(index, st, late, registrants)
     local loading, journal = true, nil
+    local function rawset3(k, v) rawset(_G, k, v) end
     loadingNow = true
     local E = {}
     if index.middleclass then E.g_middleClassLoaded = false end
@@ -1178,7 +1179,7 @@ function M.sandbox(index, st, late, registrants)
                 if type(own) == "table" and own.r == v.r and own.g == v.g and own.b == v.b and own.a == v.a then v = own end
                 rawset(t, k, v)
             else
-                rawset(_G, k, v) -- runtime writes to a name the sandbox does not hold go to the fake client
+                (st.level10 and st.clientWrite or rawset3)(k, v) -- runtime writes to a name the sandbox does not hold go to the fake client
             end
         end })
     local report = { loaded = {}, skipped = {}, fallbacks = {} }

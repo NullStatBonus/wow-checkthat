@@ -1648,6 +1648,7 @@ local function run(spec, opts)
         if not r[1] then error(r[2], 0) end
         return unpack(r, 2, r.n)
     end
+    H.runnerSource, H.inputDispatch = getinfo(1, "S").source, asAddon -- what st.clientWrite asks: this file is not addon code, and a ctx call stands for the player
     local reloadNow -- the game's reload, as a reload step does it; set once chunks is known
     local failedCheck, rejectedChecks
     -- Metamethods can throw before failCheck runs. Each nested attempt must finish.
