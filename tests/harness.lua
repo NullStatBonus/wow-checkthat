@@ -2057,6 +2057,9 @@ local function sharedMeta(frames, kind, census)
         for k in pairs(allowed) do local _ = index[k] end
         for k in pairs(UNIVERSAL8) do local _ = index[k] end
     end
+    frames.methodTables = frames.methodTables or {} -- the option secrets of ct test wraps some methods (tests/fake_secret_frames.lua)
+    table.insert(frames.methodTables, index)
+    if frames.newMethods then frames.newMethods(index) end
     mt = { __index = index }
     -- Level 9 (#391): a frame of no known type (a key the census lists, a template's child) answers a key that is no widget method
     -- as a frame, since a child frame is read as Parent.Child.Grandchild (SettingsPanel.Container.SettingsList) and the census lists
@@ -6081,7 +6084,7 @@ function H.compileXmlScripts(def, file, warnings, rewrite)
             end
             local body = lua51.fixText(s.body)
             local code = "return function(" .. (HANDLER_ARGS[s.handler] or "self, ...") .. ") " .. body .. "\nend"
-            local chunk, err = xmlCompile(rewrite and rewrite(code, file) or code, "@" .. file)
+            local chunk, err = xmlCompile(rewrite and rewrite(code, file) or code, "@" .. file) -- rewrite gives only code that compiles
             if chunk then s.compiled = chunk()
             elseif warnings then warnings[#warnings + 1] = ("%s: the %s handler does not compile, so it is left out: %s"):format(file, tostring(s.handler), tostring(err)) end
         elseif not s.method and not s.func then s.empty = true end

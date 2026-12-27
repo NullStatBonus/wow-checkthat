@@ -115,7 +115,7 @@ function ct.test(name, options, fn)
     if serverErr then error(("ct.test %q: %s"):format(name, serverErr), 2) end
     local secrets = (options or {}).secrets
     if secrets ~= nil and type(secrets) ~= "boolean" then error(("ct.test %q: secrets is true or false"):format(name), 2) end
-    if secrets and lvl and lvl < 9 then error(("ct.test %q: secrets needs level 9 or newer"):format(name), 2) end
+    if secrets and (lvl or job.level or Runner.LEVEL) < 9 then error(("ct.test %q: secrets needs offline level 9"):format(name), 2) end
     local sc = (options or {}).scenario
     if sc ~= nil and (type(sc) ~= "string" or sc == "") then
         error(("ct.test %q: scenario is a non-empty string"):format(name), 2)

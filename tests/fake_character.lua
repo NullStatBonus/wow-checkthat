@@ -258,9 +258,9 @@ local function secretErr() error("attempt to perform arithmetic or comparison on
 local SECRET_MT = { __metatable = false, __add = secretErr, __sub = secretErr, __mul = secretErr, __div = secretErr, __mod = secretErr,
     __pow = secretErr, __unm = secretErr, __lt = secretErr, __le = secretErr, __concat = secretErr, __len = secretErr,
     __tostring = function() return "<secret>" end }
-local function makeSecret(v, mt)
+local function makeSecret(v)
     if SECRET_VALUES[v] then return v end
-    local box = setmetatable({}, mt or SECRET_MT)
+    local box = setmetatable({}, SECRET_MT)
     SECRET_VALUES[box] = { value = v }
     return box
 end

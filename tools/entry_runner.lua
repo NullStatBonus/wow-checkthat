@@ -241,6 +241,11 @@ local function compileToc(Lua51, H, path, tocOpts)
     -- The option secrets (#1176): an operation on a secret value that the game forbids fails in the addon's code.
     local function rewrite(text, file)
         local code, why = SecretGuard.rewrite(text)
+        if code then
+            local fine
+            fine, why = compileChunk(code, "@" .. file)
+            if not fine then code = nil end
+        end
         if not code then ownWarn[#ownWarn + 1] = ("%s: operations on secret values are not checked in this file: %s"):format(file, tostring(why)) end
         return code
     end
@@ -278,12 +283,7 @@ local function compileToc(Lua51, H, path, tocOpts)
     local items, guardedText = {}, {}
     for _, file in ipairs(secrets and files or {}) do
         local text = type(file) == "string" and sources[file]
-        local code = text and rewrite(Lua51.fixText(text), file)
-        if code then
-            local fine, why = compileChunk(code, "@" .. file)
-            if fine then guardedText[file] = code
-            else warnings[#warnings + 1] = ("%s: operations on secret values are not checked in this file: %s"):format(file, tostring(why)) end
-        end
+        if text then guardedText[file] = rewrite(Lua51.fixText(text), file) end
     end
     for _, file in ipairs(files) do
         local chunk, lerr
@@ -1514,14 +1514,17 @@ local function run(spec, opts)
         if opts.visual then opts.visual.source(folder:match("[^/\\]+$"), testSkip) end
         if l9 and rawget(_G, "loadstring") then _G.loadstring = Lua51.loadstring end
         if l9 and spec.secrets then
-            SecretGuard.install(cur.st.secretRow)
-            _G.type = cur.st.secretType
+            cur.st.startSecrets()
+            SecretGuard.install(cur.st.secretParts)
             if rawget(_G, "loadstring") then
                 _G.loadstring = function(text, name, mode)
                     local fine, why = Lua51.loadstring(text, name, mode)
                     local code = fine and type(text) == "string" and SecretGuard.rewrite(Lua51.fixText(text))
                     local guarded = code and Lua51.loadstring(code, name or text, mode)
                     if guarded then return guarded end
+                    if fine and type(text) == "string" and text:byte() ~= 27 then
+                        runWarnings[#runWarnings + 1] = ("loadstring %s: operations on secret values are not checked in this text"):format(tostring(name or "without a name"))
+                    end
                     return fine, why
                 end
             end
@@ -2947,6 +2950,7 @@ local function run(spec, opts)
     _G.CreateFrame = plainCreate
     -- Level 3 puts the global table back as the run found it, so a later run in the same process starts clean (its
     -- LibStub and libraries included). Levels 1 and 2 leave the fake client in place, as they always did.
+    SecretGuard.remove()
     if lifecycle then
         local fake = l9 and finalizers > 0 and (function() local c = {}; for k, v in next, _G do c[k] = v end; return c end)()
         restoreGlobals()

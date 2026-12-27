@@ -25,5 +25,8 @@ SecretOps = {
     end,
     keep = function(v) local t = { v }; return t[1] end,
     kind = function(v) return type(v) end,
+    store = function(t, k) t.a, t[k] = 1, 1; return t[k] end,
+    field = function(k) return ({ [k] = 1 })[k] end,
+    join = function(v) return "a" .. v end,
     text = function(v) return assert(loadstring("local v = ...\nreturn v and 1", "=text"))(v) end,
 }
