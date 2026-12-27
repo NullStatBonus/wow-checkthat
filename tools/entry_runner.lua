@@ -218,10 +218,11 @@ local function materializeChunks(H, items)
 end
 -- TOC text already passed the scanner. Keep the host compiler for late loads.
 local compileChunk = loadstring
+local SecretGuard -- tools/secret_guard.lua, set by Runner.run
 local function compileToc(Lua51, H, path, tocOpts)
     local cacheKey
     if tocOpts and tocOpts.cache then
-        cacheKey = table.concat({ tostring(path), tostring(tocOpts.client), tostring(tocOpts.xml), tostring(tocOpts.xmlCaseless), tostring(tocOpts.l9) }, "\0")
+        cacheKey = table.concat({ tostring(path), tostring(tocOpts.client), tostring(tocOpts.xml), tostring(tocOpts.xmlCaseless), tostring(tocOpts.l9), tostring(tocOpts.secrets) }, "\0")
         local hit = tocCompileCache[cacheKey]
         if hit then
             local outWarn = tocOpts.warnings or {}
@@ -237,11 +238,27 @@ local function compileToc(Lua51, H, path, tocOpts)
         for k, v in pairs(tocOpts) do optsForToc[k] = v end
         optsForToc.warnings = ownWarn
     end
+    -- The option secrets (#1176): an operation on a secret value that the game forbids fails in the addon's code.
+    local function rewrite(text, file)
+        local code, why = SecretGuard.rewrite(text)
+        if code then
+            local fine
+            fine, why = compileChunk(code, "@" .. file)
+            if not fine then code = nil end
+        end
+        if not code then ownWarn[#ownWarn + 1] = ("%s: operations on secret values are not checked in this file: %s"):format(file, tostring(why)) end
+        return code
+    end
+    if tocOpts and tocOpts.secrets then
+        if not cacheKey then ownWarn = tocOpts.warnings or ownWarn; tocOpts.warnings = ownWarn end
+        optsForToc.rewrite = rewrite
+    end
     local files, err = H.tocFiles(path, optsForToc)
     if not files then
         if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = err, warnings = ownWarn } end
         return false, err
     end
+    local secrets = tocOpts and tocOpts.secrets
     local found, warnings, fix = {}, cacheKey and ownWarn or (tocOpts and tocOpts.warnings or {}), {}
     local sources, usesFreeze = {}, false
     for _, file in ipairs(files) do
@@ -263,7 +280,11 @@ local function compileToc(Lua51, H, path, tocOpts)
         if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = ferr, warnings = ownWarn } end
         return false, ferr
     end
-    local items = {}
+    local items, guardedText = {}, {}
+    for _, file in ipairs(secrets and files or {}) do
+        local text = type(file) == "string" and sources[file]
+        if text then guardedText[file] = rewrite(Lua51.fixText(text), file) end
+    end
     for _, file in ipairs(files) do
         local chunk, lerr
         if type(file) == "table" and file.widget then
@@ -277,20 +298,21 @@ local function compileToc(Lua51, H, path, tocOpts)
                 if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = ferr, warnings = ownWarn } end
                 return false, ferr
             end
-            chunk, lerr = compileChunk(Lua51.fixText(file.script), "@" .. file.file)
+            local script = Lua51.fixText(file.script)
+            chunk, lerr = compileChunk(secrets and rewrite(script, file.file) or script, "@" .. file.file)
             if not chunk then
                 if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = lerr, warnings = ownWarn } end
                 return false, lerr
             end
             items[#items + 1] = { chunk = chunk }
-        elseif fix[file] then
+        elseif fix[file] or guardedText[file] then
             local f = assert(io.open(file, "rb")); local text = f:read("*a"); f:close()
-            chunk, lerr = compileChunk(Lua51.fixText(text), "@" .. file)
+            chunk, lerr = compileChunk(guardedText[file] or Lua51.fixText(text), "@" .. file)
             if not chunk then
                 if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = lerr, warnings = ownWarn } end
                 return false, lerr
             end
-            items[#items + 1] = { chunk = chunk }
+            items[#items + 1] = { chunk = chunk, moduleFile = guardedText[file] and tocOpts.client == "forever" and file:gsub("\\", "/") or nil }
         else
             chunk, lerr = loadfile(file)
             if not chunk then
@@ -311,7 +333,7 @@ local function compileToc(Lua51, H, path, tocOpts)
             items[#items + 1] = { chunk = chunk, moduleFile = tocOpts and tocOpts.l9 and tocOpts.client == "forever" and file:gsub("\\", "/") }
         end
         if usesFreeze and sources[file] then
-            local text = fix[file] and Lua51.fixText(sources[file]) or sources[file]
+            local text = guardedText[file] or fix[file] and Lua51.fixText(sources[file]) or sources[file]
             items[#items].guarded = Lua51.guardWrites(text, "@" .. file)
         end
     end
@@ -643,6 +665,9 @@ local function run(spec, opts)
         H.visualXML = hostLoadfile(root .. "/tests/fake_xml.lua")("visual")
     end
     local Lua51 = hostDofile(root .. "/tools/lua51_check.lua")
+    SecretGuard = SecretGuard or hostDofile(root .. "/tools/secret_guard.lua")
+    SecretGuard.lua51 = Lua51
+    SecretGuard.remove() -- an earlier run in this process can have had the option
     SavedFile = hostDofile(root .. "/tools/saved_file.lua")
     local tocPath = pathJoin(root, spec.toc)
     -- The TOC's interface: its first number, or the one ct test names for the client it runs (opts, never a plan's key).
@@ -1488,6 +1513,22 @@ local function run(spec, opts)
         cur.testSkip = testSkip
         if opts.visual then opts.visual.source(folder:match("[^/\\]+$"), testSkip) end
         if l9 and rawget(_G, "loadstring") then _G.loadstring = Lua51.loadstring end
+        if l9 and spec.secrets then
+            cur.st.startSecrets()
+            SecretGuard.install(cur.st.secretParts)
+            if rawget(_G, "loadstring") then
+                _G.loadstring = function(text, name, mode)
+                    local fine, why = Lua51.loadstring(text, name, mode)
+                    local code = fine and type(text) == "string" and SecretGuard.rewrite(Lua51.fixText(text))
+                    local guarded = code and Lua51.loadstring(code, name or text, mode)
+                    if guarded then return guarded end
+                    if fine and type(text) == "string" and text:byte() ~= 27 then
+                        runWarnings[#runWarnings + 1] = ("loadstring %s: operations on secret values are not checked in this text"):format(tostring(name or "without a name"))
+                    end
+                    return fine, why
+                end
+            end
+        end
         cur.unhide = hideGlobals(hidden)
         local ns = {}
         cur.ns = ns -- a hook's ctx.ns: the namespace of this load
@@ -2180,6 +2221,14 @@ local function run(spec, opts)
                     return copyValue(serverWorld.log)
                 end,
             },
+            -- #1176: these methods of the frame answer the addon with secret values from now on (ct.API 11). Without a name: all that can. false
+            -- ends it. Returns whether the client has such answers: Era has none.
+            secretAnswers = function(frame, ...)
+                if not (l9 and spec.secrets) then error("ctx.secretAnswers: set secrets = true in the options of the test first", 2) end
+                local ok, result = pcall(cur.st.secretAnswers, frame, ...)
+                if not ok then error("ctx.secretAnswers: " .. tostring(result), 2) end
+                return result
+            end,
             mockCalls = function(api) return counts[api] or 0 end,
             -- #309: replace the answers of a mock while the test runs, with the shapes and allow list of a block's mocks (a rule, a list
             -- of rules, { recording = ... }). It applies from the next call and keeps the call count; a mock already in place keeps its
@@ -2493,7 +2542,7 @@ local function run(spec, opts)
                         H.addonRoots[(dfolder:gsub("^%./", ""))] = dfolder:match("[^/\\]+$") -- its files' debugstack paths too (#389)
                         local derr = visit(dtoc)
                         if derr then return derr end
-                        local dchunks, cerr = compileToc(Lua51, H, dtoc, { client = surface.client, root = tocOpts.root, warnings = tocOpts.warnings, xml = true, xmlCaseless = l9, l9 = l9, cache = tocOpts.cache })
+                        local dchunks, cerr = compileToc(Lua51, H, dtoc, { client = surface.client, root = tocOpts.root, warnings = tocOpts.warnings, xml = true, xmlCaseless = l9, l9 = l9, cache = tocOpts.cache, secrets = tocOpts.secrets })
                         -- a dependency that does not compile is not loaded: the addon loads without it, as in the game, with a warning
                         if not dchunks then
                             tocOpts.warnings[#tocOpts.warnings + 1] = ("the dependency %s does not load, so the addon loads without it: %s"):format(d.name, tostring(cerr))
@@ -2563,7 +2612,7 @@ local function run(spec, opts)
             if opts.visual and not stockToc then opts.visual.dependency(n) end
             local seen = { [name:lower()] = true, [n:lower()] = true }
             for _, a in ipairs(curList) do seen[a.name:lower()] = true end
-            local tocOpts = { client = surface.client, root = root, warnings = runWarnings, xml = true, xmlCaseless = l9, l9 = l9 }
+            local tocOpts = { client = surface.client, root = root, warnings = runWarnings, xml = true, xmlCaseless = l9, l9 = l9, secrets = l9 and spec.secrets }
             local derr, cerr, chunks
             if panel then
                 -- The pinned startup pass already installed the stock dependencies.
@@ -2723,7 +2772,7 @@ local function run(spec, opts)
     else
         loadErr = loadHooks()
         -- Level 8 (#368): the TOC's directives and variables for the client, sibling folders, a missing file skipped with a warning.
-        local tocOpts = l8 and surface and { client = surface.client, root = folder:match("^(.*)[/\\][^/\\]+$") or "..", warnings = {}, xml = true, xmlCaseless = l9, l9 = l9, cache = opts.cacheToc } or nil
+        local tocOpts = l8 and surface and { client = surface.client, root = folder:match("^(.*)[/\\][^/\\]+$") or "..", warnings = {}, xml = true, xmlCaseless = l9, l9 = l9, cache = opts.cacheToc, secrets = l9 and spec.secrets } or nil
         if not loadErr then chunks, loadErr, warnings = compileToc(Lua51, H, tocPath, tocOpts) end
         if chunks and tocOpts then deps, loadErr = loadDeps(tocOpts); deps = deps or {} end
         -- Level 8 (#377): a dependency's TOC-declared SavedVariables may also be seeded in savedVariables.
@@ -2901,6 +2950,7 @@ local function run(spec, opts)
     _G.CreateFrame = plainCreate
     -- Level 3 puts the global table back as the run found it, so a later run in the same process starts clean (its
     -- LibStub and libraries included). Levels 1 and 2 leave the fake client in place, as they always did.
+    SecretGuard.remove()
     if lifecycle then
         local fake = l9 and finalizers > 0 and (function() local c = {}; for k, v in next, _G do c[k] = v end; return c end)()
         restoreGlobals()

@@ -100,6 +100,13 @@ do
         chunkCache = pkg.loaded["checkthat.chunks"]
     end
 end
+-- Our own test suite keeps its decoded JSON files (tests/decoded_json.lua). Off unless the Makefile names a folder.
+local decodedJson
+do
+    local dir = hostOs.getenv("CT_DECODED")
+    local chunk = dir and dir ~= "" and hostLoadfile((debug.getinfo(1, "S").source:match("^@(.*)[/\\][^/\\]+$") or ".") .. "/decoded_json.lua")
+    decodedJson = chunk and chunk()(dir, hostIo, hostOs) or nil
+end
 local function loadfile(path, ...)
     if select("#", ...) > 0 or type(path) ~= "string" or not (path:find("[/\\]fake_[%w_]+%.lua$") or path:find("[/\\]Model[/\\]Json%.lua$")) then
         return hostLoadfile(path, ...)
@@ -110,6 +117,14 @@ local function loadfile(path, ...)
     fn, err = hostLoadfile(path)
     -- A missing model would silently leave census stubs in its place.
     if not fn and path:find("[/\\]fake_[%w_]+%.lua$") then error(err or ("cannot load " .. path), 2) end
+    if fn and decodedJson and path:find("Json%.lua$") then
+        local chunk = fn
+        fn = function(name, ns, ...)
+            local result = chunk(name, ns, ...)
+            if type(ns) == "table" and ns.Json then ns.Json.Decode = decodedJson(ns.Json.Decode) end
+            return result
+        end
+    end
     if fn then chunkCache[path] = fn end
     return fn, err
 end
@@ -1674,7 +1689,7 @@ local function indexedChildren(frames, self, regions, shownOnly)
     local ix, out = frameIndex(frames), {}
     for _, f in ipairs(ix.kids[self] or {}) do
         -- The flattened template census includes nested keys. Only real XML children belong in the traversal.
-        if W[f] and not W[f].censusPlaceholder and not H.guessedKeys[f] and W[f].parent == self
+        if W[f] and not W[f].censusPlaceholder and not W[f].noChild and not H.guessedKeys[f] and W[f].parent == self
             and (not shownOnly or f.shown) and (REGION_KINDS[tostring(f.kind):lower()] or false) == regions then
             out[#out + 1] = f
         end
@@ -1727,7 +1742,7 @@ local WIDGET_PARENT = { button = "frame", checkbutton = "button", editbox = "fra
     statusbar = "frame", cooldown = "frame", gametooltip = "frame", colorselect = "frame", messageframe = "frame",
     scrollingmessageframe = "frame", simplehtml = "frame", model = "frame", playermodel = "model", dressupmodel = "playermodel",
     tabardmodel = "playermodel", cinematicmodel = "playermodel", modelscene = "frame", eventframe = "frame", dropdownbutton = "button",
-    itembutton = "button", minimap = "frame", movieframe = "frame", browser = "frame", frame = "region", texture = "region",
+    itembutton = "button", eventbutton = "button", dropdowntogglebutton = "button", auracontainer = "frame", minimap = "frame", movieframe = "frame", browser = "frame", frame = "region", texture = "region",
     masktexture = "texture", line = "texture", fontstring = "region", vectorgraphics = "region", region = "scriptregion", scriptregion = "object",
     animationgroup = "object", animation = "object", font = "object" }
 -- Methods every widget has, whatever its type's census lists.
@@ -2057,6 +2072,9 @@ local function sharedMeta(frames, kind, census)
         for k in pairs(allowed) do local _ = index[k] end
         for k in pairs(UNIVERSAL8) do local _ = index[k] end
     end
+    frames.methodTables = frames.methodTables or {} -- the option secrets of ct test wraps some methods (tests/fake_secret_frames.lua)
+    table.insert(frames.methodTables, index)
+    if frames.newMethods then frames.newMethods(index) end
     mt = { __index = index }
     -- Level 9 (#391): a frame of no known type (a key the census lists, a template's child) answers a key that is no widget method
     -- as a frame, since a child frame is read as Parent.Child.Grandchild (SettingsPanel.Container.SettingsList) and the census lists
@@ -4125,7 +4143,7 @@ function H.tocFiles(toc, opts)
             local xdir = path:match("^(.*)/[^/]+$")
             for _, item in ipairs(X.items(X.parse(text, opts.xmlCaseless), opts.l9, nil, opts.l9)) do
                 if item.kind == "widget" then
-                    H.compileXmlScripts(item.def, path, opts.warnings)
+                    H.compileXmlScripts(item.def, path, opts.warnings, opts.rewrite)
                     out[#out + 1] = { widget = item.def, file = path }
                 elseif item.file then
                     local ok, err = add(xdir, item.file)
@@ -5632,6 +5650,7 @@ local XML_REGIONS = { texture = true, fontstring = true, masktexture = true, lin
 -- positive-length group completes or loops at a simulated cycle boundary (callback order measured in gap W9).
 function H.makeAnimGroup(frames, parent)
     local g = stubFrame(frames, nil, nil, nil, parent)
+    ws(g).noChild = true -- a parent has the group, but GetChildren gives frames only
     local state = { playing = false, paused = false, done = false, looping = "NONE", anims = {} }
     if parent then
         local owner = ws(parent)
@@ -6074,7 +6093,7 @@ end
 -- The body is read with Lua 5.1's string escapes (tools/lua51_check.lua fixText), as a .lua file is. Each finding and a body that
 -- does not compile go to warnings (a list), and that handler is left out, as the game leaves it out with an error.
 local lua51, xmlDofile, xmlCompile = nil, dofile, loadstring
-function H.compileXmlScripts(def, file, warnings)
+function H.compileXmlScripts(def, file, warnings, rewrite)
     lua51 = lua51 or xmlDofile(here .. "/../tools/lua51_check.lua")
     for _, s in ipairs(def.scripts or {}) do
         if s.body and s.body:match("%S") and not s.method and not s.func then
@@ -6082,12 +6101,13 @@ function H.compileXmlScripts(def, file, warnings)
                 if warnings then warnings[#warnings + 1] = m end
             end
             local body = lua51.fixText(s.body)
-            local chunk, err = xmlCompile("return function(" .. (HANDLER_ARGS[s.handler] or "self, ...") .. ") " .. body .. "\nend", "@" .. file)
+            local code = "return function(" .. (HANDLER_ARGS[s.handler] or "self, ...") .. ") " .. body .. "\nend"
+            local chunk, err = xmlCompile(rewrite and rewrite(code, file) or code, "@" .. file) -- rewrite gives only code that compiles
             if chunk then s.compiled = chunk()
             elseif warnings then warnings[#warnings + 1] = ("%s: the %s handler does not compile, so it is left out: %s"):format(file, tostring(s.handler), tostring(err)) end
         elseif not s.method and not s.func then s.empty = true end
     end
-    for _, c in ipairs(def.children or {}) do H.compileXmlScripts(c, file, warnings) end
+    for _, c in ipairs(def.children or {}) do H.compileXmlScripts(c, file, warnings, rewrite) end
 end
 
 -- Offline level 8 (#373): the game data CTProbe's /ctp harvest recorded (ct recordings writes <client>-maps.json and

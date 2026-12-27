@@ -864,6 +864,7 @@ return function(env)
         if sex == 1 then return values.None end
         return nil
     end
+    assert(env.loadfile(env.root .. "/tests/fake_secret_frames.lua"))()(st, client, env.root, SECRET_VALUES, makeSecret)
     def("issecretvalue", function(_, v) return SECRET_VALUES[v] ~= nil end)
     -- Addon tables retain their metatables. Only stock aura maps intercept ordinary indexing.
     do
