@@ -8,7 +8,8 @@
 -- st.server.world outlives a reload or a new login (the runner hands it to the next client): stock, waiting plans, limits and the log.
 local M = {}
 local KINDS = { buy = true, sell = true, buyback = true, repair = true, train = true, bankslot = true, banktab = true, loot = true, questreward = true,
-    hit = true, swing = true, offer = true, resurrect = true, healer = true, kill = true, cast = true, caststart = true, castend = true, interrupt = true, death = true, release = true, corpse = true, mailtake = true, maildelete = true, mailreturn = true, mailsend = true, questaccept = true, questabandon = true, taxi = true, gossip = true }
+    hit = true, swing = true, offer = true, resurrect = true, healer = true, kill = true, cast = true, caststart = true, castend = true, interrupt = true, death = true, release = true, corpse = true, mailtake = true, maildelete = true, mailreturn = true, mailsend = true, questaccept = true, questabandon = true, taxi = true, gossip = true,
+    auctionquery = true, auctionpost = true, auctionbid = true, auctioncancel = true, auctionquote = true, auctionbuy = true, auctionend = true }
 local function number(v) return type(v) == "number" and v >= 0 and v < math.huge end
 -- What is wrong with the server option of a test, or nil:
 -- true, or { delay = seconds or { least, most }, seed = n, limits = { [flow] = { count =, seconds = } } }
