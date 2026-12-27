@@ -94,6 +94,22 @@ end) finish()]] })
     T.eq(code, 0, out)
 end)
 
+test("a file whose tests all change a shared table stops running them twice", function()
+    local out, code, dir = run({ a = PASS, b = PASS, c = WARM .. [[
+local seen = {}
+for i = 1, 10 do
+    test("t" .. i, function()
+        seen[i] = true
+        local f = io.open("@DIR@/runs", "a"); f:write("x"); f:close()
+    end)
+end
+T.eq(#seen, 10)
+local f = io.open("@DIR@/runs"); local runs = #f:read("*a"); f:close()
+T.ok(runs <= 13, runs .. " runs of 10 tests")
+finish()]] })
+    T.eq(code, 0, out)
+end)
+
 test("a test cannot change what a later test reads", function()
     local out, code = run({ a = PASS, b = PASS,
         c = WARM .. [[
@@ -103,6 +119,7 @@ test("module", function() package.loaded["my.module"].value = 2 end)
 test("module after", function() T.eq(package.loaded["my.module"].value, 2, "as in one process") end)
 test("local", function() count = count + 1 end)
 test("local after", function() T.eq(count, 1, "as in one process") end)
+finish()]], d = WARM .. [[
 test("surface", function()
     local st = H.stubClient({ client = "era", widgets = true, gameData = true, level8 = true, level9 = true })
     T.ok(H.pool.usedKind, "the pool gave this client")
