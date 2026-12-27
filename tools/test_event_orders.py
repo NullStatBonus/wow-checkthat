@@ -42,6 +42,9 @@ TOLD = {
     "corpse": {"PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_FLAGS_CHANGED", "UNIT_HEALTH"},
     "tradeaccept": {"TRADE_ACCEPT_UPDATE", "TRADE_CLOSED", "PLAYER_MONEY"},
     "tradeclose": {"TRADE_CLOSED", "TRADE_REQUEST_CANCEL", "PLAYER_MONEY"},
+    "groupleave": {"GROUP_ROSTER_UPDATE", "CHAT_MSG_SYSTEM", "CANCEL_SUMMON"},
+    "groupremove": {"GROUP_ROSTER_UPDATE", "CHAT_MSG_SYSTEM", "CANCEL_SUMMON"},
+    "groupinvite": {"PARTY_INVITE_REQUEST", "CHAT_MSG_SYSTEM"},
     "taxi": {"PLAYER_MONEY", "TAXIMAP_CLOSED", "PLAYER_CONTROL_LOST"},
 }
 # Rows of ForeverAPI's timeline, complete and as they are there: position, ms, event. So these two run without the file.
@@ -126,6 +129,10 @@ LINES = {
     ("forever-wuber", 2): [(30, 4141, "TRADE_CLOSED"), (30, 4141, "TRADE_CLOSED"), (32, 4394, "PLAYER_MONEY")],
     ("forever-wuber", 3): [(90, 0, "PLAYER_MONEY"), (90, 0, "TRADE_REQUEST_CANCEL"), (90, 0, "TRADE_CLOSED"), (90, 0, "TRADE_CLOSED")],
     ("forever-wuber", 4): [(91, 0, "TRADE_CLOSED"), (91, 0, "TRADE_CLOSED"), (92, 107, "PLAYER_MONEY"), (92, 107, "TRADE_REQUEST_CANCEL")],
+    # Two removals from a group and one invitation, also from comments.
+    ("forever-wuber-group", 1): [(45, 47107179, "GROUP_ROSTER_UPDATE"), (46, 47107329, "CHAT_MSG_SYSTEM"), (46, 47107329, "CANCEL_SUMMON")],
+    ("forever-wuber-group", 2): [(47, 474545, "CHAT_MSG_SYSTEM"), (47, 474545, "CANCEL_SUMMON"), (48, 474595, "GROUP_ROSTER_UPDATE")],
+    ("forever-wuber-invite", 1): [(20, 0, "PARTY_INVITE_REQUEST"), (24, 0, "CHAT_MSG_SYSTEM")],
     ("forever-70170", 2): [(79, 21478, "PLAYER_DEAD"), (83, 21478, "PLAYER_REGEN_ENABLED"), (84, 24606, "PLAYER_ALIVE")],
 }
 CLIENT = {"forever-71619": ("forever", "1.60.1.71619"), "era-71313": ("era", "1.15.9.71313")}
@@ -213,6 +220,8 @@ ADDED = {
     "mailsend": {"MAIL_SUCCESS": 2},
     "questreward": {"BAG_NEW_ITEMS_UPDATED": 10},
     "loot": {"BAG_NEW_ITEMS_UPDATED": 2},
+    "groupleave": {"CANCEL_SUMMON": 2},
+    "groupremove": {"CANCEL_SUMMON": 2},
 }# Episodes that hold more events than one request explains: how many more of each, and why.
 MORE = {
     ("train", "money-late"): {"TRAINER_UPDATE": 5},  # a profession teaches several spells, and each one sends the event

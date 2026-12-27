@@ -7716,6 +7716,9 @@ return function(env)
         end
         assert(env.loadfile(env.root .. "/tests/fake_trade.lua"))()(st, client, d,
             { state = function() return S end, fire = fire, setCursor = setCursor, cursorSource = cursorSource, spendable = spendable, unitRec = unitRec, same = same })
+        assert(env.loadfile(env.root .. "/tests/fake_group.lua"))()(st, client, d,
+            { state = function() return S end, fire = fire, unitRec = unitRec, roster = groupRoster, startReady = startReady, finishReady = finishReady })
+        assert(env.loadfile(env.root .. "/tests/fake_guild.lua"))()(st, client, d, { state = function() return S end, fire = fire, unitRec = unitRec })
     end
     do
         local function confirmDeletion(item, guid)
@@ -21236,6 +21239,12 @@ return function(env)
         end
         return out
     end
+    -- A player who joins a group of the offline server.
+    function st.newMember(v)
+        local r = unitOf(v, "the player", true)
+        if not v.guid then generatedGroupGUID[r] = true end
+        return r
+    end
     function build.invitation(v)
         need(type(v) == "table", "invitation needs an inviter")
         local r = unitOf(v, "inviter", true)
@@ -22295,6 +22304,7 @@ return function(env)
         end
         return copy(v)
     end
+    function st.newGuild(v) return build.guild(v) end
     function build.guildInvitation(v)
         need(type(v) == "table" and type(v.inviter) == "string" and v.inviter ~= "", "guildInvitation needs an inviter name")
         need(type(v.guild) == "table" and type(v.guild.name) == "string" and v.guild.name ~= "", "guildInvitation.guild needs a guild name")
@@ -23983,14 +23993,15 @@ return function(env)
         end
         if oldLeader ~= leader then ev("PARTY_LEADER_CHANGED") end
     end
+    function st.inviteArgs(v)
+        if client == "era" then
+            return v.name, v.isTank == true, v.isHealer == true, v.isDamage == true, v.isNativeRealm ~= false, v.allowMultipleRoles == true, v.guid
+        end
+        return v.name, v.isTank == true, v.isHealer == true, v.isDamage == true, v.isNativeRealm ~= false, v.isCrossShard == true,
+            v.allowMultipleRoles == true, v.guid, v.questSessionActive == true
+    end
     function fires.invitation(v, old)
-        if v.name then
-            if client == "era" then
-                ev("PARTY_INVITE_REQUEST", v.name, v.isTank == true, v.isHealer == true, v.isDamage == true, v.isNativeRealm ~= false, v.allowMultipleRoles == true, v.guid)
-            else
-                ev("PARTY_INVITE_REQUEST", v.name, v.isTank == true, v.isHealer == true, v.isDamage == true, v.isNativeRealm ~= false, v.isCrossShard == true,
-                    v.allowMultipleRoles == true, v.guid, v.questSessionActive == true)
-            end
+        if v.name then ev("PARTY_INVITE_REQUEST", st.inviteArgs(v))
         elseif old.name then ev("PARTY_INVITE_CANCEL") end
     end
     for key, name in pairs(UNIT_AREAS) do

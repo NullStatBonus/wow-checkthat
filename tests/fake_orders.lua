@@ -36,6 +36,10 @@ M.sources = {
     -- The published sample is of builds 70938, 70959 and 71037. It does not say which of them a trade is from.
     ["forever-wuber"] = { kind = "earlier build", build = "1.60.1.70938-71037",
         at = "WuberAddon/wuber commit 922acd6a4506807cd0964c3232270ba63cd9964b, tests/rec/real_trade_test.lua", frames = "inferred" },
+    ["forever-wuber-group"] = { kind = "earlier build", build = "1.60.1.70938-71037",
+        at = "WuberAddon/wuber commit 922acd6a4506807cd0964c3232270ba63cd9964b, tests/rec/real_group_test.lua", frames = "inferred" },
+    ["forever-wuber-invite"] = { kind = "earlier build", build = "1.60.1.70938-71037",
+        at = "WuberAddon/wuber commit 922acd6a4506807cd0964c3232270ba63cd9964b, tests/rec/real_invite_test.lua", frames = "inferred" },
     inferred = { kind = "inferred", build = "none", at = "no recording", frames = "inferred" },
 }
 M.orders = {
@@ -44,6 +48,20 @@ M.orders = {
         tradeaccept = {
             { name = "accepted-last", from = "forever-wuber", lines = { 2, 30, 32 }, events = "0 TRADE_CLOSED*2 | 253 PLAYER_MONEY" },
             { name = "accepted-first", from = "forever-wuber", lines = { 1, 31, 33 }, events = "0 TRADE_CLOSED*2 | 219 PLAYER_MONEY" },
+        },
+        -- The player's own group ends. In 18 of 20 exits the empty roster came 37 to 157 ms before the line, in the other two with it or 50 ms later.
+        -- CANCEL_SUMMON came with the line each time, also without a summon. Both examples are of a removal. The source says it of every kind of exit.
+        groupleave = {
+            { name = "roster-first", from = "forever-wuber-group", lines = { 1, 45, 46 }, events = "0 GROUP_ROSTER_UPDATE | 150 CHAT_MSG_SYSTEM +CANCEL_SUMMON" },
+            { name = "line-first", from = "forever-wuber-group", lines = { 2, 47, 48 }, events = "0 CHAT_MSG_SYSTEM +CANCEL_SUMMON | 50 GROUP_ROSTER_UPDATE" },
+        },
+        groupremove = {
+            { name = "roster-first", from = "forever-wuber-group", lines = { 1, 45, 46 }, events = "0 GROUP_ROSTER_UPDATE | 150 CHAT_MSG_SYSTEM +CANCEL_SUMMON" },
+            { name = "line-first", from = "forever-wuber-group", lines = { 2, 47, 48 }, events = "0 CHAT_MSG_SYSTEM +CANCEL_SUMMON | 50 GROUP_ROSTER_UPDATE" },
+        },
+        -- The one who is invited: 41 of 41.
+        groupinvite = {
+            { name = "request-first", from = "forever-wuber-invite", lines = { 1, 20, 24 }, events = "0 PARTY_INVITE_REQUEST CHAT_MSG_SYSTEM" },
         },
         -- One cancelled trade, seen from both sides. The source does not say who cancelled. The money did not change.
         tradeclose = {
@@ -184,6 +202,8 @@ M.places = {
         { event = "PLAYER_LEVEL_UP", before = "PLAYER_XP_UPDATE", from = "forever-70862" },
         { event = "PLAYER_LEVEL_CHANGED", before = "PLAYER_XP_UPDATE", from = "forever-70862" },
         { event = "UNIT_LEVEL", before = "PLAYER_XP_UPDATE", from = "forever-70862" },
+        { event = "GROUP_LEFT", before = "GROUP_ROSTER_UPDATE", from = "forever-wuber-group" },
+        { event = "CHANNEL_UI_UPDATE", before = "GROUP_ROSTER_UPDATE", from = "forever-wuber-group" },
     },
     era = { { event = "PLAYER_MONEY", before = "PLAYER_XP_UPDATE", from = "inferred" } },
 }

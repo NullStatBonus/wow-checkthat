@@ -973,7 +973,35 @@ end)
 | `tradeoffer` | `ClickTradeButton`, `SetTradeMoney` and the other money calls | `offered` | `no-trade`, `trade-cancelled`, `not-enough-money` |
 | `tradeaccept` | `AcceptTrade`, `CancelTradeAccept`. The second accept swaps everything | `accepted` | `no-trade`, `offer-changed`, `too-far`, `not-enough-money`, `too-much-gold`, `trade-cancelled`, `no-room`, `partner-no-room`, `too-many-unique`, `partner-too-many-unique` |
 | `tradeclose` | `CloseTrade` | `closed` | `no-trade` |
+| `groupinvite` | `C_PartyInfo.InviteUnit` | `invited` | `no-such-player`, `wrong-faction`, `ignored`, `target-busy`, `not-leader`, `group-full`, `ignored-silently`, `not-in-instance` (Forever), `invite-restricted` (Forever) |
+| `groupanswer` | `AcceptGroup`, `DeclineGroup` | `answered` | `no-invite`, `group-full` |
+| `groupleave` | `LeaveParty` | `left` | `not-in-group` |
+| `groupremove` | `UninviteUnit` | `removed` | `ignored-silently`, `not-in-group`, `not-leader`, `not-member` |
+| `groupleader`, `groupassist`, `groupconvert`, `groupmove`, `grouploot` | `PromoteToLeader`, `PromoteToAssistant`, `DemoteAssistant` and `SetEveryoneIsAssistant`, `ConvertToRaid` and `ConvertToParty`, `SetRaidSubgroup` and `SwapRaidSubgroup`, `SetLootMethod` | `done` | `ignored-silently` |
+| `groupready`, `groupreadyanswer` | `DoReadyCheck`, `ConfirmReadyCheck` | `done` | `ignored-silently` |
+| `grouponline` | `act("Ann", "grouponline", { online = false })` only | `done` | `ignored-silently` |
+| `guildinvite` | `C_GuildInfo.Invite`, `GuildInvite` | `invited` | `not-in-guild`, `target-not-found`, `ignored`, `not-allied`, `target-in-guild`, `target-already-invited`, `no-permission`, `ignored-silently` |
+| `guildanswer` | `AcceptGuild`, `DeclineGuild` | `answered` | `not-in-guild`, `ignored-silently` |
+| `guildleave` | `C_GuildInfo.Leave` | `left` | `not-in-guild`, `leader-cannot-leave`, `ignored-silently` |
+| `guildremove` | `C_GuildInfo.Uninvite`, `C_GuildInfo.RemoveFromGuild` | `removed` | `not-in-guild`, `no-permission`, `not-a-member`, `target-is-leader`, `rank-too-high`, `ignored-silently` |
+| `guildrank` | `C_GuildInfo.Promote`, `C_GuildInfo.Demote`, `C_GuildInfo.SetGuildRankOrder` | `done` | `not-in-guild`, `no-permission`, `not-a-member`, `self-target`, `rank-too-high`, `rank-too-low`, `ignored-silently` |
+| `guildleader` | `C_GuildInfo.SetLeader` | `done` | `not-in-guild`, `no-permission`, `not-a-member`, `ignored-silently` |
+| `guilddisband` | `C_GuildInfo.Disband` | `disbanded` | `not-in-guild`, `no-permission`, `ignored-silently` |
+| `guildmotd`, `guildinfo` | `C_GuildInfo.SetMOTD`, `C_GuildInfo.SetInfoText` | `done` | `not-in-guild`, `no-permission`, `ignored-silently` |
+| `guildnote` | `C_GuildInfo.SetNote` | `done` | `not-in-guild`, `no-permission`, `not-a-member`, `ignored-silently` |
+| `guildranks` | `GuildControlAddRank`, `GuildControlDelRank`, `GuildControlSaveRank`, `GuildControlShiftRankUp`, `GuildControlShiftRankDown` | `done` | `not-in-guild`, `no-permission`, `ignored-silently` |
+| `guildtakeover` | `ReplaceGuildMaster` | `done` | `not-in-guild`, `no-permission`, `ignored-silently` |
+| `guildroster` | `C_GuildInfo.GuildRoster` | `done` | `not-in-guild`, `ignored-silently` |
+| `guildonline` | `act("Ann", "guildonline", { online = false })` only | `done` | `not-in-guild`, `ignored-silently` |
 
+- **Groups.** The other members are yours to play. After `C_PartyInfo.InviteUnit("Ann")`, `ctx.server.act("Ann", "groupanswer", { answer = "yes", unit = { name = "Ann", class = "MAGE", level = 12 } })` joins (or `no`). `act("Ann", "groupinvite", { members = { "Ben" } })` invites your player to Ann's group, and `raid = true` makes it a raid. `act("Ann", "groupleave")`, `groupremove`, `groupleader` and `groupready` do the rest. Without a `name` they mean your player.
+- **What you hear when your group ends.** On Forever the roster is empty first, and the line with `CANCEL_SUMMON` comes 150 ms later. `ctx.server.plan("groupleave", { order = "line-first" })` chooses the other recorded order. Era has no recording.
+- **The server keeps the group.** A member who left can still be in the client's roster until the answer comes. A group set with `ctx.character({ group = ... })` is known to the server, and a new one replaces it.
+- **Not modeled in a group:** the lead does not pass on after a time offline, an invitation has no time limit, battleground groups have no rules of their own, and `READY_CHECK_CONFIRM` comes once for a raid member of your subgroup.
+- **Guilds.** Set the guild of your player with `ctx.character({ guild = ... })`. `act("Ann", "guildinvite", { guild = { name = "Club", ranks = { "Master", "Officer", "Member" } } })` invites a player without a guild. After `C_GuildInfo.Invite("Eve")`, `act("Eve", "guildanswer", { answer = "no" })` answers. `act("Ann", "guildremove")`, `guildrank` with `step = "up"` or `"down"`, and `guildleader` do the rest. Without a `name` they mean your player. Without `members` the guild has its leader and your player, and without `ranks` the five default ranks.
+- **Rights in a guild.** For your player they are the fields of the guild, such as `canInvite`. Another member has every right on the first two ranks and none below. After a change of rank the same holds for your player.
+- **A guild or group that the test sets** with `ctx.character` replaces the one on the server. Requests and answers of the old one are dropped.
+- **Not modeled in a guild:** charters, the bank, the event log, the limit on roster requests, and rights that differ from rank to rank. A new name of the guild is the old model's, without a request. No recording of a guild exists, so every order of events is assumed.
 - **Trade.** The other player is yours to play, and nothing answers by itself. Give the unit `player = true`, call `InitiateTrade`, then `ctx.server.act("Ann", "tradeanswer", { answer = "yes" })` (or `no`, `busy`, `ignore`). `act("Ann", "tradeask")` asks your player. `act("Ann", "tradeoffer", { slot = 1, item = { id = 50, name = "Ore", count = 3 }, money = 70 })` changes an offer, and `item = false` takes an item back. `tradeaccept` (`{ accept = false }` takes it back) and `tradeclose` do the rest.
 - **What each side of a trade hears.** The one who accepts first does not hear of both accepts. On Forever `TRADE_CLOSED` comes twice and the money later. `ctx.server.plan("tradeaccept", { order = "accepted-first" })` and `plan("tradeclose", { order = "closed-first" })` choose a recorded order. When the partner closes, `closed-first` is the default. That is the assumption of the publisher, not a measurement.
 - **Requests of a trade keep their order.** A planned delay of one also holds back the later ones, as on one connection. The checks also apply to the partner: Ann cannot accept or ask from too far away, or offer a bound item in slots 1 to 6. A trade set with `ctx.character({ trade = ... })` is known to the server too.
@@ -989,7 +1017,7 @@ end)
 - **Quests.** A turn-in needs the quest in `quests`, not only at the giver. Its objectives must be done.
 - **A lost or limited mail request** keeps the mailbox busy until a reload.
 - **Not modeled:** the gold limit, and the buy-back list after the merchant window closes.
-- **`buy`, `auctionbid`, `auctionbuy` and the trade flows can be shared** with another player through `ctx.server.act`.
+- **`buy`, `auctionbid`, `auctionbuy`, the trade flows, the group flows and the guild flows can be shared** with another player through `ctx.server.act`.
 - **Limited stock** belongs to the vendor (its `guid` or `name`), not to the window. Vendors without either share one stock, so name them. Set `numAvailable`, and `restock` in seconds to fill it again.
 - A request has no timeout, and closing the window does not cancel it. The same request twice is two purchases. A reload, a logout or a change of character does not stop a request that is on its way, and each character keeps what it bought.
 - Money and items change in the order the server handled the requests. An item without room in the bags waits until there is some.

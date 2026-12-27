@@ -59,6 +59,8 @@ local function standing()
     local _, _, rank, _, _, value = GetFactionInfoByID(72) -- Era
     return rank .. "/" .. value
 end
+local TEAM = { group = { members = { { name = "Ann", leader = true }, { name = "Ben" } } } }
+local function alone() return not IsInGroup() end
 -- An open trade with Ann, in which the player gives 30 copper.
 local function trading(ctx)
     InitiateTrade("target"); ctx.settle(); ctx.server.act("Ann", "tradeanswer"); ctx.settle(); C_TradeInfo.SetTradeMoney(30); ctx.settle()
@@ -69,6 +71,9 @@ local FLOWS = {
     tradeaccept = { TRADER, function() AcceptTrade() end, function() return GetMoney() == 70 and UnitName("npc") == nil end,
         before = function(ctx, order) trading(ctx); ctx.server.act("Ann", "tradeaccept"); ctx.settle(); ctx.server.plan("tradeaccept", { order = order }) end },
     tradeclose = { TRADER, function() CloseTrade() end, function() return GetMoney() == 100 and UnitName("npc") == nil end, before = trading },
+    groupleave = { TEAM, function() C_PartyInfo.LeaveParty() end, alone },
+    groupremove = { TEAM, function(ctx) ctx.server.act("Ann", "groupremove", { name = UnitName("player") }) end, alone, direct = true },
+    groupinvite = { { group = false }, function(ctx) ctx.server.act("Ann", "groupinvite") end, alone, direct = true },
     hit = { caster(nil, 5000), function(ctx) ctx.server.happen("hit", { damage = 10 }) end,
         function() local _, _, _, first, last = UnitCastingInfo("player"); return UnitHealth("player") == 90 and last - first == 5000 and first / 1000 > GetTime() - 2.7 end,
         before = function(ctx) CastSpellByID(9); ctx.advance(1.8) end },
@@ -149,8 +154,8 @@ for _, client in ipairs({ "era", "forever" }) do
                 if flow.before then flow.before(ctx, o.name) end
                 local got, from, open = {}, 0, false
                 on(table.concat(list, " "), function(event)
-                    local after = GetTime() - from
-                    if open and (after == 0 or after > 0.999) then got[#got + 1] = ("%d %s"):format(math.floor((GetTime() - from - 1) * 1000 + 0.5), event) end
+                    local after = GetTime() - from + (flow.direct and 0.5 or 0) -- another player's request is on the server at once
+                    if open and (after == 0 or after > 0.999) then got[#got + 1] = ("%d %s"):format(math.floor((after - 1) * 1000 + 0.5), event) end
                 end)
                 from, open = GetTime(), true
                 flow[2](ctx)

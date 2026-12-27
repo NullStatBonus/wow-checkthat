@@ -13542,7 +13542,7 @@ return function(env)
         if S.toasts[1] then return copy(S.toasts[1]) end
     end)
     def("C_EventToastManager.RemoveCurrentToast", function() table.remove(S.toasts, 1) end)
-    def("C_GuildInfo.GuildRoster", function() fire("GUILD_ROSTER_UPDATE", false) end)
+    def("C_GuildInfo.GuildRoster", function() if st.server.on then st.askRoster() else fire("GUILD_ROSTER_UPDATE", false) end end)
     -- GuildInfoDocumentation supplies the completion payload. Communities reads
     -- the same count from the existing character guild challenge records.
     capi.areas.guildChallenge = function(v)
@@ -13578,7 +13578,10 @@ return function(env)
         fire("START_PLAYER_COUNTDOWN", _G.UnitGUID("player"), seconds, seconds, true, (_G.UnitName("player")))
         return true
     end)
-    def("C_PartyInfo.InviteUnit", function(name) S.invites[#S.invites + 1] = name end)
+    def("C_PartyInfo.InviteUnit", function(name)
+        S.invites[#S.invites + 1] = name
+        if st.server.on then st.sendInvite(name) end
+    end)
     if client == "forever" then
         -- SocialToast and the static popup read the timer when the server announces a transfer.
         -- Crossing the deadline makes the timer zero. The fixture supplies the server outcome.
