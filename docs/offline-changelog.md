@@ -41,7 +41,7 @@ A level sets how closely the fake client follows the game. A test keeps its leve
 
 - **Browser preview** ([#1081](https://github.com/NullStatBonus/wow-checkthat/pull/1081), [#1173](https://github.com/NullStatBonus/wow-checkthat/pull/1173)). Gradients, plain edit boxes and text shadows are drawn as set. Text anchored to a label no longer overlaps it.
 - **Speed** ([#1078](https://github.com/NullStatBonus/wow-checkthat/pull/1078), [#1097](https://github.com/NullStatBonus/wow-checkthat/pull/1097), [#1159](https://github.com/NullStatBonus/wow-checkthat/pull/1159)). Item data loads once for each group of tests, and level 10 runs faster.
-- **Long waits** ([#1193](https://github.com/NullStatBonus/wow-checkthat/pull/1193)). `ctx.advance(3600)` runs about ten times faster on Classic Era. The clock looks only at frames that have an `OnUpdate` script.
+- **Long waits** ([#1193](https://github.com/NullStatBonus/wow-checkthat/pull/1193)). `ctx.advance(3600)` runs several times faster. The clock looks only at frames that have had an `OnUpdate` script.
 
 ## Earlier releases
 

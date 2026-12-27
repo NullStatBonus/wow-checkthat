@@ -496,6 +496,7 @@ test("a write that an addon causes is tainted, by a tail call and from any file 
 end)
 test("OnUpdate scripts run in frame order, also when a script adds, removes or restores one during the pass", function()
     -- order: the old client goes up the frame list, level 9 goes down (reverse).
+    T.finally(H.snapshot())
     for _, reverse in ipairs({ false, true }) do
         local st = H.stubClient({ client = reverse and "era" or nil, widgets = true, gameData = reverse, level8 = reverse, level9 = reverse,
             clock = { frameStep = 1 } })
@@ -520,6 +521,31 @@ test("OnUpdate scripts run in frame order, also when a script adds, removes or r
         f[6]:SetScript("OnUpdate", function() ran[#ran + 1] = 6; f[6]:SetScript("OnUpdate", nil); CreateFrame("Frame"):SetScript("OnUpdate", say(7)) end)
         T.eq(pass(), both("1 2 3 4 5 6 7", "6 5 4 3 2 1"))
         T.eq(pass(), both("1 2 3 4 5 7", "7 5 4 3 2 1"))
+    end
+end)
+
+test("OnUpdate runs whatever way the script was set", function()
+    for _, real in ipairs({ false, true }) do
+        local ways = {
+            ["after false"] = function(f, fn) f:SetScript("OnUpdate", false); f:SetScript("OnUpdate", fn) end,
+            ["after clear"] = function(f, fn) f:SetScript("OnUpdate", print); f:SetScript("OnUpdate", nil); f:SetScript("OnUpdate", fn) end,
+            ["own scripts field"] = function(f, fn) f.scripts = {}; f:SetScript("OnUpdate", fn) end,
+            ["straight into the table"] = function(f, fn) f.scripts.OnUpdate = fn end,
+        }
+        if real then
+            ways["hook without a script"] = function(f, fn) f:HookScript("OnUpdate", fn) end
+            ways["hook in an own scripts field"] = function(f, fn) f.scripts = {}; f:HookScript("OnUpdate", fn) end
+        end
+        for name, set in pairs(ways) do
+            local restore = H.snapshot()
+            T.finally(restore)
+            local st = H.stubClient({ client = real and "era" or nil, widgets = true, gameData = real, level8 = real, level9 = real, clock = { frameStep = 1 } })
+            local ran = 0
+            set(CreateFrame("Frame"), function() ran = ran + 1 end)
+            st.advance(3)
+            restore()
+            T.eq(ran, 3, name .. (real and ", level 9" or ""))
+        end
     end
 end)
 

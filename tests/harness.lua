@@ -813,6 +813,7 @@ local function ws(f) local s = W[f]; if not s then s = {}; W[f] = s; wSerial = w
 function H.eventScript(f,ev,fn)
     local frames = rawget(f, "_frames8")
     local st = frames and frames.st
+    if ev == "OnUpdate" and fn then H.noteUpdater(f) end
     if st and st.traceScript then st.traceScript(f.scripts, ev, fn) end
     local map=W[f] and W[f].intrinsicScripts
     local hook=map and map[ev]
@@ -1502,6 +1503,7 @@ local function member(frames, k)
             local remember = frames.st and frames.st.traceScript
             if frames.real and not self.scripts[ev] then
                 self.scripts[ev] = fn
+                if ev == "OnUpdate" and fn then H.noteUpdater(self) end
                 if remember then remember(self.scripts, ev, fn) end
                 return true
             end
@@ -2315,24 +2317,31 @@ function H.expandParent(name, parent)
     return (name:gsub("%$parent", function() return pname or "" end))
 end
 -- The frames that have had an OnUpdate script, by their place in frames, in rising order: the clock looks only at these, not at each
--- frame for each step (st.advance). A script table says when its OnUpdate is set and was not there. A frame stays in the list.
-function H.scriptTable(frames)
-    local meta = frames.scriptMeta
-    if not meta then
-        local place, list, listed = setmetatable({}, { __mode = "k" }), {}, {}
-        meta = { place = place, __newindex = function(t, k, v)
+-- frame for each step (st.advance). frames only grows, so a place stays true. A frame stays in the list when its script is cleared.
+H.framesOf = setmetatable({}, { __mode = "kv" }) -- the client of a frame; weak both ways, so an old client is still collected
+function H.noteUpdater(f)
+    local frames = H.framesOf[f]
+    local n = frames and frames.places[f]
+    if not n or frames.listed[n] then return end
+    frames.listed[n] = true
+    local list = frames.updaters
+    local i = #list
+    while i > 0 and list[i] > n do list[i + 1] = list[i]; i = i - 1 end
+    list[i + 1] = n
+end
+-- An empty script table for a frame. The client writes some scripts straight into it, so the table reports a new OnUpdate itself.
+-- SetScript and HookScript report it too: an addon can put a table of its own in the field "scripts".
+function H.scriptTable(frames, f)
+    if not frames.owners then
+        local owners = setmetatable({}, { __mode = "k" })
+        frames.owners, frames.listed, frames.updaters = owners, {}, {}
+        frames.scriptMeta = { __newindex = function(t, k, v)
             rawset(t, k, v)
-            local n = k == "OnUpdate" and v and place[t]
-            if not n or listed[n] then return end
-            listed[n] = true
-            local i = #list
-            while i > 0 and list[i] > n do list[i + 1] = list[i]; i = i - 1 end
-            list[i + 1] = n
+            if k == "OnUpdate" and v ~= nil then H.noteUpdater(frames[owners[t]]) end
         end }
-        frames.scriptMeta, frames.updaters = meta, list
     end
-    local t = setmetatable({}, meta)
-    meta.place[t] = #frames + 1 -- stubFrame adds the frame next
+    local t = setmetatable({}, frames.scriptMeta)
+    frames.owners[t] = frames.places[f]
     return t
 end
 -- The next place in the rising list after n (step 1) or before it (step -1), or nil. The list can grow while a script runs.
@@ -2350,7 +2359,7 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
     if eventType then kind = eventType.type end
     local intrinsic = frames.intrinsicBase and frames.intrinsicBase[kind] and kind -- level 10: its frame answers with the type it extends
     if intrinsic then kind = frames.intrinsicBase[intrinsic] end
-    local f = { shown = true, scripts = H.scriptTable(frames), hooks = {}, attrs = {}, drivers = {}, events = {}, template = template, name = name, kind = kind }
+    local f = { shown = true, hooks = {}, attrs = {}, drivers = {}, events = {}, template = template, name = name, kind = kind }
     if frames.l9 then ws(f).widgetName, ws(f).census = name or false, census or nil end
     if parent then ws(f).parent = parent end
     for method, fn in pairs(frames.kindMethods and frames.kindMethods[kind] or {}) do f[method] = fn end -- tests/fake_stock.lua
@@ -2360,6 +2369,9 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
     end
     f.protected = template and (template:find("Secure", 1, true) or frames.l9 and template:lower():find("%f[%a]secure")) and true or false
     frames[#frames + 1] = f
+    frames.places = frames.places or setmetatable({}, { __mode = "k" })
+    frames.places[f], H.framesOf[f] = #frames, frames
+    f.scripts = H.scriptTable(frames, f)
     if type(kind) == "string" and kind:lower() == "gametooltip" then setTipLines(f, {}); f.shown = false; rawset(f, "_frames", frames) end
     local methods = frames.surface and type(kind) == "string" and frames.surface.widgetsByLower[kind:lower()]
     local keys
