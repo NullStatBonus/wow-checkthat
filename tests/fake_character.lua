@@ -9095,15 +9095,17 @@ return function(env)
             table.sort(out, function(a, b) local x, y = a < 0 and 1000 - a or a, b < 0 and 1000 - b or b; return x < y end)
             return out
         end
-        -- Takes count of an item out of a view: first that very item, then others with its ID. free(bag, slot, item) limits it to some slots.
+        -- Takes count of an item out of a view: first that very item (or the stack in its slot at), then others with its ID, and a stack that lies in the
+        -- send form last. free(bag, slot, item) limits it to some slots.
         -- Without free it also looks in the bank, the equipment and the mail draft, where the player can have put it. Returns how many are missing.
-        local function remove(v, id, count, item, free)
+        local function remove(v, id, count, item, free, at)
             local need = count
-            for pass = item and 1 or 2, 2 do
+            for pass = item and 1 or 2, 3 do
                 for _, bag in ipairs(bagIDs()) do
                     for slot = 1, S.bags[bag].size or 0 do
                         local it = need > 0 and look(v, bag, slot)
-                        if it and (it == item or pass == 2 and it.id == id) and (not free or free(bag, slot, it)) then
+                        local very = it and (it == item or at and at[1] == bag and at[2] == slot and it.id == id)
+                        if it and (very or it.id == id and (pass == 2 and not it.locked or pass == 3)) and (not free or free(bag, slot, it)) then
                             local n = math.min(need, it.count)
                             local rest = n < it.count and copy(it) or nil
                             if rest then rest.count = it.count - n end
@@ -9117,15 +9119,15 @@ return function(env)
                         if it == item and not v.worn[slot] then v.worn[slot], need = true, 0 end
                     end
                     local draft = S.mail and S.mail.draft
-                    for slot in pairs(draft and draft.bagAttachments or {}) do
-                        local it = draft.items[slot]
+                    for slot, how in pairs(draft and draft.bagAttachments or {}) do
+                        local it = how == true and draft.items[slot] -- a locked one is still in its bag
                         local left = it and it.id == id and it.count - (v.attached[it] or 0) or 0
                         local n = math.min(need, left)
                         if n > 0 then v.attached[it], need = (v.attached[it] or 0) + n, need - n end
                     end
                 end
             end
-            if v.did and need < count then table.insert(v.did.took, { id = id, count = count - need, item = item }) end
+            if v.did and need < count then table.insert(v.did.took, { id = id, count = count - need, item = item, at = at }) end
             return need
         end
         -- Takes money from a view. Returns the reason when there is too little.
@@ -9178,6 +9180,7 @@ return function(env)
                 for slot, item in pairs(slots) do before[id][slot] = item end
             end
             it = copy(it)
+            it.locked, whole.locked = nil, nil -- the lock of the send form does not follow an item that was sold and came back
             local done = true
             if bag then
                 local b = bagOf(bag)
@@ -9259,7 +9262,7 @@ return function(env)
         end
         -- Makes the changes of one accepted request on a view. It never refuses: the server decided already.
         local function apply(v, effect)
-            for _, t in ipairs(effect.took) do remove(v, t.id, t.count, t.item) end
+            for _, t in ipairs(effect.took) do remove(v, t.id, t.count, t.item, nil, t.at) end
             v.money = math.max(0, v.money + effect.money)
             for key, n in pairs(effect.spent) do v.spent[key] = (v.spent[key] or 0) + n end
             for _, g in ipairs(effect.gave) do give(v, g.item, g.bag, g.slot) end
@@ -9334,6 +9337,7 @@ return function(env)
             local parts = first and debt.flow.parts or {}
             if first and debt.flow.commit then debt.flow.commit(p) end
             for _, part in ipairs(parts) do part.commit(p) end
+            if st.rebindAttached() then detached = true end -- the server took a stack, or a part of it, that lies in the send form
             checkCursor()
             if first and debt.flow.announce then debt.flow.announce(p) end
             if money then fire("PLAYER_MONEY") end
@@ -11977,6 +11981,57 @@ return function(env)
                 replied = mailReplied, failed = mailFailed,
             })
         end
+        -- With the server on, an attached stack stays in its slot, locked, until the server answers (#1168). The form keeps the slot, { bag, slot }: another
+        -- reply can put a smaller stack there. tell sends the two events of each slot.
+        -- Recorded on Forever 1.60.1.71619 with one and with eight attachments. Which slot comes first is not known.
+        local flying = {} -- the forms of the letters on their way
+        local function lockedSlots(held)
+            local slots = {}
+            for n, at in pairs(held or {}) do if type(at) == "table" then slots[#slots + 1] = n end end
+            table.sort(slots)
+            return slots
+        end
+        local function unlockSlots(held, tell)
+            local slots = lockedSlots(held)
+            for _, n in ipairs(slots) do
+                local bag, slot, id = unpack(held[n], 1, 3)
+                local item = slotItem(bag, slot)
+                if item and item.id == id then item.locked = nil end
+                if tell then fire("ITEM_LOCK_CHANGED", bag, slot); fire("ITEM_UNLOCKED", bag, slot) end
+            end
+            return #slots > 0
+        end
+        local function unlockAttached(v, forget, tell)
+            local held = v and v.bagAttachments
+            local slots, copied = lockedSlots(held), {}
+            for _, n in ipairs(slots) do
+                copied[n] = held[n]
+                if forget then v.items[n], held[n] = nil, nil end
+            end
+            return unlockSlots(copied, tell)
+        end
+        st.unlockAttached = unlockAttached
+        -- After a reload or a crash no letter is on its way for the client.
+        function st.unlockLetters()
+            for v in pairs(flying) do unlockAttached(v, true) end
+            flying = {}
+        end
+        -- The bags changed: each form shows the stack that is in the slot now, or nothing when another item or none is there. Returns whether the open form changed.
+        function st.rebindAttached()
+            local changed, forms = false, { [S.mail and S.mail.draft or false] = true }
+            for v in pairs(flying) do forms[v] = true end
+            for v in pairs(forms) do
+                for _, n in ipairs(lockedSlots(v and v.bagAttachments)) do
+                    local at = v.bagAttachments[n]
+                    local new = slotItem(at[1], at[2])
+                    if new ~= v.items[n] then
+                        if new and new.id == at[3] then new.locked, v.items[n] = true, new else v.items[n], v.bagAttachments[n] = nil, nil end
+                        changed = changed or v == S.mail.draft
+                    end
+                end
+            end
+            return changed
+        end
         st.server.define("mailsend", {
             failures = { ["mailbox-unreachable"] = true, ["recipient-not-found"] = true, ["to-self"] = true, ["not-enough-money"] = true,
                 ["wrong-faction"] = true, ["recipient-full"] = true, ["bad-attachment"] = true },
@@ -11984,14 +12039,27 @@ return function(env)
             stage = function(v, p)
                 if p.recipient:lower() == (S.player.name or ""):lower() then return "to-self" end
                 if p.draft.rejected then return "recipient-not-found" end
-                for _, x in pairs(p.draft.items or {}) do if v.attached[x] then return "bad-attachment" end end
-                return st.server.kit.pay(v, p.draft.price + (p.draft.money or 0))
+                local kit = st.server.kit
+                p.sent = {} -- the server sends what is in the slot when it handles the letter
+                for n, x in pairs(p.items) do
+                    if v.attached[x] then return "bad-attachment" end
+                    local at = p.held[n]
+                    if type(at) == "table" then
+                        local it = kit.look(v, at[1], at[2])
+                        if not it or it.id ~= at[3] then return "bad-attachment" end
+                        p.sent[n] = copy(it)
+                        p.sent[n].locked = nil
+                        kit.remove(v, it.id, it.count, it, function(b, s) return b == at[1] and s == at[2] end, at)
+                    else p.sent[n] = x end
+                end
+                return kit.pay(v, p.draft.price + (p.draft.money or 0))
             end,
+            unlock = function(p) unlockSlots(p.held, true) end, -- also when another answer already took the items out of the bags
             commit = function(p)
                 local letter = p.draft
                 if S.mail.draft == letter then S.mail.draft = nil end
                 letter.recipient, letter.subject, letter.body, letter.replyID = p.recipient, p.subject, p.body, p.replyID
-                letter.bagAttachments, letter.pending = nil, nil
+                letter.bagAttachments, letter.pending, letter.items = nil, nil, p.sent
                 S.mail.sent = S.mail.sent or {}
                 S.mail.sent[#S.mail.sent + 1] = letter
             end,
@@ -11999,10 +12067,13 @@ return function(env)
             events = function(p) p.changed(p.draft.money or 0, p.draft.cod or 0) end,
             -- The letter left the send form. What a handler of the answer types belongs to the next letter.
             replied = function(p)
-                p.draft.pending = nil
+                p.draft.pending, flying[p.draft] = nil, nil
                 if p.accepted and S.mail.draft == p.draft then S.mail.draft = nil end
             end,
-            failed = mailFailed,
+            failed = function(p, result)
+                if S.mail.draft ~= p.draft or not S.mail.open then unlockAttached(p.draft, true, true) end -- its form is gone
+                mailFailed(p, result)
+            end,
         })
         d["C_Mail.IsCommandPending"] = function()
             return (S.mail.pendingCommands or 0) > 0 or (S.mail.draft and S.mail.draft.pending) == true
@@ -12045,6 +12116,8 @@ return function(env)
             box.open, box.checking, box.pendingCommands = false, nil, nil
             box.sendShowing = false
             unlockSendItem(box.draft)
+            -- Blizzard's MailFrame.lua does not clear the form when it closes, so the client does it. A letter on its way keeps its lock. Inferred.
+            if box.draft and not box.draft.pending then unlockAttached(box.draft, true, true) end
             if box.openingAll then box.openingAll = false; fire("MAIL_OPEN_ALL_CANCELED") end
             fire("MAIL_CLOSED")
         end
@@ -12150,12 +12223,17 @@ return function(env)
         local function draft() return S.mail.draft or {} end
         local function attachment(slot) return (draft().items or {})[slot] end
         local function attach(v, slot, cursor, unrefundable)
-            local item = cursorSource(cursor, true)
+            local item = cursorSource(cursor, false)
             if not item then return end
+            -- A part of a stack still leaves the stack at once: no recording shows what the game does with it (#1168).
+            local locked = st.server.on and (not cursor.split or cursor.split == item.count)
+            if not locked then item = cursorSource(cursor, true) end
             if unrefundable then item.purchase = nil end
             v.items, v.bagAttachments = v.items or {}, v.bagAttachments or {}
-            v.items[slot], v.bagAttachments[slot], S.mail.draft = item, true, v
+            v.items[slot], v.bagAttachments[slot], S.mail.draft = item, locked and { cursor.from.bag, cursor.from.slot, item.id } or true, v
+            if locked then item.locked = true end
             setCursor(nil)
+            if locked then return end
             bagEvents({ [cursor.from.bag] = true })
         end
         d.SetSendMailShowing = function(showing) S.mail.sendShowing = showing == true and S.mail.open == true end
@@ -12173,7 +12251,9 @@ return function(env)
             if clear then
                 if not current then return end
                 local changes = {}
-                if not place(changes, current) then return end
+                if v.bagAttachments and type(v.bagAttachments[slot]) == "table" then
+                    unlockSlots({ v.bagAttachments[slot] }, true)
+                elseif not place(changes, current) then return end
                 v.items[slot] = nil
                 if v.bagAttachments then v.bagAttachments[slot] = nil end
                 commitBags(changes)
@@ -12236,15 +12316,20 @@ return function(env)
             local v = S.mail.draft
             if not v or v.pending and st.server.on then return end
             local changes = {}
+            unlockSlots(v.bagAttachments) -- a part of a stack can go back to the stack that this form locks
             for slot = 1, 12 do
-                if v.bagAttachments and v.bagAttachments[slot] and not place(changes, v.items[slot]) then return end
+                if v.bagAttachments and v.bagAttachments[slot] == true and not place(changes, v.items[slot]) then
+                    for _, n in ipairs(lockedSlots(v.bagAttachments)) do v.items[n].locked = true end
+                    return
+                end
             end
             S.mail.draft = nil
             unlockSendItem(v)
+            local unlocked = unlockAttached(v, true, true)
             commitBags(changes)
             bagEvents(changes)
             sendAmountsChanged(v.money or 0, v.cod or 0)
-            if next(changes) then fire("MAIL_SEND_INFO_UPDATE") end
+            if next(changes) or unlocked then fire("MAIL_SEND_INFO_UPDATE") end
         end
         d.SendMail = function(recipient, subject, body, replyID)
             local v = draft()
@@ -12252,7 +12337,10 @@ return function(env)
             if type(recipient) ~= "string" or recipient == "" or not v.price then fire("MAIL_FAILED"); return end
             v.pending = true
             if st.server.on then
-                st.server.send("mailsend", { draft = v, recipient = recipient, subject = subject, body = body, replyID = replyID, changed = sendAmountsChanged },
+                flying[v] = true
+                local items, held = {}, {}
+                for n, x in pairs(v.items or {}) do items[n], held[n] = x, v.bagAttachments and v.bagAttachments[n] end
+                st.server.send("mailsend", { draft = v, items = items, held = held, recipient = recipient, subject = subject, body = body, replyID = replyID, changed = sendAmountsChanged },
                     { money = v.money, cod = v.cod })
                 return
             end
@@ -25193,6 +25281,8 @@ return function(env)
                 nextS[a] = { v = v }
             end
         end
+        -- The new mailbox knows nothing of the old form. A letter on its way keeps its items until the server answers.
+        if nextS.mail and S.mail and not (S.mail.draft and S.mail.draft.pending) then st.unlockAttached(S.mail.draft, true) end
         -- Rebuilding a storage area replaces every instance, even when IDs match.
         -- A stale pickup must not move or delete the replacement.
         local from = S.cursor and S.cursor.type == "item" and S.cursor.from
@@ -25237,6 +25327,7 @@ return function(env)
                 end
             end
         end
+        if nextS.bags or spec.reset then st.rebindAttached() end
         if st.clearMapCaches then st.clearMapCaches(spec.reset,nextS) end
         if st.pollPerformance and (spec.reset or nextS.player) then
             local p = S.player.profiler
@@ -25268,11 +25359,12 @@ return function(env)
         local box = S.mail
         if box then
             box.open, box.sendShowing, box.checking, box.openingAll = false, false, nil, nil
-            if box.draft then box.draft.lockedItem = nil end -- the draft's texts stay
+            if box.draft then box.draft.lockedItem = nil; st.unlockAttached(box.draft, true) end -- the draft's texts stay
         end
     end
     function api.forReload()
         st.server.sync()
+        st.unlockLetters() -- before the copy: the next client knows no letter on its way
         local seen, ids = {}, setmetatable({}, { __mode = "k" })
         local snapshot = copy(S, seen)
         clearRequests(snapshot)

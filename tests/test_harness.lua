@@ -468,4 +468,30 @@ test("state-driver conditionals cover exists, harm, help, dead, group, mounted, 
     T.eq(SecureCmdOptionParse("[noform:1] notbear; bear"), "notbear")
 end)
 
+-- st.clientWrite (level 10): a global that the client's own code writes stays secure, and one that an addon causes does not.
+local function written(fn)
+    _G.CT_WRITTEN = 1
+    local st = H.stubClient({ taint = true })
+    local ok, err = st.pathCall(pcall, fn(st))
+    T.ok(ok, err)
+    return st
+end
+local function addon(file, body) return function(st) return assert(loadstring("local write = ... return function() " .. body .. " end", "@" .. file))(st.clientWrite) end end
+test("a global that the client clears stays its own until an addon sets it", function()
+    _G.CT_WRITTEN = 1
+    local st = H.stubClient({ taint = true })
+    st.pathCall(pcall, st.clientWrite, "CT_WRITTEN", nil)
+    st.checkTaint()
+    T.eq(st.tainted.CT_WRITTEN, nil); T.eq((issecurevariable("CT_WRITTEN")), true)
+    _G.CT_WRITTEN = 2
+    T.eq((issecurevariable("CT_WRITTEN")), false)
+    st.tainted = {}; st.checkTaint()
+    T.eq(st.tainted.CT_WRITTEN, true)
+end)
+test("a write that an addon causes is tainted, by a tail call and from any file name", function()
+    for file, body in pairs({ ["MyAddon/Core.lua"] = "return write('CT_WRITTEN', 5)", ["MyAddon/fake_chat.lua"] = "write('CT_WRITTEN', 5) local done", ["MyAddon/harness.lua"] = "write('CT_WRITTEN', 5) local done" }) do
+        local st = written(addon(file, body))
+        T.eq(_G.CT_WRITTEN, 5); T.eq(st.tainted.CT_WRITTEN, true, file)
+    end
+end)
 finish()
