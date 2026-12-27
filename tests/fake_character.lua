@@ -7713,6 +7713,8 @@ return function(env)
             resetAcceptance()
             fire("TRADE_PLAYER_ITEM_CHANGED", slot)
         end
+        assert(env.loadfile(env.root .. "/tests/fake_trade.lua"))()(st, client, d,
+            { state = function() return S end, fire = fire, setCursor = setCursor, cursorSource = cursorSource, spendable = spendable, unitRec = unitRec, same = same })
     end
     do
         local function confirmDeletion(item, guid)

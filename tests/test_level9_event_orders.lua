@@ -59,7 +59,16 @@ local function standing()
     local _, _, rank, _, _, value = GetFactionInfoByID(72) -- Era
     return rank .. "/" .. value
 end
+-- An open trade with Ann, in which the player gives 30 copper.
+local function trading(ctx)
+    InitiateTrade("target"); ctx.settle(); ctx.server.act("Ann", "tradeanswer"); ctx.settle(); C_TradeInfo.SetTradeMoney(30); ctx.settle()
+end
+local TRADER = { money = 100, target = { name = "Ann", player = true, distance = 2 } }
 local FLOWS = {
+    -- The partner's accept uses up the plan of the order, so it is planned again.
+    tradeaccept = { TRADER, function() AcceptTrade() end, function() return GetMoney() == 70 and UnitName("npc") == nil end,
+        before = function(ctx, order) trading(ctx); ctx.server.act("Ann", "tradeaccept"); ctx.settle(); ctx.server.plan("tradeaccept", { order = order }) end },
+    tradeclose = { TRADER, function() CloseTrade() end, function() return GetMoney() == 100 and UnitName("npc") == nil end, before = trading },
     hit = { caster(nil, 5000), function(ctx) ctx.server.happen("hit", { damage = 10 }) end,
         function() local _, _, _, first, last = UnitCastingInfo("player"); return UnitHealth("player") == 90 and last - first == 5000 and first / 1000 > GetTime() - 2.7 end,
         before = function(ctx) CastSpellByID(9); ctx.advance(1.8) end },
@@ -137,7 +146,7 @@ for _, client in ipairs({ "era", "forever" }) do
                 ctx.character(start)
                 if kind == "loot" and SHELF[o.name] then ctx.character({ loot = SHELF[o.name] }) end
                 ctx.server.plan(kind, { order = o.name })
-                if flow.before then flow.before(ctx) end
+                if flow.before then flow.before(ctx, o.name) end
                 local got, from, open = {}, 0, false
                 on(table.concat(list, " "), function(event)
                     local after = GetTime() - from

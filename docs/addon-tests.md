@@ -949,7 +949,15 @@ end)
 | `auctionquote` | `C_AuctionHouse.StartCommoditiesPurchase` | `quoted` | `no-quote`, `auctioneer-unreachable`, `busy` |
 | `auctionbuy` | `C_AuctionHouse.ConfirmCommoditiesPurchase` | `bought` | `purchase-failed`, `auctioneer-unreachable`, `busy` |
 | `auctionend` | `happen("auctionend", { auction = 5 })`: the time of a listing is over | `told` | `item-not-found` |
+| `tradeask` | `InitiateTrade` | `asked` | `ignored-silently`, `you-dead`, `you-stunned`, `you-logging-out`, `no-target`, `target-busy`, `target-dead`, `target-stunned`, `target-logging-out`, `wrong-faction`, `too-far` |
+| `tradeanswer` | `BeginTrade`, `CancelTrade`: the answer to a request | `answered` | `no-trade` |
+| `tradeoffer` | `ClickTradeButton`, `SetTradeMoney` and the other money calls | `offered` | `no-trade`, `trade-cancelled`, `not-enough-money` |
+| `tradeaccept` | `AcceptTrade`, `CancelTradeAccept`. The second accept swaps everything | `accepted` | `no-trade`, `offer-changed`, `too-far`, `not-enough-money`, `too-much-gold`, `trade-cancelled`, `no-room`, `partner-no-room`, `too-many-unique`, `partner-too-many-unique` |
+| `tradeclose` | `CloseTrade` | `closed` | `no-trade` |
 
+- **Trade.** The other player is yours to play, and nothing answers by itself. Give the unit `player = true`, call `InitiateTrade`, then `ctx.server.act("Ann", "tradeanswer", { answer = "yes" })` (or `no`, `busy`, `ignore`). `act("Ann", "tradeask")` asks your player. `act("Ann", "tradeoffer", { slot = 1, item = { id = 50, name = "Ore", count = 3 }, money = 70 })` changes an offer, and `item = false` takes an item back. `tradeaccept` (`{ accept = false }` takes it back) and `tradeclose` do the rest.
+- **What each side of a trade hears.** The one who accepts first does not hear of both accepts. On Forever `TRADE_CLOSED` comes twice and the money later. `ctx.server.plan("tradeaccept", { order = "accepted-first" })` and `plan("tradeclose", { order = "closed-first" })` choose a recorded order.
+- **Not modeled in a trade:** a walk out of range closes no window, the 60 seconds of the request, spells on the seventh slot, and the lock on an offered item.
 - **Auction house.** `ctx.state({ auctions = { open = true, rows = {...} } })` fills the house, and `owner`, `bidder` (Era) or `owned`, `bids` (Forever) are your own rows. From the first request the server keeps the house. A list on the screen is the last answer, so it can be out of date. Set the lists again to start a new house.
 - **Other buyers.** `ctx.server.act("Ann", "auctionbid", { item = 7, price = 150 })` bids. Without `price` it buys out. Name the listing with `auction` (its ID) or `item`. On Forever `act("Ann", "auctionbuy", { item = 8, count = 5 })` buys goods. The bid rules are the same for every player. Your client hears of it only when it led or owns the listing.
 - **Auction mail.** A won, expired or cancelled item and the money of a lost bid come to the mailbox. The money of a sale comes an hour later: `ctx.advance(3601)`. Letters for another character of the account wait until the test logs that character in.
@@ -961,7 +969,7 @@ end)
 - **Quests.** A turn-in needs the quest in `quests`, not only at the giver. Its objectives must be done.
 - **A lost or limited mail request** keeps the mailbox busy until a reload.
 - **Not modeled:** the gold limit, and the buy-back list after the merchant window closes.
-- **`buy`, `auctionbid` and `auctionbuy` can be shared** with another player through `ctx.server.act`.
+- **`buy`, `auctionbid`, `auctionbuy` and the trade flows can be shared** with another player through `ctx.server.act`.
 - **Limited stock** belongs to the vendor (its `guid` or `name`), not to the window. Vendors without either share one stock, so name them. Set `numAvailable`, and `restock` in seconds to fill it again.
 - A request has no timeout, and closing the window does not cancel it. The same request twice is two purchases. A reload, a logout or a change of character does not stop a request that is on its way, and each character keeps what it bought.
 - Money and items change in the order the server handled the requests. An item without room in the bags waits until there is some.

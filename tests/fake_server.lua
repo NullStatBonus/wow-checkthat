@@ -9,7 +9,8 @@
 local M = {}
 local KINDS = { buy = true, sell = true, buyback = true, repair = true, train = true, bankslot = true, banktab = true, loot = true, questreward = true,
     hit = true, swing = true, offer = true, resurrect = true, healer = true, kill = true, cast = true, caststart = true, castend = true, interrupt = true, death = true, release = true, corpse = true, mailtake = true, maildelete = true, mailreturn = true, mailsend = true, questaccept = true, questabandon = true, taxi = true, gossip = true,
-    auctionquery = true, auctionpost = true, auctionbid = true, auctioncancel = true, auctionquote = true, auctionbuy = true, auctionend = true }
+    auctionquery = true, auctionpost = true, auctionbid = true, auctioncancel = true, auctionquote = true, auctionbuy = true, auctionend = true,
+    tradeask = true, tradeanswer = true, tradeoffer = true, tradeaccept = true, tradeclose = true }
 local function number(v) return type(v) == "number" and v >= 0 and v < math.huge end
 -- What is wrong with the server option of a test, or nil:
 -- true, or { delay = seconds or { least, most }, seed = n, limits = { [flow] = { count =, seconds = } } }
@@ -275,20 +276,22 @@ function M.new(st, client, orders)
         return false
     end
     -- shown is what the log says of the request. The log keeps "the server did it" (handled) apart from "the client heard of it" (heard).
-    function srv.send(kind, args, shown, by)
+    -- direct: another player asked. The server decides at once, and the client hears of it after half the delay. Returns the result then.
+    function srv.send(kind, args, shown, by, direct)
         local f = flow(kind)
         if srv.onUse then srv.onUse(kind) end
         local plan = srv.world.planned[kind] and table.remove(srv.world.planned[kind], 1) or {}
         local row = { kind = kind, by = by or "player", args = shown, sent = st.now, state = "sent", source = "server rules" }
         table.insert(srv.world.log, row)
-        if by ~= "server" and limited(kind) then row.result, row.state = "over-limit", "ignored" return end
+        if by == nil and limited(kind) then row.result, row.state = "over-limit", "ignored" return end
         local wait = f.wait and f.wait(args) -- a time that the server knows, such as a cast time
         local delay = plan.delay or latency()
         -- Work of the server itself is done after its own wait. The client hears of it later, as of any reply.
         local handled = now() + (wait or delay / 2)
-        local due, recorded = wait and handled + delay / 2 or now() + delay, order(kind, plan.order)
+        local due = direct and now() + (plan.delay or delay / 2) or wait and handled + delay / 2 or now() + delay
+        local recorded = order(kind, plan.order or f.order and f.order(args))
         args.asked = recorded ~= nil and recorded.asked ~= nil -- the client already told what it tells at the request
-        at(handled, function()
+        local function work()
             local reply, debt
             row.result, reply, debt = f.handle(args, plan.fail)
             row.handled, row.state = st.now, "handled"
@@ -297,11 +300,13 @@ function M.new(st, client, orders)
                 row.heard, row.state = st.now, "heard"
                 if not reply then return end
                 -- A debt that is done came with another answer. Then the client heard of it already.
-                if not recorded or not debt or debt.done or debt.charged or not st.fireEvent then return reply() end
+                if not recorded or not debt or f.plain and f.plain(args) or debt.done or debt.charged or not st.fireEvent then return reply() end
                 row.order, row.orderFrom = recorded.name, orders.sources[recorded.from].kind .. " " .. orders.sources[recorded.from].build
                 deliver(recorded, debt)
             end)
-        end)
+        end
+        if direct then work() return row.result end
+        at(handled, work)
         -- After the request is on its way: a callback can send the next one.
         for event, times in (recorded and recorded.asked or ""):gmatch("([%u_]+)%*?(%d*)") do
             for _ = 1, tonumber(times) or 1 do say(event) end
@@ -325,11 +330,12 @@ function M.new(st, client, orders)
     function srv.act(who, kind, args)
         if type(who) ~= "string" or who == "" then error("name the other player", 0) end
         local f = flow(kind)
-        if not f.other then error("another player cannot " .. kind, 0) end
+        if not f.other and not f.direct then error("another player cannot " .. kind, 0) end
         if srv.onUse then srv.onUse(kind) end
         if args ~= nil and type(args) ~= "table" then error("the request is a table such as { item = 42 }", 0) end
         local shown = {}
         for k, v in pairs(args or {}) do shown[k] = v end
+        if f.direct then return f.direct(shown, who) end
         local result = f.other(shown)
         table.insert(srv.world.log, { kind = kind, by = who, args = shown, sent = st.now, handled = st.now, state = "handled", result = result, source = "server rules" })
         return result

@@ -32,10 +32,24 @@ M.sources = {
         at = "LibClassicSwingTimerAPI commit 4312a585eaa12c036d784d27f915f1ab6232002a, docs/evidence/SwingTestLog-forever-2026-10-02.lua", frames = "inferred" },
     ["forever-70235"] = { kind = "earlier build", build = "1.60.1.70235",
         at = "LibClassicSwingTimerAPI commit 4312a585eaa12c036d784d27f915f1ab6232002a, docs/evidence/SwingTestLog-forever-2026-10-06.lua", frames = "inferred" },
+    -- Observations of two players on both sides of a trade, published in the comments of an addon's tests. Only event names and times were taken.
+    -- The published sample is of builds 70938, 70959 and 71037. It does not say which of them a trade is from.
+    ["forever-wuber"] = { kind = "earlier build", build = "1.60.1.70938-71037",
+        at = "WuberAddon/wuber commit 922acd6a4506807cd0964c3232270ba63cd9964b, tests/rec/real_trade_test.lua", frames = "inferred" },
     inferred = { kind = "inferred", build = "none", at = "no recording", frames = "inferred" },
 }
 M.orders = {
     forever = {
+        -- The end of a trade. The one who accepted last hears of the money a little later than the other. Every one of the eight finished trades closed twice.
+        tradeaccept = {
+            { name = "accepted-last", from = "forever-wuber", lines = { 2, 30, 32 }, events = "0 TRADE_CLOSED*2 | 253 PLAYER_MONEY" },
+            { name = "accepted-first", from = "forever-wuber", lines = { 1, 31, 33 }, events = "0 TRADE_CLOSED*2 | 219 PLAYER_MONEY" },
+        },
+        -- One cancelled trade, seen from both sides. The source does not say who cancelled. The money did not change.
+        tradeclose = {
+            { name = "all-together", from = "forever-wuber", lines = { 3, 90, 90 }, events = "0 PLAYER_MONEY TRADE_REQUEST_CANCEL TRADE_CLOSED*2" },
+            { name = "closed-first", from = "forever-wuber", lines = { 4, 91, 92 }, events = "0 TRADE_CLOSED*2 | 107 PLAYER_MONEY TRADE_REQUEST_CANCEL" },
+        },
         -- The events of the start and of the result share a frame with UNIT_SPELLCAST_SENT in every complete recording. The recordings do not say which key press they answer.
         cast = {
             { name = "sent-with-result", from = "forever-71619", episode = 144, events = "0 UNIT_SPELLCAST_SENT CURRENT_SPELL_CAST_CHANGED UNIT_SPELLCAST_SUCCEEDED CURRENT_SPELL_CAST_CHANGED UNIT_POWER_UPDATE? ACTIONBAR_UPDATE_COOLDOWN +ACTIONBAR_UPDATE_STATE SPELL_UPDATE_COOLDOWN*2" },

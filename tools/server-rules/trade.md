@@ -176,6 +176,10 @@ Forever adds currency and transmog events. ForeverCore does nothing for trade cu
 - No request throttle in these sources. Live throttle unknown.
 - Loot trade window for soulbound drops: exists in ForeverCore and in both clients' UI (`END_BOUND_TRADEABLE`). Whether Era 1.15 allows it is unknown.
 
+**The offline server** (`tests/fake_trade.lua`) picks these where the sources disagree or are silent. A full bag or a second unique item leaves the window open with both accepts back. A press from too far away, or without the money, is not recorded. The accept delay of vmangos is not modeled. An item that cannot be traded gives ERR_TRADE_CANCELLED and the trade goes on. The client shows its own press at once.
+
+**Recorded** (Forever 1.60.1.70938 to 71037, an earlier build, published by an addon author): `TRADE_CLOSED` fires twice at the end of a trade, and `PLAYER_MONEY` follows 100 to 450 ms later. The one who accepted first never hears `TRADE_ACCEPT_UPDATE(1,1)`. A cancelled trade also tells of the money and of `TRADE_REQUEST_CANCEL`, before the two closes on one side and 107 ms after them on the other. Era has no recording.
+
 ## Races
 
 - Two players ask the same person: the first one wins; the second gets `target-busy`.
