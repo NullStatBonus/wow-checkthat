@@ -2717,22 +2717,21 @@ def absence_rules(required):
 
     def never(cl, name):
         """The client has the name only inside a C_ namespace, never loads the window, or numbers no tab of the window that high (#1200)."""
-        if name in members[cl]:
-            return True
-        known = absent[cl]
-        if known["build"] != builds[cl]:
+        known, other = absent[cl], absent["forever" if cl == "era" else "era"]
+        if known["build"] != builds[cl] or name in known["loadable"]:
             return False
         tab = re.fullmatch(r"(\w+?)Tab([1-9][0-9]*)", name)
-        return (name in known["notLoaded"]
-                or tab is not None and (tab[1] in known["notLoaded"] or int(tab[2]) > known["tabs"].get(tab[1], math.inf)))
+        return (name in members[cl] or name in known["notLoaded"]
+                or tab is not None and (tab[1] in known["notLoaded"] and tab[1] in other["tabs"]
+                                        or int(tab[2]) > known["tabs"].get(tab[1], math.inf)))
     legacy = {("forever", build, "ContainerFrame_UpdateItems") for build in ("1.60.1.71427", "1.60.1.71542", "1.60.1.71619")}
     def rule(cl, name, claim):
         claim = claim if isinstance(claim, dict) else {"check": claim}
         row = dict(check=claim["check"], build=builds[cl], client=cl)
-        if name in names[cl]:
+        if name in names[cl] or "provider" in claim and name in absent[cl]["loadable"]:
             row["present"] = True
         elif "provider" in claim:
-            row["provider"] = claim["provider"]
+            row.update(provider=claim["provider"], source=claim["source"])
         elif never(cl, name):
             pass
         elif not any(name in group for group in names.values()) and (cl, builds[cl], name) not in legacy:
@@ -3066,8 +3065,11 @@ def scenario_requirements(path):
                 missing = labels["expectedAbsent"]
                 def valid(claim):
                     if isinstance(claim, dict):   # the global of an optional addon with another name than its folder (#1201)
-                        if set(claim) != {"check", "provider"} or not isinstance(claim["provider"], str) or not claim["provider"].strip():
+                        if set(claim) != {"check", "provider", "source"} or not all(isinstance(v, str) and v.strip() for v in claim.values()):
                             return False
+                        claim["source"] = os.path.join(os.path.dirname(os.path.abspath(path)), claim["source"])
+                        if not os.path.isfile(claim["source"]):
+                            raise ValueError(f"{client} scenario {name!r}: the source of an expectedAbsent claim is not a file: {claim['source']}")
                         claim = claim["check"]
                     return isinstance(claim, str) and claim in labels["checks"]
                 if (not isinstance(missing, dict) or not missing or not isinstance(labels.get("checks"), list)

@@ -480,10 +480,10 @@ end)
 When an optional addon's global has another name than its folder, name the folder as `provider`:
 
 ```json
-"expectedAbsent": {"MyAddon_Prices": {"check": "no price data", "provider": "MyAddon_Data"}}
+"expectedAbsent": {"MyAddon_Prices": {"check": "no price data", "provider": "MyAddon_Data", "source": "fixtures/prices.lua"}}
 ```
 
-The folder must be in `## OptionalDeps` and must not be installed beside the addon. The test cannot check that this addon really makes the global, so confirm the name in its code.
+The folder must be in `## OptionalDeps` and must not be installed beside the addon. `source` is a Lua file of that addon, or a sample of it, with a path from the scenario file. It must set the global, as `MyAddon_Prices = …` or `_G.MyAddon_Prices = …`. The runner reads that file and never runs it. This catches a misspelled name.
 
 Run `ct test MyAddon --client era --require-scenarios MyAddon/tests/scenarios.json --confidence --format json`. The level 9 runner checks that the addon read the missing global before the assertion. Check the selected behavior in the assertion. A label alone cannot explain why a fallback is correct. You can also require `eventSequence` in the same object.
 

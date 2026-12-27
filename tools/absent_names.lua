@@ -5,8 +5,18 @@ local ns = {}
 assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", ns)
 local M = assert(loadfile("tests/fake_uisource.lua"))()
 local X = assert(loadfile("tests/fake_xml.lua"))()
+local setsGlobals = assert(loadfile("tools/lua_globals.lua"))()
 M.LATE_SET = {} -- the loader reads only the first files of some addons
 local ROOTS = { era = arg[1] .. "/Interface/AddOns", forever = arg[2] .. "/Interface/AddOns" }
+
+-- The game ignores the case of a file name, and some TOC files rely on that. A disk that keeps case must give the same list.
+local onDisk, open = {}, io.open
+for _, root in pairs(ROOTS) do
+    local p = assert(io.popen('find "' .. root .. '" -type f'))
+    for path in p:lines() do onDisk[path:lower()] = path end
+    p:close()
+end
+io.open = function(path, mode) return open(onDisk[path:lower()] or path, mode) end -- fake_uisource.lua reads through it too
 
 local function read(path)
     local f = io.open(path, "rb")
@@ -28,9 +38,17 @@ local function addons(root)
     table.sort(out)
     return out
 end
--- What the client can load, on demand or at login: { frames = each named frame, top = the windows among them, windows = { [window] = its number of tabs }, made = the lines that call CreateFrame }.
+-- What the client can load, on demand or at login: { frames = each named frame, top = the windows among them, windows = { [window] = its number of tabs }, sets = the globals that Lua sets, made = the lines that call CreateFrame }.
 local function loads(client)
-    local root, frames, top, windows, lua = ROOTS[client], {}, {}, {}, {}
+    local root, frames, top, windows, made, sets = ROOTS[client], {}, {}, {}, {}, {}
+    local function lua(path, addon)
+        local text = read(path)
+        if not text then io.stderr:write(client, ": the TOC of ", addon, " lists a file that is not there: ", path:sub(#root + 2), "\n") return end
+        setsGlobals(assert(loadstring(text:gsub("^\239\187\191", ""), "=" .. path)), sets)
+        for line in text:gmatch("[^\r\n]+") do
+            if line:find("CreateFrame(", 1, true) then made[#made + 1] = line end
+        end
+    end
     local function xml(path, seen)
         if seen[path] then return end
         seen[path] = true
@@ -59,17 +77,11 @@ local function loads(client)
         for _, suffix in ipairs({ "", unpack(M.TOC_SUFFIX[client]) }) do
             local toc = read(root .. "/" .. addon .. "/" .. addon .. suffix .. ".toc") or ""
             local files, xmls = M.luaFiles(root, addon, toc, M.GAME_TYPES[client], client, true)
-            for _, rel in ipairs(files) do lua[#lua + 1] = read(root .. "/" .. addon .. "/" .. rel) or "" end
+            for _, rel in ipairs(files) do lua(root .. "/" .. addon .. "/" .. rel, addon) end
             for _, rel in ipairs(xmls) do xml(root .. "/" .. addon .. "/" .. rel, seen) end
         end
     end
-    local made = {}
-    for line in table.concat(lua, "\n"):gmatch("[^\r\n]+") do
-        if line:find("CreateFrame(", 1, true) then made[#made + 1] = line end
-        local name = line:match("^%s*([%w_]+)%s*=[^=]") or line:match("^%s*_G%[\"([%w_]+)\"%]%s*=[^=]") or line:match("^%s*_G%.([%w_]+)%s*=[^=]")
-        if name then frames[name] = true end -- Lua sets the name
-    end
-    return { frames = frames, top = top, windows = windows, made = table.concat(made, "\n") }
+    return { frames = frames, top = top, windows = windows, sets = sets, made = table.concat(made, "\n") }
 end
 
 local out = { format = 1, clients = {} }
@@ -80,7 +92,7 @@ for client, other in pairs({ era = "forever", forever = "era" }) do
     -- Only whole windows: the name of a child can also come from a template.
     for name in pairs(got[other].top) do
         -- A name with a number is often made in a loop.
-        if not name:find("%d$") and not mine.frames[name] and not names[name] and not mine.made:find('"' .. name .. '"', 1, true) then notLoaded[#notLoaded + 1] = name end
+        if not name:find("%d$") and not mine.frames[name] and not mine.sets[name] and not names[name] and not mine.made:find('"' .. name .. '"', 1, true) then notLoaded[#notLoaded + 1] = name end
     end
     table.sort(notLoaded)
     for window, highest in pairs(mine.windows) do -- at least the number of its tabs, which can have other names
@@ -94,7 +106,17 @@ for client, other in pairs({ era = "forever", forever = "era" }) do
         end
         if mine.top[window] and not mine.made:find('"' .. window .. 'Tab"', 1, true) then tabs[window] = highest end
     end
-    out.clients[client] = { build = build, notLoaded = notLoaded, tabs = tabs }
+    -- What the client's own code can make although the census does not have it: loaded on demand, or false at login.
+    local loadable = {}
+    for _, set in ipairs({ mine.frames, mine.sets }) do
+        for name in pairs(set) do
+            if type(name) == "string" and name:match("^[%a_][%w_]*$") and not names[name] then loadable[name] = true end
+        end
+    end
+    local list = {}
+    for name in pairs(loadable) do list[#list + 1] = name end
+    table.sort(list)
+    out.clients[client] = { build = build, notLoaded = notLoaded, tabs = tabs, loadable = list }
 end
 local file = assert(io.open(arg[3], "w"))
 assert(file:write(assert(ns.Json.Encode(out)), "\n"))

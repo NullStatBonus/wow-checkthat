@@ -597,7 +597,7 @@ local function clientName(surface, name)
 end
 
 -- Evidence stays local to one test. A present value on any load invalidates the entire claim.
-local function absenceTracker(rules, surface, toc, folder, H, level9)
+local function absenceTracker(rules, surface, toc, folder, H, level9, root)
     if not rules then return end
     local invalid, observed = {}, {}
     local parent = folder:match("^(.*)[/\\][^/\\]+$") or ".."
@@ -606,8 +606,11 @@ local function absenceTracker(rules, surface, toc, folder, H, level9)
             invalid[key] = true
         elseif rule.provider then
             invalid[key] = true
+            -- A provider with another name than its global shows a Lua file that sets the global. The file is read, never run.
+            local chunk = rule.source and hostLoadfile(rule.source)
+            local shown = not rule.source or chunk and assert(hostLoadfile(root .. "/tools/lua_globals.lua"))(hostRequire)(chunk)[key]
             for _, dep in ipairs(H.tocDeps(toc, surface.client)) do
-                if not dep.required and dep.name == rule.provider
+                if shown and not dep.required and dep.name == rule.provider
                         and not H.pickToc(parent .. "/" .. dep.name, dep.name, surface.client) then
                     invalid[key] = nil
                 end
@@ -908,7 +911,7 @@ local function run(spec, opts)
     -- The game passes the folder name; ct test names the addon from its TOC files (opts.addonName), as a checkout's folder may differ.
     local name = opts.addonName or spec.toc:match("([^/\\]+)[/\\][^/\\]+%.toc$") or spec.toc:match("([^/\\]+)%.toc$") or "Addon"
     local folder = tocPath:match("^(.*)[/\\][^/\\]+$") or "."
-    local absence = absenceTracker(spec.absenceRules, surface, tocPath, folder, H, l9)
+    local absence = absenceTracker(spec.absenceRules, surface, tocPath, folder, H, l9, root)
     -- ADDON_LOADED's second value: whether the addon folder holds Bindings.xml. ADDONS_UNLOADING gets closingClient false.
     local hasBindings, ctBindings = false, false
     do local f = io.open(folder .. "/Bindings.xml"); if f then f:close(); hasBindings = true end end
