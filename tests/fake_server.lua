@@ -14,7 +14,9 @@ local KINDS = { buy = true, sell = true, buyback = true, repair = true, train = 
     groupinvite = true, groupanswer = true, groupleave = true, groupremove = true, groupleader = true, groupassist = true, groupconvert = true, groupmove = true, grouploot = true, grouponline = true,
     groupready = true, groupreadyanswer = true, guildinvite = true, guildanswer = true, guildleave = true, guildremove = true, guildrank = true, guildleader = true, guilddisband = true,
     guildmotd = true, guildinfo = true, guildnote = true, guildranks = true, guildtakeover = true, guildroster = true, guildonline = true,
-    chatsend = true, chataddon = true, chatjoin = true, chatleave = true, chatmod = true }
+    chatsend = true, chataddon = true, chatjoin = true, chatleave = true, chatmod = true,
+    finderlist = true, finderremove = true, finderend = true, findersearch = true, bgjoin = true, bginvite = true, bgexpire = true, bgenter = true, bgleave = true, bgexit = true,
+    duelask = true, duelanswer = true, duelcancel = true, duelend = true, duelrange = true, summon = true, summonanswer = true, summonarrive = true }
 local function number(v) return type(v) == "number" and v >= 0 and v < math.huge end
 -- What is wrong with the server option of a test, or nil:
 -- true, or { delay = seconds or { least, most }, seed = n, limits = { [flow] = { count =, seconds = } } }
@@ -103,6 +105,7 @@ function M.new(st, client, orders)
         srv.lines = {}
         srv.owed, srv.mine, srv.clock, srv.who, srv.on = world.owed[who], world.mine[who], now, who, true
         for _, f in pairs(srv.flows) do if f.start then f.start() end end
+        world.loggedOut = nil
     end
 
     -- A flow is { failures = { name = true }, handle(args, forced), other(args), start() }. handle runs on the server. It returns the name of
@@ -399,7 +402,12 @@ function M.new(st, client, orders)
     end
     -- A reload, a logout or a crash: requests on their way still reach the server. Then the client reads the true state.
     function srv.sync()
-        if srv.on then srv.quietly(function() st.settleServer(); srv.catchUp() end) end
+        if not srv.on then return end
+        srv.quietly(function()
+            if st.adoptMeetings then st.adoptMeetings() end -- what the test set or took away since the last request
+            st.settleServer()
+            srv.catchUp()
+        end)
     end
     return srv
 end

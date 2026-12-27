@@ -353,7 +353,6 @@ return function(st, client, d, k)
         start = function()
             local world = srv.world
             if not world.loggedOut then return end
-            world.loggedOut = nil
             for _, c in pairs(copy(channels())) do
                 for name in pairs(copy(c.temporary)) do leaveChannel(c, name) end
             end

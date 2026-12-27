@@ -74,6 +74,9 @@ local FLOWS = {
     groupleave = { TEAM, function() C_PartyInfo.LeaveParty() end, alone },
     groupremove = { TEAM, function(ctx) ctx.server.act("Ann", "groupremove", { name = UnitName("player") }) end, alone, direct = true },
     groupinvite = { { group = false }, function(ctx) ctx.server.act("Ann", "groupinvite") end, alone, direct = true },
+    -- The server waits before the arrival: waits is that time.
+    summonarrive = { { group = false }, function() C_SummonInfo.ConfirmSummon() end, function() return GetRealZoneText() == "Orgrimmar" end, waits = { far = 2.78, near = 0.52 },
+        before = function(ctx, order) ctx.server.happen("summon", { by = "Ann", far = order == "far", location = { zone = "Orgrimmar" } }); ctx.settle() end },
     hit = { caster(nil, 5000), function(ctx) ctx.server.happen("hit", { damage = 10 }) end,
         function() local _, _, _, first, last = UnitCastingInfo("player"); return UnitHealth("player") == 90 and last - first == 5000 and first / 1000 > GetTime() - 2.7 end,
         before = function(ctx) CastSpellByID(9); ctx.advance(1.8) end },
@@ -154,12 +157,12 @@ for _, client in ipairs({ "era", "forever" }) do
                 if flow.before then flow.before(ctx, o.name) end
                 local got, from, open = {}, 0, false
                 on(table.concat(list, " "), function(event)
-                    local after = GetTime() - from + (flow.direct and 0.5 or 0) -- another player's request is on the server at once
-                    if open and (after == 0 or after > 0.999) then got[#got + 1] = ("%d %s"):format(math.floor((after - 1) * 1000 + 0.5), event) end
+                    local after = GetTime() - from + (flow.direct and 0.5 or 0) - (flow.waits and flow.waits[o.name] or 0) -- another player's request is on the server at once
+                    if open and (after == 0 and not flow.waits or after > 0.999) then got[#got + 1] = ("%d %s"):format(math.floor((after - 1) * 1000 + 0.5), event) end
                 end)
                 from, open = GetTime(), true
                 flow[2](ctx)
-                for _ = 1, 2000 do ctx.advance(0.001) end
+                for _ = 1, flow.waits and 5000 or 2000 do ctx.advance(0.001) end
                 T.eq(table.concat(got, ", "), table.concat(want, ", "))
                 T.eq(o.name == "money" and GetMoney() == 107 or flow[3](), true, "the end state")
                 local row
@@ -612,7 +615,7 @@ for _, client in ipairs({ "era", "forever" }) do
         on("LOOT_CLOSED UNIT_SPELLCAST_STOP PLAYER_DEAD", function(event) got[event] = (got[event] or 0) + 1 end)
         ctx.server.happen("death"); ctx.settle()
         T.eq(got.LOOT_CLOSED, 1); T.eq(got.UNIT_SPELLCAST_STOP, 1); T.eq(got.PLAYER_DEAD, 1); T.eq((UnitCastingInfo("player")), nil)
-        T.raises(function() ctx.server.happen("buy") end, "buy starts with the player. The server alone starts: auctionend, death")
+        T.raises(function() ctx.server.happen("buy") end, "buy starts with the player. The server alone starts: auctionend, bgexpire, bginvite, death")
     end)
 end
 

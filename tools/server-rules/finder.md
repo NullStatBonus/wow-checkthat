@@ -267,9 +267,52 @@ Winner message (`winner`, `loser`, `fled` yes or no) goes to everyone near the l
 4. Logout with a pending or running duel. Probe: events and messages after the player's logout click.
 5. Challenge while already dueling. Probe: events on all characters after the player's second challenge.
 
+# Summon
+
+A warlock or a meeting stone offers to bring the player to another place. The player accepts or declines.
+
+## Request
+
+- Accept: `C_SummonInfo.ConfirmSummon()`. Decline: `C_SummonInfo.CancelSummon()` (both).
+
+## Checks
+
+The answer, in order:
+1. The player is dead or in combat: ignored, and the offer stays. [V5][T4]
+2. Declined: the offer ends. TrinityCore tells the group. [V5][C5][T4]
+3. The offer is older than 2 minutes: nothing happens. [V5][C5][T4]
+4. cmangos also ignores an answer to another summoner than the last one. [C5]
+
+## Success
+
+- The offer ends, a flight stops, and the player goes to the stored place. [V5][C5][T4]
+- A new offer replaces the old one. [V5]
+
+## Client view
+
+- Offer: `CONFIRM_SUMMON`. The name, the area and the time left come from `C_SummonInfo`.
+- Arrival, game, Forever, an earlier build, 14 accepted summons [R2]:
+  - Within one zone (a city and the zone around it): only `ZONE_CHANGED_NEW_AREA`, 0.32 to 0.93 s after the call of `ConfirmSummon`. The start of the one with 0.93 s is unknown.
+  - Farther: `PLAYER_ENTERING_WORLD(false, false)` 2.40 to 4.01 s after the call, then `ZONE_CHANGED_NEW_AREA` 0.24 to 2.73 s later.
+  - The same continent does not make a place near. A neighbor zone was not recorded.
+
+## Not settled
+
+1. The arrival on Era. No recording exists.
+2. The place of the loading screen events among the others. The source lists the names without times.
+
+# The offline server
+
+`tests/fake_meetserver.lua` picks these where the sources disagree or are silent.
+- Finder: another post before the answer replaces the first. A full group and a logout end the listing.
+- Battleground: 3 queues at once unless the test sets `queueLimit`. The invitation lasts 80 s on Era and 90 s on Forever. A Deserter or a player above the level loses the place on entering. A group join by a member who does not lead is refused on Forever only. Failures are chat lines on Era and red errors on Forever. Deserter lasts 15 minutes. A group join uses the player's own queues and Deserter for the `member-` failures. A logout ends the queue but not the match. A reload ends neither.
+- Duel: a second challenge is refused without a message. A second accept does not start the countdown again. The one who gives up loses and did not flee. The time to return is 10 s. A death by someone else ends the duel without a winner.
+- Summon: after a refused answer in combat or death the prompt stays. 2.88 s for a far place and 0.62 s for a near one, on both clients. The zone follows the world after 620 ms on Forever, the only pair that the source gives. A far summon is a flight from a duel, also before the fight starts.
+- Every other order of events is assumed.
+
 ## Sources
 
-All read on 2026-12-25. Paths are under the clone roots. vm (vmangos) = vmangos/core c7a3a6984ebe73ca7539ac0bc45a1931340dd95e (Era, 1.12). cm (cmangos) = cmangos/mangos-classic 461f86372d16ef5f9863007a4893b638a73f15ff (Era, 1.12). fc (ForeverCore) = Karrz1/ForeverCore 54d0dfb7a99b44263cabdc0dd9c919d19d4e10b6 (Forever). tc (TrinityCore) = TrinityCore/TrinityCore 9ad22a3cd49c58a18dedb8a2c0835e4918faafec (modern). UI paths are under Interface/AddOns in build/wus-classic_era (Era) and build/wus-forever (Forever, version 1.60.1.71619).
+All read on 2026-12-25, those of the summon on 2026-12-27. Paths are under the clone roots. vm (vmangos) = vmangos/core c7a3a6984ebe73ca7539ac0bc45a1931340dd95e (Era, 1.12). cm (cmangos) = cmangos/mangos-classic 461f86372d16ef5f9863007a4893b638a73f15ff (Era, 1.12). fc (ForeverCore) = Karrz1/ForeverCore 54d0dfb7a99b44263cabdc0dd9c919d19d4e10b6 (Forever). tc (TrinityCore) = TrinityCore/TrinityCore 9ad22a3cd49c58a18dedb8a2c0835e4918faafec (modern). UI paths are under Interface/AddOns in build/wus-classic_era (Era) and build/wus-forever (Forever, version 1.60.1.71619).
 
 - [V0] vm src/game/LFG/LFGHandler.cpp 31-110. Era.
 - [C0] cm src/game/LFG/LFGHandler.cpp 34-152. Era.
@@ -287,6 +330,10 @@ All read on 2026-12-25. Paths are under the clone roots. vm (vmangos) = vmangos/
 - [F1] fc src/server/game/Handlers/GuildHandler.cpp 993-1530; Groups/GroupFinderListings.h 1-45; Groups/Group.cpp 535-560, 1661-1664; Server/Protocol/Opcodes.cpp 653-663, 975; scripts/Custom/Classic/world/classic_discord_commands.cpp 65-92. Forever.
 - [F2] fc Handlers/BattleGroundHandler.cpp 69-564; Battlegrounds/Battleground.h 136-139; Server/WorldSession.cpp 676-690; Entities/Player/Player.cpp 26470-26501. Forever.
 - [F3] fc Handlers/DuelHandler.cpp 18-106 (same as tc); Spells/SpellEffects.cpp 3418-3497; Entities/Player/Player.cpp 410-416, 1432-1436, 8613-8760, 24097-24109; Server/WorldSession.cpp 761; Entities/Unit/Unit.cpp 989-1001, 1231-1250; Handlers/MiscHandler.cpp 243-290. Forever.
+- [V5] vm Handlers/MovementHandler.cpp 970-976; Objects/Player.cpp 19713-19751. Era.
+- [C5] cm Entities/Player.cpp 18952-18980. Era.
+- [T4] tc Handlers/MovementHandler.cpp 768-774; Entities/Player/Player.cpp 26109-26182. Modern.
+- [R2] WuberAddon/wuber 922acd6a4506807cd0964c3232270ba63cd9964b, tests/rec/real_summon_test.lua 4-15. Forever 1.60.1.70938 to 71037.
 - [UE1] Era Blizzard_GroupFinder_VanillaStyle: Listing.lua 25-270 and 600-720, Browse.lua 95-265, ParentFrame.lua 10-60.
 - [UE2] Era Blizzard_APIDocumentationGenerated: LFGListInfoDocumentation.lua, LFGConstantsDocumentation.lua 129.
 - [UE3] Era Blizzard_UIPanels_Game/Classic/BattlefieldFrame.lua 22-180.

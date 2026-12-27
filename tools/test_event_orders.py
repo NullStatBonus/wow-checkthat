@@ -45,6 +45,7 @@ TOLD = {
     "groupleave": {"GROUP_ROSTER_UPDATE", "CHAT_MSG_SYSTEM", "CANCEL_SUMMON"},
     "groupremove": {"GROUP_ROSTER_UPDATE", "CHAT_MSG_SYSTEM", "CANCEL_SUMMON"},
     "groupinvite": {"PARTY_INVITE_REQUEST", "CHAT_MSG_SYSTEM"},
+    "summonarrive": {"PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA"},
     "taxi": {"PLAYER_MONEY", "TAXIMAP_CLOSED", "PLAYER_CONTROL_LOST"},
 }
 # Rows of ForeverAPI's timeline, complete and as they are there: position, ms, event. So these two run without the file.
@@ -133,6 +134,9 @@ LINES = {
     ("forever-wuber-group", 1): [(45, 47107179, "GROUP_ROSTER_UPDATE"), (46, 47107329, "CHAT_MSG_SYSTEM"), (46, 47107329, "CANCEL_SUMMON")],
     ("forever-wuber-group", 2): [(47, 474545, "CHAT_MSG_SYSTEM"), (47, 474545, "CANCEL_SUMMON"), (48, 474595, "GROUP_ROSTER_UPDATE")],
     ("forever-wuber-invite", 1): [(20, 0, "PARTY_INVITE_REQUEST"), (24, 0, "CHAT_MSG_SYSTEM")],
+    # Two arrivals after a summon, a far one and one within a zone. Times after the call of ConfirmSummon, from the comments.
+    ("forever-wuber-summon", 1): [(11, 2880, "PLAYER_ENTERING_WORLD"), (11, 3500, "ZONE_CHANGED_NEW_AREA")],
+    ("forever-wuber-summon", 2): [(7, 620, "ZONE_CHANGED_NEW_AREA")],
     ("forever-70170", 2): [(79, 21478, "PLAYER_DEAD"), (83, 21478, "PLAYER_REGEN_ENABLED"), (84, 24606, "PLAYER_ALIVE")],
 }
 CLIENT = {"forever-71619": ("forever", "1.60.1.71619"), "era-71313": ("era", "1.15.9.71313")}

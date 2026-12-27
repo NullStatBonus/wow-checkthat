@@ -16141,6 +16141,7 @@ return function(env)
             end)
         end
         def("StartDuel", function(target, exactMatch, toTheDeath)
+            if st.server.on then return st.sendDuel("duelask", target, toTheDeath) end
             if S.duel then return end
             S.duel = {
                 target = (target == nil or target == "") and "target" or target,
@@ -16149,13 +16150,16 @@ return function(env)
             }
         end)
         def("AcceptDuel", function()
+            if st.server.on then return st.sendDuel("duelanswer") end
             local duel = S.duel
             if duel and duel.name then duel.accepted = true end
         end)
         def("CancelDuel", function()
+            if st.server.on then return st.sendDuel("duelcancel") end
             if S.duel and not S.duel.accepted then S.duel = nil end
         end)
         def("ForfeitDuel", function()
+            if st.server.on then return st.sendDuel("duelcancel") end
             local duel = S.duel
             S.duel = nil
             if duel and duel.accepted then fire("DUEL_FINISHED") end

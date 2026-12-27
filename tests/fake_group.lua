@@ -25,10 +25,12 @@ return function(st, client, d, k)
     local function full(g) return #g.members >= (g.raid and RAID or PARTY) end
     -- given is what the test said of a member who was there before.
     local function add(g, name, rec, given)
+        local joins = given == nil
         given = given or {}
         local n = g.raid and (given.subgroup or room(g)) or 1
         if g.taken and given.subgroup then g.taken[n] = g.taken[n] - 1 end
         g.members[#g.members + 1] = { name = name, rec = rec, subgroup = n, assist = g.raid and given.assist or nil, offline = given.connected == false or nil }
+        if joins and full(g) then st.groupFull() end -- the group finder ends its listing
     end
     -- A group without other members is only the open invitations of its leader.
     local function begin(leader) local g = { leader = leader, members = {}, invites = {} }; srv.mine.group = g; return g end

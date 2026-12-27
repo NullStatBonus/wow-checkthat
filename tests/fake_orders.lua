@@ -40,6 +40,9 @@ M.sources = {
         at = "WuberAddon/wuber commit 922acd6a4506807cd0964c3232270ba63cd9964b, tests/rec/real_group_test.lua", frames = "inferred" },
     ["forever-wuber-invite"] = { kind = "earlier build", build = "1.60.1.70938-71037",
         at = "WuberAddon/wuber commit 922acd6a4506807cd0964c3232270ba63cd9964b, tests/rec/real_invite_test.lua", frames = "inferred" },
+    -- 14 accepted summons. Lines 5 to 11 give the time from the call of ConfirmSummon to each event. Only line 11 gives both events of one far summon.
+    ["forever-wuber-summon"] = { kind = "earlier build", build = "1.60.1.70938-71037",
+        at = "WuberAddon/wuber commit 922acd6a4506807cd0964c3232270ba63cd9964b, tests/rec/real_summon_test.lua", frames = "inferred" },
     inferred = { kind = "inferred", build = "none", at = "no recording", frames = "inferred" },
 }
 M.orders = {
@@ -58,6 +61,12 @@ M.orders = {
         groupremove = {
             { name = "roster-first", from = "forever-wuber-group", lines = { 1, 45, 46 }, events = "0 GROUP_ROSTER_UPDATE | 150 CHAT_MSG_SYSTEM +CANCEL_SUMMON" },
             { name = "line-first", from = "forever-wuber-group", lines = { 2, 47, 48 }, events = "0 CHAT_MSG_SYSTEM +CANCEL_SUMMON | 50 GROUP_ROSTER_UPDATE" },
+        },
+        -- The arrival after an accepted summon. Within one zone (a city and the zone around it) the world does not load again.
+        -- The far example is Undercity to Orgrimmar. In the other far ones the zone came 240 to 2730 ms after the world.
+        summonarrive = {
+            { name = "far", from = "forever-wuber-summon", lines = { 1, 11, 11 }, events = "0 PLAYER_ENTERING_WORLD | 620 ZONE_CHANGED_NEW_AREA" },
+            { name = "near", from = "forever-wuber-summon", lines = { 2, 7, 7 }, events = "0 ZONE_CHANGED_NEW_AREA" },
         },
         -- The one who is invited: 41 of 41.
         groupinvite = {
