@@ -1136,7 +1136,8 @@ local function run(spec, opts)
         local answer = cur.st.auctionAnswer and cur.st.foreignCode and cur.st.auctionAnswer(ev)
         local function observe(fn)
             if cur.st.traceGap then cur.st.traceGap(ev, nil, fn) end
-            if answer and cur.st.foreignCode(fn) then cur.st.auctionUsed(true) end
+            if answer and cur.st.foreignCode(fn) then cur.st.auctionUsed() end
+            if answer then cur.st.eventListener = fn end -- forwards of this listener are observed, too
             if not track or observed then return end
             observed = addonHandler(fn, unchecked)
             if l9 then cur.st.eventListener = fn end
@@ -1596,7 +1597,7 @@ local function run(spec, opts)
                 -- A rule answers, not a recording, so the run cannot count as checked against the game.
                 st.server.onUse = function(kind) if opts.chosenDefaults then opts.chosenDefaults["serverRules." .. kind] = true end end
                 -- Only Blizzard's window asked, and nothing here used the answer so far (#1202): named in the report, without an effect on the score.
-                st.server.onWindow = opts.windowAnswers and function(kind) opts.windowAnswers["serverRules." .. kind] = true end or nil
+                st.server.onWindow = level >= 11 and opts.windowAnswers and function(kind) opts.windowAnswers["serverRules." .. kind] = true end or nil
                 st.server.start(spec.server, serverWorld, charKey(curChar))
             end
             if spec.mockAfterLoad then
@@ -2248,7 +2249,7 @@ local function run(spec, opts)
                 end,
                 log = function()
                     if not l9 or not cur.st.server.on then error("ctx.server.log: set the server option of the test first, such as server = true", 2) end
-                    if cur.st.auctionUsed then cur.st.auctionUsed(true) end
+                    if cur.st.auctionUsed then cur.st.auctionUsed() end
                     return copyValue(serverWorld.log)
                 end,
             },
@@ -2349,7 +2350,7 @@ local function run(spec, opts)
             state = function(c)
                 if not l9 then error("ctx.state needs offline level 9", 2) end
                 if c == nil then
-                    if cur.st.auctionUsed then cur.st.auctionUsed(true) end -- the test can read the answer of a query here (#1202)
+                    if cur.st.auctionUsed then cur.st.auctionUsed() end -- the test can read the answer of a query here (#1202)
                     return cur.st.capi.get()
                 end
                 if type(c) ~= "table" then error("ctx.state: the state is a table such as { warMode = true, mounts = { ... } }", 2) end

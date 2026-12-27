@@ -13,10 +13,11 @@ return function(env)
     env.capiSources = src
     local S = capi.get()
     local function def(path, fn)
-        if path:find("Auction", 1, true) and not path:find("CloseAuctionHouse$") then
+        -- Closing the window and building a key use no auction data.
+        if path:find("Auction", 1, true) and not path:find("CloseAuctionHouse$") and not path:find("MakeItemKey$") then
             local inner = fn
             fn = function(...)
-                if st.auctionUsed then st.auctionUsed() end
+                if st.auctionCall then st.auctionCall(path) end
                 return inner(...)
             end
         end
@@ -1254,7 +1255,7 @@ return function(env)
         end
         local function row(kind, i) return (rows(kind))[i] end
         function st.character.tooltip.SetAuctionItem(kind, i)
-            if st.auctionUsed then st.auctionUsed() end
+            if st.auctionUsed then st.auctionUsed() end -- addons hook the tooltip and read it, also when Blizzard's window shows it
             return st.character.tooltip.item(row(kind, i))
         end
         function st.character.tooltip.SetAuctionSellItem() return st.character.tooltip.item(S.auctions.sell) end

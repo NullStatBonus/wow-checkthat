@@ -610,6 +610,7 @@ function H.itemTooltipSet(tip, lines)
         local id = it.id or (type(it.link) == "string" and tonumber(it.link:match("item:(%d+)")))
         local pending = frames.st.requestItem(id, false)
         if pending then pending.tooltip = true end
+        if frames.st.auctionTip then frames.st.auctionTip(tip) end
     end
     local dispatch,run=tooltipCallbacks(tip)
     if mode == "script" or mode == nil then
@@ -4350,7 +4351,7 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
     -- Code of the addon, its libraries or the test: neither Blizzard's nor the fake client's.
     local function foreign(fn)
         local source = debug.getinfo(fn, "S").source
-        return source:sub(1, 1) == "@" and not fromStock(fn) and source ~= modelPrefix .. "harness.lua" and source:sub(1, #modelPrefix + 5) ~= modelPrefix .. "fake_"
+        return source ~= "=[C]" and not fromStock(fn) and source ~= modelPrefix .. "harness.lua" and source:sub(1, #modelPrefix + 5) ~= modelPrefix .. "fake_"
     end
     st.foreignCode = foreign
     local observed = setmetatable({}, { __mode = "kv" })
@@ -4375,7 +4376,27 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
     end
     -- Whether Blizzard's code called the function that hear reports. "return UnitStat(unit)" leaves no frame of the Blizzard function, so the
     -- dispatchers below hold it. Levels here: 1 this function, 2 hear, 3 the stub, 4 its caller.
-    -- certain: only when nothing speaks against it. Then a function in between that is not Blizzard's decides, too.
+    -- Whether the code of a function has this name, such as "GetOwnerAuctionItems" in a call of it.
+    local constant = require("jit.util").funck
+    local named = setmetatable({}, { __mode = "k" })
+    local function names(fn, name)
+        local known = named[fn]
+        if not known then
+            known = {}
+            named[fn] = known
+            local i = -1
+            local value = constant(fn, i)
+            while value ~= nil do
+                if type(value) == "string" then known[value] = true end
+                i = i - 1
+                value = constant(fn, i)
+            end
+        end
+        return known[name] or known[name:match("[^.]+$")] or false
+    end
+    -- certain: the name of the function that was called. Then the answer is only true when nothing speaks against it. "named": the code of
+    -- Blizzard's function has that name. "stock": it has not, so it called through a field, or an addon callback ended in a tail call, which
+    -- leaves no frame. What the function returns goes to Blizzard's code in both cases.
     local function stockCaller(certain)
         for level = certain and 2 or 4, certain and 24 or 13 do
             local info = debug.getinfo(level, "Sf")
@@ -4385,16 +4406,18 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
                 -- A script handler or a secure call: the function that it runs is in its first locals.
                 if fn == runScript or fn == st.secureRun or fn == testDispatch or fn == testPcall or fn == testXpcall then
                     local _, target = debug.getlocal(level, fn == runScript and 3 or 1)
-                    if fromStock(target) then return true end
+                    if fromStock(target) then return certain and "stock" or true end
                     if certain and type(target) == "function" and foreign(target) then return false end
                 elseif certain and st.runningHook and st.runningHook[fn] and foreign(st.runningHook[fn]) then return false end
+            elseif certain and file ~= "=[C]" and file:sub(1, #modelPrefix + 5) ~= modelPrefix .. "fake_" then
+                return file:sub(1, #stockPrefix) == stockPrefix and (names(fn, certain) and "named" or "stock")
             elseif file:sub(1, 1) == "@" and file:sub(1, #modelPrefix + 5) ~= modelPrefix .. "fake_" then
                 return file:sub(1, #stockPrefix) == stockPrefix
             end
         end
         return false
     end
-    st.askedByStock = stockPrefix and function() return stockCaller(true) end or nil
+    st.askedByStock = stockPrefix and function(name) local by = stockCaller(name); return by end or nil
     hear = function(name, defaulted, ...)
         -- Level 11: Blizzard's code asked, and the answer is assumed. A result that such a window shows rests on it too (#1142).
         -- A mixin method is Blizzard's own Lua, often an empty hook, and so are the names of stockEmpty. They are no answers of the client or the server.

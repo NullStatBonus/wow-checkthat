@@ -243,26 +243,44 @@ return function(st, client, S, C)
     end
     -- What tells one item from another of the same ID.
     local MARKS = { "id", "name", "link", "guid", "sellPrice" }
-    -- Blizzard's window searches and reads its lists by itself. Such a query is only named in the report while the addon and the test use no
-    -- auction data (#1202). A post, a bid or a purchase changes the character and always counts.
-    local used, windowAsked = false, false
-    function st.auctionUsed(certain)
-        if used or not srv.on or not certain and st.askedByStock and st.askedByStock() then return end
-        used = true
-        if windowAsked and srv.onUse then srv.onUse("auctionquery") end
+    -- Level 11: Blizzard's window searches and reads its lists by itself. Such a query is only named in the report while the addon and the test
+    -- use no auction data (#1202). A post, a bid or a purchase changes the character and always counts. The server keeps both marks, so that
+    -- they stay across a reload.
+    local windowCalls = false -- whether Blizzard's window surely made the call that runs now: a request is only its own when its code names it
+    local function watching() return srv.on and srv.onWindow and st.askedByStock and not srv.world.auctionUsed end
+    function st.auctionUsed()
+        if not watching() then return end
+        srv.world.auctionUsed = true
+        if srv.world.windowAsked and srv.onUse then srv.onUse("auctionquery") end
+    end
+    function st.auctionCall(name)
+        if not watching() then windowCalls = false; return end
+        local by = st.askedByStock(name)
+        windowCalls = by == "named"
+        if not by then st.auctionUsed() end
+    end
+    -- The item tooltip of a row in Blizzard's window: addons hook the tooltip and read it.
+    function st.auctionTip(tip)
+        if not watching() then return end
+        local window, owner = rawget(_G, forever and "AuctionHouseFrame" or "AuctionFrame"), tip.owner
+        while window and type(owner) == "table" do
+            if owner == window then return st.auctionUsed() end
+            owner = owner.GetParent and owner:GetParent()
+        end
     end
     -- The events that a query leads to. A handler of the addon or the test uses the answer.
-    local ANSWERS = { "_LIST_UPDATE$", "^AUCTION_HOUSE_BROWSE_", "^AUCTION_HOUSE_NEW_RESULTS_", "^AUCTION_HOUSE_THROTTLED_", "_SEARCH_RESULTS_",
-        "^OWNED_AUCTIONS_UPDATED$", "^BIDS_UPDATED$" }
+    local ANSWERS = { "^AUCTION_[A-Z_]*LIST_UPDATE$", "^AUCTION_HOUSE_BROWSE_", "^AUCTION_HOUSE_NEW_RESULTS_", "^AUCTION_HOUSE_THROTTLED_",
+        "_SEARCH_RESULTS_", "^OWNED_AUCTIONS_UPDATED$", "^BIDS_UPDATED$", "^REPLICATE_ITEM_LIST_UPDATE$", "^AUCTION_HOUSE_SHOW_ERROR$" }
     function st.auctionAnswer(event)
-        if used or not srv.on or not event:find("AUCTION", 1, true) and not event:find("BID", 1, true) and not event:find("SEARCH", 1, true)
-            and event ~= "REPLICATE_ITEM_LIST_UPDATE" then return false end
+        if not watching() then return false end
         for _, pattern in ipairs(ANSWERS) do if event:find(pattern) then return true end end
         return false
     end
     function M.ask(kind, p, shown)
-        if kind == "auctionquery" and not used and srv.onWindow and st.askedByStock and st.askedByStock() then
-            p.window, windowAsked = true, true
+        if kind ~= "auctionquery" then
+            st.auctionUsed()
+        elseif windowCalls and watching() then
+            p.window, srv.world.windowAsked = true, true
             srv.onWindow(kind)
         end
         p.house, p.visit = house(), visit

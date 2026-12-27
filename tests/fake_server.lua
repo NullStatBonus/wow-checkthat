@@ -273,7 +273,7 @@ function M.new(st, client, orders)
             for i, o in ipairs(srv.orders(kind)) do names[i] = o.name end
             error(("%s has no recorded order %s on %s. Use one of: %s"):format(kind, tostring(plan.order), client, #names > 0 and table.concat(names, ", ") or "none"), 0)
         end
-        if kind == "auctionquery" and st.auctionUsed then st.auctionUsed(true) end -- the test is about the answer
+        if kind == "auctionquery" and st.auctionUsed then st.auctionUsed() end -- the test is about the answer
         local planned = srv.world.planned
         planned[kind] = planned[kind] or {}
         table.insert(planned[kind], { fail = plan.fail, drop = plan.drop, delay = plan.delay, order = plan.order })

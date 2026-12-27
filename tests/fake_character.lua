@@ -20370,6 +20370,7 @@ return function(env)
                     local k = row.itemKey or row
                     if k.itemID == id and (not level or k.itemLevel == level) and (not suffix or (k.itemSuffix or 0) == suffix)
                         and (not required or (k.requiredLevel or 0) == required) then
+                        if st.auctionUsed then st.auctionUsed() end
                         local it = copy(row)
                         it.id, it.link = id, row.itemLink or row.link
                         return record("Item", it)

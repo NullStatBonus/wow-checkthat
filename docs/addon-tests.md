@@ -918,11 +918,14 @@ A reply that follows a server rule goes into `chosenDefaults` as `serverRules.<r
 
 **Queries of Blizzard's auction window.** The window searches and loads its lists by itself. Such a query does not lower the score while your addon and your test use no auction data. The report names it under `windowAnswers` and says that only Blizzard's own window asked. It counts as `serverRules.auctionquery` again in a test where one of these happens:
 
-- Your addon or your test calls an auction function other than `CloseAuctionHouse`, or shows the tooltip of an auction row.
-- Your addon or your test handles an event of the answer, such as `AUCTION_ITEM_LIST_UPDATE` or `AUCTION_HOUSE_BROWSE_RESULTS_UPDATED`. The events that open and close the auction house do not count.
-- Your test plans the reply, reads `ctx.server.log()` or calls `ctx.state()` without a value.
+- Your addon or your test calls an auction function other than `CloseAuctionHouse` and `C_AuctionHouse.MakeItemKey`.
+- An item tooltip shows a row of the window, because addons read such tooltips in a hook.
+- Your addon or your test handles an event of the answer, such as `AUCTION_ITEM_LIST_UPDATE` or `AUCTION_HOUSE_BROWSE_RESULTS_UPDATED`, also through `EventRegistry`. The events that open and close the auction house do not count.
+- Your test plans a query with `ctx.server.plan`, reads `ctx.server.log()` or calls `ctx.state()` without a value.
 
-A post, a bid and a purchase always count, also from Blizzard's buttons. The runner does not notice a test or an addon that reads the text or the rows of Blizzard's window. Do not use such a check as evidence.
+A reload does not reset this. A post, a bid and a purchase always count, also from Blizzard's buttons. At level 10 and lower every query counts.
+
+The runner does not notice a check that reads the text or the rows of Blizzard's window. It also does not notice a hook on a function of that window, such as `AuctionFrameBrowse_Update`, when the hook calls no auction function. Do not use such a check as evidence.
 
 ### Shared server
 
