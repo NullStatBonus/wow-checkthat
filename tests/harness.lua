@@ -4266,6 +4266,20 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
         return observed[fn]
     end
     hear = function(name, defaulted, ...)
+        -- Level 11: Blizzard's code asked, and the answer is assumed. A result that such a window shows rests on it too (#1142).
+        -- A mixin method is Blizzard's own Lua, often an empty hook, and so are the names of stockEmpty. They are no answers of the client or the server.
+        if st.countStock and chosen and stockPrefix and (type(defaulted) == "boolean" or defaulted == "chosen") and not name:find("Mixin.", 1, true)
+            and not (st.stockEmpty and st.stockEmpty[name]) then
+            for level = 3, 12 do
+                local info = debug.getinfo(level, "S")
+                local file = info and info.source
+                if not file then break end
+                if file:sub(1, 1) == "@" and file:sub(1, #modelPrefix + 5) ~= modelPrefix .. "fake_" and file ~= modelPrefix .. "harness.lua" then
+                    if file:sub(1, #stockPrefix) == stockPrefix then chosen["blizzard." .. name] = true end
+                    break
+                end
+            end
+        end
         local trace = st.traceGap and (type(defaulted) == "boolean" or defaulted == "chosen" or defaulted == "mock")
         local mock = trace and defaulted == "mock" and (...) or nil
         -- The first file frame above the stub decides: test code is skipped, anything else counts. A tail call (return GetCVar(x))

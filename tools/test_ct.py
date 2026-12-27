@@ -3832,6 +3832,52 @@ end)
         self.assertIn("the runner wrote no result", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_level_11_waits_for_the_server_and_level_10_keeps_its_result(self):
+        case = """ct.test("%s", { level = %d }, function(ctx)
+    ctx.character({ money = 100, bags = { [0] = { size = 4, slots = {} } }, merchant = { name = "Shop", items = { { id = 9000001, price = 80, numAvailable = 1 } } } })
+    %s
+end)
+"""
+        trusting = 'ctx.ns.buy(); ctx.settle(); ctx.eq(ctx.ns.spent, 80, "what the addon counted")'
+        failing = 'ctx.server.plan("buy", { fail = "cannot-store" }); ctx.ns.buy(); ctx.settle(); ctx.eq(ctx.ns.spent, 0, "nothing was bought")'
+        patient = 'ctx.ns.wait(); ctx.settle(); ctx.eq(ctx.ns.spent, 80, "what the addon counted")'
+        d = self.folder({
+            "Core.lua": """local _, ns = ...
+ns.spent = 0
+function ns.buy() local before = GetMoney(); BuyMerchantItem(1); ns.spent = before - GetMoney() end
+function ns.wait()
+    local before, f = GetMoney(), CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_MONEY")
+    f:SetScript("OnEvent", function() ns.spent = before - GetMoney() end)
+    BuyMerchantItem(1)
+end
+""",
+            "tests/test_late.lua": "local ct = ...\n" + "".join(case % row for row in (
+                ("trusting", 10, trusting), ("trusting late", 11, trusting), ("patient", 11, patient), ("patient fails", 11, failing)))}, bare=True)
+        with self.blizzard_code():
+            code, out, err = self.run_test(d, "--client", "era", "--confidence", "--format", "json")
+            text = self.run_test(d, "--client", "era", "--confidence", "--name", "patient")[1]
+        self.assertEqual(code, 1, out + err)
+        data = json.loads(out)
+        self.assertEqual({t["name"]: t["ok"] for t in data["tests"]}, {"trusting": True, "trusting late": False, "patient": True, "patient fails": True})
+        self.assertIn("is not", next(t["detail"] for t in data["tests"] if t["name"] == "trusting late").replace("expected", "is not"))
+        self.assertIn("serverRules.buy", data["confidence"]["era"]["chosenDefaults"])
+        self.assertIn("follow server rules from documents and emulators, not a reading of the game: buy", text)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_level_11_counts_an_assumed_answer_that_blizzard_s_code_asks_for(self):
+        d = self.folder({"tests/test_stock.lua": 'local ct = ...\n' + "".join(
+            'ct.test("at %d", { level = %d }, function(ctx) ctx.ok(Accumulate() ~= nil, "an answer") end)\n' % (n, n) for n in (10, 11))}, bare=True)
+        with self.blizzard_code('function Accumulate() local _, now = UnitStat("player", 1); return now or 0 end\n'):
+            for level, want in ((10, "HIGH"), (11, "PARTIAL")):
+                with self.subTest(level=level):
+                    code, out, err = self.run_test(d, "--client", "era", "--confidence", "--name", "at %d" % level, "--format", "json")
+                    self.assertEqual(code, 0, out + err)
+                    row = json.loads(out)["confidence"]["era"]
+                    self.assertEqual((row["level"], row.get("chosenDefaults", [])), (want, ["blizzard.UnitStat"] if level == 11 else []))
+            self.assertIn("Blizzard's own code asked for these assumed answers: UnitStat", self.run_test(d, "--client", "era", "--confidence", "--name", "at 11")[1])
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_an_addon_error_the_handler_gets_fails_a_level_10_test_unless_it_opts_out(self):
         body = 'pcall(securecallfunction, function() error("ADDON-BUG") end)'
         for level, option, passes in ((10, "", False), (10, ", failOnError = false", True), (9, "", True), (9, ", failOnError = true", False)):
@@ -3870,7 +3916,7 @@ end)
         self.assertEqual(code, 0, out)
         self.assertIn("note: CT_TEST_LEVEL=8", err)
         self.assertEqual(data["sharedLevel"], 8)
-        with unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL=str(self.newest())):
+        with unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL=str(ct.default_level())):
             self.assertNotIn("CT_TEST_LEVEL", self.run_test(d, "--client", "era")[2])
         with unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL="99"):
             code, out, _ = self.run_test(d, "--client", "era", "--name", "shared")
@@ -4816,8 +4862,8 @@ class OfflineBlock(unittest.TestCase):
         self.assertNotIn("matches multiple builds", out.stderr)
         self.assertEqual(self.run_cli(both, "--build", "9.9").returncode, 2)
 
-    def test_schema_accepts_levels_1_to_10_only(self):
-        for lv, ok in ((1, True), (2, True), (3, True), (4, True), (5, True), (6, True), (7, True), (8, True), (9, True), (10, True), (11, False), (0, False), ("2", False)):
+    def test_schema_accepts_levels_1_to_11_only(self):
+        for lv, ok in ((1, True), (2, True), (3, True), (4, True), (5, True), (6, True), (7, True), (8, True), (9, True), (10, True), (11, True), (12, False), (0, False), ("2", False)):
             p = self.plan(lambda o: o.__setitem__("level", lv))
             self.assertEqual(not ct.validate(p), ok, lv)
 
@@ -4861,7 +4907,8 @@ class OfflineBlock(unittest.TestCase):
         with open(os.path.join(ROOT, "schema", "test-plan.schema.json"), encoding="utf-8") as f:
             levels = json.load(f)["properties"]["offline"]["properties"]["level"]["enum"]
         self.assertEqual(levels, list(range(1, newest + 1)))
-        self.assertIn("level: %d" % newest, ct.OFFLINE_LEVEL_WARNING)
+        self.assertIn("level: %d" % ct.default_level(), ct.OFFLINE_LEVEL_WARNING)
+        self.assertLess(ct.default_level(), newest, "level 11 is opt-in until the owner makes it the default (#1142)")
 
     def test_a_mock_may_take_and_return_tables(self):
         def m(o):

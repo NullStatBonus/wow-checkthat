@@ -1726,7 +1726,7 @@ def venv_python(venv, platform=None):
 
 
 # The numbers of docs/agent-integration.md's ct-integration block. test_ct.AgentContract checks them against that block and the code (#336).
-CONTRACT = {"doc": 12, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 10, "ctx": 11}
+CONTRACT = {"doc": 12, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 11, "ctx": 11}
 CONTRACT_URL = "https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md"
 STAMP_RE = re.compile(r"^CheckThat integration: doc (\d+), api (\d+), plan (\d+), offline (\d+), ctx (\d+)\s*$", re.M)
 
@@ -2427,7 +2427,7 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
         if pin_ui_source:
             import ui_source
             if (block.get("level") or 1) < 9:
-                raise ValueError("--ui-source requires an offline block at level 9 or 10")
+                raise ValueError("--ui-source requires an offline block at level 9, 10 or 11")
             track = toc_client(selected)
             if not track or (client and track != client):
                 raise ValueError(f"{toc_name} has no interface for {client or 'Era or Forever'}")
@@ -2714,10 +2714,10 @@ def absence_rules(required):
 
 KEPT = None  # ct check puts a list here: (folder, result) of each whole test run, so that its report needs no run of its own
 
-def newest_level():
-    """The newest offline level the runner knows."""
+def default_level():
+    """The offline level of a test that names none. The runner also knows a newer one (Runner.LEVEL), which a test or CT_TEST_LEVEL asks for."""
     with open(os.path.join(ROOT, "tools", "entry_runner.lua"), encoding="utf-8") as f:
-        return int(re.search(r"^Runner\.LEVEL = (\d+)$", f.read(), re.M).group(1))
+        return int(re.search(r"^Runner\.DEFAULT = (\d+)$", f.read(), re.M).group(1))
 
 def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False, ui_helpers=(), gap_trace=None, checkpoints=None, surfaces=None, visual=None, level=None):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
@@ -2734,9 +2734,9 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         level = os.environ["CT_TEST_LEVEL"]
         if not re.fullmatch("[7-9]|[1-9][0-9]", level):
             raise ValueError("CT_TEST_LEVEL must be an offline level from 7, such as 9 (it is %s)" % level)
-        if int(level) != newest_level():
+        if int(level) != default_level():
             shared = int(level)
-            print("note: CT_TEST_LEVEL=%d: tests that name no level run at offline level %d, not %d" % (shared, shared, newest_level()), file=sys.stderr)
+            print("note: CT_TEST_LEVEL=%d: tests that name no level run at offline level %d, not %d" % (shared, shared, default_level()), file=sys.stderr)
     folder = os.path.realpath(folder)
     if not os.path.isdir(folder):
         raise ValueError("%s is not a folder" % folder)
@@ -2793,7 +2793,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             if cl in unpinned:
                 raise ValueError(unpinned[cl])
             return pinned[cl]
-    if int(level or newest_level()) >= 10:
+    if int(level or default_level()) >= 10:
         for cl in clients:
             with contextlib.suppress(ValueError):
                 pinned_source(cl)
@@ -3189,7 +3189,7 @@ def confidence_text(conf):
         if "uiSourcePin" in c:
             lines.append("    Blizzard UI commit: " + c["uiSourcePin"])
         if "uiSourceProviders" in c:
-            lines.append("    Minimum Blizzard UI providers installed per load at level 9 or 10: %d" % c["uiSourceProviders"]
+            lines.append("    Minimum Blizzard UI providers installed per load from level 9: %d" % c["uiSourceProviders"]
                          + (" (some tests ran at level 9 without Blizzard's code)" if c.get("withoutUiSource") else ""))
         if c.get("uiSourceErrors"):
             lines.append("    UI source failures: " + ", ".join(c["uiSourceErrors"]))
@@ -3205,6 +3205,12 @@ def confidence_text(conf):
                 for api, counts in sorted(c["mockAnswers"].items())))
         if c.get("chosenDefaults"):
             lines.append("    chosen defaults: " + ", ".join(c["chosenDefaults"]))
+            rules = [n[len("serverRules."):] for n in c["chosenDefaults"] if n.startswith("serverRules.")]
+            stock = [n[len("blizzard."):] for n in c["chosenDefaults"] if n.startswith("blizzard.")]
+            if rules:
+                lines.append("    these replies follow server rules from documents and emulators, not a reading of the game: " + ", ".join(rules))
+            if stock:
+                lines.append("    Blizzard's own code asked for these assumed answers: " + ", ".join(stock))
         if c.get("guessedKeys"):
             lines.append("    guessed keys: " + ", ".join(c["guessedKeys"][:12]) + (" ..." if len(c["guessedKeys"]) > 12 else ""))
         if c["nilReads"]:
