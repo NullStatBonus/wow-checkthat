@@ -319,6 +319,7 @@ Setup regenerates level 9 templates in a temporary directory and checks both cli
 `luajit tools/templates_from_source.lua era=build/wus-classic_era forever=build/wus-forever`.
 Supply both clients together. The extractor preserves earlier levels and retains entries absent from the source tree, so this check cannot prove that every old entry is still in use.
 Setup also compares the packaged nine-slice layout data with the two trusted checkouts. After reviewing changes to `Blizzard_SharedXML` and the Camelot adjustments, regenerate with `luajit tools/slice_layouts.lua build/wus-classic_era build/wus-forever tools/clients/slice-layouts.json`. This maintainer command executes the pinned layout files. Use only the verified source trees.
+Setup compares the list of names that a client never has in the same way. Regenerate it with `luajit tools/absent_names.lua build/wus-classic_era build/wus-forever tools/clients/absent-names.json` and review each removed or added name.
 
 Update the pins with each census build. See [local setup](offline-and-recordings.md#run-blizzards-own-ui-lua-optional).
 

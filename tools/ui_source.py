@@ -192,6 +192,14 @@ def check_layouts(build):
             raise ValueError("slice-layouts.json differs from the pinned UI sources. See docs/maintaining.md")
 
 
+def check_absent(build):
+    with tempfile.TemporaryDirectory(dir=build) as tmp:
+        generated = Path(tmp) / "absent-names.json"
+        subprocess.run(["luajit", "tools/absent_names.lua", build / PINS["era"][0],
+                        build / PINS["forever"][0], generated], cwd=ROOT, check=True)
+        if generated.read_bytes() != (ROOT / "tools/clients/absent-names.json").read_bytes():
+            raise ValueError("absent-names.json differs from the pinned UI sources. See docs/maintaining.md")
+
 def check_templates(build):
     command = ["luajit", "tools/templates_from_source.lua"]
     command.extend(f"{client}={build / folder}" for client, (folder, _) in PINS.items())
@@ -496,6 +504,7 @@ def main(argv=None):
         print(f"{client}: verified {version} at {pin}")
     check_templates(build)
     check_layouts(build)
+    check_absent(build)
     os.environ.update(env)
     if args.toolkit:
         # The packaged runner validates these pins itself. It needs no generated inventory.

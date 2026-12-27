@@ -5,7 +5,9 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+import subprocess
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(__file__))
 import ct
@@ -119,8 +121,108 @@ end)
             self.assertEqual(conf["level"], "PARTIAL")
             self.assertTrue(verify.supported_trace(case.get("fidelity", {})))
 
+    def proven(self, client, name):
+        self.core.write_text(f"local _, ns = ...; ns.mode = {name} and 'provider' or 'stock'")
+        required = {client: self.required(name)["era"]}
+        got = ct.addon_tests(str(self.folder), client=client, check_scenarios=required)
+        return ct.confidence_report(got)[client]["level"] == "HIGH"
+
+    def test_names_that_a_client_never_has(self):
+        for client, name, want in (
+                ("era", "GetContainerItemInfo", True), ("forever", "GetContainerItemInfo", True),   # only in C_Container
+                ("era", "GetContainerItemInfos", False),
+                ("era", "AuctionHouseFrame", True),       # its TOC does not allow Classic Era
+                ("era", "AuctionHuoseFrame", False),
+                ("era", "AuctionFrameTab4", True), ("era", "AuctionFrameTab3", False),
+                ("forever", "AuctionHouseFrameTab4", True), ("forever", "AuctionHouseFrameTab3", False),
+                ("forever", "AuctionHuoseFrameTab4", False), ("forever", "AuctionHouseFrameTab04", False),
+                ("forever", "AuctionFrameTab1", True),    # the whole window never loads
+                ("era", "SoftCursorTab1", False),         # never loads, but has no tabs
+                ("era", "IsOnGlueScreen", False)):        # in C_Glue, and Blizzard's Lua sets the global to false
+            with self.subTest(client=client, name=name):
+                self.assertEqual(self.proven(client, name), want)
+
+    def test_window_that_loads_on_demand_is_not_absent(self):
+        for client, name in (("era", "AuctionFrame"), ("forever", "AuctionHouseFrame")):
+            rule = ct.absence_rules({client: {"a": {"checks": ["x"], "expectedAbsent": {name: "x"}}}})[client]["a"][name]
+            self.assertTrue(rule.get("present") or rule.get("provider") == name, rule)
+
+    def test_data_of_another_build_proves_nothing(self):
+        path = Path(ct.ROOT) / "tools/clients/absent-names.json"
+        old = json.loads(path.read_text())
+        old["clients"]["era"]["build"] = "1.15.8.1"
+        shutil.copytree(path.parent, self.root / "tools/clients")
+        (self.root / "tools/clients/absent-names.json").write_text(json.dumps(old))
+        with mock.patch.object(ct, "ROOT", str(self.root)):
+            rules = ct.absence_rules({"era": {"a": {"checks": ["x"], "expectedAbsent": {"AuctionHouseFrame": "x", "GetContainerItemInfo": "x"}}}})
+        for name, rule in rules["era"]["a"].items():
+            self.assertEqual(rule.get("provider"), name)
+
+    def test_provider_with_another_global_name(self):
+        source = self.folder / "tests/provider.lua"
+        def level(name="Bags_Data", provider="OptionalBags", read=None, code="_G.Bags_Data = { 1 }"):
+            source.write_text(code)
+            self.core.write_text(f"local _, ns = ...; ns.mode = {read or name} and 'provider' or 'stock'")
+            claim = {"check": "uses stock", "provider": provider, "source": "provider.lua"}
+            self.manifest.write_text(json.dumps({"era": {"bags": {"checks": ["uses stock"], "expectedAbsent": {name: claim}}}}))
+            required = ct.scenario_requirements(str(self.manifest))
+            got = ct.addon_tests(str(self.folder), client="era", check_scenarios=required)
+            case = ct.scenario_report(got, required)[0]
+            return ct.confidence_report(got)["era"]["level"], case.get("expectedAbsent")
+        self.assertEqual(level(), ("HIGH", {"Bags_Data": "uses stock"}))
+        self.assertEqual(level(code="local function f() Bags_Data = {} end")[0], "HIGH")
+        self.assertEqual(level(name="Bags_Dtaa")[0], "PARTIAL")                       # the same typo in the addon and the claim
+        self.assertEqual(level(name="Bags_Dtaa", read="Bags_Data")[0], "PARTIAL")     # a typo in the claim only
+        for code in ("local Bags_Data = 1", "-- Bags_Data = 1", "X = { Bags_Data = 1 }", "local X = {} X.Bags_Data = 1", "X = Bags_Data", "Bags_Data = = 1"):
+            with self.subTest(code=code):
+                self.assertEqual(level(code=code)[0], "PARTIAL")                      # sets no such global
+        self.assertEqual(level(provider="OtherBags")[0], "PARTIAL")                   # not in OptionalDeps
+        claim = {"check": "x", "provider": "OptionalBags", "source": str(source)}
+        for name in ("CreateFrame", "AuctionFrame"):                                  # Blizzard's own, the second on demand
+            rules = ct.absence_rules({"era": {"a": {"checks": ["x"], "expectedAbsent": {name: claim}}}})
+            self.assertTrue(rules["era"]["a"][name].get("present"), name)
+        sibling = self.root / "OptionalBags"
+        sibling.mkdir()
+        (sibling / "OptionalBags.toc").write_text("## Interface: 11507\n")
+        self.assertEqual(level()[0], "PARTIAL")                                       # installed
+
+    def test_generator_leaves_out_what_a_client_can_make(self):
+        def tree(client, addon, toc, **files):
+            folder = self.root / client / "Interface/AddOns" / addon
+            folder.mkdir(parents=True)
+            (folder / (addon + ".toc")).write_text(toc)
+            for name, text in files.items():
+                (folder / name.replace("_", ".")).write_text(text)
+        def xml(*frames):
+            return "<Ui>" + "".join(frames) + "</Ui>"
+        def window(name, tabs=0):
+            return (f'<Frame name="{name}"><Frames>' + "".join(f'<Button name="$parentTab{i + 1}" inherits="TabTemplate"/>' for i in range(tabs))
+                    + "</Frames></Frame>")
+        only = "## AllowLoadGameType: mainline\nw.xml\n"
+        names = ("XxGone", "XxSet", "XxField", "XxMade", "XxNumber1", "XxExcluded")
+        tree("forever", "Xx_A", only, w_xml=xml(*(window(n) for n in names), window("XxTabbed", 2)))
+        tree("era", "Xx_A", only, w_xml=xml(window("XxGone")))   # there, but not for this client
+        tree("era", "Xx_B", "A.lua\nw.xml\ngone.lua\n", w_xml=xml(window("XxHas", 3)), a_lua='''
+            XxSet = false
+            local t = { XxField = 1 }
+            CreateFrame("Frame", "XxMade")
+            _G["XxLate"] = 1''')
+        out = self.root / "out.json"
+        run = subprocess.run(["luajit", "tools/absent_names.lua", self.root / "era", self.root / "forever", out], cwd=ct.ROOT,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("Xx_B lists a file that is not there: Xx_B/gone.lua", run.stderr)
+        era = json.loads(out.read_text())["clients"]["era"]
+        self.assertEqual(era["notLoaded"], ["XxExcluded", "XxField", "XxGone", "XxTabbed"])
+        self.assertEqual(era["tabs"], {"XxHas": 3})
+        self.assertEqual([n for n in era["loadable"] if n.startswith("Xx") and "Tab" not in n], ["XxHas", "XxLate", "XxSet"])
+
     def test_reject_invalid_manifest(self):
-        for bad in ([], {}, {"not.a.global": "uses stock"}, {"X": "no check"}, {"X": []}):
+        for bad in ([], {}, {"not.a.global": "uses stock"}, {"X": "no check"}, {"X": []}, {"X": {"check": "uses stock"}},
+                    {"X": {"check": "uses stock", "provider": "A"}}, {"X": {"check": "no check", "provider": "A", "source": "scenarios.json"}},
+                    {"X": {"check": "uses stock", "provider": "", "source": "scenarios.json"}},
+                    {"X": {"check": "uses stock", "provider": "A", "source": "no-file.lua"}},
+                    {"X": {"check": "uses stock", "provider": "A", "source": "scenarios.json", "other": 1}}):
             template = self.required()
             template["era"]["bags"]["expectedAbsent"] = bad
             self.manifest.write_text(json.dumps(template))

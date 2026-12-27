@@ -12,7 +12,12 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-27 · [#1197](https://github.com/NullStatBonus/wow-checkthat/pull/1197)
+## 2026-12-27 · [#1203](https://github.com/NullStatBonus/wow-checkthat/pull/1203)
+
+- New: **Optional addons in `expectedAbsent`.** A claim can name the addon folder and a Lua file that sets the global. Use it for a global with another name.
+- Changed: **Names that a client never has.** `expectedAbsent` accepts functions that moved into a `C_` namespace. It also accepts windows of the other client and tab numbers that a window does not have.
+
+## 2026-12-27 · [`a7c354a5`](https://github.com/NullStatBonus/wow-checkthat/commit/a7c354a5) · [#1197](https://github.com/NullStatBonus/wow-checkthat/pull/1197)
 
 - Changed: **Speed with Blizzard's code.** A group of tests that share data no longer runs each test twice.
 - Fixed: **Frames on Forever at level 10.** Each bag event made about 20 new frames that stayed, so long tests got slower. The frames are now used again.
