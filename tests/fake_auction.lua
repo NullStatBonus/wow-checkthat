@@ -1,7 +1,7 @@
 -- The auction house on the shared offline server (#1140, tests/fake_server.lua). Rules: tools/server-rules/auction.md.
 -- The server keeps the house in st.server.world.house: every listing, its owner, its leader and its price. The client keeps the lists of its last
 -- answers in S.auctions. So a list can be out of date, another player can be first, and a lost answer changes nothing on the server.
--- No recording gives an order for these events. The order is assumed (gap R8).
+-- The order of the answers to searches and lists of WoW Forever comes from build 1.60.1.70862. Every other order is assumed (gap R8).
 -- S is the state of tests/fake_capi_state.lua, C() the character.
 return function(st, client, S, C)
     local srv = st.server
@@ -215,15 +215,16 @@ return function(st, client, S, C)
         srv.send(p.kind, p, p.shown)
     end
     local function answered(p)
-        if not forever or not p.kind then return end
+        if not forever or not p.kind or p.answered then return end
+        p.answered = true
         fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
         _G.C_Timer.After(NEXT_MESSAGE, function()
             local a = market()
             if a.message ~= p then return end -- the window closed
             a.message = nil
-            fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
-            local following = not a.message and a.waiting and table.remove(a.waiting, 1)
-            if following then transmit(following) end
+            -- A message that waits goes out at once. The system is ready only when none waits.
+            local following = a.waiting and table.remove(a.waiting, 1)
+            if following then transmit(following) else fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY") end
         end)
     end
     function M.ask(kind, p, shown)
@@ -268,13 +269,17 @@ return function(st, client, S, C)
         end
         local failed, shown = flow.failed, flow.shown
         flow.failed = function(p, result)
-            if failed then failed(p, result) else refuse(result) end
             answered(p)
+            if failed then failed(p, result) else refuse(result) end
         end
         flow.shown = function(p) if shown then shown(p) end; answered(p) end
         local commit, events = flow.commit, flow.events
         flow.commit = function(p) putLetters(p); if commit then commit(p) end end
-        flow.events = function(p) if events then events(p) end; tellLetters(p) end
+        flow.events = function(p)
+            if kind ~= "auctionquery" then answered(p) end -- a search answers between its own events
+            if events then events(p) end
+            tellLetters(p)
+        end
         srv.define(kind, flow)
     end
 
@@ -282,7 +287,7 @@ return function(st, client, S, C)
     define("auctionquery", {
         failures = {}, done = "answered",
         stage = function(_, p) p.publish = p.read() end,
-        events = function(p) p.publish(); p.publish = nil end,
+        events = function(p) p.publish(function() answered(p) end); p.publish = nil end,
         failed = function(p, result)
             if forever and p.list == "browse" and result == "busy" then fire("AUCTION_HOUSE_BROWSE_FAILURE") end
             refuse(result)

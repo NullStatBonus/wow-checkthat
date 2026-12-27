@@ -8,7 +8,7 @@ local EVENTS = { "PLAYER_MONEY", "BAG_UPDATE", "UI_ERROR_MESSAGE", "CHAT_MSG_SYS
     "AUCTION_HOUSE_SHOW_NOTIFICATION", "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION", "AUCTION_HOUSE_SHOW_ERROR", "AUCTION_HOUSE_THROTTLED_MESSAGE_SENT",
     "AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED", "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", "AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED",
     "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_FAILURE", "ITEM_SEARCH_RESULTS_UPDATED",
-    "COMMODITY_SEARCH_RESULTS_UPDATED", "OWNED_AUCTIONS_UPDATED", "BIDS_UPDATED", "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_PURCHASE_COMPLETED",
+    "COMMODITY_SEARCH_RESULTS_UPDATED", "AUCTION_HOUSE_NEW_RESULTS_RECEIVED", "COMMODITY_SEARCH_RESULTS_RECEIVED", "OWNED_AUCTIONS_UPDATED", "BIDS_UPDATED", "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_PURCHASE_COMPLETED",
     "BID_ADDED", "AUCTION_CANCELED", "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE", "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED",
     "AUCTION_HOUSE_NEW_BID_RECEIVED", "AUCTION_HOUSE_AUCTIONS_EXPIRED" }
 -- fn gets ctx and heard(), the events since its last call. The messages of WoW Forever's queue are left out unless heard("all") asks for them.
@@ -26,7 +26,7 @@ local function on(client, name, server, fn)
             end)
             local function heard(all)
                 local out = {}
-                for _, e in ipairs(got) do if all or e:sub(1, 1) ~= "~" and e ~= "BAG_UPDATE" then out[#out + 1] = e end end
+                for _, e in ipairs(got) do if all or e:sub(1, 1) ~= "~" and e ~= "BAG_UPDATE" and not e:find("RESULTS_RECEIVED", 1, true) then out[#out + 1] = e end end
                 got = {}
                 return table.concat(out, " ")
             end
@@ -242,9 +242,21 @@ forever("one message at a time, and the newest search replaces the one that wait
     C_AuctionHouse.SendBrowseQuery({ searchString = "", sorts = {}, filters = {} }); T.eq(C_AuctionHouse.IsThrottledMessageSystemReady(), false)
     C_AuctionHouse.SendBrowseQuery({ searchString = "a", sorts = {}, filters = {} }); C_AuctionHouse.SendBrowseQuery({ searchString = "Pelt", sorts = {}, filters = {} })
     T.eq(heard("all"), "~MESSAGE_SENT ~MESSAGE_QUEUED ~MESSAGE_DROPPED ~MESSAGE_QUEUED")
-    ctx.advance(1); T.eq(heard("all"), "BROWSE_RESULTS_UPDATED ~MESSAGE_RESPONSE_RECEIVED"); T.eq(#C_AuctionHouse.GetBrowseResults(), 1)
-    ctx.advance(0.3); T.eq(heard("all"), "~SYSTEM_READY ~MESSAGE_SENT"); T.eq(C_AuctionHouse.IsThrottledMessageSystemReady(), false)
+    ctx.advance(1); T.eq(heard("all"), "NEW_RESULTS_RECEIVED ~MESSAGE_RESPONSE_RECEIVED BROWSE_RESULTS_UPDATED"); T.eq(#C_AuctionHouse.GetBrowseResults(), 1)
+    ctx.advance(0.3); T.eq(heard("all"), "~MESSAGE_SENT"); T.eq(C_AuctionHouse.IsThrottledMessageSystemReady(), false)
     wait(ctx); T.eq(C_AuctionHouse.IsThrottledMessageSystemReady(), true); T.eq(#ctx.server.log(), 2)
+end)
+-- The orders of build 1.60.1.70862, an earlier build: ForeverAPI commit d7ba56e51d12ad74b18ef3b1cc80ac855ce75427, dumps/1.60.1.70862/timeline_20261108-200900.json.gz,
+-- scenario "auction house open". Only names and positions were taken: window 2 rows 121-128, window 3 rows 26 and 88-92, window 1 rows 107-137.
+-- Left out: events of other systems, and the second OWNED_AUCTIONS_UPDATED that came with TOKEN_DISTRIBUTIONS_UPDATED.
+forever("a search, goods and two lists tell their events in the recorded order", { delay = 1 }, function(ctx, heard)
+    rich(ctx, { rows = { pelt9(), { auctionID = 14, itemID = 8, name = "Ore", unitPrice = 5, quantity = 2 } } }); heard("all")
+    C_AuctionHouse.SendBrowseQuery({ searchString = "", sorts = {}, filters = {} }); wait(ctx)
+    T.eq(heard("all"), "~MESSAGE_SENT NEW_RESULTS_RECEIVED ~MESSAGE_RESPONSE_RECEIVED BROWSE_RESULTS_UPDATED ~SYSTEM_READY")
+    C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(8), {}, false); wait(ctx)
+    T.eq(heard("all"), "~MESSAGE_SENT NEW_RESULTS_RECEIVED ~MESSAGE_RESPONSE_RECEIVED COMMODITY_SEARCH_RESULTS_RECEIVED COMMODITY_SEARCH_RESULTS_UPDATED:8 ~SYSTEM_READY")
+    C_AuctionHouse.QueryOwnedAuctions({}); C_AuctionHouse.QueryBids({}, {}); wait(ctx); wait(ctx)
+    T.eq(heard("all"), "~MESSAGE_SENT ~MESSAGE_QUEUED ~MESSAGE_RESPONSE_RECEIVED OWNED_AUCTIONS_UPDATED ~MESSAGE_SENT ~MESSAGE_RESPONSE_RECEIVED BIDS_UPDATED ~SYSTEM_READY")
 end)
 forever("the 101st request in a minute finds the house busy", true, function(ctx, heard)
     rich(ctx, { rows = { pelt9() } })

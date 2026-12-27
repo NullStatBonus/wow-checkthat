@@ -5560,18 +5560,24 @@ return function(env)
         -- rows(kind) answers the listings, or the player's own ones and bids.
         local later, direct = fire, false
         local function fire(...)
-            if direct then if st.fireEvent then st.fireEvent(...) end else later(...) end
+            if direct then direct[#direct + 1] = { n = select("#", ...), ... } else later(...) end
         end
         local function queued(kind, read)
             if st.server.on then
                 local function rows(name) return name == "rows" and auction.listed() or auction.of(name) end
                 auction.ask("auctionquery", { list = kind, read = function()
                     local publish = read(rows)
-                    return function()
-                        direct = true
+                    -- New results are told before the answer of the message, the lists after it (Forever 1.60.1.70862).
+                    return function(respond)
+                        local told = {}
+                        direct = told
                         local ok, err = pcall(publish)
                         direct = false
                         if not ok then error(err, 0) end
+                        local function tell(e) if st.fireEvent then st.fireEvent(unpack(e, 1, e.n)) end end
+                        if told[1] and told[#told][1] == "AUCTION_HOUSE_NEW_RESULTS_RECEIVED" then tell(table.remove(told)) end
+                        respond()
+                        for i = #told, 1, -1 do tell(told[i]) end
                     end
                 end }, { list = kind })
                 return

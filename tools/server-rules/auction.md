@@ -183,7 +183,7 @@ Event names are documented [U2]. Order **assumed**.
 - Full scan: once per 15 minutes by default. [F12]
 - Auctions closing within 1 minute are processed. [F10]
 
-**The offline server** takes the row's `minBid` as the lowest next bid, so a first bid at the start price is allowed. ForeverCore asks for 5% more there, and Blizzard's window offers the `minBid` that the server sent. After a bid the next one is the bid + 5% of its whole silver, at least 1 copper. The wait after a reply is always 0.3 s: the 3 s for addon code and the longer wait after the 100th request are not modeled. Its order of the messages is answer, then `..._RESPONSE_RECEIVED`, then `..._SYSTEM_READY`.
+**The offline server** takes the row's `minBid` as the lowest next bid, so a first bid at the start price is allowed. ForeverCore asks for 5% more there, and Blizzard's window offers the `minBid` that the server sent. After a bid the next one is the bid + 5% of its whole silver, at least 1 copper. The wait after a reply is always 0.3 s: the 3 s for addon code and the longer wait after the 100th request are not modeled. For searches and lists, the order comes from a published recording of build 1.60.1.70862: `AUCTION_HOUSE_NEW_RESULTS_RECEIVED` (searches only), `..._RESPONSE_RECEIVED`, the list event, then `..._SYSTEM_READY` 0.09 to 0.44 s after the response. When a message waits, it is sent instead and no `..._SYSTEM_READY` comes. For a post, a bid, a cancel and a purchase the place of `..._RESPONSE_RECEIVED` is assumed.
 
 ## Races
 - The quote protects the buyer from a price rise. A price drop costs less than quoted: you pay the current total. [F7]
