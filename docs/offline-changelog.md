@@ -19,6 +19,7 @@ A level sets how closely the fake client follows the game. A test keeps its leve
 - **Measured answers** ([#1167](https://github.com/NullStatBonus/wow-checkthat/pull/1167)). Several answers now match recordings from the game, such as `GetTalentLink` on Era. A reload also closes the vendor, mail and trainer windows.
 - **Edit boxes and saved files** ([#1123](https://github.com/NullStatBonus/wow-checkthat/pull/1123)). The text region of an edit box shows new text one frame after `SetText`. Forever loads the `.bak` copy of a missing saved file, and Era starts without saved data.
 - **Settings panel** ([#1128](https://github.com/NullStatBonus/wow-checkthat/pull/1128)). `Settings.OpenToCategory(id)` now shows the panel. Before, it stayed hidden.
+- **Mail attachments with the shared server** ([#1168](https://github.com/NullStatBonus/wow-checkthat/issues/1168)). An attached item stays in its bag slot, locked, until the server takes it. Before, it left the bag at once.
 - **Tooltip lines** ([#1173](https://github.com/NullStatBonus/wow-checkthat/pull/1173)). A frame with a field named `lines` is no longer taken for a tooltip.
 
 ### New
