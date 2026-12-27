@@ -81,6 +81,8 @@ return function(st, client, d, k)
         elseif not asked and srv.mine.askedShown then srv.mine.asked, srv.mine.askedShown = nil, nil end
     end
 
+    st.adoptGroup = adopt
+
     -- ===== what the client hears =====
     local function snapshot(p)
         local g = formed()

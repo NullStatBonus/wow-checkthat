@@ -15098,6 +15098,8 @@ return function(env)
         d["C_ChatInfo.IsLoggingCombat"] = function() return d.LoggingCombat(), _G.GetCVarBool("advancedCombatLogging") end
         d.IsChatAFK = function() return S.player.afk == true end
         d.IsChatDND = function() return S.player.dnd == true end
+        assert(env.loadfile(env.root .. "/tests/fake_chatserver.lua"))()(st, client, d, { state = function() return S end, fire = fire, unitRec = unitRec, findChannel = findChatChannel,
+            payload = function(...) return chatPayload(st, client, ...) end })
     end
     -- RaidFrame.lua reads lockout durations in seconds; extended saves remain visible after the original reset.
     do

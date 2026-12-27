@@ -680,9 +680,13 @@ return function(env)
     end
     d["C_ChatInfo.IsAddonMessagePrefixRegistered"] = function(prefix) return st.prefixes[prefix] == true end
     d["C_ChatInfo.GetRegisteredAddonMessagePrefixes"] = function() local out = {}; for k in pairs(st.prefixes) do out[#out + 1] = k end; table.sort(out); return out end
-    local function sendAddon(prefix, message, chatType, target)
+    local function sendAddon(prefix, message, chatType, target, logged)
         if env.level9 and (_G.C_ChatInfo.AreOutgoingAddonChatMessagesRestricted() or _G.C_ChatInfo.InChatMessagingLockdown()) then
             return _G.Enum.SendAddonMessageResult.AddOnMessageLockdown
+        end
+        if st.sendAddon and st.server.on then
+            local result = st.sendAddon(prefix, message, chatType, target, logged)
+            if result ~= _G.Enum.SendAddonMessageResult.Success then return result end
         end
         st.addonSent[#st.addonSent + 1] = { prefix = prefix, message = message, chatType = chatType, target = target }
         if env.level9 then return _G.Enum.SendAddonMessageResult.Success end
@@ -690,7 +694,7 @@ return function(env)
         return true
     end
     d["C_ChatInfo.SendAddonMessage"] = sendAddon
-    d["C_ChatInfo.SendAddonMessageLogged"] = sendAddon
+    d["C_ChatInfo.SendAddonMessageLogged"] = function(prefix, message, chatType, target) return sendAddon(prefix, message, chatType, target, true) end
     d["C_ChatInfo.AreOutgoingAddonChatMessagesRestricted"] = function() return false end
     d.SendAddonMessage = sendAddon
 

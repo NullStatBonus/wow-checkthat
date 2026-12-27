@@ -45,6 +45,7 @@ return function(st, client, d, k)
         name = name:lower()
         return #realm > 1 and name:sub(-#realm) == realm and name:sub(1, -#realm - 1) or name
     end
+    function st.sameName(a, b) return key(a) == key(b) end
     local function proper(name)
         if type(name) ~= "string" then return name end
         local g = guild()
@@ -83,6 +84,8 @@ return function(st, client, d, k)
             mine.guildAsked = { from = asked.inviter, guild = copy(asked.guild) }
         elseif not asked and mine.guildAskedShown then mine.guildAsked, mine.guildAskedShown = nil, nil end
     end
+
+    st.adoptGuild = adopt
 
     -- ===== what the client hears =====
     -- The client keeps its own order and selection of the members.
