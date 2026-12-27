@@ -1,7 +1,7 @@
 -- Group finder listings, battleground queues, duels and summons on the shared offline server (#1141, tools/server-rules/finder.md).
 -- Written new for CheckThat. No emulator code is copied or translated.
 -- The server keeps st.server.mine.listing, .queues, .duel and .summon, and the listings of other players in st.server.world.listings. The client keeps
--- S.lfg, S.pvp.queues, S.duel and S.player.summon, what it heard of. Only the arrival after a summon has a recorded order (Forever). Every other
+-- S.lfg, S.pvp.queues, S.player.summon and the duel of ctx.state, what it heard of. Only the arrival after a summon has a recorded order (Forever). Every other
 -- order is assumed (gap R8).
 -- S is the state of tests/fake_character.lua. d holds its functions of the game, k its helpers.
 return function(st, client, d, k)
@@ -11,6 +11,7 @@ return function(st, client, d, k)
     -- The time to answer an invitation to a battleground differs by source: 80 s on the 1.12 servers, 90 s on the modern one.
     local ENTER, SUMMON, COUNTDOWN, RETURN = forever and 90 or 80, 120, 3, 10
     local DESERTER = 26013
+    local function screen() return st.capi.get() end -- the duel is in ctx.state, not in ctx.character
     local function me() return (d.UnitName("player")) end
     local function copy(t) local c = {}; for key, v in pairs(t or {}) do c[key] = v end; return c end
     local function text(key, ...) local t = _G[key] or key; return select("#", ...) > 0 and t:format(...) or t end
@@ -124,8 +125,7 @@ return function(st, client, d, k)
             for who, l in pairs(listings()) do
                 local fits = false
                 for _, id in ipairs(l.activities) do
-                    local a = (lfg().activities or {})[id]
-                    if (not p.category or a and a.categoryID == p.category) and (next(wanted) == nil or wanted[id]) then fits = true end
+                    if next(wanted) == nil or wanted[id] then fits = true end -- the client leaves out the other categories
                 end
                 if fits and (not l.otherFaction or p.crossFaction) then found[#found + 1] = resultOf(who, l) end
             end
@@ -333,7 +333,7 @@ return function(st, client, d, k)
         accepted = function(p) srv.mine.duel = { with = p.with, by = p.who or me(), toTheDeath = p.toTheDeath, level = p.level } end,
         commit = function(p)
             local token = unit(p.with)
-            S.duel = { name = p.with, target = not p.who and p.with or nil, guid = token and d.UnitGUID(token) or nil, level = p.level, toTheDeath = p.toTheDeath, served = true }
+            screen().duel = { name = p.with, target = not p.who and p.with or nil, guid = token and d.UnitGUID(token) or nil, level = p.level, toTheDeath = p.toTheDeath, served = true }
         end,
         events = function(p)
             if p.who then fire(p.toTheDeath and "DUEL_TO_THE_DEATH_REQUESTED" or "DUEL_REQUESTED", p.who) else say("ERR_DUEL_REQUESTED") end
@@ -354,7 +354,7 @@ return function(st, client, d, k)
             if duel.startAt then return "already-started" end
         end,
         accepted = function(p) srv.mine.duel.startAt = st.now + COUNTDOWN; p.duel = srv.mine.duel end,
-        commit = function() if S.duel then S.duel.accepted = true end end,
+        commit = function() if screen().duel then screen().duel.accepted = true end end,
         events = function(p)
             say("DUEL_COUNTDOWN", COUNTDOWN)
             for i = 1, COUNTDOWN - 1 do later(i, function() if srv.mine.duel == p.duel then say("DUEL_COUNTDOWN", COUNTDOWN - i) end end) end
@@ -377,7 +377,7 @@ return function(st, client, d, k)
             end
         end,
         accepted = function() srv.mine.duel = nil end,
-        commit = function() S.duel = nil end,
+        commit = function() screen().duel = nil end,
         events = finish,
     })
     define("duelend", "duel", "winner fled", "no-duel", {
@@ -393,7 +393,7 @@ return function(st, client, d, k)
         end,
         accepted = function() srv.mine.duel = nil end,
         commit = function(p)
-            S.duel = nil
+            screen().duel = nil
             if p.hurt then S.player.health = 1 end -- the loser stays at 1 health
         end,
         events = finish,
@@ -402,7 +402,7 @@ return function(st, client, d, k)
     function st.duelDies()
         st.adoptMeetings()
         local had = srv.mine.duel ~= nil
-        srv.mine.duel, S.duel = nil, nil
+        srv.mine.duel, screen().duel = nil, nil
         return had
     end
     define("duelrange", "duel", "out", "no-duel", {
@@ -417,7 +417,7 @@ return function(st, client, d, k)
             duel.out = mark
             if mark then later(RETURN, function() if srv.mine.duel == duel and duel.out == mark then send("duelend", { winner = duel.with, fled = true }, "server") end end) end
         end,
-        commit = function(p) if S.duel then S.duel.outOfBounds = p.out end end,
+        commit = function(p) if screen().duel then screen().duel.outOfBounds = p.out end end,
         events = function(p) fire(p.out and "DUEL_OUTOFBOUNDS" or "DUEL_INBOUNDS") end,
     })
 
@@ -491,7 +491,7 @@ return function(st, client, d, k)
                 end
             elseif not row and q and q.heard then queues()[slot] = nil end
         end
-        local duel, summon = S.duel, S.player.summon
+        local duel, summon = screen().duel, S.player.summon
         if duel and duel.name and not duel.served then
             duel.served = true
             mine.duel = { with = duel.name, by = duel.name, toTheDeath = duel.toTheDeath, level = duel.level, startAt = duel.accepted and st.now or nil, heard = true }
@@ -511,7 +511,7 @@ return function(st, client, d, k)
             show(slot, q)
             if q.status == "confirm" then watch(slot, q) end
         end
-        if mine.duel then S.duel = { name = mine.duel.with, level = mine.duel.level, toTheDeath = mine.duel.toTheDeath, accepted = mine.duel.startAt ~= nil, served = true } end
+        if mine.duel then screen().duel = { name = mine.duel.with, level = mine.duel.level, toTheDeath = mine.duel.toTheDeath, accepted = mine.duel.startAt ~= nil, served = true } end
         if mine.summon then S.player.summon = { timeLeft = mine.summon.due - st.now, expires = mine.summon.due, summoner = mine.summon.by, areaName = "", reason = 0 } end
     end
 
