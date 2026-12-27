@@ -7737,7 +7737,7 @@ return function()
         if ok == nil then
             if Fork then collectgarbage("restart", -1) end
             ok, err = whole()
-            if Fork then Pool.rest() end
+            if Fork and H.forkTests then Pool.rest() end -- it stops the garbage collector, which only a parent of copies can do without
         end
         -- A private comparison counts only after assertions and cleanup succeed.
         if batch then
