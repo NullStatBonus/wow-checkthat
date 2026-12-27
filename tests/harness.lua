@@ -7209,7 +7209,6 @@ end
 
 -- Undo list for the running test: H.stub and T.finally push here, test() unwinds it after the test, pass or fail.
 local undo, running = {}, false
-function H.undoList() return undo end
 function H.stubbed() return #undo > 0 end -- the running test changed something it will put back
 -- Puts everything back, newest first. Returns the last error of a cleanup.
 function H.unwind()
@@ -7396,7 +7395,7 @@ end
 
 -- Clients built ahead of a test. CT_POOL=0 turns this off. test() runs each test in a copy of the process (tools/fork_tests.lua), so the parent can keep
 -- one finished client for each kind and each test uses it up in its own copy: a fork costs a few milliseconds, a new client 150 to 300.
--- A test that asks for a kind the parent does not hold ends its copy at once. The parent builds that client and starts the test again.
+-- A test that asks for a kind the parent does not hold builds its own. When a second test asks for it, the parent builds one for the tests that follow.
 do
     local Fork = hostLoadfile and hostLoadfile(here .. "/../tools/fork_tests.lua")
     Fork = Fork and (hostOs.getenv("CT_POOL") ~= "0") and Fork() or {}
@@ -7506,12 +7505,12 @@ do
         local e, now = nil, settings()
         for _, c in ipairs(Pool.list) do if c.kind == want and not c.used and c.settings == now and equal(_G, c.base) then e = c; break end end
         if not e then
-            if equal(_G, Pool.start) and not Pool.tried[want] and (not opts.clock and not opts.uiSource or Pool.asked[want]) then
+            if not Pool.wantNow and equal(_G, Pool.start) then
                 local clock
                 if opts.clock then clock = {}; for k, v in next, opts.clock do clock[k] = v end end
-                Fork.abort({ want = { kind = want, client = client, clock = clock, uiSource = opts.uiSource } })
+                Pool.wantNow = { kind = want, client = client, clock = clock, uiSource = opts.uiSource }
             end
-            Pool.askedNow = want
+            Pool.built = true
             return build(opts)
         end
         local s = opts.client
@@ -7520,6 +7519,7 @@ do
             return build(opts)
         end
         e.used, Pool.usedKind = true, want
+        e.shared.handed = true -- this client keeps the surface: the next caller gets one of its own
         e.enter(true)
         apply(e.cells)
         if opts.clock then -- the test keeps its own clock table: the client reads and writes that one from now on
@@ -7601,36 +7601,34 @@ return function()
         local ok, err
         local Fork = Pool.fork and H.forkTests and not batch and Pool.fork
         if Fork then
-            Pool.tried, Pool.path = {}, Pool.path or hostOs.tmpname()
-            Pool.stubs = nil
-            for _ = 1, 8 do
-                Pool.start = {}
-                for k, v in next, _G do Pool.start[k] = v end
-                local r = Fork.call(function()
-                    Pool.child = true
-                    hostPackage.loaded["checkthat.poolMain"] = Pool
-                    collectgarbage("restart", -1)
-                    local before = Fork.fingerprint({ fn }, H.forkTests)
-                    if not before then return { changed = true } end
-                    local cok, cerr = whole()
-                    if Fork.fingerprint({ fn }, H.forkTests) ~= before then return { changed = true } end
-                    return { ok = cok and true or false, err = tostring(cerr), used = Pool.usedKind, cold = Pool.built, asked = Pool.askedNow }
-                end, Pool.path)
-                if r and r.want then
-                    Pool.tried[r.want.kind] = true
-                    if r.want.held then H.forkHeld(r.want.level, r.want.toc) else Pool.add(r.want) end
-                else
-                    if r and r.ok ~= nil then
-                        ok, err = r.ok, r.err
-                        -- A client the pool cannot serve is built with cold traces in the copy: a file of such tests runs faster in one process.
-                        if r.used then Pool.cold = -1e9 elseif r.cold then Pool.cold = (Pool.cold or 0) + 1 end
-                        if (Pool.cold or 0) >= 2 then H.forkTests = nil; collectgarbage("restart", -1) end
-                        if r.asked then Pool.asked[r.asked] = true end
-                        for i, e in ipairs(Pool.list) do if e.kind == r.used then table.insert(Pool.list, 1, table.remove(Pool.list, i)); break end end
-                    end
-                    break
+            Pool.path = Pool.path or hostOs.tmpname()
+            Pool.stubs, Pool.start = nil, {}
+            for k, v in next, _G do Pool.start[k] = v end
+            local r, why = Fork.call(function()
+                Pool.child = true
+                hostPackage.loaded["checkthat.poolMain"] = Pool
+                collectgarbage("restart", -1)
+                local roots = { fn } -- and the modules that the file loaded: a test can change one that a later test reads
+                for k, v in next, hostPackage.loaded do
+                    if type(k) == "string" and type(v) == "table" and not k:find("^checkthat%.") and not k:find("^jit") and k ~= "ffi" then roots[#roots + 1] = v end
                 end
-            end
+                local before = Fork.fingerprint(roots, H.forkTests)
+                if not before then return { changed = true } end
+                local cok, cerr = whole()
+                if Fork.fingerprint(roots, H.forkTests) ~= before then return { changed = true } end
+                return { ok = cok and true or false, err = tostring(cerr), used = Pool.usedKind, cold = Pool.built, want = Pool.wantNow, held = Pool.heldNow }
+            end, Pool.path)
+            if r and r.ok ~= nil then
+                ok, err = r.ok, r.err
+                -- A client built in the copy is built with cold traces: a file whose tests mostly do that runs faster in one process.
+                Pool.cold = (Pool.cold or 0) + (r.cold and 1 or r.used and -1 or 0)
+                if Pool.cold >= 3 then H.forkTests = nil; collectgarbage("restart", -1)
+                else
+                    if r.held then H.forkHeld(r.held.level, r.held.toc) end
+                    if r.want then if Pool.asked[r.want.kind] then Pool.add(r.want) end; Pool.asked[r.want.kind] = true end
+                    for i, e in ipairs(Pool.list) do if e.kind == r.used then table.insert(Pool.list, 1, table.remove(Pool.list, i)); break end end
+                end
+            elseif not r and why then ok, err = false, "the copy of the process that ran this test did not finish: " .. why end -- never run it again: it could pass
         end
         if ok == nil then
             if Fork then collectgarbage("restart", -1) end

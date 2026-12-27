@@ -1,0 +1,105 @@
+-- tests/zygote.lua and the client pool of tests/harness.lua: a copy of a warmed process gives the result that a process of its own gives.
+local ns, test, T, finish = dofile("tests/harness.lua")()
+
+local HEAD = 'local ns, test, T, finish, H = dofile("tests/harness.lua")()\n'
+local WARM = HEAD .. 'local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)\n'
+-- Runs the files with -j 1 and gives { [name] = the lines printed for it }, the whole output and the exit code. More than two level 9
+-- files start the warmed process.
+local function run(files, env)
+    local dir = io.popen("mktemp -d"):read("*l")
+    T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)
+    for name, body in pairs(files) do
+        local f = assert(io.open(dir .. "/test_level9_" .. name .. ".lua", "w"))
+        f:write((body:gsub("@DIR@", dir)))
+        f:close()
+    end
+    -- A run that waits forever is ended after 60 seconds, with every process it started.
+    -- A slot folder of its own: another run on this computer can hold the shared slots for minutes.
+    local p = io.popen((env or "") .. " CT_SLOT_DIR='" .. dir .. "/slots' CT_TEST_DIR='" .. dir .. "' python3 tests/fixtures/limit.py 60 luajit tests/run.lua -j 1 2>&1; echo EXIT:$?")
+    local out = p:read("*a")
+    p:close()
+    return out, tonumber(out:match("EXIT:(%d+)%s*$")), dir
+end
+local PASS = 'print("1 passed, 0 failed")\n'
+
+test("the warmed process reports every way in which a file or a test can fail", function()
+    local out, code = run({
+        good = WARM .. 'test("a", function() T.ok(H.stubClient) end) finish()',
+        assertion = WARM .. 'test("a", function() T.eq(1, 2) end) finish()',
+        cleanup = WARM .. 'test("a", function() T.finally(function() error("broken cleanup") end) end) finish()',
+        signal = WARM .. 'local ffi = require("ffi") ffi.cdef("int raise(int s);") test("a", function() ffi.C.raise(9) end) finish()',
+        exits = WARM .. 'test("a", function() os.exit(0) end) test("b", function() T.eq(1, 2) end) finish()',
+        code = WARM .. 'os.exit(7)',
+        load = 'this is not Lua',
+        dies = 'local ffi = require("ffi") ffi.cdef("int raise(int s);") ffi.C.raise(9)',
+    })
+    T.eq(code, 1, out)
+    T.ok(out:find("ok    test_level9_good", 1, true), out)
+    for _, name in ipairs({ "assertion", "cleanup", "signal", "exits", "code", "load", "dies" }) do
+        T.ok(out:find("FAIL  test_level9_" .. name, 1, true), name .. "\n" .. out)
+    end
+    T.ok(out:find("8 test file(s), 7 failed", 1, true), out)
+    T.ok(out:find("signal 9", 1, true), out)
+end)
+
+test("a test that ends its copy is not run again", function()
+    local out, code, dir = run({ a = PASS, b = PASS,
+        c = WARM .. [[test("a", function()
+    local seen = io.open("@DIR@/ran")
+    if seen then return end
+    io.open("@DIR@/ran", "w"):close()
+    os.exit(0)
+end) finish()]] })
+    T.eq(code, 1, out)
+    T.ok(out:find("did not finish", 1, true), out)
+end)
+
+test("a test run inside a test uses the slot of the warmed process", function()
+    local inner = [[
+local p = io.popen("CT_TEST_DIR='@DIR@/inner' CT_SLOTS=1 luajit tests/run.lua -j 1 2>&1")
+local text = p:read("*a")
+assert(text:find("1 test file(s), 0 failed", 1, true), text)
+]]
+    inner = inner .. 'assert(tonumber(io.popen("python3 -c \\"import os; print(os.getpriority(os.PRIO_PROCESS, 0))\\""):read("*l")) >= 10, "low priority, as tools/slots.py gives")\n'
+    local body = 'os.execute("mkdir @DIR@/inner; echo \'print(1)\' > @DIR@/inner/test_a.lua")\n' .. inner .. PASS
+    local out, code = run({ a = PASS, b = PASS, c = body }, "CI= CT_SLOTS=1 CT_SLOT_HELD=")
+    T.eq(code, 0, out)
+end)
+
+test("a bad slot setting ends the run with failures and does not wait", function()
+    local out, code = run({ a = PASS, b = PASS, c = PASS }, "CI= CT_SLOTS=abc")
+    T.eq(code, 1, out)
+    T.ok(out:find("3 failed", 1, true), out)
+end)
+
+test("a file reads its own globals and settings in the clients that were built before it", function()
+    local out, code = run({ a = PASS,
+        b = WARM .. [[FileGlobal = "set"
+test("a", function() local _, s = W.at(9, function() return tostring(FileGlobal) end) T.eq(s.detail, "returned [set]") end) finish()]],
+        c = HEAD .. [[test("a", function()
+    T.eq(package.loaded["checkthat.recordedBundled"], nil)
+    T.eq(package.loaded["checkthat.measuredValuesFile"], nil)
+end) finish()]] })
+    T.eq(code, 0, out)
+end)
+
+test("a test cannot change what a later test reads", function()
+    local out, code = run({ a = PASS, b = PASS,
+        c = WARM .. [[
+package.loaded["my.module"] = { value = 1 }
+local count = 0
+test("module", function() package.loaded["my.module"].value = 2 end)
+test("module after", function() T.eq(package.loaded["my.module"].value, 2, "as in one process") end)
+test("local", function() count = count + 1 end)
+test("local after", function() T.eq(count, 1, "as in one process") end)
+test("surface", function()
+    local st = H.stubClient({ client = "era", widgets = true, gameData = true, level8 = true, level9 = true })
+    T.ok(H.pool.usedKind, "the pool gave this client")
+    H.clientSurface("era").game.frames.LeakedFrame = {}
+    T.eq(st.surface.game.frames.LeakedFrame, nil, "the client keeps its own data")
+end)
+finish()]] })
+    T.eq(code, 0, out)
+end)
+
+finish()
