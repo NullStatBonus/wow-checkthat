@@ -9,10 +9,13 @@ for name in ("ShowUIPanel HideUIPanel UpdateUIPanelPositions"):gmatch("%S+") do 
 -- One parse for each folder and client in a process. The runner loads this file again for each run, so the result lives in package.loaded.
 local parsed = package.loaded["checkthat.stockXml"] or {}
 package.loaded["checkthat.stockXml"] = parsed
+-- Addons of the login whose Lua the client already has from its models or that need none. Only their XML is new.
+local MORE = { "Blizzard_ScriptErrorsFrame", "Blizzard_Console", "Blizzard_BNet", "Blizzard_ReportFrame", "Blizzard_ReadyCheck", "Blizzard_DurabilityFrame",
+    "Blizzard_ZoneAbility", "Blizzard_QuickJoin", "Blizzard_Statistics", "Blizzard_QuestNavigation" }
 -- The XML files of the addons the login loads, each addon after the ones it depends on.
 local function files(M, folder, client)
     local root, info, names = folder .. "/Interface/AddOns", {}, {}
-    for _, list in ipairs({ M.ADDONS, M.LATE_ADDONS }) do
+    for _, list in ipairs({ M.ADDONS, M.LATE_ADDONS, MORE }) do
         for _, addon in ipairs(list) do
             local toc = not info[addon] and M.LATE_SET[addon] ~= "bootstrap"
                 and (M.readToc(root, addon, client, true) or M.readToc(root, addon, client, false))
@@ -39,7 +42,8 @@ local function files(M, folder, client)
     return out
 end
 -- Element types that only Blizzard's own XML uses, and the engine setters of the map's pins. Nothing reads these settings back in Lua.
-local ELEMENTS = { "AuraContainer", "AuraButton", "UnitPositionFrame", "FogOfWarFrame", "RadialProgress", "MapScene", "ModelFFX" }
+local ELEMENTS = { "AuraContainer", "AuraButton", "UnitPositionFrame", "FogOfWarFrame", "RadialProgress", "MapScene", "ModelFFX", "ContainedAlertFrame",
+    "UIThemeContainerFrame", "DropDownToggleButton" }
 local BLOB = "SetFillTexture SetBorderTexture SetFillAlpha SetBorderAlpha SetBorderScalar SetMapID DrawBlob DrawNone DrawAll UpdateMouseOverTooltip"
 local SETTERS = {
     QuestPOIFrame = BLOB, ScenarioPOIFrame = BLOB, ArchaeologyDigSiteFrame = BLOB, FogOfWarFrame = "SetUiMapID",
@@ -87,6 +91,8 @@ return function(st, H, folder, load, open, M)
         for name in names:gmatch("%S+") do methods[name] = function() end end
         st.frames.kindMethods[kind] = methods
     end
+    -- Types that Blizzard's XML declares. The census reads the type below them: TextToSpeechButtonFrame is a Button, GossipFrame a Frame.
+    st.frames.intrinsicBase = { ContainedAlertFrame = "Button", DropDownToggleButton = "Button", UIThemeContainerFrame = "Frame" }
     stockAnswers(st)
     local key = folder .. "\0" .. st.surface.client
     if not parsed[key] then
@@ -96,14 +102,19 @@ return function(st, H, folder, load, open, M)
             local f = open(path, "r")
             local tree = f and X.parse(f:read("*a"), true)
             if f then f:close() end
-            for _, item in ipairs(tree and X.items(tree, true, true, true) or {}) do
+            for _, item in ipairs(tree and X.items(tree, true, true, true, true) or {}) do
                 if item.def then list[#list + 1] = { def = item.def, rel = rel, path = path } end
             end
         end
         parsed[key] = list
     end
     local names = {}
-    for _, item in ipairs(parsed[key]) do if item.def.name then names[item.def.name] = true end end
+    for _, item in ipairs(parsed[key]) do
+        local def = item.def
+        if def.name then names[def.name] = true end
+        local known = def.intrinsic and st.frames.templates8[def.name]
+        if def.intrinsic and not (known and known.intrinsic) then st.frames.templates8[def.name] = def end
+    end
     local function build()
     -- Each error of Blizzard's code while the windows are built, by its place (#1154).
     st.stockErrors = {}
@@ -193,16 +204,22 @@ return function(st, H, folder, load, open, M)
         H.compileXmlScripts(item.def, item.path)
         if item.def.virtual then H.xmlWidget(item.def) end
     end
-    for _, item in ipairs(parsed[key]) do if not item.def.virtual then
+    for _, item in ipairs(parsed[key]) do if not item.def.virtual and not item.def.intrinsic then
         local def = item.def
         local at
         -- Its file gives the raid page no parent, and its OnLoad chooses one. The capture has it where a click on a tab put it.
         if def.name == "RaidFrame" and _G.RaidFrame then _G.RaidFrame:SetParent(nil) end
+        -- UIParent fills the screen already, and the file's setAllPoints would anchor it to itself.
+        if def.name == "UIParent" then def = setmetatable({ setAllPoints = false }, { __index = def }) end
         local ok, err = xpcall(function() H.xmlWidget(def, def.name and rawget(_G, def.name) or nil, function(err, _, place) failed(def.name or item.rel, place, err) end) end, function(e)
             at = select(2, H.errorSite(e, st))
             return e
         end)
         if not ok then failed(def.name or item.rel, at, err) end
+        -- In the game this frame's OnLoad runs before the widget files, and each of them then adds its kind. Here the files ran first.
+        if def.name == "UIWidgetManager" then
+            for kind, info in pairs(st.widgetKinds or {}) do _G.UIWidgetManager:RegisterWidgetVisTypeTemplate(kind, info.templateInfo, info.visInfoDataFunction) end
+        end
     end end
     -- The capture has the frame that CompactPartyFrame_Generate makes, so that function returns early. Do its work on the captured one.
     local party = rawget(_G, "CompactPartyFrame")
@@ -212,6 +229,18 @@ return function(st, H, folder, load, open, M)
         party.flowSortFunc = E.CRFSort_Group
         party:RegisterEvent("GROUP_ROSTER_UPDATE")
     end
+    -- The file that starts the game's event routing on Forever (Blizzard_Game/Camelot/Startup.lua) only calls these. Era's UIParent did it in its OnLoad.
+    local routing = rawget(_G, "GameEvent")
+    if routing and routing.InitEvents then
+        for _, name in ipairs({ "InitEvents", "RegisterHardcoreEvents" }) do
+            local ok, err = pcall(routing[name] or function() end)
+            if not ok then failed("GameEvent." .. name, nil, err) end
+        end
+    end
+    -- The client makes Forever's world frame itself, so no file gives its place. It covers the screen, as Era's file says for its own (setAllPoints).
+    local world = _G.WorldFrame -- not rawget: a recorded frame is made when something reads it
+    if world and world:GetNumPoints() == 0 then world:SetAllPoints() end
+    if st.eraDeletePrompt and UIParent:IsEventRegistered("DELETE_ITEM_CONFIRM") then st.eraDeletePrompt:UnregisterAllEvents() end -- UIParent asks now
     layouts()
     -- The client sends both events once the saved chat windows are read, before an addon can look.
     for _, event in ipairs({ "UPDATE_CHAT_WINDOWS", "UPDATE_FLOATING_CHAT_WINDOWS" }) do

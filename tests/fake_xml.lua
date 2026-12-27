@@ -292,7 +292,9 @@ end
 -- { kind = "widget", def } or { kind = "script", file = path or nil, body = text or nil } or { kind = "include", file }.
 -- caseless (offline level 9, #406): <ui>, <script> and <include> in lower case are read too. DBM's LibLatency.xml and
 -- LibDurability.xml are written <script file=...> and DBM needs both libraries in the game. Level 8 and below skip them.
-function M.items(tree, caseless, animations, parts)
+-- scoped (offline level 10): the frames inside <ScopedModifier> too, unless the modifier keeps them from addons.
+local PRIVATE = { "forbidden", "hideFromGlobalEnv", "fullLockdown", "useForbiddenObjectTable" }
+function M.items(tree, caseless, animations, parts, scoped)
     local out = {}
     PARTS_ON = parts or false
     local anim = animations or caseless or false -- level 9 reads <Animations>
@@ -300,6 +302,10 @@ function M.items(tree, caseless, animations, parts)
         for _, el in ipairs(children) do
             local tag = caseless and ({ ui = "Ui", script = "Script", include = "Include" })[el.tag:lower()] or el.tag
             if tag == "Ui" or tag == "UI" then walk(el.children)
+            elseif tag == "ScopedModifier" and scoped then
+                local private = false
+                for _, name in ipairs(PRIVATE) do private = private or bool(el.attrs[name]) end
+                if not private then walk(el.children) end
             elseif tag == "Script" then out[#out + 1] = { kind = "script", file = el.attrs.file, body = el.text }
             elseif tag == "Include" then out[#out + 1] = { kind = "include", file = el.attrs.file }
             elseif isWidget(el.tag, anim) then out[#out + 1] = { kind = "widget", def = widget(el, anim) }

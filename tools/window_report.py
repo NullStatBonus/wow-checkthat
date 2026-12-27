@@ -60,16 +60,18 @@ HOSTS["AuctionHouseFrame"] = HOSTS["AuctionFrame"]
 TABS = {"AuctionFrameTab1", "AuctionFrameTab2", "AuctionFrameTab3", "AuctionHouseFrame.BuyTab",
         "AuctionHouseFrame.SellTab", "AuctionHouseFrame.AuctionsTab", "MailFrameTab1", "MailFrameTab2",
         "MerchantFrameTab1", "MerchantFrameTab2"}
-STATUSES = {"Stock host", "Stock tab", "Dialog model", "Partial", "Supplied host", "Restricted", "Unknown",
+# What the level 10 window checks do not show, for a window without a review of its own.
+CHECKED_LIMIT = "The artwork, the place on the screen and the answers of a live server have no proof."
+STATUSES = {"Stock host", "Stock tab", "Checked window", "Dialog model", "Partial", "Supplied host", "Restricted", "Unknown",
             "Unavailable", "Off track"}
 COMMON = {
-    "BankFrame": ("ctx.state({bank={open=true}})", "Opening the bank does not produce a visible stock window."),
-    "QuestFrame": ("ctx.character({questgiver={available=…}})", "An offer does not display the quest frame."),
-    "GossipFrame": ("ctx.character({gossip={text=…, options={}}})", "The snapshot does not show the stock UIThemeContainerFrame root."),
+    "BankFrame": ("ctx.state({bank={open=true, [0]={canView=true, tabs={}}}})", CHECKED_LIMIT),
+    "QuestFrame": ("ctx.character({questgiver={available=…}})", CHECKED_LIMIT),
+    "GossipFrame": ("ctx.character({gossip={text=…, options={}}})", CHECKED_LIMIT),
     "AddonCompartmentFrame": ("AddonCompartmentFrame:RegisterAddon(info) or AddonCompartmentFunc in the TOC, then a click",
                               "tests/test_level9_compartment.lua checks the count and the entry callbacks. The place at the minimap and the artwork have no proof."),
-    "ContainerFrame1": ("ToggleBackpack()", "Bag data is simulated. Stock button layout has no proof."),
-    "CharacterFrame": ("ToggleCharacter(\"PaperDollFrame\")", "A visible placeholder has zero bounds."),
+    "ContainerFrame1": ("ToggleBackpack()", CHECKED_LIMIT),
+    "CharacterFrame": ("ToggleCharacter(\"PaperDollFrame\")", CHECKED_LIMIT),
     "SettingsPanel": ("Settings.OpenToCategory(id)", "tests/test_level9_settingspanel.lua checks opening by ID, the category list, the rows, a changed value, the tabs, close and reopen. The artwork, the search box and gamepad focus have no proof. Without Blizzard's UI code, Close does not open the game menu."),
     "GameTooltip": ("GameTooltip:SetOwner(frame, anchor), a Set method and Show()", "tests/test_level10_tooltip.lua checks the owner, the anchor type, the lines, a comparison, a status bar, hide and reuse. The size, the place beside the owner and the health bar of a unit have no proof (#1133)."),
     "WorldMapFrame": ("ToggleWorldMap()", "tests/test_level10_windows.lua checks opening, a changed map, the parent map, the canvas and closing with Blizzard's code. The place of the panel, the pins and the art have no proof."),
@@ -79,8 +81,8 @@ COMMON = {
     "PlayerFrame": ("ctx.character({player={…}}) or ctx.combat(true)", "tests/test_level10_windows.lua checks health, power, level and combat. The artwork, the rest state and vehicles have no proof."),
     "ChatFrame1": ("print(text), a CHAT_MSG event or ChatFrame_OpenChat(text)", "tests/test_level10_windows.lua checks printing, a filter, the tabs, the edit box and sending. Wrapped lines, scrolling and the fade have no proof."),
     "PlayerCastingBarFrame": ("ctx.character({casting={player={…}}})", "tests/test_level10_windows.lua checks a cast, a delay, its end, an interrupt and a channel. The artwork and the time of the fade have no proof."),
-    "FriendsFrame": ("ToggleFriendsFrame()", "The simulated frame opens with zero bounds."),
-    "LFGParentFrame": ("LFGParentFrame:Show()", "Direct display of the placeholder has zero bounds."),
+    "FriendsFrame": ("ToggleFriendsFrame()", CHECKED_LIMIT),
+    "LFGParentFrame": ("ShowLFGParentFrame() on Forever, LFGVanilla_ShowFrame() on Era", CHECKED_LIMIT),
     "TradeSkillFrame": ("ctx.character({tradeskill={open=true,recipes={}}})", "Skill data does not establish stock recipe controls."),
     "ProfessionsBookFrame": ("ctx.character({tradeskill={open=true,recipes={}}})", "A trade skill snapshot does not open the recipe book."),
 }
@@ -94,14 +96,39 @@ DIALOGS = {
 }
 
 
+WINDOW_CHECKS = "tests/test_level10_window_checks.lua"
+
+
+def window_checks():
+    """The rows that WINDOW_CHECKS runs: client -> name -> how it opens, its count of named controls, its written limit,
+    whether a recorded model stands in for Blizzard's XML and whether M.open has an opener for it."""
+    script = """local checks = dofile("tests/window_checks.lua")
+    for _, client in ipairs({ "era", "forever" }) do for _, row in ipairs(checks.rows(client)) do
+        print(table.concat({ client, row.name, row.how, #row.controls, row.limit or "", row.model and "model" or "", checks.open[row.name] and "way" or "", row.stays and "stays" or "" }, "\t")) end end"""
+    out = subprocess.check_output(["luajit", "-e", script], cwd=ROOT, text=True, timeout=60)
+    rows = {"era": {}, "forever": {}}
+    for line in out.splitlines():
+        client, name, how, controls, limit, model, way, stays = line.split("\t")
+        rows[client][name] = dict(how=how, controls=int(controls), limit=limit, model=bool(model), way=bool(way), stays=bool(stays))
+    return rows
+
+
+def check_trigger(name, check):
+    # A reviewed trigger counts only where a test runs it: its own test, or the opener of the window checks.
+    if name in COMMON and (common_test(name)[0] or check["how"] == "way"):
+        return COMMON[name][0]
+    return {"login": "On the screen after the login", "panel": f"ShowUIPanel({name})", "show": f"{name}:Show()",
+            "way": "M.open in tests/window_checks.lua"}[check["how"]]
+
+
 def common_test(name):
     """The test file that a reviewed row names, and its offline level."""
     found = re.match(r"(tests/test_level(\d+)_\w+\.lua) ", COMMON[name][1]) if name in COMMON else None
     return found.groups() if found else ("", "")
 
 
-def classify(row, observation):
-    """Return disposition, tested behavior and the remaining limit."""
+def classify(row, observation, check=None):
+    """Return disposition, tested behavior and the remaining limit. check: the row of window_checks for this window."""
     name, load = row["name"], row["load"]
     catalog, kind, dialog, after = observation
     if load == "unavailable":
@@ -118,6 +145,20 @@ def classify(row, observation):
         if row["parent"] in ("MailFrame", "MerchantFrame"):
             return "Stock tab", "Stock tab selection and return.", "Server behavior and native artwork are outside this check."
         return "Stock tab", "Label and bounds on the real auction window.", "Tab content and live transactions need separate tests."
+    if check and check["limit"]:
+        proof = "Stays closed at level 10 after the action that opens it elsewhere." if check["way"] else ""
+        return "Partial", proof, f"No check opens it: {check['limit']}."
+    if check:
+        count = check["controls"]
+        controls = f" with {count} named control{'s' if count > 1 else ''}" if count else ""
+        opened = ("Stays on the screen. Its content shows and hides twice at level 10." if check["stays"]
+                  else f"Opens{controls}, closes and opens again at level 10.")
+        bare = "" if count or check["stays"] else "No control of it has a check. "
+        if check["model"]:
+            return ("Partial", opened, f"A recorded model stands in for Blizzard's XML (#1184). {bare}{CHECKED_LIMIT}")
+        level = common_test(name)[1]
+        flow = f"Tested flow at level {level}. " if level else ""
+        return "Checked window", flow + opened, COMMON[name][1] if level else bare + CHECKED_LIMIT
     if dialog.startswith("reopened"):
         return ("Dialog model", f"Stock callback registered. Simulated text, buttons, hide and reopen with {dialog[-1]} arguments.",
                 "No button action, native geometry or server response was tested.")
@@ -158,12 +199,12 @@ def family_of(row):
     return next(key for key, pattern in FAMILIES.items() if re.search(pattern, text, re.I))
 
 
-def evidence(client, rows, observed, uses, census):
-    result = []
+def evidence(client, rows, observed, uses, census, checks=None):
+    result, checks = [], checks or {}
     for row in rows:
         name = row["name"]
         catalog, kind, _, after = observed[name]
-        status, verified, limit = classify(row, observed[name])
+        status, verified, limit = classify(row, observed[name], checks.get(name))
         family = family_of(row)
         trigger = ""
         test = ""
@@ -172,9 +213,15 @@ def evidence(client, rows, observed, uses, census):
             trigger, test = host[2], f"tests/test_level9_{host[0]}.lua"
         elif status == "Supplied host":
             trigger, test = "OpenProfessionUIToSkillLine / ShowProfessionsCustomerOrdersFrame", "tests/test_level9_uisource.lua"
+        elif status == "Checked window":
+            trigger, test = check_trigger(name, checks[name]), common_test(name)[0] or WINDOW_CHECKS
         elif name.startswith("StaticPopupDialogs."):
             trigger = 'StaticPopup_Show("' + name.split(".", 1)[1] + '", …)'
             test = "tools/window_probe.lua"
+        elif name in checks and status == "Partial":
+            test = WINDOW_CHECKS
+            if not checks[name]["limit"]:
+                trigger = check_trigger(name, checks[name])
         elif name in COMMON and status == "Partial":
             trigger = COMMON[name][0]
             test = common_test(name)[0]
@@ -227,7 +274,14 @@ def exercise(client, rows, env):
                        cwd=ROOT, env=env, check=True)
 
 
+def exercise_windows(client, env):
+    """Run every row of the window checks with the code of this client only: the other client runs its own at the same time."""
+    other = "CT_UI_SOURCE_" + ("FOREVER" if client == "era" else "ERA")
+    subprocess.run(["luajit", WINDOW_CHECKS], cwd=ROOT, env={k: v for k, v in env.items() if k != other}, check=True)
+
+
 def collect(pins):
+    checks = window_checks()
     corpus = json.loads((ROOT / "tools/clients/usage.json").read_text())
     env = dict(os.environ, CT_UI_SOURCE_ALLOW_TESTS="1")
 
@@ -236,9 +290,11 @@ def collect(pins):
         data = json.loads((ROOT / "tools/clients" / (client + ".json")).read_text())
         rows = discover(client, checkout)
         exercise(client, rows, env)
+        exercise_windows(client, env)
         observed = startup(client, checkout, data["interface"], rows)
         return dict(build=data["build"], pin=pins[client], families=corpus["families"][client],
-                    rows=evidence(client, rows, observed, corpus["usage"][client]["frames"], data["frames"]))
+                    rows=evidence(client, rows, observed, corpus["usage"][client]["frames"], data["frames"],
+                                  checks[client]))
 
     return ct.by_client(pins, inspect)
 

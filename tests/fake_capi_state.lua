@@ -6066,7 +6066,13 @@ return function(env)
             local open = S.bank.open == true
             S.bank = v == false and {} or copy(v)
             if open == (S.bank.open == true) then return {} end
-            return { { open and "BANKFRAME_CLOSED" or "BANKFRAME_OPENED", n = 1 } }
+            local events = { { open and "BANKFRAME_CLOSED" or "BANKFRAME_OPENED", n = 1 } }
+            -- Forever's own bank window opens on this event. It comes first (tools/server-rules/bank.md, documented; the order at the close is assumed, gap I7).
+            -- Level 9 keeps its released events.
+            if st.level10 then
+                table.insert(events, 1, { open and "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" or "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", _G.Enum.PlayerInteractionType.Banker, n = 2 })
+            end
+            return events
         end
         def("GetNumBankSlots", function()
             local n = S.bank.purchasedSlots or 0
@@ -13156,7 +13162,9 @@ return function(env)
             return { { "UPDATE_UI_WIDGET", metadata(rows), n = 2 } }
         end
         -- CTProbe 1.15.9.71313 and 1.60.1.71346. Anchor IDs exist even when the set has no active widgets.
+        local ownSets = {}
         for anchor, id in pairs({ BelowMinimap = 2, ObjectiveTracker = 240, PowerBar = 283, TopCenter = 1 }) do
+            ownSets[id] = true
             def("C_UIWidgetManager.Get" .. anchor .. "WidgetSetID", function()
                 return (S.uiWidgets.setIDs or {})[anchor] or id
             end)
@@ -13167,6 +13175,9 @@ return function(env)
             for _, w in ipairs(S.uiWidgets) do
                 if w.widgetSetID == id then return { layoutDirection = 0, verticalPadding = 0 } end
             end
+            -- Blizzard's containers for these sets register once, when they load, and leave when the set has no info (Blizzard_UIWidgetManager.lua). So the
+            -- client knows its own sets without a widget. The two zeros are assumed (gap I17).
+            if st.level10 and ownSets[id] then return { layoutDirection = 0, verticalPadding = 0 } end
             return nil
         end)
         def("C_UIWidgetManager.RegisterUnitForWidgetUpdates", function(unit, isGuid)

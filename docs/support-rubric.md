@@ -58,6 +58,7 @@ For example, both clients returned two numeric zeroes per team while idle. That 
 Open the [window inventory](stock-windows.html) locally. A row represents a named candidate on **one client**. The same name can have different evidence on each client. The report counts tested interactions among selected candidates. This percentage says nothing about pixel accuracy or the share of all game APIs covered.
 
 - **Stock host** and **Stock tab** require passing checks against the matching pinned code. Credit covers only the interactions listed. Check fixture values such as costs before you rely on a transaction.
+- **Checked window** opens, shows its named controls, closes and opens again at level 10 with Blizzard's code. Its artwork, its place and the answers of a live server have no proof.
 - **Dialog model** covers the simulated dialog surface and the named checks. Button text alone cannot prove that a click is safe or that a server accepts it.
 - **Supplied host** uses a frame from a test. **Partial** identifies a specific limit. **Unknown** needs evidence. None earns interaction credit.
 - **Off track** means the source falls outside the selected load path. **Unavailable** and **Restricted** require evidence of absence or a restriction. An unused name alone proves neither.

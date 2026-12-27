@@ -259,7 +259,7 @@ For Era dungeon catalog tests, opt in with `lfg.catalogDetails=true` in `ctx.cha
 
 Use `ctx.character({lfg={dungeons={[11]={groupID=-7}}, choices={}, collapsed={}}})` for local finder preference tests. Era requires the explicit choice or collapse map for its matching calls. Queue access stays disabled.
 
-At level 9, set `pvpInactive`, `unconscious`, `controlling` or `worldLootObject` on a unit record to exercise its UI state. Each flag defaults to false. Set `vehicle=true` with `vehicleHidesPet` or `targetsVehicleInRaidUI` to exercise vehicle display choices. Use `ctx.character({pet={name="Cat",usesPetFrame=true},nameplates={{name="Guard",behindCamera=true}}})` for a pet frame and a plate behind the camera. Camera queries use the plate token, such as `nameplate1`.
+At level 9, set `pvpInactive`, `unconscious`, `controlling` or `worldLootObject` on a unit record to exercise its UI state. Each flag defaults to false. Set `vehicle=true` with `vehicleHidesPet` or `targetsVehicleInRaidUI` to exercise vehicle display choices. At level 10 a pet shows the game's pet frame, unless you set `usesPetFrame=false`. At level 9 set `usesPetFrame=true` to show it. Use `ctx.character({pet={name="Cat",usesPetFrame=true},nameplates={{name="Guard",behindCamera=true}}})` for a pet frame and a plate behind the camera. Camera queries use the plate token, such as `nameplate1`.
 
 For dynamic difficulty tests, set `instance.isDynamic=true` and supply the current `instance.instanceID`, `type`, `difficultyID` and allowed `difficulties` through `ctx.character`. Set `difficultyCooldownUntil` to a future `GetTime()` value to test a pending cooldown. The model checks the active map and group leadership.
 

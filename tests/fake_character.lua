@@ -1007,23 +1007,32 @@ return function(env)
         if type(curve) == "table" and type(curve.Evaluate) == "function" then return curve:Evaluate(pct) end
         return pct
     end -- a ratio: measured, Era 1.15.9 (gap U4)
-    def("UnitPower", function(before, u, kind)
-        local r = unitRec(u)
-        if not r then return 0 end
-        r = resource(r, kind)
-        local v = r and r.power or 0
-        return isSecRestricted(client, S, "power") and makeSecret(v) or v
-    end)
-    def("UnitPowerMax", function(before, u, kind)
-        local r = resource(unitRec(u), kind)
-        return r and r.maxPower or 0
-    end)
-    onUnit("UnitPowerPercent", function(r, _, kind, unmodified, curve)
-        r = resource(r, kind)
-        local ratio = r and r.maxPower > 0 and r.power / r.maxPower or 0
-        if curve then return curve:Evaluate(ratio) end
-        return ratio
-    end, 0)
+    do
+        -- At level 10 a rogue and a druid have up to 5 combo points (MAX_COMBO_POINTS), the ones that GetComboPoints counts on the target.
+        -- Level 9 keeps its released answer, 0.
+        local function power(r, kind)
+            local own = resource(r, kind)
+            if own or not st.level10 or kind ~= 4 or not (r and r.player) or r.class ~= "ROGUE" and r.class ~= "DRUID" then return own end
+            return { power = d.GetComboPoints("player", "target"), maxPower = 5 }
+        end
+        def("UnitPower", function(before, u, kind)
+            local r = unitRec(u)
+            if not r then return 0 end
+            r = power(r, kind)
+            local v = r and r.power or 0
+            return isSecRestricted(client, S, "power") and makeSecret(v) or v
+        end)
+        def("UnitPowerMax", function(before, u, kind)
+            local r = power(unitRec(u), kind)
+            return r and r.maxPower or 0
+        end)
+        onUnit("UnitPowerPercent", function(r, _, kind, unmodified, curve)
+            r = power(r, kind)
+            local ratio = r and r.maxPower > 0 and r.power / r.maxPower or 0
+            if curve then return curve:Evaluate(ratio) end
+            return ratio
+        end, 0)
+    end
     onUnit("UnitPowerType", function(r, _, index)
         if index and index ~= 0 then return end
         local id, token = powerOf(r)
@@ -1044,7 +1053,12 @@ return function(env)
     end, false)
     onUnit("UnitInVehicleHidesPetFrame", function(r) return r.vehicle == true and r.vehicleHidesPet == true end, false)
     onUnit("UnitTargetsVehicleInRaidUI", function(r) return r.vehicle == true and r.targetsVehicleInRaidUI == true end, false)
-    d.PetUsesPetFrame = function() return S.pet ~= nil and S.pet.usesPetFrame == true end
+    -- At level 10 the game's own pet frame asks this, and it shows a normal pet. Level 9 keeps its released answer.
+    d.PetUsesPetFrame = function()
+        if not S.pet then return false end
+        if S.pet.usesPetFrame == nil then return st.level10 end
+        return S.pet.usesPetFrame == true
+    end
     onUnit("IsUnitModelReadyForUI", function(r, unit)
         if same(unit, "player") then r = S.player end
         return r.modelReady ~= false and r.connected ~= false and not r.outOfPhase
@@ -24282,6 +24296,11 @@ return function(env)
         end
     end
     function fires.questgiver(v, old)
+        -- The giver is gone: Blizzard's quest window closes on this event (QuestFrame.lua). Level 9 keeps its released answer, a new greeting.
+        if st.level10 and next(v) == nil then
+            if next(old) ~= nil then ev("QUEST_FINISHED") end
+            return
+        end
         if client == "forever" and st.capi.get().adventureMap then
             -- AM_QuestOfferDataProvider refreshes for quest details and for a changed pin list.
             local function offers(giver)

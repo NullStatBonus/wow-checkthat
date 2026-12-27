@@ -48,7 +48,7 @@ FAMILIES = 2
 COLUMNS = ("client", "kind", "name", "families", "answer", "state", "evidence", "builds", "situation", "read", "rests")
 STATES = ("blizzard", "match", "blizzard-open", "lua", "absent", "idle", "read", "old", "none")
 VERIFIED = ("blizzard", "match")
-STOCK_WINDOW = ("Stock host", "Stock tab")
+STOCK_WINDOW = ("Stock host", "Stock tab", "Checked window")
 NO_WINDOW = ("Off track", "Unavailable", "Restricted")
 EMPTY = (None, False, 0, "", [], {})
 
