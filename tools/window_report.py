@@ -65,7 +65,7 @@ CHECKED_LIMIT = "The artwork, the place on the screen and the answers of a live 
 STATUSES = {"Stock host", "Stock tab", "Checked window", "Dialog model", "Partial", "Supplied host", "Restricted", "Unknown",
             "Unavailable", "Off track"}
 COMMON = {
-    "BankFrame": ("ctx.state({bank={open=true}})", CHECKED_LIMIT),
+    "BankFrame": ("ctx.state({bank={open=true, [0]={canView=true, tabs={}}}})", CHECKED_LIMIT),
     "QuestFrame": ("ctx.character({questgiver={available=…}})", CHECKED_LIMIT),
     "GossipFrame": ("ctx.character({gossip={text=…, options={}}})", CHECKED_LIMIT),
     "AddonCompartmentFrame": ("AddonCompartmentFrame:RegisterAddon(info) or AddonCompartmentFunc in the TOC, then a click",
@@ -82,9 +82,9 @@ COMMON = {
     "ChatFrame1": ("print(text), a CHAT_MSG event or ChatFrame_OpenChat(text)", "tests/test_level10_windows.lua checks printing, a filter, the tabs, the edit box and sending. Wrapped lines, scrolling and the fade have no proof."),
     "PlayerCastingBarFrame": ("ctx.character({casting={player={…}}})", "tests/test_level10_windows.lua checks a cast, a delay, its end, an interrupt and a channel. The artwork and the time of the fade have no proof."),
     "FriendsFrame": ("ToggleFriendsFrame()", CHECKED_LIMIT),
-    "LFGParentFrame": ("LFGParentFrame:Show()", CHECKED_LIMIT),
-    "TradeSkillFrame": ("ctx.character({tradeskill={open=true,recipes={}}})", CHECKED_LIMIT),
-    "ProfessionsBookFrame": ("ctx.character({tradeskill={open=true,recipes={}}})", CHECKED_LIMIT),
+    "LFGParentFrame": ("ShowLFGParentFrame() on Forever, LFGVanilla_ShowFrame() on Era", CHECKED_LIMIT),
+    "TradeSkillFrame": ("ctx.character({tradeskill={open=true,recipes={}}})", "Skill data does not establish stock recipe controls."),
+    "ProfessionsBookFrame": ("ctx.character({tradeskill={open=true,recipes={}}})", "A trade skill snapshot does not open the recipe book."),
 }
 DIALOGS = {
     "context": "Needs the matching item, money or input fixture.",
@@ -100,21 +100,22 @@ WINDOW_CHECKS = "tests/test_level10_window_checks.lua"
 
 
 def window_checks():
-    """The rows that WINDOW_CHECKS runs: client -> name -> how it opens, its count of named controls, its written limit and
-    whether a recorded model stands in for Blizzard's XML."""
+    """The rows that WINDOW_CHECKS runs: client -> name -> how it opens, its count of named controls, its written limit,
+    whether a recorded model stands in for Blizzard's XML and whether M.open has an opener for it."""
     script = """local checks = dofile("tests/window_checks.lua")
     for _, client in ipairs({ "era", "forever" }) do for _, row in ipairs(checks.rows(client)) do
-        print(table.concat({ client, row.name, row.how, #row.controls, row.limit or "", row.model and "model" or "" }, "\t")) end end"""
+        print(table.concat({ client, row.name, row.how, #row.controls, row.limit or "", row.model and "model" or "", checks.open[row.name] and "way" or "", row.stays and "stays" or "" }, "\t")) end end"""
     out = subprocess.check_output(["luajit", "-e", script], cwd=ROOT, text=True, timeout=60)
     rows = {"era": {}, "forever": {}}
     for line in out.splitlines():
-        client, name, how, controls, limit, model = line.split("\t")
-        rows[client][name] = dict(how=how, controls=int(controls), limit=limit, model=bool(model))
+        client, name, how, controls, limit, model, way, stays = line.split("\t")
+        rows[client][name] = dict(how=how, controls=int(controls), limit=limit, model=bool(model), way=bool(way), stays=bool(stays))
     return rows
 
 
 def check_trigger(name, check):
-    if name in COMMON:
+    # A reviewed trigger counts only where a test runs it: its own test, or the opener of the window checks.
+    if name in COMMON and (common_test(name)[0] or check["how"] == "way"):
         return COMMON[name][0]
     return {"login": "On the screen after the login", "panel": f"ShowUIPanel({name})", "show": f"{name}:Show()",
             "way": "M.open in tests/window_checks.lua"}[check["how"]]
@@ -145,17 +146,19 @@ def classify(row, observation, check=None):
             return "Stock tab", "Stock tab selection and return.", "Server behavior and native artwork are outside this check."
         return "Stock tab", "Label and bounds on the real auction window.", "Tab content and live transactions need separate tests."
     if check and check["limit"]:
-        return "Partial", "Stays closed at level 10.", f"No check opens it: {check['limit']}."
+        proof = "Stays closed at level 10 after the action that opens it elsewhere." if check["way"] else ""
+        return "Partial", proof, f"No check opens it: {check['limit']}."
     if check:
         count = check["controls"]
         controls = f" with {count} named control{'s' if count > 1 else ''}" if count else ""
+        opened = ("Stays on the screen. Its content shows and hides twice at level 10." if check["stays"]
+                  else f"Opens{controls}, closes and opens again at level 10.")
+        bare = "" if count or check["stays"] else "No control of it has a check. "
         if check["model"]:
-            return ("Partial", f"Opens{controls}, closes and opens again at level 10.",
-                    f"A recorded model stands in for Blizzard's XML (#1184). {CHECKED_LIMIT}")
+            return ("Partial", opened, f"A recorded model stands in for Blizzard's XML (#1184). {bare}{CHECKED_LIMIT}")
         level = common_test(name)[1]
         flow = f"Tested flow at level {level}. " if level else ""
-        return ("Checked window", f"{flow}Opens{controls}, closes and opens again at level 10.",
-                COMMON[name][1] if level else CHECKED_LIMIT)
+        return "Checked window", flow + opened, COMMON[name][1] if level else bare + CHECKED_LIMIT
     if dialog.startswith("reopened"):
         return ("Dialog model", f"Stock callback registered. Simulated text, buttons, hide and reopen with {dialog[-1]} arguments.",
                 "No button action, native geometry or server response was tested.")

@@ -38,6 +38,13 @@ M.open = {
     GroupLootFrame1 = part(function(ctx) ctx.character({ lootRolls = { { item = 2589, timeLeft = 60000, duration = 60000 } } }) end, function() GroupLootFrame1:Hide() end),
     LossOfControlFrame = part(function(ctx) ctx.state({ lossOfControl = { { spellID = 853, locType = "STUN", displayText = "Stunned", displayType = 2, priority = 5, iconTexture = 135963, duration = 4 } } }) end, function(ctx) ctx.state({ lossOfControl = false }) end),
     MirrorTimerContainer = part(function(ctx) ctx.fire("MIRROR_TIMER_START", "BREATH", 5000, 10000, -1, 0, "Breath") end, function(ctx) ctx.fire("MIRROR_TIMER_STOP", "BREATH") end),
+    BankFrame = part(function(ctx) ctx.state({ bank = { open = true, [0] = { canView = true, tabs = {} } } }) end, function(ctx) ctx.state({ bank = { open = false } }) end),
+    GossipFrame = part(function(ctx) ctx.character({ gossip = { text = "Hello", options = { { name = "Train me", gossipOptionID = 40 } } } }) end,
+        function(ctx) ctx.character({ gossip = false }) end),
+    QuestFrame = part(function(ctx) ctx.character({ questgiver = { greeting = "Hello", available = { { id = 77, title = "Return" }, { id = 78, title = "Again" } } } }) end,
+        function(ctx) ctx.character({ questgiver = false }) end),
+    ContainerFrame1 = part(function() ToggleBackpack() end, function() ToggleBackpack() end),
+    FriendsFrame = part(function() ToggleFriendsFrame() end, function() ToggleFriendsFrame() end),
     ObjectiveTrackerFrame = part(function(ctx) ctx.character({ quests = { QUEST } }) end, function(ctx) ctx.character({ quests = false }) end),
     QuestMapFrame = part(function() ToggleQuestLog() end, function() HideUIPanel(WorldMapFrame) end),
     SpellBookFrameTabButton2 = part(function(ctx) ctx.character({ pet = { name = "Paws", level = 10, spells = 1, actions = { { name = "Bite", spellID = 17253 } } } }); ToggleSpellBook("spell") end,
@@ -55,6 +62,8 @@ M.open = {
     end, function() CloseDropDownMenus() end),
 }
 local open = M.open
+-- The container stays on the screen, so the check reads the bar that the event shows and hides.
+open.MirrorTimerContainer.content = function() return MirrorTimerContainer.mirrorTimers[1] end
 open.QuestObjectiveTracker = open.ObjectiveTrackerFrame
 local function onPaperDoll(show, hide)
     return { open = function(ctx) ToggleCharacter("PaperDollFrame"); show(ctx) end, close = function() hide(); HideUIPanel(CharacterFrame) end }
@@ -79,7 +88,7 @@ end, function(ctx)
     if select(4, GetBuildInfo()) < 20000 then ctx.fire("PLAYER_ENTERING_WORLD", false, true) end
 end)
 open.ComboFrame = part(function(ctx)
-    ctx.character({ player = { class = "ROGUE", powerType = "ENERGY", comboPoints = 2 }, target = { name = "Boar", hostile = true, canAttack = true } })
+    ctx.character({ player = { class = "ROGUE", powerType = 3, comboPoints = 2 }, target = { name = "Boar", hostile = true, canAttack = true } })
     ctx.fire("UNIT_MAXPOWER", "player", "COMBO_POINTS")
 end, function(ctx) ctx.character({ player = {}, target = false }) end)
 open.QuestTimerFrame = part(function(ctx)
@@ -124,6 +133,25 @@ open.InitiativeTasksObjectiveTracker = part(function(ctx)
     ctx.state({ housing = { enabled = true, initiative = { enabled = true, active = "N", level = 20, requiredLevel = 15, neighborhoods = { N = { title = "Build", tasks = tasks } } } } })
     C_NeighborhoodInitiative.AddTrackedInitiativeTask(3)
 end, function() C_NeighborhoodInitiative.RemoveTrackedInitiativeTask(3) end)
+open.UIWidgetObjectiveTracker = part(function(ctx)
+    ctx.state({ uiWidgets = { { widgetID = 12, widgetType = Enum.UIWidgetVisualizationType.StatusBar, widgetSetID = C_UIWidgetManager.GetObjectiveTrackerWidgetSetID(),
+        visualization = { shownState = 1, orderIndex = 1, widgetSizeSetting = 0, layoutDirection = Enum.UIWidgetLayoutDirection.Vertical, text = "Progress",
+            textFontType = Enum.UIWidgetFontType.Normal, textSizeType = Enum.UIWidgetTextSizeType.Standard14Pt, barMin = 0, barMax = 100, barValue = 35,
+            barValueTextType = Enum.StatusBarValueTextType.ValueOverMaxNormalized, fillMinOpacity = Enum.WidgetOpacityType.Zero,
+            fillMaxOpacity = Enum.WidgetOpacityType.OneHundred, colorTint = Enum.StatusBarColorTintValue.Green } } } })
+end, function(ctx) ctx.state({ uiWidgets = false }) end)
+open.AlternatePowerBar = part(function(ctx) ctx.character({ player = { class = "DRUID", powerType = 8, powerByType = { [0] = { power = 50, maxPower = 80 } } } }) end,
+    function(ctx) ctx.character({ player = {} }); ctx.fire("UNIT_DISPLAYPOWER", "player") end)
+open.ProfessionsRecipeTracker = part(function(ctx)
+    ctx.character({ tradeskill = { name = "Craft", rank = 12, max = 75, recipes = { { recipeID = 2963, name = "Bolt of Linen", learned = true, reagents = { { id = 2589, count = 2 } } } } } })
+    C_TradeSkillUI.SetRecipeTracked(2963, true, false)
+end, function(ctx) C_TradeSkillUI.SetRecipeTracked(2963, false, false); ctx.character({ tradeskill = false }) end)
+open.AdventureObjectiveTracker = part(function(ctx)
+    local decor, vendor = Enum.ContentTrackingType.Decor, Enum.ContentTrackingTargetType.Vendor
+    ctx.state({ contentTracking = { entries = { [decor] = { [3] = { title = "Chair", targetType = vendor, targetID = 41 } } },
+        targets = { [vendor] = { [41] = { text = "Buy" } } }, vendors = { [3] = { creatureName = "Smith" } } } })
+    C_ContentTracking.StartTracking(decor, 3)
+end, function() C_ContentTracking.StopTracking(Enum.ContentTrackingType.Decor, 3, Enum.ContentTrackingStopType.Manual) end)
 open.CurrencyTransferMenu = part(function(ctx)
     ctx.character({ currencies = { accountReady = true, list = { { id = 1, name = "Marks", count = 5, isAccountTransferable = true } },
         account = { { currencyID = 1, characterName = "Ann", fullCharacterName = "Ann-Realm", quantity = 9, characterGUID = "Player-0000-00000201" } } } })
@@ -154,7 +182,8 @@ end
 for name in ("GameTooltip ItemRefShoppingTooltip1 ItemRefShoppingTooltip2 ShoppingTooltip1 ShoppingTooltip2 SettingsTooltip EmbeddedItemTooltip WorldMapTooltip"):gmatch("%S+") do
     M.open[name] = tooltip(name)
 end
--- Why a window has no check. Each reason was read in Blizzard's own files; the test proves that the window stays closed.
+-- Why a window has no check. Each reason was read in Blizzard's own files. With an opener in M.open the test also proves that the window stays closed
+-- after the player's action. Without one nothing here tries to open it.
 local MODERN = "Forever uses the modern style of the group finder, which hides this tab (Mainline/LFGVanilla_Constants.lua)"
 local CHOICE = "the load-on-demand player choice addon is still a model, which does not build this button (#1184)"
 M.limits = {
@@ -165,10 +194,7 @@ M.limits = {
     },
     forever = {
         ["LFGParentFrame.Tab1"] = MODERN, ["LFGParentFrame.Tab2"] = MODERN,
-        AlternatePowerBar = "it shows only for a class with a second kind of power (AlternatePowerBar.lua), and no fixture makes one",
-        AdventureObjectiveTracker = "it needs a tracked collectible with a source, which no fixture supplies",
-        ProfessionsRecipeTracker = "it needs a tracked recipe with its reagents loaded, which no fixture supplies",
-        UIWidgetObjectiveTracker = "only a widget that the server puts in the tracker's own set shows it, and no recording has one",
+        ProfessionsRecipeTracker = "its code shows a tracked recipe only when the item data answers inside the request (Blizzard_ProfessionsRecipeTracker.lua), and the readings of the game have a later answer. No game example shows which one holds here",
         GenericPlayerChoiceToggleButton = CHOICE, TorghastPlayerChoiceToggleButton = CHOICE,
     },
 }
@@ -217,7 +243,24 @@ function M.look(row)
     end
     return bad
 end
--- Opens, closes and opens a window again, and then hides one of its parts, which the check must see. Returns a list of texts, empty when all is right.
+-- Plants faults in an open window that passed: the window and each of its controls hidden, and each text empty. M.look must see every one.
+function M.plant(row, frame, no)
+    local function fault(what, make, undo)
+        make()
+        if #M.look(row) == 0 then no("the check does not see " .. what) end
+        undo()
+    end
+    fault("a hidden window", function() frame:Hide() end, function() frame:Show() end)
+    for _, c in ipairs(row.controls) do
+        local region = find(frame, c.path)
+        fault("a hidden " .. c.path, function() region:Hide() end, function() region:Show() end)
+        if c.text then
+            local text = region:GetText()
+            fault("an empty " .. c.path, function() region:SetText("") end, function() region:SetText(text) end)
+        end
+    end
+end
+-- Opens, closes and opens a window again, and then plants faults, which the check must see. Returns a list of texts, empty when all is right.
 function M.run(ctx, st, row)
     local bad, errors = {}, #st.stockErrors
     local function no(text) bad[#bad + 1] = text end
@@ -233,14 +276,15 @@ function M.run(ctx, st, row)
         else try("opening", frame.Show, frame) end
         if not (way and way.now) then try("waiting", ctx.advance, 0.1) end
     end
-    local function close()
+    local function close(anyhow)
         if way and way.close then try("closing", way.close, ctx, st)
         elseif row.how == "panel" then try("closing", HideUIPanel, frame)
         else try("closing", frame.Hide, frame) end
         try("waiting", ctx.advance, 0.1)
-        if frame:IsVisible() and not row.stays then no("the window stays open") end
+        if frame:IsVisible() and not row.stays and not anyhow then no("the window stays open") end
     end
     if row.limit then
+        if type(frame) ~= "table" and row.limit ~= CHOICE then no("the window does not exist") end
         if type(frame) == "table" then
             if way then open() end
             if frame:IsVisible() then no("the window opens now: write its check") end
@@ -254,13 +298,16 @@ function M.run(ctx, st, row)
     for _, turn in ipairs({ "", " (second time)" }) do
         open()
         for _, text in ipairs(M.look(row)) do no(text .. turn) end
-        if turn ~= "" and #bad == 0 then -- the planted fault: without it a check that sees nothing would pass
-            local part = row.controls[1] and find(frame, row.controls[1].path) or frame
-            part:Hide()
-            if #M.look(row) == 0 then no("the check does not see a hidden " .. (row.controls[1] and row.controls[1].path or "window")) end
-            part:Show()
-        end
+        local content = way and way.content and way.content()
+        if way and way.content and not (content and content:IsVisible() and (content.Text:GetText() or "") ~= "") then no("its content is not on the screen" .. turn) end
         close()
+        if content and content:IsVisible() then no("its content stays on the screen" .. turn) end
+    end
+    if #bad == 0 then -- in an opening of its own: a window that this hides and shows is no longer the one that the game opened
+        open()
+        M.plant(row, frame, no)
+        frame:Hide()
+        close(true)
     end
     if row.how == "login" then frame:Show() end
     for i = errors + 1, #st.stockErrors do no("an error in the game's code: " .. tostring(st.stockErrors[i].err):gsub("[\n\t].*", "")) end

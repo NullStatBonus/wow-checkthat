@@ -62,7 +62,7 @@ class WindowReport(unittest.TestCase):
         self.assertEqual((book["status"], book["trigger"], book["test"]), ("Off track", "No verified trigger", ""))
 
     def test_a_window_check_gives_its_own_status_and_a_limit_or_a_model_does_not(self):
-        checks = {name: dict(how="panel", controls=2, limit="", model=False) for name in ("PlainFrame", "PlayerFrame", "ModelFrame", "ShutFrame")}
+        checks = {name: dict(how="panel", controls=2, limit="", model=False, way=False, stays=False) for name in ("PlainFrame", "PlayerFrame", "ModelFrame", "ShutFrame")}
         checks["ModelFrame"]["model"] = True
         checks["ShutFrame"]["limit"] = "nothing shows it"
         rows = [row(name, load="startup") for name in checks]
@@ -75,8 +75,16 @@ class WindowReport(unittest.TestCase):
         self.assertTrue(player["proof"].startswith("Tested flow at level 10. Opens"))
         self.assertEqual(model["status"], "Partial")
         self.assertIn("recorded model", model["missing"])
-        self.assertEqual((shut["status"], shut["proof"]), ("Partial", "Stays closed at level 10."))
+        self.assertEqual((shut["status"], shut["proof"]), ("Partial", ""))
         self.assertIn("nothing shows it", shut["missing"])
+        checks["ShutFrame"]["way"] = True
+        self.assertIn("Stays closed", report.evidence("era", rows, seen, {}, {}, checks)[3]["proof"])
+
+    def test_a_reviewed_trigger_needs_a_test_that_runs_it(self):
+        check = dict(how="panel", controls=0, limit="", model=False, way=False, stays=False)
+        self.assertEqual(report.check_trigger("BankFrame", check), "ShowUIPanel(BankFrame)")
+        self.assertEqual(report.check_trigger("BankFrame", dict(check, how="way")), report.COMMON["BankFrame"][0])
+        self.assertEqual(report.check_trigger("PlayerFrame", check), report.COMMON["PlayerFrame"][0])
 
     def test_the_window_rows_name_windows_of_both_clients(self):
         checks = report.window_checks()
@@ -85,6 +93,17 @@ class WindowReport(unittest.TestCase):
             self.assertTrue(all(c["how"] in ("login", "panel", "show", "way") for c in checks[client].values()))
         self.assertEqual(checks["era"]["TokenFrame"]["controls"], 0)
         self.assertTrue(checks["era"]["TokenFrame"]["limit"])
+
+    def test_every_window_that_two_families_use_has_a_check_or_a_limit(self):
+        # The reviewed report counts the uses. A new name in it needs a row in tests/window_rows.lua, or its own host test.
+        checks, missing = report.window_checks(), []
+        for line in report.REPORT.read_text(encoding="utf-8").splitlines():
+            if line.startswith('{"addon":'):
+                r = json.loads(line.rstrip(","))
+                if (r["uses"] >= 2 and r["status"] not in ("Off track", "Unavailable", "Restricted", "Stock host", "Stock tab", "Dialog model")
+                        and r["name"] not in checks[r["client"]]):
+                    missing.append((r["client"], r["name"]))
+        self.assertEqual(missing, [])
 
     def test_the_window_checks_run_with_the_code_of_one_client(self):
         env = {"CT_UI_SOURCE_ERA": "a", "CT_UI_SOURCE_FOREVER": "b"}

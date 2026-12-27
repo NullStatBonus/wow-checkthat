@@ -5081,9 +5081,9 @@ forever	frames	AddFriendInfoFrame	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.
 forever	frames	AddFriendNameEditBox	3	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	in AddFriendFrame
 forever	frames	AddonCompartmentFrame	17	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	windows	player	-
 forever	frames	AddonList	4	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
-forever	frames	AdventureObjectiveTracker	5	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	quest	player	-
+forever	frames	AdventureObjectiveTracker	5	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	quest	player	-
 forever	frames	AlertFrame	7	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
-forever	frames	AlternatePowerBar	3	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
+forever	frames	AlternatePowerBar	3	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
 forever	frames	ArcheologyDigsiteProgressBar	5	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
 forever	frames	ArenaEnemyMatchFramesContainer	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	battleground	player	in ArenaEnemyFramesContainer
 forever	frames	AutoCompleteBox	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
@@ -5665,7 +5665,7 @@ forever	frames	TutorialSingleKey_Frame	2	window	blizzard-open	W13	1.60.1.71427	w
 forever	frames	UIErrorsFrame	14	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	windows	player	-
 forever	frames	UIParent	50	frame	none	W13	1.60.1.71427 1.60.1.71619	windows	player	-
 forever	frames	UIWidgetBelowMinimapContainerFrame	3	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	bags	player	-
-forever	frames	UIWidgetObjectiveTracker	3	window	none	W13	1.60.1.71427	quest	player	-
+forever	frames	UIWidgetObjectiveTracker	3	window	blizzard-open	W13	1.60.1.71427	quest	player	-
 forever	frames	UIWidgetPowerBarContainerFrame	5	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	bags	player	-
 forever	frames	UIWidgetTopCenterContainerFrame	3	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	bags	player	-
 forever	frames	UserScaledFontGameDisable	2	frame	none	W13	1.60.1.71427	windows	player	-

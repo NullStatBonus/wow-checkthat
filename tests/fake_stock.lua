@@ -216,6 +216,10 @@ return function(st, H, folder, load, open, M)
             return e
         end)
         if not ok then failed(def.name or item.rel, at, err) end
+        -- In the game this frame's OnLoad runs before the widget files, and each of them then adds its kind. Here the files ran first.
+        if def.name == "UIWidgetManager" then
+            for kind, info in pairs(st.widgetKinds or {}) do _G.UIWidgetManager:RegisterWidgetVisTypeTemplate(kind, info.templateInfo, info.visInfoDataFunction) end
+        end
     end end
     -- The capture has the frame that CompactPartyFrame_Generate makes, so that function returns early. Do its work on the captured one.
     local party = rawget(_G, "CompactPartyFrame")

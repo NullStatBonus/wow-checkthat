@@ -1451,7 +1451,16 @@ function M.sandbox(index, st, late, registrants)
                     end
                 end
                 currentAddon, currentDirectory = addonName, id:match("^.*/")
+                -- Each widget file adds its kind to the manager while it loads. Note them for the frame that the level 10 login builds.
+                local notes = st.level10 and addonName == "Blizzard_UIWidgets" and rawget(E, "UIWidgetManager") == nil
+                if notes then
+                    st.widgetKinds = st.widgetKinds or {}
+                    rawset(E, "UIWidgetManager", { RegisterWidgetVisTypeTemplate = function(_, kind, template, getter)
+                        if kind ~= nil then st.widgetKinds[kind] = { templateInfo = template, visInfoDataFunction = getter } end
+                    end })
+                end
                 ok, err = pcall(chunk, addonName, addonTables[addonName]) -- the game passes the addon name and one private table all its files share
+                if notes then rawset(E, "UIWidgetManager", nil) end
                 if ok and pollPerformance then st.pollPerformance = pollPerformance end
                 if ok and id == "Blizzard_RestrictedAddOnEnvironment/RestrictedInfrastructure.lua" then
                     report.infrastructure = scope
