@@ -1327,9 +1327,14 @@ local function run(spec, opts)
                 if state.group then state.group.readyUntil, state.group.answers = nil, nil end -- the new client heard no ready check
                 state.guild, state.guildInvitation = liveChar.guild, liveChar.guildInvitation
                 state.channels, state.player.afk, state.player.dnd = liveChar.channels, liveChar.player.afk, liveChar.player.dnd
-                for _, key in ipairs({ "health", "power", "dead", "ghost", "releaseAt", "reclaimAt", "resurrectOffer" }) do state.player[key] = liveChar.player[key] end
-                if state.location and liveChar.location then state.location.corpse = liveChar.location.corpse end
-                if previous and not switched and st.capi and previous.capi then st.capi.get().bank = previous.capi.get().bank end
+                -- A listing, a queue, a battleground, a place after a journey and a summon. fake_meetserver.lua drops what a logout ends.
+                state.lfg, state.pvp, state.instance, state.location = liveChar.lfg, liveChar.pvp, liveChar.instance, liveChar.location
+                if state.location then state.location.taxiMapID = nil end -- the window is closed
+                for _, key in ipairs({ "health", "power", "dead", "ghost", "releaseAt", "reclaimAt", "resurrectOffer", "summon" }) do state.player[key] = liveChar.player[key] end
+                if previous and not switched and st.capi and previous.capi then
+                    local screen, before = st.capi.get(), previous.capi.get()
+                    screen.bank, screen.duel = before.bank, before.duel
+                end
             end
             -- The delayed server queue belongs to the old client. An unsent draft can be retried.
             if state.mail and state.mail.draft then state.mail.draft.pending = nil end

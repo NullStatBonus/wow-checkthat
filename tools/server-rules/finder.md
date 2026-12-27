@@ -292,8 +292,8 @@ The answer, in order:
 
 - Offer: `CONFIRM_SUMMON`. The name, the area and the time left come from `C_SummonInfo`.
 - Arrival, game, Forever, an earlier build, 14 accepted summons [R2]:
-  - Within one zone (a city and the zone around it): only `ZONE_CHANGED_NEW_AREA`, 0.32 to 0.93 s after the click.
-  - Farther: `PLAYER_ENTERING_WORLD(false, false)` 2.40 to 4.01 s after the click, then `ZONE_CHANGED_NEW_AREA` 0.24 to 2.73 s later.
+  - Within one zone (a city and the zone around it): only `ZONE_CHANGED_NEW_AREA`, 0.32 to 0.93 s after the call of `ConfirmSummon`. The start of the one with 0.93 s is unknown.
+  - Farther: `PLAYER_ENTERING_WORLD(false, false)` 2.40 to 4.01 s after the call, then `ZONE_CHANGED_NEW_AREA` 0.24 to 2.73 s later.
   - The same continent does not make a place near. A neighbor zone was not recorded.
 
 ## Not settled
@@ -305,9 +305,9 @@ The answer, in order:
 
 `tests/fake_meetserver.lua` picks these where the sources disagree or are silent.
 - Finder: another post before the answer replaces the first. A full group and a logout end the listing.
-- Battleground: 3 queues at once unless the test sets `queueLimit`. The invitation lasts 80 s on Era and 90 s on Forever. A Deserter or a player above the level loses the place on entering. A group join by a member who does not lead is refused on Forever only. Failures are chat lines on Era and red errors on Forever. Deserter lasts 15 minutes. A logout ends the queue, a reload does not.
+- Battleground: 3 queues at once unless the test sets `queueLimit`. The invitation lasts 80 s on Era and 90 s on Forever. A Deserter or a player above the level loses the place on entering. A group join by a member who does not lead is refused on Forever only. Failures are chat lines on Era and red errors on Forever. Deserter lasts 15 minutes. A group join uses the player's own queues and Deserter for the `member-` failures. A logout ends the queue but not the match. A reload ends neither.
 - Duel: a second challenge is refused without a message. A second accept does not start the countdown again. The one who gives up loses and did not flee. The time to return is 10 s. A death by someone else ends the duel without a winner.
-- Summon: 2.88 s for a far place and 0.62 s for a near one, on both clients. The zone follows the world after 620 ms on Forever, the only pair that the source gives. A far summon during a duel is a flight.
+- Summon: after a refused answer in combat or death the prompt stays. 2.88 s for a far place and 0.62 s for a near one, on both clients. The zone follows the world after 620 ms on Forever, the only pair that the source gives. A far summon is a flight from a duel, also before the fight starts.
 - Every other order of events is assumed.
 
 ## Sources

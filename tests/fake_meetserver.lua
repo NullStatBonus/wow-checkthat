@@ -67,7 +67,7 @@ return function(st, client, d, k)
     end
     local function tellResult(p)
         local r, i = shownResult(p.listing.id)
-        if r then
+        if r and r.served then
             lfg().results[i] = resultOf(p.who, p.listing)
             fire("LFG_LIST_SEARCH_RESULT_UPDATED", p.listing.id)
         end
@@ -79,15 +79,21 @@ return function(st, client, d, k)
         accepted = function(p)
             if p.who then
                 local world, old = srv.world, listings()[p.who]
-                if not old then world.listingID = (world.listingID or 1000) + 1 end
+                if not old then
+                    repeat world.listingID = (world.listingID or 1000) + 1 until not shownResult(world.listingID)
+                end
                 p.listing = { id = old and old.id or world.listingID, activities = p.activities, name = p.name, comment = p.comment, members = p.members, otherFaction = p.otherFaction }
                 listings()[p.who] = p.listing
                 return
             end
             p.created = srv.mine.listing == nil -- a second post replaces the first
-            srv.mine.listing = p.entry
+            srv.mine.listing, p.entry.served = p.entry, true
         end,
-        commit = function(p) if not p.who then p.entry.served, lfg().activeEntry = true, copy(p.entry) end end,
+        commit = function(p)
+            if p.who then return end
+            p.entry.heard = true
+            lfg().activeEntry = copy(p.entry)
+        end,
         events = function(p) if p.who then tellResult(p) else fire("LFG_LIST_ACTIVE_ENTRY_UPDATE", p.created) end end,
     })
     local function delist() srv.mine.listing = nil end
@@ -115,13 +121,13 @@ return function(st, client, d, k)
         commit = unlisted,
         events = function(p) fire(ENDS[p.reason]); fire("LFG_LIST_ACTIVE_ENTRY_UPDATE", false) end,
     })
-    function st.groupFull() if srv.mine.listing then send("finderend", { reason = "full" }, "server") end end
+    function st.groupFull() if srv.mine.listing or S.lfg and S.lfg.activeEntry then send("finderend", { reason = "full" }, "server") end end
     define("findersearch", "finder", "", "failed", {
         done = "found",
         stage = function(p)
             if lfg().searchFailure then return "failed" end
             local wanted, found = {}, {}
-            for _, id in ipairs(p.activities or {}) do wanted[id] = true end
+            for _, id in ipairs(p.activities) do if type(id) == "number" and id == id then wanted[id] = true end end
             for who, l in pairs(listings()) do
                 local fits = false
                 for _, id in ipairs(l.activities) do
@@ -154,15 +160,25 @@ return function(st, client, d, k)
         S.pvp.queues = S.pvp.queues or {}
         local row = q and copy(q) or nil
         if q then
-            q.heard = true
             if q.since then row.joinedMS = math.floor((q.since - S.pvp.snapshotTime) * 1000 + 0.5) end
             if q.due then row.portSeconds = q.due - S.pvp.snapshotTime end
         end
         S.pvp.queues[slot] = row
     end
-    local function deserter()
-        for _, a in ipairs(S.auras.player or {}) do if a.spellId == DESERTER then return true end end
-        return false
+    -- live is the queue that the server keeps. The client is shown it as it was when the server answered.
+    local function reveal(p) p.live.heard = true; show(p.slot, p.queue) end
+    local function deserterAura()
+        for i, a in ipairs(S.auras.player or {}) do if a.spellId == DESERTER and (not a.expires or a.expires == 0 or a.expires > st.now) then return a, i end end
+    end
+    local function deserter() return srv.mine.deserter ~= nil and srv.mine.deserter.ends > st.now or deserterAura() ~= nil end
+    local function fade() -- the client drops an aura when its time is over
+        local mark = srv.mine.deserter
+        if not mark then return end
+        later(math.max(0, mark.ends - st.now), function()
+            if srv.mine.deserter ~= mark then return end
+            srv.mine.deserter = nil
+            for i, a in ipairs(S.auras.player or {}) do if a.spellId == DESERTER and a.expires == mark.ends then table.remove(S.auras.player, i); fire("UNIT_AURA", "player", { isFullUpdate = true }) break end end
+        end)
     end
     -- The older servers tell a failed join in the chat, the modern client as an error.
     local function tellJoin(key)
@@ -173,12 +189,12 @@ return function(st, client, d, k)
         ["group-too-large"] = "ERR_GROUP_JOIN_BATTLEGROUND_TOO_MANY", ["member-offline"] = "ERR_LFG_MEMBERS_NOT_PRESENT",
         ["mixed-levels"] = "ERR_BATTLEGROUND_JOIN_RANGE_INDEX", ["member-queued"] = "ERR_BATTLEGROUND_DUPE_QUEUE",
         ["member-deserter"] = "ERR_GROUP_JOIN_BATTLEGROUND_DESERTERS", ["member-queues-full"] = "ERR_BATTLEGROUND_TOO_MANY_QUEUES" }
-    define("bgjoin", "battleground", "", "unknown-battleground in-battleground no-bracket deserter already-queued queues-full not-in-group not-leader group-too-large member-offline mixed-levels member-queued member-deserter member-queues-full", {
+    define("bgjoin", "battleground", "", "unknown-battleground in-battleground no-bracket deserter already-queued queues-full not-in-group group-too-large member-offline mixed-levels member-queued member-deserter member-queues-full" .. (forever and " not-leader" or ""), {
         done = "queued",
         stage = function(p)
             local r, level, slot = p.row, S.player.level or d.UnitLevel("player"), nil
             if not r then return "unknown-battleground" end
-            if S.instance and S.instance.type == "pvp" then return "in-battleground" end
+            if srv.mine.inside then return "in-battleground" end
             if level < (r.minLevel or 0) or level > (r.maxLevel or math.huge) then return "no-bracket" end
             if p.group then
                 local g = srv.mine.group
@@ -191,20 +207,21 @@ return function(st, client, d, k)
                     if n and (n < (r.minLevel or 0) or n > (r.maxLevel or math.huge)) then return "mixed-levels" end
                 end
             end
-            if deserter() then return "deserter" end
+            if deserter() then return p.group and "member-deserter" or "deserter" end
             for i = most(), 1, -1 do
                 local q = queues()[i]
-                if not q then slot = i elseif q.queueID == p.id then return "already-queued" end
+                if not q then slot = i elseif q.queueID == p.id then return p.group and "member-queued" or "already-queued" end
             end
-            if not slot then return "queues-full" end
+            if not slot then return p.group and "member-queues-full" or "queues-full" end
             p.slot = slot
         end,
         accepted = function(p)
             local r = p.row
-            queues()[p.slot] = { status = "queued", kind = "bg", queueID = p.id, mapName = r.name, instanceID = (r.instances or {})[p.instance], joinAsGroup = p.group, asGroup = p.group,
+            p.live = { status = "queued", kind = "bg", queueID = p.id, mapName = r.name, mapID = r.mapID, instanceID = (r.instances or {})[p.instance], joinAsGroup = p.group, asGroup = p.group,
                 minLevel = r.minLevel, maxLevel = r.maxLevel, teamSize = r.teamSize, estimatedWaitMS = r.estimatedWaitMS, since = st.now, served = true }
+            queues()[p.slot], p.queue = p.live, copy(p.live)
         end,
-        commit = function(p) show(p.slot, queues()[p.slot]) end,
+        commit = reveal,
         events = function(p)
             if p.group and not forever then fire("CHAT_MSG_BG_SYSTEM_NEUTRAL", k.payload(text("ERR_GROUP_JOIN_BATTLEGROUND_S", p.row.name))) end
             fire("UPDATE_BATTLEFIELD_STATUS", p.slot)
@@ -224,10 +241,10 @@ return function(st, client, d, k)
         accepted = function(p)
             local q = queues()[p.slot]
             q.status, q.due = "confirm", st.now + (p.seconds or ENTER)
-            p.queue = copy(q)
+            p.live, p.queue = q, copy(q)
             watch(p.slot, q)
         end,
-        commit = function(p) if queues()[p.slot] then queues()[p.slot].heard = true end; show(p.slot, p.queue) end,
+        commit = reveal,
         events = tellSlot,
     })
     define("bgexpire", "battleground", "slot", "not-invited", {
@@ -236,6 +253,17 @@ return function(st, client, d, k)
         accepted = function(p) queues()[p.slot] = nil end,
         commit = clearSlot, events = tellSlot,
     })
+    -- The place outside waits in back until the player leaves.
+    local function enter(inside)
+        S.instance = { type = "pvp", name = inside.name, instanceID = inside.instanceID, maxPlayers = inside.maxPlayers, served = true }
+        if not inside.mapID or S.location and S.location.mapID == inside.mapID then return end
+        inside.back = inside.back or S.location
+        srv.quietly(function() st.character.set({ location = { mapID = inside.mapID, zone = inside.name } }) end)
+    end
+    local function leave(inside)
+        S.instance = nil
+        if inside and inside.back then S.location = inside.back end
+    end
     local REMOVES = { deserter = true, ["level-too-high"] = true }
     define("bgenter", "battleground", "", "not-queued no-invitation expired deserter level-too-high", {
         done = "entered",
@@ -247,16 +275,19 @@ return function(st, client, d, k)
             if deserter() then return "deserter" end
             if (S.player.level or d.UnitLevel("player")) > (q.maxLevel or math.huge) then return "level-too-high" end
         end,
-        refused = function(p, result) if REMOVES[result] then queues()[p.slot] = nil end end,
+        refused = function(p, result) if REMOVES[result] and p.slot then p.live, queues()[p.slot] = queues()[p.slot], nil end end,
         accepted = function(p)
             local q = queues()[p.slot]
             for i, other in pairs(copy(queues())) do if other.status == "active" then queues()[i], p.left = nil, i end end
             q.status, q.due = "active", nil
-            p.queue = copy(q)
+            p.live, p.queue = q, copy(q)
+            srv.mine.inside = { type = "pvp", name = q.mapName or "", instanceID = q.instanceID, maxPlayers = q.teamSize, mapID = q.mapID, back = srv.mine.inside and srv.mine.inside.back, served = true }
+            p.inside = srv.mine.inside
         end,
         commit = function(p)
             if p.left then show(p.left, nil) end
-            show(p.slot, p.queue)
+            reveal(p)
+            p.inside.heard = true
             p.revived = not alive()
             if p.revived then st.revived(p, nil, 0.5) end
             if S.location then S.location.taxi = nil end
@@ -265,10 +296,11 @@ return function(st, client, d, k)
             if p.revived then st.tellLife(p) end
             if p.left then fire("UPDATE_BATTLEFIELD_STATUS", p.left) end
             tellSlot(p)
-            travel(function() S.instance = { type = "pvp", name = p.queue.mapName or "", instanceID = p.queue.instanceID, maxPlayers = p.queue.teamSize } end, "PLAYER_ENTERING_BATTLEGROUND")
+            travel(function() enter(p.inside) end, "PLAYER_ENTERING_BATTLEGROUND")
         end,
         failed = function(p, result)
-            if not REMOVES[result] then return end
+            local row = p.live and S.pvp and (S.pvp.queues or {})[p.slot]
+            if not row or row.queueID ~= p.live.queueID or row.since ~= p.live.since then return end -- the slot has a newer queue
             show(p.slot, nil)
             if result == "deserter" then tellJoin(JOIN.deserter) end
             tellSlot(p)
@@ -283,25 +315,30 @@ return function(st, client, d, k)
     define("bgexit", "battleground", "", "not-in-battleground in-combat", {
         done = "left",
         stage = function(p)
-            local active = S.instance and S.instance.type == "pvp"
-            for i, q in pairs(queues()) do if q.status == "active" then active, p.slot = true, i end end
-            if not active then return "not-in-battleground" end
+            if not srv.mine.inside then return "not-in-battleground" end
+            for i, q in pairs(queues()) do if q.status == "active" then p.slot = i end end
             p.over = d.GetBattlefieldWinner() ~= nil
             if S.player.combat and not p.over then return "in-combat" end
         end,
-        accepted = function(p) if p.slot then queues()[p.slot] = nil end end,
+        accepted = function(p)
+            if p.slot then queues()[p.slot] = nil end
+            p.inside, srv.mine.inside = srv.mine.inside, nil
+            -- The rules give no length that was read from a source. 15 minutes is assumed (gap R8).
+            if not p.over then p.mark = { ends = st.now + 900 }; srv.mine.deserter = p.mark end
+        end,
         commit = function(p)
             if p.over then return end
+            p.mark.heard = true
             local id, list = 0, S.auras.player or {}
             S.auras.player = list
             for _, auras in pairs(S.auras) do for _, a in ipairs(auras) do id = math.max(id, a.instanceID or 0) end end
-            -- The rules give no length that was read from a source. 15 minutes is assumed (gap R8).
-            list[#list + 1] = { instanceID = id + 1, spellId = DESERTER, name = "Deserter", harmful = true, duration = 900, expires = st.now + 900 }
+            list[#list + 1] = { instanceID = id + 1, spellId = DESERTER, name = "Deserter", harmful = true, duration = 900, expires = p.mark.ends }
+            fade()
         end,
         events = function(p)
             p.leave()
             if not p.over then fire("UNIT_AURA", "player", { isFullUpdate = true }) end
-            travel(function() S.instance = nil end)
+            travel(function() leave(p.inside) end)
         end,
     })
 
@@ -314,11 +351,15 @@ return function(st, client, d, k)
     local function running(duel) return duel ~= nil and duel.startAt ~= nil and st.now >= duel.startAt end
     local function ignores(name) local fn = _G.C_FriendList and _G.C_FriendList.IsIgnored; return fn ~= nil and fn(name) == true end
     local function theirs(p) local duel = srv.mine.duel; return duel and (not p.who or st.sameName(p.who, duel.with)) and duel or nil end
+    local function showDuel(duel)
+        screen().duel = { name = duel.with, target = duel.target, guid = duel.guid, level = duel.level, toTheDeath = duel.toTheDeath, accepted = duel.startAt and true or nil,
+            outOfBounds = duel.out and true or nil, served = true }
+    end
     define("duelask", "duel", "toTheDeath level", "bad-target out-of-range target-dueling already-dueling no-dueling-here", {
         by = "other", done = "asked",
         args = function(p) if p.toTheDeath and forever then error("duelask: a duel to the death is only on Era", 0) end end,
         stage = function(p)
-            if S.instance and S.instance.type and S.instance.type ~= "none" then return "no-dueling-here" end
+            if srv.mine.inside or S.instance and S.instance.type and S.instance.type ~= "none" then return "no-dueling-here" end
             if p.who then
                 if srv.mine.duel then return "target-dueling" end
                 if ignores(p.who) then return "ignored-silently" end
@@ -330,10 +371,14 @@ return function(st, client, d, k)
                 p.with, p.level = d.UnitName(token), d.UnitLevel(token)
             end
         end,
-        accepted = function(p) srv.mine.duel = { with = p.with, by = p.who or me(), toTheDeath = p.toTheDeath, level = p.level } end,
+        accepted = function(p)
+            p.duel = { with = p.with, by = p.who or me(), target = not p.who and p.with or nil, toTheDeath = p.toTheDeath, level = p.level }
+            srv.mine.duel = p.duel
+        end,
         commit = function(p)
             local token = unit(p.with)
-            screen().duel = { name = p.with, target = not p.who and p.with or nil, guid = token and d.UnitGUID(token) or nil, level = p.level, toTheDeath = p.toTheDeath, served = true }
+            p.duel.guid, p.duel.heard = token and d.UnitGUID(token) or nil, true
+            showDuel(p.duel)
         end,
         events = function(p)
             if p.who then fire(p.toTheDeath and "DUEL_TO_THE_DEATH_REQUESTED" or "DUEL_REQUESTED", p.who) else say("ERR_DUEL_REQUESTED") end
@@ -385,7 +430,7 @@ return function(st, client, d, k)
         args = function(p) if type(p.winner) ~= "string" then error("duelend needs winner, the name of the one who won", 0) end end,
         stage = function(p)
             local duel = srv.mine.duel
-            if not running(duel) then return "no-duel" end
+            if not (running(duel) or duel and p.flight) then return "no-duel" end
             local mine = st.sameName(p.winner, me())
             if not mine and not st.sameName(p.winner, duel.with) then return "no-duel" end
             p.winner, p.loser = mine and me() or duel.with, mine and duel.with or me()
@@ -405,6 +450,10 @@ return function(st, client, d, k)
         srv.mine.duel, screen().duel = nil, nil
         return had
     end
+    local function watchRange(duel)
+        local ends = duel.out
+        later(math.max(0, ends - st.now), function() if srv.mine.duel == duel and duel.out == ends then send("duelend", { winner = duel.with, fled = true }, "server") end end)
+    end
     define("duelrange", "duel", "out", "no-duel", {
         by = "server", done = "told",
         args = function(p) if type(p.out) ~= "boolean" then error("duelrange needs out = true or false", 0) end end,
@@ -413,15 +462,16 @@ return function(st, client, d, k)
             if not running(duel) or (duel.out ~= nil) ~= not p.out then return "no-duel" end
         end,
         accepted = function(p)
-            local duel, mark = srv.mine.duel, p.out and {} or nil
-            duel.out = mark
-            if mark then later(RETURN, function() if srv.mine.duel == duel and duel.out == mark then send("duelend", { winner = duel.with, fled = true }, "server") end end) end
+            local duel = srv.mine.duel
+            duel.out = p.out and st.now + RETURN or nil
+            if duel.out then watchRange(duel) end
         end,
         commit = function(p) if screen().duel then screen().duel.outOfBounds = p.out end end,
         events = function(p) fire(p.out and "DUEL_OUTOFBOUNDS" or "DUEL_INBOUNDS") end,
     })
 
     -- ===== a summon =====
+    local function showSummon(offer) S.player.summon = { timeLeft = offer.due - st.now, expires = offer.due, summoner = offer.by, areaName = offer.area, reason = 0, served = true } end
     define("summon", "summon", "by area far location seconds", "", {
         by = "server", done = "offered",
         args = function(p)
@@ -430,10 +480,8 @@ return function(st, client, d, k)
             p.area = p.area or p.location and p.location.zone or ""
         end,
         stage = function() end,
-        accepted = function(p) p.offer = { by = p.by, far = p.far ~= false, location = p.location, due = st.now + (p.seconds or SUMMON) }; srv.mine.summon = p.offer end,
-        commit = function(p)
-            S.player.summon = { timeLeft = p.offer.due - st.now, expires = p.offer.due, summoner = p.by, areaName = p.area, reason = 0 }
-        end,
+        accepted = function(p) p.offer = { by = p.by, area = p.area, far = p.far ~= false, location = p.location, due = st.now + (p.seconds or SUMMON) }; srv.mine.summon = p.offer end,
+        commit = function(p) p.offer.heard = true; showSummon(p.offer) end,
         events = function() fire("INCOMING_SUMMON_CHANGED", "player"); fire("CONFIRM_SUMMON", 0, false) end,
     })
     define("summonanswer", "summon", "", "no-summon expired player-dead in-combat", {
@@ -449,11 +497,15 @@ return function(st, client, d, k)
             local offer = srv.mine.summon
             srv.mine.summon = nil
             local duel = srv.mine.duel
-            if p.accept and offer.far and running(duel) then send("duelend", { winner = duel.with, fled = true }, "server") end -- a far place is a flight
+            if p.accept and offer.far and duel then send("duelend", { winner = duel.with, fled = true, flight = true }, "server") end -- also before the fight starts
             if p.accept then send("summonarrive", { far = offer.far, location = offer.location }, "server") end
         end,
+        -- The offer stays, so the client can answer again. What the real client shows then is not measured (gap R8).
+        failed = function(p, result)
+            if (result == "in-combat" or result == "player-dead") and p.row == S.player.summon then p.row.reply = nil end
+        end,
     })
-    -- Recorded on Forever from the click to the event: 2.88 s for a far place, 0.62 s within one zone. The request itself takes 0.1 s of that.
+    -- Recorded on Forever from ConfirmSummon to the event: 2.88 s for a far place, 0.62 s within one zone. The request itself takes 0.1 s of that.
     define("summonarrive", "travel", "far location", "", {
         by = "server", done = "arrived", at = "ZONE_CHANGED_NEW_AREA",
         wait = function(p) return p.far == false and 0.52 or 2.78 end,
@@ -474,16 +526,17 @@ return function(st, client, d, k)
         if st.adoptGroup then st.adoptGroup() end
         local mine, entry = srv.mine, S.lfg and S.lfg.activeEntry
         if entry and not entry.served then
-            entry.served = true
+            entry.served, entry.heard = true, true
             mine.listing = copy(entry)
-        elseif not entry and mine.listing and mine.listing.served then mine.listing = nil end
+        elseif not entry and mine.listing and mine.listing.heard then mine.listing = nil end
         local shown = S.pvp and S.pvp.queues or {}
         for slot = 1, most() do
             local row, q = shown[slot], queues()[slot]
-            if row and not row.served and row.status and row.status ~= "none" then
+            if row and (row.status or "none") == "none" then row = nil end
+            if row and not row.served then
                 row.served = true
+                row.since = (S.pvp.snapshotTime or st.now) + (row.joinedMS or 0) / 1000
                 q = copy(row)
-                q.since = (S.pvp.snapshotTime or st.now) + (row.joinedMS or 0) / 1000
                 queues()[slot], q.heard = q, true
                 if q.status == "confirm" then
                     q.due = row.portSeconds and (S.pvp.snapshotTime or st.now) + row.portSeconds or st.now + ENTER
@@ -491,28 +544,49 @@ return function(st, client, d, k)
                 end
             elseif not row and q and q.heard then queues()[slot] = nil end
         end
+        local instance = S.instance and S.instance.type == "pvp" and S.instance or nil
+        if instance and not instance.served then
+            instance.served = true
+            mine.inside = { type = "pvp", name = instance.name or "", instanceID = instance.instanceID, maxPlayers = instance.maxPlayers, served = true, heard = true }
+        elseif not instance and mine.inside and mine.inside.heard then mine.inside = nil end
+        if mine.deserter and mine.deserter.heard and not deserterAura() then mine.deserter = nil end
         local duel, summon = screen().duel, S.player.summon
         if duel and duel.name and not duel.served then
             duel.served = true
-            mine.duel = { with = duel.name, by = duel.name, toTheDeath = duel.toTheDeath, level = duel.level, startAt = duel.accepted and st.now or nil, heard = true }
-        elseif duel and mine.duel then mine.duel.heard = true
+            mine.duel = { with = duel.name, by = duel.name, guid = duel.guid, toTheDeath = duel.toTheDeath, level = duel.level, startAt = duel.accepted and st.now or nil, heard = true }
         elseif not duel and mine.duel and mine.duel.heard then mine.duel = nil end
-        if summon and not summon.reply and not mine.summon and summon.expires > st.now then
-            mine.summon = { by = summon.summoner, far = true, due = summon.expires }
-        end
+        if summon and not summon.served and not summon.reply and summon.expires > st.now then
+            summon.served = true
+            mine.summon = { by = summon.summoner, area = summon.areaName, far = true, due = summon.expires, heard = true }
+        elseif not summon and mine.summon and mine.summon.heard then mine.summon = nil end
     end
-    -- A reload shows again what the server keeps. A logout ends it.
-    local started = srv.flows.finderlist
-    started.start = function()
+    -- A reload shows again what the server keeps. A logout ends it, except the match in a battleground. The client loses what the server no longer has.
+    srv.flows.finderlist.start = function()
         local mine = srv.mine
-        if srv.world.loggedOut then mine.listing, mine.queues, mine.duel, mine.summon = nil, nil, nil, nil end
-        if mine.listing then lfg().activeEntry = copy(mine.listing) end
-        for slot, q in pairs(mine.queues or {}) do
-            show(slot, q)
-            if q.status == "confirm" then watch(slot, q) end
+        if srv.world.loggedOut then
+            mine.listing, mine.duel, mine.summon = nil, nil, nil
+            for slot, q in pairs(copy(mine.queues)) do if q.status ~= "active" then mine.queues[slot] = nil end end
         end
-        if mine.duel then screen().duel = { name = mine.duel.with, level = mine.duel.level, toTheDeath = mine.duel.toTheDeath, accepted = mine.duel.startAt ~= nil, served = true } end
-        if mine.summon then S.player.summon = { timeLeft = mine.summon.due - st.now, expires = mine.summon.due, summoner = mine.summon.by, areaName = "", reason = 0 } end
+        local l = S.lfg
+        if mine.listing then lfg().activeEntry = copy(mine.listing) elseif l and l.activeEntry and l.activeEntry.served then unlisted() end
+        for i = #(l and l.results or {}), 1, -1 do if l.results[i].served then table.remove(l.results, i) end end -- a new client has not searched yet
+        for slot = 1, most() do
+            local q, row = queues()[slot], S.pvp and (S.pvp.queues or {})[slot]
+            if q then
+                q.heard = true
+                show(slot, q)
+                if q.status == "confirm" then watch(slot, q) end
+            elseif row and row.served then show(slot, nil) end
+        end
+        if mine.inside then mine.inside.heard = true; enter(mine.inside) elseif S.instance and S.instance.served then S.instance = nil end
+        fade()
+        if mine.duel then
+            mine.duel.heard = true
+            showDuel(mine.duel)
+            if mine.duel.out then watchRange(mine.duel) end
+        elseif screen().duel and screen().duel.served then screen().duel = nil end
+        if mine.summon and mine.summon.due > st.now then mine.summon.heard = true; showSummon(mine.summon)
+        elseif S.player.summon and S.player.summon.served then S.player.summon, mine.summon = nil, nil end
     end
 
     -- ===== the functions of the game =====
@@ -520,7 +594,10 @@ return function(st, client, d, k)
     function st.sendListing(entry, update) send("finderlist", { entry = entry, update = update or nil }) end
     function st.sendDuel(kind, target, toTheDeath)
         if kind ~= "duelask" then return send(kind, {}) end
-        send(kind, { target = (target == nil or target == "") and "target" or target, toTheDeath = toTheDeath == true or nil })
+        if type(target) == "number" then target = tostring(target) end
+        if target == nil or target == "" then target = "target" end
+        if type(target) ~= "string" then return end
+        send(kind, { target = target, toTheDeath = not forever and toTheDeath == true or nil })
     end
     local function request(name, fn)
         local older = d[name]
@@ -532,7 +609,7 @@ return function(st, client, d, k)
     end
     request("C_LFGList.RemoveListing", function() send("finderremove", {}) end)
     request("C_LFGList.Search", function(older, category, filter, preferred, languages, crossFaction, advanced, activities)
-        local p = { category = category, crossFaction = crossFaction, activities = activities }
+        local p = { category = category, crossFaction = crossFaction, activities = type(activities) == "table" and activities or {} }
         local shown = copy(p)
         p.show = function() older(category, filter, preferred, languages, crossFaction, advanced, activities) end
         srv.send("findersearch", p, shown)
@@ -555,7 +632,7 @@ return function(st, client, d, k)
             local row = S.player.summon
             if not row or row.reply or row.expires <= st.now then return end
             older() -- the client shows its own answer at once
-            send("summonanswer", { accept = accept })
+            srv.send("summonanswer", { accept = accept, row = row }, { accept = accept })
         end)
     end
 end

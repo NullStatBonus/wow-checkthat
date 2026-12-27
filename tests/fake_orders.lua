@@ -40,7 +40,7 @@ M.sources = {
         at = "WuberAddon/wuber commit 922acd6a4506807cd0964c3232270ba63cd9964b, tests/rec/real_group_test.lua", frames = "inferred" },
     ["forever-wuber-invite"] = { kind = "earlier build", build = "1.60.1.70938-71037",
         at = "WuberAddon/wuber commit 922acd6a4506807cd0964c3232270ba63cd9964b, tests/rec/real_invite_test.lua", frames = "inferred" },
-    -- 14 accepted summons. Lines 5 to 11 give the time from the click to each event. Only line 11 gives both events of one far summon.
+    -- 14 accepted summons. Lines 5 to 11 give the time from the call of ConfirmSummon to each event. Only line 11 gives both events of one far summon.
     ["forever-wuber-summon"] = { kind = "earlier build", build = "1.60.1.70938-71037",
         at = "WuberAddon/wuber commit 922acd6a4506807cd0964c3232270ba63cd9964b, tests/rec/real_summon_test.lua", frames = "inferred" },
     inferred = { kind = "inferred", build = "none", at = "no recording", frames = "inferred" },

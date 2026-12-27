@@ -32,11 +32,12 @@ local function on(clients, name, server, fn, stock)
             local r = Runner.run({ toc = TOC[client], level = stock and 10 or 9, server = server, steps = { { hook = "t" } } }, opts)
             if ok == nil then error("the test did not run: " .. tostring(r.steps[#r.steps].detail), 0) end
             if not ok then error(err, 0) end
-            if stock then T.eq(r.ok, true) end
+            T.eq(r.ok, true)
         end)
     end
 end
 local BOTH = "era forever"
+local function last(ctx, kind) local found; for _, r in ipairs(ctx.server.log()) do if r.kind == kind then found = r.result end end; return found end
 local function result(ctx) local log = ctx.server.log(); return log[#log].result end
 -- fn sends something: the server says want, and the client hears line
 local function ask(ctx, heard, fn, want, line) local n = #ctx.server.log(); heard(); fn(); T.eq(#ctx.server.log() > n, true, "a request went out"); T.eq(heard(), ""); ctx.settle(); T.eq(result(ctx), want); T.eq(heard(), line or "") end
@@ -102,12 +103,16 @@ on(BOTH, "a duel ends with a death by someone else and with a far summon", { del
     fight(); ctx.server.happen("death"); ctx.settle(); T.eq(heard(), "DUEL_FINISHED"); T.eq(ctx.state().duel, nil); ctx.advance(1); ctx.server.act("Ann", "duelcancel"); T.eq(result(ctx), "no-duel")
     alone(ctx); heard(); ctx.server.happen("death"); ctx.settle(); T.eq(heard(), "")
     fight(); offer(ctx, { far = false }); C_SummonInfo.ConfirmSummon(); ctx.advance(3); T.eq(heard():find("DUEL_FINISHED"), nil)
-    offer(ctx); C_SummonInfo.ConfirmSummon(); ctx.advance(6); T.eq(heard():find("DUEL_FINISHED | " .. DUEL_WINNER_RETREAT:format("Ann", "Me"), 1, true) ~= nil, true)
+    for _, pending in ipairs({ false, true }) do
+        if pending then alone(ctx); ctx.server.act("Ann", "duelask"); ctx.settle(); heard() end
+        offer(ctx); C_SummonInfo.ConfirmSummon(); ctx.advance(6); T.eq(heard():find("DUEL_FINISHED | " .. DUEL_WINNER_RETREAT:format("Ann", "Me"), 1, true) ~= nil, true)
+    end
+    ctx.server.act("Ann", "duelask"); ctx.settle(); ctx.state({ duel = false }); T.eq(ctx.server.act("Ben", "duelask"), "asked")
 end)
 
 -- ===== battleground =====
 local function gulch(ctx, more)
-    local rows = { { id = 12, battlegroundID = 2, name = "Gulch", minLevel = 10, maxLevel = 29, teamSize = 10, instances = { 21 } }, { id = 13, battlegroundID = 3, name = "Basin", minLevel = 20, maxLevel = 60, teamSize = 15 },
+    local rows = { { id = 12, battlegroundID = 2, name = "Gulch", mapID = 1460, minLevel = 10, maxLevel = 29, teamSize = 10, instances = { 21 } }, { id = 13, battlegroundID = 3, name = "Basin", minLevel = 20, maxLevel = 60, teamSize = 15 },
         { id = 14, battlegroundID = 1, name = "Valley", minLevel = 51, maxLevel = 60, teamSize = 40 }, { id = 15, battlegroundID = 4, name = "Isle", minLevel = 1, maxLevel = 60, teamSize = 2 }, { id = 16, battlegroundID = 5, name = "Eye", minLevel = 1, maxLevel = 60 } }
     ctx.character({ pvp = { battlegrounds = rows, queueLimit = more } }); ctx.settle()
 end
@@ -141,7 +146,8 @@ on(BOTH, "a group joins a battleground", { delay = 1 }, function(ctx, heard, cli
     local function party(leader, ...) ctx.character({ group = false }); ctx.character({ group = { members = { ... }, leader = leader } }); ctx.settle(); heard() end
     party(nil, { name = "Ann", level = 20, leader = true }); fails(client == "forever" and "not-leader" or "queued"); alone(ctx); gulch(ctx)
     party("player", { name = "Ann", level = 20, connected = false }); fails("member-offline"); party("player", { name = "Ann", level = 40 }); fails("mixed-levels"); party("player", { name = "Ann", level = 20 }, { name = "Ben", level = 20 }); join(4, true)(); ctx.settle(); T.eq(result(ctx), "group-too-large")
-    for _, name in ipairs({ "member-queued", "member-deserter", "member-queues-full" }) do ctx.server.plan("bgjoin", { fail = name }); fails(name) end; heard(); fails("queued"); T.eq(heard(), client == "era" and ERR_GROUP_JOIN_BATTLEGROUND_S:format("Gulch") .. " | UPDATE_BATTLEFIELD_STATUS:1" or "UPDATE_BATTLEFIELD_STATUS:1")
+    heard(); fails("queued"); T.eq(heard(), client == "era" and ERR_GROUP_JOIN_BATTLEGROUND_S:format("Gulch") .. " | UPDATE_BATTLEFIELD_STATUS:1" or "UPDATE_BATTLEFIELD_STATUS:1")
+    fails("member-queued"); T.eq(heard(), client == "era" and ERR_BATTLEGROUND_DUPE_QUEUE or "!" .. ERR_BATTLEGROUND_DUPE_QUEUE); gulch(ctx, 1); join(3)(); ctx.settle(); fails("member-queues-full"); ctx.character({ auras = { player = { { name = "Deserter", spellId = 26013 } } } }); fails("member-deserter")
 end)
 
 -- ===== group finder =====
@@ -170,12 +176,12 @@ on(BOTH, "what the test sets is known to the server", { delay = 1 }, function(ct
     gulch(ctx); local pvp = ctx.character().pvp; local function queue(rows) ctx.character({ pvp = { battlegrounds = pvp.battlegrounds, queues = rows } }); ctx.settle(); heard() end
     queue({ { status = "queued", queueID = 2, mapName = "Gulch" } }); join(2)(); ctx.settle(); T.eq(result(ctx), "already-queued"); queue({}); join(2)(); ctx.settle(); T.eq(result(ctx), "queued"); queue({ { status = "confirm", queueID = 2, mapName = "Gulch", portSeconds = 20 } }); join(3)(); ctx.settle(); ctx.advance(15); T.eq(status(1), "confirm"); ctx.advance(8); T.eq(status(1), "none")
     ctx.state({ duel = { name = "Ann" } }); ctx.settle(); heard(); ask(ctx, heard, AcceptDuel, "accepted", DUEL_COUNTDOWN:format(3)); ctx.state({ duel = false }); AcceptDuel(); ctx.settle(); T.eq(result(ctx), "no-duel")
-    ctx.character({ player = { name = "Me", level = 20, summon = { summoner = "Ann", areaName = "Orgrimmar", timeLeft = 60 } } }); ctx.settle(); C_SummonInfo.ConfirmSummon(); ctx.settle(); local found; for _, r in ipairs(ctx.server.log()) do if r.kind == "summonanswer" then found = r.result end end; T.eq(found, "answered")
+    ctx.character({ player = { name = "Me", level = 20, summon = { summoner = "Ann", areaName = "Orgrimmar", timeLeft = 60 } } }); ctx.settle(); C_SummonInfo.ConfirmSummon(); ctx.settle(); T.eq(last(ctx, "summonanswer"), "answered")
 end)
 on(BOTH, "one battleground at a time, and a queue that the server dropped is free again", { delay = 1 }, function(ctx, heard)
     alone(ctx); gulch(ctx); join(2)(); join(3)(); ctx.settle(); ctx.server.happen("bginvite", { slot = 1 }); ctx.server.happen("bginvite", { slot = 2 }); ctx.settle(); AcceptBattlefieldPort(1, true); ctx.settle(); T.eq(status(1), "active"); AcceptBattlefieldPort(2, true); ctx.settle(); T.eq(status(1), "none"); T.eq(status(2), "active")
     alone(ctx, { level = 30 }); ctx.character({ instance = false }); gulch(ctx); alone(ctx); join(2)(); ctx.settle(); ctx.server.happen("bginvite"); ctx.settle(); alone(ctx, { level = 30 }); AcceptBattlefieldPort(1, true); ctx.settle(); T.eq(result(ctx), "level-too-high"); alone(ctx); join(2)(); ctx.settle(); T.eq(result(ctx), "queued")
-    ctx.server.happen("bginvite", { seconds = 5 }); ctx.settle(); ctx.advance(4.7); AcceptBattlefieldPort(1, true); ctx.advance(2); local found; for _, r in ipairs(ctx.server.log()) do if r.kind == "bgenter" then found = r.result end end; T.eq(found ~= "entered", true)
+    ctx.server.happen("bginvite", { seconds = 5 }); ctx.settle(); ctx.advance(4.7); AcceptBattlefieldPort(1, true); ctx.advance(2); T.eq(last(ctx, "bgenter"), "expired")
 end)
 on(BOTH, "a summon ends a flight", { delay = 0.1 }, function(ctx)
     alone(ctx); ctx.character({ location = { mapID = 1, taxi = true } }); T.eq(UnitOnTaxi("player"), true); offer(ctx); C_SummonInfo.ConfirmSummon(); ctx.advance(5); T.eq(UnitOnTaxi("player"), false)
@@ -184,7 +190,46 @@ end)
 -- ===== what stays =====
 on(BOTH, "a reload keeps the queue, the listing and the summon, a logout ends them", { delay = 1 }, function(ctx)
     alone(ctx); gulch(ctx); finder(ctx); join(2)(); C_LFGList.CreateListing({ activityIDs = { 7 } }); ctx.settle(); offer(ctx); ctx.advance(3); local waited = GetBattlefieldTimeWaited(1); T.eq(waited >= 3000 and waited < 5000, true); ctx.reload(); T.eq(status(1), "queued"); T.eq(GetBattlefieldTimeWaited(1) >= waited and GetBattlefieldTimeWaited(1) < waited + 2000, true); T.eq(C_LFGList.HasActiveEntryInfo(), true); T.eq(C_SummonInfo.GetSummonConfirmSummoner(), "Ann")
-    ctx.quit(); T.eq(status(1), "none"); T.eq(C_LFGList.HasActiveEntryInfo(), false)
+    T.eq(C_SummonInfo.GetSummonConfirmAreaName(), "Orgrimmar"); ctx.server.act("Ann", "duelask"); ctx.settle(); T.eq(ctx.state().duel.name, "Ann"); ctx.quit(); T.eq(status(1), "none"); T.eq(C_LFGList.HasActiveEntryInfo(), false); T.eq(C_SummonInfo.GetSummonConfirmSummoner(), nil); T.eq(ctx.state().duel, nil); AcceptDuel(); ctx.settle(); T.eq(result(ctx), "no-duel")
+end)
+on(BOTH, "a reload keeps the battleground and the place of a summon", { delay = 0.1 }, function(ctx)
+    alone(ctx); ctx.character({ location = { mapID = 1411, zone = "Durotar" } }); gulch(ctx); join(2)(); ctx.settle(); ctx.server.happen("bginvite"); ctx.settle(); ctx.server.plan("bgenter", { drop = true }); AcceptBattlefieldPort(1, true); ctx.settle(); T.eq((IsInInstance()), false); join(3)(); ctx.settle(); T.eq(last(ctx, "bgjoin"), "in-battleground")
+    ctx.reload(); T.eq(select(2, IsInInstance()), "pvp"); T.eq(C_Map.GetBestMapForUnit("player"), 1460); T.eq(ctx.server.act("Ann", "duelask"), "no-dueling-here"); join(3)(); ctx.settle(); T.eq(result(ctx), "in-battleground"); ctx.quit(); T.eq(status(1), "active"); T.eq(select(2, IsInInstance()), "pvp")
+    ctx.server.plan("bgexit", { drop = true }); LeaveBattlefield(); ctx.settle(); LeaveBattlefield(); ctx.settle(); T.eq(last(ctx, "bgexit"), "not-in-battleground"); ctx.reload(); T.eq((IsInInstance()), false); T.eq(C_Map.GetBestMapForUnit("player"), 1411)
+    offer(ctx, { location = { zone = "Orgrimmar" } }); C_SummonInfo.ConfirmSummon(); ctx.advance(5); T.eq(GetRealZoneText(), "Orgrimmar"); ctx.reload(); T.eq(GetRealZoneText(), "Orgrimmar"); T.eq(C_SummonInfo.GetSummonConfirmSummoner(), nil)
+end)
+on(BOTH, "a reload does not bring back what ended", { delay = 0.1 }, function(ctx)
+    alone(ctx); finder(ctx, { activeEntry = { activityIDs = { 7 } } }); C_LFGList.RemoveListing(); ctx.settle(); ctx.state({ duel = { name = "Ann" } }); CancelDuel(); ctx.settle(); ctx.reload(); T.eq(C_LFGList.HasActiveEntryInfo(), false); T.eq(ctx.state().duel, nil)
+    gulch(ctx); join(2)(); C_LFGList.CreateListing({ activityIDs = { 7 } }); ctx.settle(); offer(ctx); ctx.server.act("Ann", "duelask"); ctx.settle(); ctx.character({ player = { name = "Me", level = 20 } }); ctx.state({ duel = false }); finder(ctx, { activeEntry = false }); gulch(ctx)
+    ctx.reload(); T.eq(status(1), "none"); T.eq(C_LFGList.HasActiveEntryInfo(), false); T.eq(ctx.state().duel, nil); T.eq(C_SummonInfo.GetSummonConfirmSummoner(), nil); T.eq(ctx.server.act("Ben", "duelask"), "asked")
+    ctx.settle(); CancelDuel(); ctx.server.act("Ann", "finderlist", { activities = { 7 } }); C_LFGList.Search(2, 0); ctx.settle(); ctx.reload(); T.eq(#(ctx.character().lfg.results or {}), 0)
+end)
+on(BOTH, "a reload does not stop the way back into the duel", { delay = 0.1 }, function(ctx)
+    alone(ctx); ctx.server.act("Ann", "duelask"); ctx.settle(); AcceptDuel(); ctx.advance(5); ctx.server.happen("duelrange", { out = true }); ctx.advance(5); ctx.reload(); T.eq(ctx.state().duel.outOfBounds, true); ctx.advance(3); T.eq(ctx.state().duel ~= nil, true); ctx.advance(4); T.eq(ctx.state().duel, nil)
+end)
+on(BOTH, "Deserter ends after 15 minutes, and a match that is over gives none", { delay = 0.1 }, function(ctx, heard)
+    local function inside() join(2)(); ctx.settle(); ctx.server.happen("bginvite"); ctx.settle(); AcceptBattlefieldPort(1, true); ctx.settle(); T.eq(result(ctx), "entered") end
+    alone(ctx); gulch(ctx); inside(); LeaveBattlefield(); ctx.settle(); ctx.advance(800); ctx.reload(); join(2)(); ctx.settle(); T.eq(result(ctx), "deserter"); heard(); ctx.advance(101); T.eq(#ctx.character().auras.player, 0); inside()
+    ctx.server.plan("bgexit", { drop = true }); LeaveBattlefield(); ctx.settle(); join(3)(); ctx.settle(); T.eq(last(ctx, "bgjoin"), "deserter"); alone(ctx); join(3)(); ctx.settle(); T.eq(result(ctx), "queued")
+    alone(ctx); gulch(ctx); inside(); local pvp = ctx.character().pvp; pvp.match = { kind = "battleground", state = Enum.PvPMatchState.Complete, winner = 1, duration = 60 }; ctx.character({ pvp = pvp }); T.eq(GetBattlefieldWinner(), 1); LeaveBattlefield(); ctx.settle(); T.eq(result(ctx), "left"); T.eq(#ctx.character().auras.player, 0)
+end)
+on(BOTH, "replies that come late or not at all", { delay = 1 }, function(ctx, _, _, see)
+    alone(ctx); gulch(ctx); local seen = {}; see("UPDATE_BATTLEFIELD_STATUS", function(slot) seen[#seen + 1] = status(slot) end); ctx.server.plan("bgjoin", { delay = 4 }); join(2)(); ctx.advance(2.2); ctx.server.happen("bginvite"); ctx.advance(6); T.eq(table.concat(seen, " "), "queued confirm")
+    finder(ctx); C_LFGList.CreateListing({ activityIDs = { 7 } }); ctx.advance(0.3); ctx.settle(); ctx.server.plan("finderremove", { drop = true }); C_LFGList.RemoveListing(); ctx.settle(); C_LFGList.RemoveListing(); ctx.settle(); T.eq(result(ctx), "no-listing"); ctx.reload(); T.eq(C_LFGList.HasActiveEntryInfo(), false)
+end)
+on(BOTH, "a new offer replaces the old one, and a refused answer can be given again", { delay = 0.1 }, function(ctx)
+    local function mine(left) ctx.character({ player = { name = "Me", level = 20, summon = { summoner = "Ben", areaName = "Camp", timeLeft = left } } }); ctx.settle() end
+    alone(ctx); ctx.character({ location = { mapID = 1, zone = "Hill" } }); offer(ctx, { far = false, location = { zone = "Durotar" } }); mine(60); C_SummonInfo.ConfirmSummon(); ctx.advance(5); T.eq(last(ctx, "summonanswer"), "answered"); T.eq(GetRealZoneText(), "Hill"); offer(ctx, { seconds = 5 }); ctx.advance(8); mine(60); C_SummonInfo.ConfirmSummon(); ctx.settle(); T.eq(last(ctx, "summonanswer"), "answered")
+    alone(ctx, { combat = true }); offer(ctx); C_SummonInfo.ConfirmSummon(); ctx.settle(); T.eq(result(ctx), "in-combat"); T.eq(C_SummonInfo.GetSummonConfirmSummoner(), "Ann"); C_SummonInfo.CancelSummon(); ctx.settle(); T.eq(result(ctx), "in-combat"); T.eq(C_SummonInfo.GetSummonConfirmSummoner(), "Ann")
+end)
+on(BOTH, "a listing that the test set ends with a full group, and IDs do not clash", { delay = 0.1 }, function(ctx)
+    alone(ctx); ctx.character({ group = { leader = "player", members = { { name = "Ann" }, { name = "Ben" }, { name = "Cat" } } } }); finder(ctx, { activeEntry = { activityIDs = { 7 } }, results = { { searchResultID = 1001, activityIDs = { 7 }, name = "Mine" } } })
+    ctx.server.act("Zed", "finderlist", { activities = { 7 } }); C_LFGList.Search(2, 0); ctx.settle(); local ids = select(2, C_LFGList.GetSearchResults()); T.eq(#ids, 2); T.eq(ids[1] ~= ids[2], true); ctx.server.act("Zed", "finderremove"); ctx.settle(); T.eq(C_LFGList.GetSearchResultInfo(1001).isDelisted, false)
+    C_PartyInfo.InviteUnit("Dan"); ctx.settle(); ctx.server.act("Dan", "groupanswer", { answer = "yes", unit = { name = "Dan" } }); ctx.settle(); T.eq(C_LFGList.HasActiveEntryInfo(), false)
+end)
+on(BOTH, "odd arguments", { delay = 0.1 }, function(ctx, _, client)
+    alone(ctx); finder(ctx); for _, v in ipairs({ 5, "x", true, { 0 / 0 }, { {} } }) do C_LFGList.Search(2, 0, nil, nil, false, nil, v); ctx.settle(); T.eq(result(ctx), "found") end; rival(ctx); StartDuel(42); ctx.settle(); T.eq(result(ctx), "bad-target"); StartDuel({}); StartDuel("target", false, true); ctx.settle(); T.eq(ctx.state().duel.toTheDeath, client == "era" or nil)
+    ctx.server.plan("bgenter", { fail = "deserter" }); AcceptBattlefieldPort(nil, true); ctx.settle(); T.eq(result(ctx), "deserter"); if client == "era" then T.raises(function() ctx.server.plan("bgjoin", { fail = "not-leader" }) end, "not-leader") end
 end)
 on(BOTH, "a reload keeps the time to answer and the duel", { delay = 1 }, function(ctx)
     alone(ctx); gulch(ctx); join(2)(); ctx.settle(); ctx.server.happen("bginvite", { seconds = 30 }); ctx.settle(); ctx.server.act("Ann", "duelask"); ctx.settle(); ctx.reload(); T.eq(status(1), "confirm"); T.eq(ctx.state().duel and ctx.state().duel.name, "Ann"); AcceptDuel(); ctx.settle(); T.eq(result(ctx), "accepted"); ctx.advance(33); T.eq(status(1), "none")

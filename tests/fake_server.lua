@@ -402,7 +402,12 @@ function M.new(st, client, orders)
     end
     -- A reload, a logout or a crash: requests on their way still reach the server. Then the client reads the true state.
     function srv.sync()
-        if srv.on then srv.quietly(function() st.settleServer(); srv.catchUp() end) end
+        if not srv.on then return end
+        srv.quietly(function()
+            if st.adoptMeetings then st.adoptMeetings() end -- what the test set or took away since the last request
+            st.settleServer()
+            srv.catchUp()
+        end)
     end
     return srv
 end
