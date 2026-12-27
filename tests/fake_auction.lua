@@ -12,7 +12,10 @@ return function(st, client, S, C)
     local function copy(t) if type(t) ~= "table" then return t end; local c = {}; for k, v in pairs(t) do c[k] = copy(v) end; return c end
     local function fire(...) if st.fireEvent then st.fireEvent(...) end end
     local function market() return S.auctions end
-    local function me() return C().player.name or "player" end
+    local function me() return srv.who or C().player.name or "player" end
+    -- Another character of the same account: the server knows each one that the test logged in.
+    local function sibling(name) return name ~= nil and name ~= me() and srv.world.mine[name] ~= nil end
+    local visit = 0 -- counts the windows, so an answer to a closed one changes nothing
     local function whole(n) return type(n) == "number" and n > 0 and n % 1 == 0 end
     local function count(r) return r.quantity or r.count or 1 end
     local function buyout(r) return r.buyoutAmount or r.buyoutPrice or 0 end
@@ -24,7 +27,7 @@ return function(st, client, S, C)
     -- ===== the house =====
     -- The first request reads the lists that the test placed. After that only the server changes the house.
     local function seed()
-        local a, h = market(), { list = {}, last = 0 }
+        local a, h = market(), { list = {}, last = 0, goods = {} }
         local kinds = { "rows", "list", OWN, BIDS }
         for _, kind in ipairs(kinds) do for _, r in ipairs(a[kind] or {}) do h.last = math.max(h.last, r.auctionID or 0) end end
         local byID = {}
@@ -44,6 +47,7 @@ return function(st, client, S, C)
             end
         end
         for _, e in ipairs(h.list) do -- a bid has a bidder
+            if e.row.unitPrice then h.goods[itemID(e.row)] = true end
             if not e.leader and bidOf(e.row) > 0 then e.leader = type(e.row.highBidder) == "string" and e.row.highBidder or "somebody" end
         end
         return h
@@ -56,10 +60,12 @@ return function(st, client, S, C)
     local function find(id)
         for i, e in ipairs(house().list) do if e.id == id then return e, i end end
     end
-    local function drop(id)
-        local _, i = find(id)
-        if i then table.remove(house().list, i) end
+    -- The listing of a request. A test that placed a new house since then took it away.
+    local function target(p) if p.house == house() then return find(p.id) end end
+    local function drop(e)
+        for i, x in ipairs(house().list) do if x == e then table.remove(house().list, i) return end end
     end
+    function M.isGoods(id) return house().goods[id] == true end
     -- The ID of a row that the client shows. The rows that the test placed get one with the first request.
     function M.id(r) house(); return r.auctionID end
     -- What the server tells this player of a listing.
@@ -69,6 +75,7 @@ return function(st, client, S, C)
         if forever then
             r.isHighBidder, r.containsOwnerItem = e.leader == me(), isMine(e)
             if isMine(e) then r.status, r.bidder = e.sold and 1 or 0, e.leader end
+            if sibling(e.owner) then r.containsAccountItem = true end
         elseif isMine(e) then r.saleStatus, r.highBidder = e.sold and 1 or 0, e.leader
         else r.highBidder = e.leader == me() end
         return r
@@ -119,17 +126,23 @@ return function(st, client, S, C)
         for i, l in ipairs(p.letters or {}) do table.insert(c.mail, i, l) end
     end
     local function tellLetters(p) if p.letters and #p.letters > 0 then fire("UPDATE_PENDING_MAIL") end end
-    -- The money of a sale comes an hour later. The clock of the server goes on over a reload.
-    local function moneyLater()
+    -- A letter that comes later, or that waits for another character of the account. The clock of the server goes on over a reload.
+    local function mailTo(name, l, delay, entry)
+        local mine = srv.world.mine[name]
+        if not mine then return end
+        mine.auctionMail = mine.auctionMail or {}
+        table.insert(mine.auctionMail, { at = srv.clock() + (delay or 0), letter = l, entry = entry })
+    end
+    local function expectMail()
         local mine = srv.mine
-        for _, wait in ipairs(mine.auctionMoney or {}) do
+        for _, wait in ipairs({ unpack(mine.auctionMail or {}) }) do
             _G.C_Timer.After(math.max(0, wait.at - srv.clock()), function()
                 if srv.mine ~= mine then return end
-                for i, w in ipairs(mine.auctionMoney) do
+                for i, w in ipairs(mine.auctionMail) do
                     if w == wait then
-                        table.remove(mine.auctionMoney, i)
+                        table.remove(mine.auctionMail, i)
                         local p = { letters = { wait.letter } }
-                        if wait.id then drop(wait.id) end
+                        if wait.entry then drop(wait.entry) end
                         putLetters(p)
                         tellLetters(p)
                         return
@@ -209,13 +222,14 @@ return function(st, client, S, C)
 
     -- ===== messages of WoW Forever =====
     -- One message at a time. The next one waits until the answer came and the system is ready again.
+    function M.closed() visit = visit + 1 end
     local function transmit(p)
         market().message = p
         fire("AUCTION_HOUSE_THROTTLED_MESSAGE_SENT")
         srv.send(p.kind, p, p.shown)
     end
     local function answered(p)
-        if not forever or not p.kind or p.answered then return end
+        if not forever or not p.kind or p.answered or p.visit ~= visit then return end
         p.answered = true
         fire("AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED")
         _G.C_Timer.After(NEXT_MESSAGE, function()
@@ -227,7 +241,14 @@ return function(st, client, S, C)
             if following then transmit(following) else fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY") end
         end)
     end
+    -- What tells one item from another of the same ID.
+    local MARKS = { "id", "name", "link", "guid", "sellPrice" }
     function M.ask(kind, p, shown)
+        p.house, p.visit = house(), visit
+        if p.item and kind == "auctionpost" then
+            p.marks = {}
+            for _, k in ipairs(MARKS) do p.marks[k] = p.item[k] end
+        end
         if not forever then return srv.send(kind, p, shown) end
         local a = market()
         p.kind, p.shown = kind, shown
@@ -254,12 +275,13 @@ return function(st, client, S, C)
 
     -- ===== flows =====
     local function define(kind, flow)
-        flow.failures["auctioneer-unreachable"], flow.dead = true, "auctioneer-unreachable"
-        if forever then
+        local request = not flow.world -- not what the server tells by itself
+        if request then flow.failures["auctioneer-unreachable"], flow.dead = true, "auctioneer-unreachable" end
+        if forever and request then
             flow.failures.busy = true
-            -- 100 requests in a minute, over every kind.
+            -- 100 requests in a minute, over every kind. A full scan does not count.
             flow.check = function(p)
-                if not p.kind then return end
+                if p.list == "scan" then return end
                 local times = srv.mine.auctionAsked or {}
                 srv.mine.auctionAsked = times
                 while times[1] and times[1] <= srv.clock() - 60 do table.remove(times, 1) end
@@ -274,9 +296,9 @@ return function(st, client, S, C)
         end
         flow.shown = function(p) if shown then shown(p) end; answered(p) end
         local commit, events = flow.commit, flow.events
-        flow.commit = function(p) putLetters(p); if commit then commit(p) end end
+        flow.commit = function(p) putLetters(p); if commit and p.house == house() then commit(p) end end
         flow.events = function(p)
-            if kind ~= "auctionquery" then answered(p) end -- a search answers between its own events
+            if kind ~= "auctionquery" or p.visit ~= visit then answered(p) end -- a search answers between its own events
             if events then events(p) end
             tellLetters(p)
         end
@@ -287,53 +309,62 @@ return function(st, client, S, C)
     define("auctionquery", {
         failures = {}, done = "answered",
         stage = function(_, p) p.publish = p.read() end,
-        events = function(p) p.publish(function() answered(p) end); p.publish = nil end,
+        events = function(p) if p.visit == visit then p.publish(function() answered(p) end) end; p.publish = nil end,
         failed = function(p, result)
+            if p.all then srv.mine.nextFullScan = nil end -- a refused scan does not start the wait
             if forever and p.list == "browse" and result == "busy" then fire("AUCTION_HOUSE_BROWSE_FAILURE") end
             refuse(result)
         end,
     })
 
-    local function lastBidder(e, p)
-        -- Somebody else's money goes back by mail to that player. Nothing of it reaches this client.
-        if e.leader and e.leader ~= me() then p.outbid = e.leader end
+    -- The money of the last bidder goes back by mail. The letters of strangers are not kept.
+    local function refund(e, p)
+        if not e.leader then return end
+        local l = letter(text("AUCTION_OUTBID_MAIL_SUBJECT"), e, nil, bidOf(e.row))
+        if e.leader == me() then post(p, l) else mailTo(e.leader, l) end
+    end
+    -- What is wrong with a bid, or nil, the price and whether it buys the listing. The rules are the same for every player.
+    local function judge(r, amount)
+        local now, buy = bidOf(r), buyout(r)
+        if forever then
+            local buys = buy > 0 and amount == buy
+            if not buys and buy > 0 and (r.minBid or 0) == 0 and now == 0 then return "bid-increment" end
+            if amount < math.max(r.minBid or 0, now > 0 and now + math.max(1, r.minIncrement or foreverStep(now)) or 1) then return "higher-bid" end
+            return nil, amount, buys
+        end
+        if amount < (r.minBid or 0) then return "bid-too-low" end
+        if amount <= now then return "higher-bid" end
+        local buys = buy > 0 and amount >= buy
+        local step = now > 0 and ((r.minIncrement or 0) > 0 and r.minIncrement or eraStep(now)) or 0
+        if not buys and amount < now + step then return "bid-increment" end
+        return nil, buys and buy or amount, buys
+    end
+    local function raise(e, price)
+        e.row.bidAmount = price
+        if forever then e.row.minBid = price + math.max(1, e.row.minIncrement or foreverStep(price)) else e.row.minIncrement = eraStep(price) end
     end
     define("auctionbid", {
         failures = { ["item-not-found"] = true, ["bid-own"] = true, ["higher-bid"] = true, ["bid-increment"] = true, ["not-enough-money"] = true,
             ["restricted-account"] = true, ["bid-too-low"] = not forever or nil },
         done = "bid",
         stage = function(v, p)
-            local e = find(p.id)
+            local e = target(p)
             if not e or e.sold or e.row.unitPrice then return "item-not-found" end
-            if isMine(e) or e.account then return "bid-own" end
-            local r = e.row
-            local now, buy = bidOf(r), buyout(r)
-            if forever then
-                if p.amount ~= buy then
-                    if buy > 0 and (r.minBid or 0) == 0 and now == 0 then return "bid-increment" end
-                    if p.amount < math.max(r.minBid or 0, now > 0 and now + math.max(1, r.minIncrement or foreverStep(now)) or 1) then return "higher-bid" end
-                end
-                p.buy = buy > 0 and p.amount == buy
-            else
-                if p.amount < (r.minBid or 0) then return "bid-too-low" end
-                if p.amount <= now then return "higher-bid" end
-                p.buy = buy > 0 and p.amount >= buy
-                local step = now > 0 and ((r.minIncrement or 0) > 0 and r.minIncrement or eraStep(now)) or 0
-                if not p.buy and p.amount < now + step then return "bid-increment" end
-            end
-            p.price = p.buy and buy or p.amount
+            if isMine(e) or e.account or sibling(e.owner) then return "bid-own" end
+            local reason
+            reason, p.price, p.buy = judge(e.row, p.amount)
+            if reason then return reason end
+            local now = bidOf(e.row)
             return srv.kit.pay(v, p.price - (e.leader == me() and now or 0))
         end,
         accepted = function(p)
             local e = find(p.id)
-            lastBidder(e, p)
+            if e.leader ~= me() then refund(e, p) end
+            e.leader = me()
+            raise(e, p.price)
             if p.buy then
-                e.row.bidAmount = p.price
                 post(p, letter(text("AUCTION_WON_MAIL_SUBJECT"), e, count(e.row)))
-                drop(e.id)
-            else
-                e.leader, e.row.bidAmount = me(), p.price
-                if forever then e.row.minBid = p.price + math.max(1, foreverStep(p.price)) else e.row.minIncrement = eraStep(p.price) end
+                drop(e)
             end
             p.row = told(e)
         end,
@@ -360,20 +391,21 @@ return function(st, client, S, C)
         other = function(args) return M.otherBid(args) end,
     })
 
+    function M.cancelCost(r) return r.cancelCost or math.floor(bidOf(r) * 5 / 100) end
     define("auctioncancel", {
         failures = { ["not-yours"] = true, ["not-enough-money"] = true },
         done = "cancelled",
         stage = function(v, p)
-            local e = find(p.id)
+            local e = target(p)
             if not e or not isMine(e) or e.sold then return "not-yours" end
-            return srv.kit.pay(v, e.row.cancelCost or math.floor(bidOf(e.row) * 5 / 100))
+            return srv.kit.pay(v, M.cancelCost(e.row))
         end,
         accepted = function(p)
             local e = find(p.id)
-            lastBidder(e, p)
+            refund(e, p)
             p.row = told(e)
             post(p, letter(text("AUCTION_REMOVED_MAIL_SUBJECT"), e, count(e.row)))
-            drop(e.id)
+            drop(e)
         end,
         commit = function(p) forget(p.id) end,
         events = function(p)
@@ -390,7 +422,7 @@ return function(st, client, S, C)
             ["restricted-account"] = true, ["bid-above-buyout"] = not forever or nil, ["too-many-auctions"] = not forever or nil },
         done = "posted",
         start = function()
-            moneyLater()
+            expectMail()
             if srv.world.house then
                 -- After a reload the client knows its own listings from the next answer. The house stays as it was.
                 local a = market()
@@ -399,7 +431,10 @@ return function(st, client, S, C)
         end,
         stage = function(v, p)
             local it = srv.kit.look(v, p.bag, p.slot)
-            if not it or it.id ~= p.item.id or it.count < p.size then return "item-not-found" end
+            if not it or it.count < p.size then return "item-not-found" end
+            for _, k in ipairs(MARKS) do if it[k] ~= p.marks[k] then return "item-not-found" end end
+            -- Forever posts one item that does not stack, or goods.
+            if forever and not p.unit and (p.size ~= 1 or (it.maxStack or 1) > 1) then return "item-not-found" end
             if it.bound or it.isBound or it.canAuction == false then return "not-tradeable" end
             local reason = srv.kit.pay(v, p.cost)
             if reason then return reason end
@@ -420,6 +455,7 @@ return function(st, client, S, C)
             end
             local e = { id = h.last, row = r, listed = true, owner = me(), deposit = p.cost }
             table.insert(h.list, e)
+            if r.unitPrice then h.goods[it.id] = true end
             p.id, p.row = e.id, told(e)
         end,
         commit = function(p)
@@ -437,7 +473,7 @@ return function(st, client, S, C)
             fire("NEW_AUCTION_UPDATE")
             fire(LISTS.owner)
         end,
-        shown = function(p) if p.following then p.following() end end,
+        shown = function(p) if p.following and st.fireEvent then p.following() end end, -- not while the client closes
         failed = function(p, result)
             refuse(result)
             if p.stopped then p.stopped() end
@@ -445,47 +481,47 @@ return function(st, client, S, C)
     })
 
     -- What the server says without a request of this player: a sale, a higher bid, or the end of the time.
+    local function sold(e, p, price, deposit)
+        local l = letter(text("AUCTION_SOLD_MAIL_SUBJECT"), e, nil, price + deposit - math.floor(price * 5 / 100))
+        mailTo(e.owner, l, SELLER_WAIT, e.sold and e or nil)
+        if isMine(e) then p.what = "sold"; expectMail() end
+    end
+    -- The listing ends: the item goes to the last bidder, or back to its owner.
     local function close(e, p)
+        local owned = e.owner ~= nil and srv.world.mine[e.owner] ~= nil
+        local receiver = e.leader or e.owner
+        local l = letter(text(e.leader and "AUCTION_WON_MAIL_SUBJECT" or "AUCTION_EXPIRED_MAIL_SUBJECT"), e, count(e.row))
+        e.sold = owned and e.leader ~= nil or nil
+        if receiver == me() then
+            p.what = e.leader and "won" or "expired"
+            post(p, l)
+        elseif receiver then mailTo(receiver, l) end
+        if e.sold then sold(e, p, bidOf(e.row), e.deposit or 0) else drop(e) end
         p.row = told(e)
-        if isMine(e) then
-            if e.leader then
-                local price = bidOf(e.row)
-                local money = price + (e.deposit or 0) - math.floor(price * 5 / 100)
-                srv.mine.auctionMoney = srv.mine.auctionMoney or {}
-                table.insert(srv.mine.auctionMoney, { at = srv.clock() + SELLER_WAIT, id = e.id, letter = letter(text("AUCTION_SOLD_MAIL_SUBJECT"), e, nil, money) })
-                p.what, e.sold = "sold", true
-                return
-            end
-            p.what = "expired"
-            post(p, letter(text("AUCTION_EXPIRED_MAIL_SUBJECT"), e, count(e.row)))
-        elseif e.leader == me() then
-            p.what = "won"
-            post(p, letter(text("AUCTION_WON_MAIL_SUBJECT"), e, count(e.row)))
-        end
-        drop(e.id)
     end
     define("auctionend", {
         failures = { ["item-not-found"] = true },
         done = "told",
         world = function(args)
             for k in pairs(args) do if k ~= "auction" and k ~= "item" then error("auctionend has an unknown key " .. tostring(k) .. " (auction or item)", 0) end end
-            return { id = M.pick(args).id }
+            return { id = M.pick(args).id, house = house() }
         end,
         stage = function(_, p)
-            if p.what then return end -- another player's request decided it
-            local e = find(p.id)
+            local e = target(p)
+            if p.what then -- another player's request decided it
+                if e and e == p.entry then p.row = told(e) end
+                return
+            end
             if not e or e.sold then return "item-not-found" end
             close(e, p)
+            p.what = p.what or "ended"
         end,
         commit = function(p)
-            if p.what == "sold" then update(p.id, { status = 1, saleStatus = 1, bidAmount = p.row.bidAmount })
-            elseif p.what == "bid" then update(p.id, { bidAmount = p.row.bidAmount })
-            elseif p.what == "outbid" then
-                update(p.id, { highBidder = false, isHighBidder = false, bidAmount = p.row.bidAmount })
-                if p.gone then forget(p.id) end
-            else forget(p.id) end
+            if p.what == "won" or p.what == "expired" or p.what == "ended" or p.gone then forget(p.id) return end
+            local r = p.row
+            update(p.id, { bidAmount = r.bidAmount, minBid = r.minBid, minIncrement = r.minIncrement, highBidder = r.highBidder, isHighBidder = r.isHighBidder,
+                status = r.status, saleStatus = r.saleStatus, quantity = r.quantity })
         end,
-        accepted = function(p) if p.what == "sold" then moneyLater() end end,
         events = function(p)
             if p.what == "sold" then notice("AuctionSold", p.row)
             elseif p.what == "expired" then
@@ -495,8 +531,15 @@ return function(st, client, S, C)
             elseif p.what == "outbid" then notice("AuctionOutbid", p.row)
             elseif p.what == "bid" and forever then fire("AUCTION_HOUSE_NEW_BID_RECEIVED", p.id) end
         end,
-        failed = function() end,
+        -- A test can take the notice away, never the letters.
+        failed = function(p) putLetters(p); tellLetters(p) end,
     })
+    local function announce(e, p)
+        if not p.what then return end
+        p.id, p.entry, p.house = e.id, e, house()
+        p.row = p.row or told(e)
+        srv.send("auctionend", p, { auction = e.id, what = p.what }, "server")
+    end
     -- A listing that a test names by its ID or by its item. Of one item the oldest listing counts.
     function M.pick(args)
         if args.auction == nil and args.item == nil then error("name the listing: auction = its ID, or item = the item's ID", 0) end
@@ -510,39 +553,30 @@ return function(st, client, S, C)
         for k in pairs(args) do
             if k ~= "auction" and k ~= "item" and k ~= "price" then error("auctionbid has an unknown key " .. tostring(k) .. " (auction, item or price)", 0) end
         end
-        local e = M.pick(args)
-        local r = e.row
-        local now, buy = bidOf(r), buyout(r)
-        local price = args.price or buy
-        if not whole(price) then error("auctionbid needs a price: the listing has no buyout", 0) end
-        if price < math.max(r.minBid or 0, now + 1) and not (buy > 0 and price >= buy) then return "higher-bid" end
-        local bought, led = buy > 0 and price >= buy, e.leader == me() and not isMine(e)
-        if led then
-            r.bidAmount = bought and buy or price
-            local p = { id = e.id, what = "outbid", gone = bought }
-            post(p, letter(text("AUCTION_OUTBID_MAIL_SUBJECT"), e, nil, now))
-            e.leader = "somebody"
-            p.row = told(e)
-            if bought then drop(e.id) end
-            srv.send("auctionend", p, { auction = e.id, what = "outbid" }, "server")
-            return bought and "bought" or "bid"
+        local e, p = M.pick(args), {}
+        local amount = args.price or buyout(e.row)
+        if not whole(amount) then error("auctionbid needs a price: the listing has no buyout", 0) end
+        local reason, price, buys = judge(e.row, amount)
+        if reason then return reason end
+        if e.leader == me() then p.what = "outbid" elseif isMine(e) then p.what = "bid" end
+        refund(e, p)
+        e.leader = "somebody"
+        raise(e, price)
+        if buys then
+            p.gone = p.what == "outbid"
+            close(e, p)
         end
-        r.bidAmount, e.leader = bought and buy or price, "somebody"
-        if forever then r.minBid = r.bidAmount + math.max(1, foreverStep(r.bidAmount)) else r.minIncrement = eraStep(r.bidAmount) end
-        if isMine(e) then
-            local p = { id = e.id }
-            if bought then close(e, p) else p.what, p.row = "bid", told(e) end
-            srv.send("auctionend", p, { auction = e.id, what = p.what }, "server")
-        elseif bought then drop(e.id) end
-        return bought and "bought" or "bid"
+        announce(e, p)
+        return buys and "bought" or "bid"
     end
 
     if forever then
-        -- The cheapest units first. Of one price the newest listing goes first.
-        local function cheapest(item, n)
+        -- The cheapest units first. Of one price the newest listing goes first. Nobody buys the goods of the own account.
+        local function cheapest(item, n, stranger)
             local rows, cost, take, left = {}, 0, {}, n
             for i, e in ipairs(house().list) do
-                if whole(e.row.unitPrice) and itemID(e.row) == item and not isMine(e) and not e.account and not e.sold then rows[#rows + 1] = { e = e, i = i } end
+                if whole(e.row.unitPrice) and itemID(e.row) == item and not e.sold
+                    and (stranger or not isMine(e) and not e.account and not sibling(e.owner)) then rows[#rows + 1] = { e = e, i = i } end
             end
             table.sort(rows, function(a, b)
                 if a.e.row.unitPrice ~= b.e.row.unitPrice then return a.e.row.unitPrice < b.e.row.unitPrice end
@@ -556,8 +590,12 @@ return function(st, client, S, C)
         end
         local function takeUnits(take)
             for _, t in ipairs(take) do
-                t.e.row.quantity = count(t.e.row) - t.n
-                if t.e.row.quantity == 0 then drop(t.e.id) end
+                local e, p, left = t.e, {}, count(t.e.row) - t.n
+                local owned = e.owner ~= nil and srv.world.mine[e.owner] ~= nil
+                e.sold = owned and left == 0 or nil
+                if left > 0 then e.row.quantity = left elseif not owned then drop(e) end
+                if owned then sold(e, p, t.n * e.row.unitPrice, e.sold and e.deposit or 0) end
+                announce(e, p)
             end
         end
         define("auctionquote", {
@@ -569,13 +607,15 @@ return function(st, client, S, C)
             end,
             -- Announced for 30 seconds. The server clears old quotes once a minute, so a late confirmation can still work.
             accepted = function(p)
+                if p.cancelled then return end
                 local last = srv.clock() + QUOTE_TIME
                 srv.mine.quote = { item = p.item, total = p.total, ends = math.ceil(last / 60) * 60 }
             end,
             commit = function(p)
+                if p.cancelled then return end
                 market().quote = { id = p.item, n = p.count, total = p.total, expires = srv.clock() + (market().quoteDuration or QUOTE_TIME) }
             end,
-            events = function(p) fire("COMMODITY_PRICE_UPDATED", math.ceil(p.total / p.count), p.total) end,
+            events = function(p) if not p.cancelled then fire("COMMODITY_PRICE_UPDATED", math.ceil(p.total / p.count), p.total) end end,
             failed = function(_, result) if result == "no-quote" then fire("COMMODITY_PRICE_UNAVAILABLE") else refuse(result) end end,
         })
         define("auctionbuy", {
@@ -607,7 +647,7 @@ return function(st, client, S, C)
                 for k in pairs(args) do if k ~= "item" and k ~= "count" then error("auctionbuy has an unknown key " .. tostring(k) .. " (item or count)", 0) end end
                 args.count = args.count or 1
                 if type(args.item) ~= "number" or not whole(args.count) then error("auctionbuy needs item, the item's ID, and a whole count", 0) end
-                local total, take = cheapest(args.item, args.count)
+                local total, take = cheapest(args.item, args.count, true)
                 if not total then return "purchase-failed" end
                 takeUnits(take)
                 return "bought"
@@ -615,7 +655,15 @@ return function(st, client, S, C)
         })
     end
     -- The test placed new lists: they are the house now.
-    function M.placed() if srv.on then srv.world.house = nil end end
+    function M.placed()
+        M.closed()
+        if srv.on then srv.world.house, srv.mine.quote = nil, nil end
+    end
+    -- A cancelled quote buys nothing, also when its answer is still on the way.
+    function M.cancelQuote()
+        srv.mine.quote = nil
+        if market().quoting then market().quoting.cancelled = true end
+    end
     function M.queried(all)
         market().nextQuery = srv.clock() + NEXT_MESSAGE
         if all then srv.mine.nextFullScan = srv.clock() + FULL_SCAN_WAIT end

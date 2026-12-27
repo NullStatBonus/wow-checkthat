@@ -5185,10 +5185,12 @@ function H.clock(st, clock)
     -- script runs with (self, elapsed), then its hooks. The timers due in a frame run before its OnUpdate scripts.
     st.frameStep = clock.frameStep
     -- Returns the number of callbacks run, and the first error a callback raised (the others still run, as in the game).
-    -- A wait stops after st.maxCallbacks callbacks with an error, so timers that keep making 0-second timers cannot hang it.
+    -- A wait stops after st.maxCallbacks callbacks with an error, so timers that keep making 0-second timers cannot hang it. With frames, a long
+    -- wait may run more: a timer of each frame, as Blizzard's status bars have, needs 32 callbacks a second.
     st.maxCallbacks = 100000
     function st.advance(seconds)
         local target, ran, firstErr = st.now + math.max(seconds or 0, 0), 0, nil
+        local most = math.max(st.maxCallbacks, st.frameStep and 1000 * (seconds or 0) or 0)
         -- Level 7: item data that was asked for comes in before the clock moves (H.level7): at the start of the advance, after the
         -- timers due in each frame (before its OnUpdate scripts) and at the start of each later frame, so the event handler reads
         -- the GetTime of the timer or OnUpdate that asked.
@@ -5243,7 +5245,7 @@ function H.clock(st, clock)
                     if t.due <= upto and not (st.level9 and t.frame == st.frameNo) and (not best or t.due < best.due or (t.due == best.due and t.seq < best.seq)) then best, bi = t, i end
                 end
                 if not best then return true end
-                if ran >= st.maxCallbacks then
+                if ran >= most then
                     firstErr = firstErr or ("timers ran %d times in one wait: use a shorter wait, or look for a timer that keeps making 0-second timers"):format(ran)
                     return false
                 end
