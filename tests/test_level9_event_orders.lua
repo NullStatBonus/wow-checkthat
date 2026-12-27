@@ -45,7 +45,22 @@ local function caster(more, castTime)
     return { player = player, known = { 8, 9 }, target = { name = "Wolf", reaction = 2, health = 10, maxHealth = 10, hostile = true },
         spellbook = { tabs = { { spells = { { id = 8, name = "Spark", harmful = true, cooldown = 6 }, { id = 9, name = "Bolt", harmful = true, castTime = castTime or 500 } } } } } }
 end
+local function hunter(more)
+    local player = { level = 20, xp = 0, xpMax = 21300, health = 100, maxHealth = 100 }
+    for k, v in pairs(more or {}) do player[k] = v end
+    return { player = player, reputation = { factions = { { id = 72, name = "Stormwind", standingID = 4, min = 0, max = 3000, value = 2990 } } } }
+end
+local function standing()
+    if C_Reputation and C_Reputation.GetFactionDataByID then
+        local f = C_Reputation.GetFactionDataByID(72)
+        return f.reaction .. "/" .. f.currentStanding
+    end
+    local _, _, rank, _, _, value = GetFactionInfoByID(72) -- Era
+    return rank .. "/" .. value
+end
 local FLOWS = {
+    kill = { hunter({ xpMax = 100 }), function(ctx) ctx.server.happen("kill", { name = "Wolf", level = 20, reputation = { [72] = 25 } }) end,
+        function() return UnitLevel("player") == 21 and UnitXP("player") == 45 and standing() == "5/3015" end },
     cast = { caster(), function() CastSpellByID(8) end, function() return UnitPower("player") == 40 end },
     castend = { caster(), function() end, function() return UnitPower("player") == 20 end, before = function(ctx) CastSpellByID(9); ctx.advance(0.5) end },
     interrupt = { caster(nil, 5000), function(ctx) ctx.server.happen("interrupt") end, function() return UnitPower("player") == 50 and not UnitCastingInfo("player") end,
@@ -244,6 +259,36 @@ run("forever", "more bags than the recording had are all told, before BAG_UPDATE
     on("BAG_UPDATE BAG_UPDATE_DELAYED", function(event, bag) got[#got + 1] = event == "BAG_UPDATE" and bag or event end)
     BuyMerchantItem(1); ctx.settle()
     T.eq(count(42), 3); T.eq(table.concat(got, " "), "0 -1 1 2 BAG_UPDATE_DELAYED")
+end)
+
+-- Kills, for a character of level 20: 145 is 20 * 5 + 45. A higher creature gives 5% more for each level, up to 20%. A lower one loses 1/11 for each level.
+for _, client in ipairs({ "era", "forever" }) do
+    run(client, "the experience of a kill follows the levels", function(ctx)
+        for mob, xp in pairs({ [20] = 145, [21] = 152, [24] = 174, [30] = 174, [18] = 119, [16] = 92, [14] = 66, [13] = 0, [5] = 0 }) do
+            ctx.character(hunter()); ctx.server.happen("kill", { name = "Wolf", level = mob }); ctx.settle(); T.eq(UnitXP("player"), xp, "a creature of level " .. mob)
+        end
+        ctx.character(hunter()); ctx.server.happen("kill", { name = "Ogre", level = 20, elite = true }); ctx.settle(); T.eq(UnitXP("player"), 290)
+        ctx.character(hunter({ level = 60 })); ctx.server.happen("kill", { name = "Wolf", level = 60 }); ctx.settle(); T.eq(UnitXP("player"), 0)
+        ctx.character(hunter({ dead = true, health = 0 })); ctx.server.happen("kill", { name = "Wolf", level = 20, reputation = { [72] = 5 } }); ctx.settle()
+        T.eq(UnitXP("player"), 0); T.eq(standing(), "4/2995") -- a dead member still gets the reputation
+        ctx.character(hunter()); ctx.character({ rest = { exhaustion = 100 } }); ctx.server.happen("kill", { name = "Wolf", level = 20 }); ctx.settle()
+        T.eq(UnitXP("player"), 245); T.eq(GetXPExhaustion(), nil) -- 145, and what was left of the rest
+    end)
+    run(client, "the reputation of a kill stops at its highest rank, and a kill of others gives nothing", function(ctx)
+        ctx.character(hunter()); ctx.server.happen("kill", { name = "Wolf", xp = 5, reputation = { [72] = 25 }, upTo = 4 }); ctx.settle(); T.eq(standing(), "4/2999")
+        ctx.server.plan("kill", { fail = "not-credited" }); ctx.server.happen("kill", { name = "Wolf", xp = 5, reputation = { [72] = 25 } }); ctx.settle()
+        T.eq(UnitXP("player"), 5); T.eq(standing(), "4/2999")
+        T.raises(function() ctx.server.happen("kill", { reputation = { [99] = 1 } }) end, "a kill names a faction that the character does not have: 99")
+    end)
+end
+run("forever", "level, experience and standing change with their own events", function(ctx)
+    ctx.character(hunter({ xpMax = 100 })); ctx.server.plan("kill", { order = "level-before-experience" })
+    local got, from = {}, GetTime()
+    on("CHAT_MSG_COMBAT_XP_GAIN PLAYER_LEVEL_UP PLAYER_LEVEL_CHANGED PLAYER_XP_UPDATE", function(event)
+        got[#got + 1] = ("%d %s %d"):format(math.floor((GetTime() - from - 1) * 1000 + 0.5), event, UnitLevel("player"))
+    end)
+    ctx.server.happen("kill", { name = "Wolf", level = 20 }); for _ = 1, 1500 do ctx.advance(0.001) end
+    T.eq(table.concat(got, ", "), "0 CHAT_MSG_COMBAT_XP_GAIN 20, 7 PLAYER_LEVEL_UP 21, 107 PLAYER_LEVEL_CHANGED 21, 108 PLAYER_XP_UPDATE 21, 108 PLAYER_XP_UPDATE 21")
 end)
 
 -- Casts.

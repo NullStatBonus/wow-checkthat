@@ -12032,6 +12032,88 @@ return function(env)
             end
             if r.earned > 0 then fire("PLAYER_XP_UPDATE", "player") end
         end
+        -- A kill (tools/server-rules/combat.md): the credit, then reputation and experience. The base is the level of the player.
+        -- Patch 4.0.3a changed the base to the level of the creature (warcraft.wiki.gg, Mob experience). These clients are older.
+        local ZERO = { { 7, 5 }, { 9, 6 }, { 11, 7 }, { 15, 8 }, { 19, 9 }, { 29, 11 }, { 39, 12 }, { 44, 13 }, { 49, 14 }, { 54, 15 }, { 59, 16 }, { math.huge, 17 } }
+        local function killXP(mine, mob, elite)
+            local grey = mine < 6 and 0 or mine < 40 and mine - 5 - math.floor(mine / 10) or mine - 1 - math.floor(mine / 5)
+            if mob <= grey then return 0 end
+            local zero
+            for _, row in ipairs(ZERO) do if mine <= row[1] then zero = row[2] break end end
+            local xp = (mine * 5 + 45) * (mob >= mine and 1 + 0.05 * math.min(4, mob - mine) or 1 - (mine - mob) / zero)
+            return math.floor(xp * (elite and 2 or 1) + 0.5)
+        end
+        local RANKS = { -6000, -3000, 0, 3000, 9000, 21000, 42000, 43000 } -- the first point above each rank
+        local function factionRow(id) for _, f in ipairs(S.reputation.factions or {}) do if f.id == id then return f end end end
+        st.server.define("kill", {
+            failures = { ["not-credited"] = true }, -- others hit it first. Nothing is told.
+            done = "credited", at = "CHAT_MSG_COMBAT_XP_GAIN",
+            world = function(args)
+                local p, known = {}, { name = "string", level = "number", elite = "boolean", xp = "number", reputation = "table", upTo = "number", guid = "string" }
+                if type(args) ~= "table" then error("a kill is a table such as { name = \"Wolf\", level = 20 }", 0) end
+                for k, v in pairs(args) do
+                    if type(v) ~= known[k] then error("a kill has a wrong or an unknown key " .. tostring(k), 0) end
+                    p[k] = v
+                end
+                for id, n in pairs(p.reputation or {}) do
+                    if type(n) ~= "number" then error("a kill gives reputation as { [factionID] = amount }", 0) end
+                    if not factionRow(id) then error("a kill names a faction that the character does not have: " .. tostring(id), 0) end
+                end
+                return p
+            end,
+            stage = function(_, p)
+                local me = S.player
+                local mine = me.level or level
+                local xp = p.xp or p.level and killXP(mine, p.level, p.elite) or 0
+                if me.dead or me.ghost or mine >= (me.maxLevel or 60) then xp = 0 end
+                p.bonus = math.min(xp, S.rest and S.rest.exhaustion or 0)
+                p.total = xp + p.bonus
+            end,
+            commit = function() end,
+            parts = {
+                { event = "CHAT_MSG_COMBAT_FACTION_CHANGE", commit = function(p)
+                    p.standings = {}
+                    for id, n in pairs(p.reputation or {}) do
+                        local f = factionRow(id)
+                        local old = f and f.value or 0
+                        local value = math.max(-42000, math.min(42999, old + n))
+                        if n > 0 and p.upTo and RANKS[p.upTo] then value = math.max(old, math.min(value, RANKS[p.upTo] - 1)) end
+                        if f and value ~= old then
+                            f.value = value
+                            for rank, over in ipairs(RANKS) do
+                                if value < over then f.standingID, f.min, f.max = rank, rank == 1 and -42000 or RANKS[rank - 1], over break end
+                            end
+                            p.standings[#p.standings + 1] = { f = f, change = value - old }
+                        end
+                    end
+                    table.sort(p.standings, function(a, b) return a.f.id < b.f.id end)
+                end, events = function(p)
+                    for _, x in ipairs(p.standings) do
+                        local text = x.change > 0 and _G.FACTION_STANDING_INCREASED or _G.FACTION_STANDING_DECREASED
+                        fire("CHAT_MSG_COMBAT_FACTION_CHANGE", chatPayload(st, client, text:format(x.f.name, math.abs(x.change))))
+                        fire("COMBAT_TEXT_UPDATE", "FACTION")
+                        fire("FACTION_STANDING_CHANGED", x.f.id, x.f.value)
+                        fire("UPDATE_FACTION")
+                    end
+                end },
+                -- The level is new when PLAYER_LEVEL_UP comes. That can be before PLAYER_XP_UPDATE.
+                { event = function(p) return gainXP({ rewardXP = p.total }, true).level > (S.player.level or level) and "PLAYER_LEVEL_UP" or "PLAYER_XP_UPDATE" end,
+                    commit = function(p)
+                        p.gain = gainXP({ rewardXP = p.total })
+                        if p.bonus > 0 then S.rest.exhaustion = S.rest.exhaustion > p.bonus and S.rest.exhaustion - p.bonus or nil end
+                    end, events = function(p)
+                        levelEvents(p.gain)
+                        if p.bonus > 0 then fire("UPDATE_EXHAUSTION") end
+                    end },
+            },
+            events = function(p)
+                fire("UNIT_DIED", p.guid or "Creature-0-0-0-0-0-0000000000")
+                if p.total > 0 then
+                    local text = p.name and _G.COMBATLOG_XPGAIN_FIRSTPERSON:format(p.name, p.total) or _G.COMBATLOG_XPGAIN_FIRSTPERSON_UNNAMED:format(p.total)
+                    fire("CHAT_MSG_COMBAT_XP_GAIN", chatPayload(st, client, text))
+                end
+            end,
+        })
         local function turnIn(q, g, choice)
             if g ~= S.questgiver or g.current ~= q then return end
             local changes = {}

@@ -30,6 +30,8 @@ TOLD = {
     "questreward": GOODS | QUEST,
     "questaccept": {"QUEST_ACCEPTED", "QUEST_LOG_UPDATE", "QUEST_FINISHED"},
     "loot": GOODS | {"LOOT_READY", "LOOT_OPENED", "LOOT_SLOT_CLEARED", "LOOT_CLOSED"},
+    "kill": {"UNIT_DIED", "CHAT_MSG_COMBAT_XP_GAIN", "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP", "PLAYER_LEVEL_CHANGED", "UNIT_LEVEL",
+             "CHAT_MSG_COMBAT_FACTION_CHANGE", "COMBAT_TEXT_UPDATE", "FACTION_STANDING_CHANGED", "UPDATE_FACTION"},
     "cast": CAST,
     "caststart": CAST,
     "castend": CAST,
@@ -46,6 +48,18 @@ ROWS = {
     ("mailbox open", 3, 104, 111): [
         (104, 3039, "MAIL_INBOX_UPDATE"), (105, 3039, "MAIL_SUCCESS"), (106, 3039, "ITEM_PUSH"), (107, 3039, "CHAT_MSG_LOOT"),
         (108, 3039, "BAG_NEW_ITEMS_UPDATED"), (109, 3084, "BAG_UPDATE"), (110, 3085, "BAG_UPDATE"), (111, 3086, "BAG_UPDATE_DELAYED")],
+    # Only the events of the flow.
+    ("boss end", 1, 150, 232): [
+        (150, 12, "CHAT_MSG_COMBAT_XP_GAIN"), (152, 25, "UNIT_DIED"), (187, 36, "CHAT_MSG_COMBAT_FACTION_CHANGE"),
+        (188, 36, "COMBAT_TEXT_UPDATE"), (189, 36, "FACTION_STANDING_CHANGED"), (190, 36, "UPDATE_FACTION"),
+        (231, 153, "PLAYER_XP_UPDATE"), (232, 153, "PLAYER_XP_UPDATE")],
+    ("boss end", 3, 171, 208): [
+        (171, 3, "CHAT_MSG_COMBAT_XP_GAIN"), (192, 22, "CHAT_MSG_COMBAT_FACTION_CHANGE"), (193, 22, "COMBAT_TEXT_UPDATE"),
+        (194, 22, "FACTION_STANDING_CHANGED"), (195, 22, "UPDATE_FACTION"), (197, 22, "UNIT_DIED"),
+        (208, 25, "PLAYER_XP_UPDATE")],
+    ("level up", 2, 38, 132): [
+        (38, -7, "CHAT_MSG_COMBAT_XP_GAIN"), (54, 0, "PLAYER_LEVEL_UP"), (116, 100, "PLAYER_LEVEL_CHANGED"),
+        (117, 100, "UNIT_LEVEL"), (131, 101, "PLAYER_XP_UPDATE"), (132, 101, "PLAYER_XP_UPDATE")],
 }
 # Lines of LibClassicSwingTimerAPI's logs: (source, session): (line, ms since the session began, event). A death goes on until the release.
 LINES = {
@@ -236,7 +250,7 @@ class Orders(unittest.TestCase):
 
     def test_the_kept_rows_have_the_orders(self):
         kept = [o for o in self.orders if o["scenario"] and row_key(o) in ROWS]
-        self.assertEqual(sorted(o["name"] for o in kept), ["bags-45ms", "update-between"])
+        self.assertEqual(sorted(o["name"] for o in kept), ["bags-45ms", "died-after-reputation", "experience-141ms", "level-before-experience", "update-between"])
         for o in kept:
             self.assertEqual(differences(o, [row[1:] for row in ROWS[row_key(o)]]), [], o["name"])
 
@@ -270,7 +284,9 @@ class Orders(unittest.TestCase):
             events = traces[scenario][window - 1]["events"][first - 1:last]
             self.assertEqual(differences(o, [(row[0], row[1]) for row in events]), [], o["name"])
             if row_key(o) in ROWS:
-                self.assertEqual([(first + i, row[0], row[1]) for i, row in enumerate(events)], ROWS[row_key(o)])
+                kept = ROWS[row_key(o)]
+                told = TOLD[o["flow"]] | {row[2] for row in kept}
+                self.assertEqual([(first + i, row[0], row[1]) for i, row in enumerate(events) if row[1] in told], kept)
 
 
 if __name__ == "__main__":

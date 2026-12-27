@@ -8,7 +8,7 @@
 -- st.server.world outlives a reload or a new login (the runner hands it to the next client): stock, waiting plans, limits and the log.
 local M = {}
 local KINDS = { buy = true, sell = true, buyback = true, repair = true, train = true, bankslot = true, banktab = true, loot = true, questreward = true,
-    cast = true, caststart = true, castend = true, interrupt = true, death = true, release = true, corpse = true, mailtake = true, maildelete = true, mailreturn = true, mailsend = true, questaccept = true, questabandon = true, taxi = true, gossip = true }
+    kill = true, cast = true, caststart = true, castend = true, interrupt = true, death = true, release = true, corpse = true, mailtake = true, maildelete = true, mailreturn = true, mailsend = true, questaccept = true, questabandon = true, taxi = true, gossip = true }
 local function number(v) return type(v) == "number" and v >= 0 and v < math.huge end
 -- What is wrong with the server option of a test, or nil:
 -- true, or { delay = seconds or { least, most }, seed = n, limits = { [flow] = { count =, seconds = } } }
@@ -166,7 +166,7 @@ function M.new(st, client, orders)
             parts[#parts + 1] = { kind = kind, flow = does, p = debt.p, number = debt.number, effect = e, frame = orders.frameOf(client, frames, event) }
         end
         part(f.at, debt.kind, { spent = effect.spent }, { commit = f.commit })
-        for _, x in ipairs(f.parts or {}) do part(x.event, "part", {}, x) end
+        for _, x in ipairs(f.parts or {}) do part(type(x.event) == "function" and x.event(debt.p) or x.event, "part", {}, x) end
         if effect.money ~= 0 then part("PLAYER_MONEY", "part", { money = effect.money }, {}) end
         if #effect.took + #effect.gave > 0 then part("BAG_UPDATE", "part", { took = effect.took, gave = effect.gave }, {}) end
         for i, d in ipairs(srv.owed) do

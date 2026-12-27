@@ -46,6 +46,15 @@ M.orders = {
         castend = {
             { name = "succeeded-stop", from = "forever-71619", episode = 154, events = "0 UNIT_SPELLCAST_SUCCEEDED UNIT_SPELLCAST_STOP ACTIONBAR_UPDATE_COOLDOWN +ACTIONBAR_UPDATE_STATE" },
         },
+        kill = {
+            { name = "experience-at-once", from = "forever-71619", episode = 331, events = "0 UNIT_DIED CHAT_MSG_COMBAT_XP_GAIN PLAYER_XP_UPDATE" },
+            { name = "experience-141ms", from = "forever-70862", rows = { "boss end", 1, 150, 232 },
+                events = "0 CHAT_MSG_COMBAT_XP_GAIN | 13 UNIT_DIED | 24 CHAT_MSG_COMBAT_FACTION_CHANGE COMBAT_TEXT_UPDATE FACTION_STANDING_CHANGED UPDATE_FACTION | 141 PLAYER_XP_UPDATE*2" },
+            { name = "died-after-reputation", from = "forever-70862", rows = { "boss end", 3, 171, 208 },
+                events = "0 CHAT_MSG_COMBAT_XP_GAIN | 19 CHAT_MSG_COMBAT_FACTION_CHANGE COMBAT_TEXT_UPDATE FACTION_STANDING_CHANGED UPDATE_FACTION UNIT_DIED | 22 PLAYER_XP_UPDATE" },
+            { name = "level-before-experience", from = "forever-70862", rows = { "level up", 2, 38, 132 },
+                events = "0 CHAT_MSG_COMBAT_XP_GAIN | 7 PLAYER_LEVEL_UP | 107 PLAYER_LEVEL_CHANGED UNIT_LEVEL | 108 PLAYER_XP_UPDATE*2" },
+        },
         interrupt = {
             { name = "interrupted-stop-repeated", from = "forever-70235", lines = { 11, 1919, 1922 }, events = "0 UNIT_SPELLCAST_INTERRUPTED UNIT_SPELLCAST_STOP UNIT_SPELLCAST_INTERRUPTED*2" },
             { name = "interrupted-again-200ms", from = "forever-70235", lines = { 13, 3473, 3477 }, events = "0 UNIT_SPELLCAST_INTERRUPTED UNIT_SPELLCAST_STOP | 200 UNIT_SPELLCAST_INTERRUPTED*3" },

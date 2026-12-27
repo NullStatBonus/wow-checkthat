@@ -104,8 +104,9 @@ Rank sizes in points: hated 36000, hostile 3000, unfriendly 3000, neutral 3000, 
 | Accept a spell before release: `PLAYER_ALIVE`, no `PLAYER_UNGHOST` | documented [W3][W4] |
 | Offer: `RESURRECT_REQUEST(name)` | documented [W5] |
 | Near own corpse: `CORPSE_IN_RANGE` | documented (Blizzard UI) |
-| Experience: `PLAYER_XP_UPDATE`, `CHAT_MSG_COMBAT_XP_GAIN`; level: `PLAYER_LEVEL_UP` | names documented; order assumed |
-| Reputation: `UPDATE_FACTION`, `CHAT_MSG_COMBAT_FACTION_CHANGE` | names documented; order assumed |
+| Experience of a kill: `CHAT_MSG_COMBAT_XP_GAIN`, then `PLAYER_XP_UPDATE` in the same frame or up to 141 ms later. `UNIT_DIED` can come before or after the message. | game on Forever (`tests/fake_orders.lua`); assumed on Era |
+| Level up: `CHAT_MSG_COMBAT_XP_GAIN`, `PLAYER_LEVEL_UP`, `PLAYER_LEVEL_CHANGED`, `UNIT_LEVEL`, `PLAYER_XP_UPDATE`. | game on Forever, earlier build 70862; assumed on Era |
+| Reputation of a kill: `CHAT_MSG_COMBAT_FACTION_CHANGE`, `COMBAT_TEXT_UPDATE`, `FACTION_STANDING_CHANGED`, `UPDATE_FACTION`, before `PLAYER_XP_UPDATE`. | game on Forever, earlier build 70862; assumed on Era |
 
 Silent failures (release, revive) give no event.
 
