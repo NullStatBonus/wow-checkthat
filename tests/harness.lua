@@ -1697,7 +1697,13 @@ local function indexedChildren(frames, self, regions, shownOnly)
     return out
 end
 local function childrenOf(frames, self, regions)
-    return unpack(indexedChildren(frames, self, regions))
+    local list = indexedChildren(frames, self, regions)
+    -- Level 10: a recorded key whose kind nobody measured stands for a font string as often as for a frame. Blizzard's file made the
+    -- children of this frame, and a layout that also counts such a stand-in measures from the corner of the screen.
+    if frames.built10 and frames.built10[self] then
+        for i = #list, 1, -1 do if ws(list[i]).unmeasured then table.remove(list, i) end end
+    end
+    return unpack(list)
 end
 
 -- Snapshot the recipients before callbacks can hide, move or show them again.
@@ -2312,6 +2318,8 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
     if template and frames.l8 and type(template) == "string" then noteUnknownTemplate(frames, template) end
     local eventType = frames.eventTypes and frames.eventTypes[kind]
     if eventType then kind = eventType.type end
+    local intrinsic = frames.intrinsicBase and frames.intrinsicBase[kind] and kind -- level 10: its frame answers with the type it extends
+    if intrinsic then kind = frames.intrinsicBase[intrinsic] end
     local f = { shown = true, scripts = {}, hooks = {}, attrs = {}, drivers = {}, events = {}, template = template, name = name, kind = kind }
     if frames.l9 then ws(f).widgetName, ws(f).census = name or false, census or nil end
     if parent then ws(f).parent = parent end
@@ -2362,7 +2370,9 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
         elseif frames.l9 and kind == "DropdownButton" and frames.st and frames.st.setupDropdownButton then frames.st.setupDropdownButton(made)
         elseif frames.l9 and kind == "ItemButton" and frames.templates8 and frames.templates8.ItemButton then H.applyTemplates(frames, made, "ItemButton")
         -- Level 9 with a UI source (#157): a frame of an intrinsic type the source declares (EventFrame, EventButton) takes its mixin and OnLoad.
-        elseif frames.l9 and type(kind) == "string" and frames.templates8 and frames.templates8[kind] and frames.templates8[kind].intrinsic then H.applyTemplates(frames, made, kind) end
+        elseif frames.l9 and type(kind) == "string" and frames.templates8 and frames.templates8[intrinsic or kind] and frames.templates8[intrinsic or kind].intrinsic then
+            H.applyTemplates(frames, made, intrinsic or kind)
+        end
         if template and not frames.building then
             -- Child and parent OnLoad must see the inherited visibility. A handler may then change it.
             if frames.l9 and type(template) == "string" then H.applyRoot(frames, made, parent, nil, template) end
@@ -4782,6 +4792,8 @@ function H.applyGameData(st, game, generic)
                 -- level 9 also prefers the frame's own object type when the census measured one (#393).
                 local kind9 = st.frames.l9 and (f.objType or f.kind) or nil
                 local fr = stubFrame(st.frames, nil, k, kind9, nil, true)
+                local recorded = st.frames.recorded10 -- level 10: first read while the login is built, and still a recorded frame
+                if recorded then recorded[fr] = true end
                 fr.kind = kind9 or f.kind -- the measured kind, for GetObjectType and HasScript
                 rawset(t, k, fr) -- before its keys and parent: a child that reads its parent (Level 9) finds this one
                 if st.frames.l9 then
@@ -4814,6 +4826,8 @@ function H.applyGameData(st, game, generic)
                     if named and named.kind and type(ck) == "string" then rawset(fr, ck, t[k .. ck])
                     else
                         local child = stubFrame(st.frames, nil, nil, nil, fr) -- kind not measured: any method (gap W13)
+                        ws(child).unmeasured = true
+                        if recorded then recorded[child] = true end
                         if st.frames.l9 then
                             H.keyedMixin(ck, child, type(data9) == "table" and data9.c and data9.c[ck])
                             H.blizzardFrames[child] = true
