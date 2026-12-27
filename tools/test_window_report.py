@@ -3,6 +3,7 @@ import contextlib
 import copy
 import io
 import json
+import shutil
 from pathlib import Path
 import re
 import subprocess
@@ -86,6 +87,7 @@ class WindowReport(unittest.TestCase):
         self.assertEqual(report.check_trigger("BankFrame", dict(check, how="way")), report.COMMON["BankFrame"][0])
         self.assertEqual(report.check_trigger("PlayerFrame", check), report.COMMON["PlayerFrame"][0])
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_the_window_rows_name_windows_of_both_clients(self):
         checks = report.window_checks()
         for client in ("era", "forever"):
@@ -94,6 +96,7 @@ class WindowReport(unittest.TestCase):
         self.assertEqual(checks["era"]["TokenFrame"]["controls"], 0)
         self.assertTrue(checks["era"]["TokenFrame"]["limit"])
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_every_window_that_two_families_use_has_a_check_or_a_limit(self):
         # The reviewed report counts the uses. A new name in it needs a row in tests/window_rows.lua, or its own host test.
         checks, missing = report.window_checks(), []

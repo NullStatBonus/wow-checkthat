@@ -82,23 +82,23 @@ When we add a file, a second check keeps only what the game itself wrote. Answer
 
 | What to do | Open questions | Wanted from |
 | :--- | :--- | :--- |
-| Cast, fail and cancel | 68 | low |
-| Join and leave a group (with other players) | 63 | low |
-| Say something (with other players) | 56 | low |
-| Win a fight | 45 | low |
-| Do one quick quest | 44 | low |
-| Look at the friends window (with other players) | 36 | low |
-| Open the guild window (with other players) | 33 | low |
-| Fight a dungeon boss (with other players) | 25 | high |
-| Change gear and gain experience | 24 | low, high |
-| Search in the group finder (with other players) | 23 | low |
-| Send and take mail | 22 | low |
-| Duel, or play a battleground (with other players) | 20 | high |
-| Walk into a city or an inn | 15 | new, low |
+| Join and leave a group (with other players) | 53 | low |
+| Say something (with other players) | 47 | low |
+| Cast, fail and cancel | 47 | low |
+| Win a fight | 42 | low |
+| Do one quick quest | 31 | low |
+| Look at the friends window (with other players) | 29 | low |
+| Open the guild window (with other players) | 24 | low |
+| Fight a dungeon boss (with other players) | 21 | high |
+| Send and take mail | 21 | low |
+| Change gear and gain experience | 20 | low, high |
+| Search in the group finder (with other players) | 19 | low |
+| Duel, or play a battleground (with other players) | 16 | high |
 | Spend a talent point | 15 | low |
-| Call or dismiss your pet | 11 | low |
-| Trade with a player (with other players) | 8 | low |
-| Use your bank | 5 | low |
+| Walk into a city or an inn | 13 | new, low |
+| Call or dismiss your pet | 8 | low |
+| Trade with a player (with other players) | 7 | low |
+| Use your bank | 4 | low |
 | Open a profession | 2 | low |
 | Press the modifier keys | 2 | low |
 | Loot a monster | 1 | low |
