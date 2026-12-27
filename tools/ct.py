@@ -2440,7 +2440,7 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
                 selected = next(iter(toc_interfaces(toc)), 0)
             track = toc_client(selected)
             if not track or (client and track != client):
-                raise ValueError("%s has no interface for %s, and offline level 10 needs one" % (toc_name, client or "Era or Forever"))
+                raise ValueError("%s has no interface for %s, and offline level %s needs one" % (toc_name, client or "Era or Forever", block["level"]))
             env = {**os.environ, "CT_UI_SOURCE_" + track.upper(): ui_source.ready([track])[track]}
             pin = ui_source.PINS[track][1]
         r = run_luajit(cmd, ROOT, env=env)
@@ -2460,6 +2460,8 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
                         freshSavedReads=sorted(res.get("freshSavedReads") or {}),
                         chosenDefaults=sorted(res.get("chosenDefaults") or {}),
                         guessedKeys=as_list(res.get("guessedKeys")), handledErrors=as_list(res.get("handledErrors")))
+        if (block.get("level") or 1) >= 11:
+            info["chosenDefaults"] = sorted(res.get("chosenDefaults") or {})
         if "uiSourceProviders" in res:
             info["uiSourceProviders"] = res["uiSourceProviders"]
         info["interface"] = res.get("interface")
@@ -3112,9 +3114,16 @@ CLAIM_TYPES = {
     "server": ("server answers", "PARTIAL"),
 }
 
-def claim_levels(level, touched, mocks):
+def assumption_lines(chosen):
+    """What a reader must know about the assumed answers of a run: the replies that follow server rules, and those that Blizzard's code asked for."""
+    texts = (("serverRules.", "these replies follow server rules from documents and emulators, not a reading of the game: "),
+             ("blizzard.", "Blizzard's own code asked for these assumed answers: "))
+    found = [(text, [n[len(prefix):] for n in chosen if n.startswith(prefix)]) for prefix, text in texts]
+    return [text + ", ".join(names) for text, names in found if names]
+
+def claim_levels(level, touched, mocks, chosen=()):
     """The level of each type of claim. A type that no test touched is NOT_CHECKED."""
-    seen = {"logic", *touched, *(["server"] if mocks else [])}
+    seen = {"logic", *touched, *(["server"] if mocks or any(n.startswith("serverRules.") for n in chosen) else [])}
     return {kind: min(level, best, key=CONFIDENCE_RANK.get) if kind in seen and level != "UNTESTED" else "NOT_CHECKED"
             for kind, (_, best) in CLAIM_TYPES.items()}
 
@@ -3158,7 +3167,7 @@ def confidence_report(got, *, defaults_only=None):
             level = "HIGH"
         out[cl] = {
             "level": level, "passed": passed, "failed": failed,
-            **({"types": claim_levels(level, got["touched"].get(cl, ()), mocks)} if "touched" in got else {}),
+            **({"types": claim_levels(level, got["touched"].get(cl, ()), mocks, chosen)} if "touched" in got else {}),
             "scenarios": scenarios, "interactions": interactions,
             "unmodeledStubs": stubs, "typedDefaults": defaults,
             **({"expectedAbsent": absent} if absent else {}),
@@ -3205,12 +3214,7 @@ def confidence_text(conf):
                 for api, counts in sorted(c["mockAnswers"].items())))
         if c.get("chosenDefaults"):
             lines.append("    chosen defaults: " + ", ".join(c["chosenDefaults"]))
-            rules = [n[len("serverRules."):] for n in c["chosenDefaults"] if n.startswith("serverRules.")]
-            stock = [n[len("blizzard."):] for n in c["chosenDefaults"] if n.startswith("blizzard.")]
-            if rules:
-                lines.append("    these replies follow server rules from documents and emulators, not a reading of the game: " + ", ".join(rules))
-            if stock:
-                lines.append("    Blizzard's own code asked for these assumed answers: " + ", ".join(stock))
+            lines += ["    " + line for line in assumption_lines(c["chosenDefaults"])]
         if c.get("guessedKeys"):
             lines.append("    guessed keys: " + ", ".join(c["guessedKeys"][:12]) + (" ..." if len(c["guessedKeys"]) > 12 else ""))
         if c["nilReads"]:
@@ -7999,6 +8003,8 @@ def main(argv=None):
                 warnings += [w for w in info.get("warnings") or [] if w not in warnings]
                 er = empty_call_report(info.get("emptyCalls") or [])
                 empty_report += ("%s: %s" % (cl, er)) if er and len(clients) > 1 else er
+                for line in assumption_lines(info.get("chosenDefaults") or []):
+                    empty_report += (cl + ": " if cl and len(clients) > 1 else "") + line + "\n"
                 if info.get("needsLevel10"):
                     empty_report += level10_report(toc_client(info["interface"]), info["needsLevel10"]) + "\n"
         except (ValueError, RuntimeError) as e:

@@ -3123,7 +3123,7 @@ local function run(spec, opts)
         local fix = l10 and ". Run ct setup --ui-source " .. surface.client or ". Check tools/ui_source.py --prepare " .. surface.client
         if l10 then
             ok = false
-            table.insert(results, 1, { step = 0, kind = "source", ok = false, detail = "offline level 10 loaded none of Blizzard's own UI code (" .. reason .. ")" .. fix })
+            table.insert(results, 1, { step = 0, kind = "source", ok = false, detail = "offline level " .. level .. " loaded none of Blizzard's own UI code (" .. reason .. ")" .. fix })
         else
             runWarnings[#runWarnings + 1] = "CT_UI_SOURCE_" .. surface.client:upper() .. ": " .. reason .. ". Using packaged fallback" .. fix
         end
@@ -3197,7 +3197,8 @@ local function main()
     local spec, err = jns.Json.Decode(text)
     if not spec then io.stderr:write(err, "\n"); os.exit(2) end
     -- Verification supplies the target selected from the addon TOCs, independent of the plan.
-    local measured, chosen, mocks = arg[3] and {}, arg[3] and {}, arg[3] and {}
+    -- Level 11 always names its assumed answers.
+    local measured, chosen, mocks = arg[3] and {}, (arg[3] or (tonumber(spec.level) or 1) >= 11) and {} or nil, arg[3] and {}
     local result, Json = Runner.run(spec, { root = here, interface = tonumber(arg[2]), addonName = arg[3],
         checkThat = arg[3] and "early" or nil, forceErrors = arg[3] ~= nil and (spec.level or 1) >= 9,
         measuredCalls = measured, chosenDefaults = chosen, mockAnswers = mocks })

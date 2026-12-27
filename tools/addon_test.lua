@@ -1,5 +1,5 @@
 -- The Lua side of ct test (#273): runs one test file of an addon against one TOC. Each test is a fresh load of the addon in the
--- fake client at the newest offline level, with one hook step that calls the test function with ctx (docs/addon-tests.md).
+-- fake client at the default offline level (Runner.DEFAULT), with one hook step that calls the test function with ctx (docs/addon-tests.md).
 --
 --   luajit tools/addon_test.lua JOB.json
 --   JOB: { "toc": path, "file": path, "out": path, "client": "era"|"forever"?, "interface": n?, "addon": name?, "testDir": path?, "name": text?,
@@ -80,7 +80,7 @@ function ct.test(name, options, fn)
     elseif order ~= nil and not LOAD_ORDER[order] then
         error(("ct.test %q: checkThat is \"early\", \"late\", \"missing\" or { api = n }, got %s"):format(name, tostring(order)), 2)
     end
-    local lvl = (options or {}).level -- an older offline level a test keeps (ct test runs the newest by default)
+    local lvl = (options or {}).level -- the offline level of this test, when it is not the default
     if lvl ~= nil and (type(lvl) ~= "number" or lvl % 1 ~= 0 or lvl < 7 or lvl > Runner.LEVEL) then
         error(("ct.test %q: level is a whole number from 7 to %d"):format(name, Runner.LEVEL), 2)
     end

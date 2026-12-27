@@ -3839,12 +3839,13 @@ end)
 end)
 """
         trusting = 'ctx.ns.buy(); ctx.settle(); ctx.eq(ctx.ns.spent, 80, "what the addon counted")'
-        failing = 'ctx.server.plan("buy", { fail = "cannot-store" }); ctx.ns.buy(); ctx.settle(); ctx.eq(ctx.ns.spent, 0, "nothing was bought")'
+        failed = 'ctx.server.plan("buy", { fail = "cannot-store" }); ctx.ns.%s(); ctx.advance(0.2); ctx.eq(ctx.server.log()[1].result, "cannot-store", "the reply"); ctx.eq(ctx.ns.spent, 0, "nothing was bought")'
         patient = 'ctx.ns.wait(); ctx.settle(); ctx.eq(ctx.ns.spent, 80, "what the addon counted")'
         d = self.folder({
             "Core.lua": """local _, ns = ...
 ns.spent = 0
 function ns.buy() local before = GetMoney(); BuyMerchantItem(1); ns.spent = before - GetMoney() end
+function ns.trust() BuyMerchantItem(1); ns.spent = 80 end
 function ns.wait()
     local before, f = GetMoney(), CreateFrame("Frame")
     f:RegisterEvent("PLAYER_MONEY")
@@ -3853,28 +3854,34 @@ function ns.wait()
 end
 """,
             "tests/test_late.lua": "local ct = ...\n" + "".join(case % row for row in (
-                ("trusting", 10, trusting), ("trusting late", 11, trusting), ("patient", 11, patient), ("patient fails", 11, failing)))}, bare=True)
+                ("trusting", 10, trusting), ("trusting late", 11, trusting), ("patient", 11, patient), ("patient failed", 11, failed % "wait"), ("trusting failed", 11, failed % "trust")))}, bare=True)
         with self.blizzard_code():
             code, out, err = self.run_test(d, "--client", "era", "--confidence", "--format", "json")
             text = self.run_test(d, "--client", "era", "--confidence", "--name", "patient")[1]
         self.assertEqual(code, 1, out + err)
         data = json.loads(out)
-        self.assertEqual({t["name"]: t["ok"] for t in data["tests"]}, {"trusting": True, "trusting late": False, "patient": True, "patient fails": True})
-        self.assertIn("is not", next(t["detail"] for t in data["tests"] if t["name"] == "trusting late").replace("expected", "is not"))
+        self.assertEqual({t["name"]: t["ok"] for t in data["tests"]}, {"trusting": True, "trusting late": False, "patient": True, "patient failed": True, "trusting failed": False})
+        details = {t["name"]: t["detail"] for t in data["tests"]}
+        self.assertIn("what the addon counted: expected 80, got 0", details["trusting late"])
+        self.assertIn("nothing was bought: expected 0, got 80", details["trusting failed"])
         self.assertIn("serverRules.buy", data["confidence"]["era"]["chosenDefaults"])
+        self.assertNotEqual(data["confidence"]["era"]["types"]["server"], "NOT_CHECKED")
         self.assertIn("follow server rules from documents and emulators, not a reading of the game: buy", text)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_level_11_counts_an_assumed_answer_that_blizzard_s_code_asks_for(self):
         d = self.folder({"tests/test_stock.lua": 'local ct = ...\n' + "".join(
             'ct.test("at %d", { level = %d }, function(ctx) ctx.ok(Accumulate() ~= nil, "an answer") end)\n' % (n, n) for n in (10, 11))}, bare=True)
-        with self.blizzard_code('function Accumulate() local _, now = UnitStat("player", 1); return now or 0 end\n'):
-            for level, want in ((10, "HIGH"), (11, "PARTIAL")):
-                with self.subTest(level=level):
+        plain = 'function Accumulate() local _, now = UnitStat("player", 1); return now or 0 end\n'
+        tail = 'function Accumulate() return UnitStat("player", 1) end\n'  # LuaJIT keeps no frame of this function
+        for lua, level, want in ((plain, 10, "HIGH"), (plain, 11, "PARTIAL"), (tail, 11, "PARTIAL")):
+            with self.blizzard_code(lua):
+                with self.subTest(lua=lua, level=level):
                     code, out, err = self.run_test(d, "--client", "era", "--confidence", "--name", "at %d" % level, "--format", "json")
                     self.assertEqual(code, 0, out + err)
                     row = json.loads(out)["confidence"]["era"]
                     self.assertEqual((row["level"], row.get("chosenDefaults", [])), (want, ["blizzard.UnitStat"] if level == 11 else []))
+        with self.blizzard_code(plain):
             self.assertIn("Blizzard's own code asked for these assumed answers: UnitStat", self.run_test(d, "--client", "era", "--confidence", "--name", "at 11")[1])
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
@@ -4885,6 +4892,33 @@ class OfflineBlock(unittest.TestCase):
             p["offline"]["tocs"] = {"forever": p["offline"]["toc"]}   # an Era TOC under the wrong client
             with self.assertRaisesRegex(ValueError, "has no interface for forever"):
                 ct.offline_plan(p, os.path.join(ROOT, "tests", "fixtures"), client="forever")
+
+    def test_a_level_11_block_says_which_replies_follow_server_rules(self):
+        with tempfile.TemporaryDirectory() as d, AddonTests.blizzard_code(self):
+            os.mkdir(os.path.join(d, "Shop"))
+            for name, text in (("Shop.toc", "## Interface: 11509\nShop.lua\n"), ("Shop.lua", "Shop = {}\n"), ("hooks.lua", """return { buy = function(ctx)
+    ctx.character({ money = 100, bags = { [0] = { size = 4, slots = {} } }, merchant = { name = "Shop", items = { { id = 9000001, price = 80, numAvailable = 1 } } } })
+    BuyMerchantItem(1)
+    local before = GetMoney()
+    ctx.settle()
+    return before, GetMoney()
+end }
+""")):
+                with open(os.path.join(d, "Shop", name), "w", encoding="utf-8") as f:
+                    f.write(text)
+            for level, money in ((10, 20), (11, 100)):
+                p = self.plan()
+                p["offline"] = {"toc": "Shop/Shop.toc", "level": level, "hooks": "Shop/hooks.lua",
+                                "steps": [{"label": "The purchase", "hook": "buy", "returns": [money, 20]}]}
+                self.assertEqual(ct.validate(p), [])
+                path = os.path.join(d, "plan%d.yaml" % level)
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(p, f)
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                    code = ct.main(["offline", path, "--addons", d])
+                self.assertEqual(code, 0, err.getvalue())
+                self.assertEqual("follow server rules from documents and emulators, not a reading of the game: buy" in err.getvalue(), level == 11, err.getvalue())
 
     def test_the_level_7_keys_need_level_7_and_their_shape(self):
         def block(level, **keys):
