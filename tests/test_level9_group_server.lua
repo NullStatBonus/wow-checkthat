@@ -54,13 +54,16 @@ on(BOTH, "an invitation, a yes and a no", { delay = 1 }, function(ctx, heard)
     C_PartyInfo.InviteUnit("Ben"); ctx.settle(); heard(); ctx.server.act("Ben", "groupanswer", { unit = { name = "Ben", class = "MAGE", level = 12 } }); ctx.settle()
     T.eq(heard(), ERR_JOINED_GROUP_S:format("Ben") .. " | ROSTER"); T.eq(names(), "Ann,Ben"); T.eq(UnitLevel("party2"), 12); T.eq(select(2, UnitClass("party2")), "MAGE")
 end)
-on(BOTH, "the refusals of an invitation, each with its text", true, function(ctx, heard)
+on(BOTH, "the refusals of an invitation, each with its text", true, function(ctx, heard, client)
     local function ask(name, want, line) C_PartyInfo.InviteUnit(name); ctx.settle(); T.eq(result(ctx), want); T.eq(heard(), line or "") end
     solo(ctx); heard(); ask("Me", "no-such-player", ERR_BAD_PLAYER_NAME_S:format("Me"))
     ctx.character({ target = { name = "Orc", player = true, cooperative = false } }); ask("target", "wrong-faction", ERR_PLAYER_WRONG_FACTION)
     ctx.character({ target = { name = "Gone", player = true, connected = false } }); ask("target", "no-such-player", ERR_BAD_PLAYER_NAME_S:format("Gone"))
     C_PartyInfo.InviteUnit("Cat"); ctx.settle(); heard(); ask("Cat", "target-busy", ERR_ALREADY_IN_GROUP_S:format("Cat"))
-    ctx.server.plan("groupinvite", { fail = "ignored" }); ask("Dan", "ignored", ERR_IGNORING_YOU_S:format("Dan"))
+    ctx.server.plan("groupinvite", { fail = "ignored" }); ask("Dan", "ignored", ERR_IGNORING_YOU_S:format("Dan")); ctx.server.plan("groupanswer", { fail = "no-invite" }); T.eq(ctx.server.act("Cat", "groupanswer"), "no-invite")
+    if client == "forever" then
+        ctx.server.plan("groupinvite", { fail = "not-in-instance" }); ask("Dan", "not-in-instance", ERR_TARGET_NOT_IN_INSTANCE_S:format("Dan")); ctx.server.plan("groupinvite", { fail = "invite-restricted" }); ask("Dan", "invite-restricted", ERR_INVITE_RESTRICTED)
+    end
     party(ctx, "Ann"); heard(); ask("Cat", "not-leader", ERR_NOT_LEADER); ask("Ben", "target-busy", ERR_ALREADY_IN_GROUP_S:format("Ben"))
     party(ctx, nil, { members = { { name = "Ann" }, { name = "Ben" }, { name = "Cat" }, { name = "Dan" } } }); heard(); ask("Eve", "group-full", ERR_GROUP_FULL)
 end)
