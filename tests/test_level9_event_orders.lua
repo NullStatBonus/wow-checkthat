@@ -598,7 +598,7 @@ for _, client in ipairs({ "era", "forever" }) do
         on("LOOT_CLOSED UNIT_SPELLCAST_STOP PLAYER_DEAD", function(event) got[event] = (got[event] or 0) + 1 end)
         ctx.server.happen("death"); ctx.settle()
         T.eq(got.LOOT_CLOSED, 1); T.eq(got.UNIT_SPELLCAST_STOP, 1); T.eq(got.PLAYER_DEAD, 1); T.eq((UnitCastingInfo("player")), nil)
-        T.raises(function() ctx.server.happen("buy") end, "buy starts with the player. The server alone starts: death")
+        T.raises(function() ctx.server.happen("buy") end, "buy starts with the player. The server alone starts: auctionend, death")
     end)
 end
 

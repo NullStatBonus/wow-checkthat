@@ -1076,9 +1076,11 @@ return function(env)
     local function auctionQuantity(n)
         return type(n) == "number" and n > 0 and n % 1 == 0
     end
+    local auction = assert(env.loadfile(env.root .. "/tests/fake_auction.lua"))()(st, client, S, C) -- the auction house of the shared server
     local function auctionDeposit(id, duration, quantity)
         local cost = ((S.auctions.deposits or {})[id] or {})[duration]
         if cost and auctionQuantity(quantity) then return cost * quantity end
+        if st.server.on then return auction.deposit(id, duration, quantity) end
     end
     -- Era browse pages and Forever replication share an 18-position item record.
     do
@@ -1184,6 +1186,7 @@ return function(env)
                 a.notices = nil
             end
             S.auctions = a
+            auction.placed()
             enableAuctionHostEvents()
             if a.disabled == true then a.open = false end
             local open = old.open == true
@@ -1228,6 +1231,11 @@ return function(env)
             return events
         end
         local function ready()
+            if st.server.on then
+                if S.auctions.disabled == true or S.auctions.ready == false then return false end
+                if client == "forever" then return auction.ready() end
+                return auction.canQuery()
+            end
             return S.auctions.disabled ~= true and not S.auctions.pending and not S.auctions.query and S.auctions.ready ~= false
         end
         local function rows(kind)
@@ -1349,6 +1357,20 @@ return function(env)
             end)
             local function request(kind, page)
                 local a = S.auctions
+                if st.server.on then
+                    local p = { list = kind }
+                    function p.read()
+                        local items = auction.of(kind)
+                        return function()
+                            a.views = a.views or {}
+                            a[kind], a.views[kind] = items, pageOf(kind, items, page)
+                            if a.selection then a.selection[kind] = nil end
+                            if st.fireEvent then st.fireEvent(updates[kind]) end
+                        end
+                    end
+                    auction.ask("auctionquery", p, { list = kind })
+                    return
+                end
                 a.requests = a.requests or {}
                 -- Still one update per advance; the last call's page and sort answer it (inferred).
                 a.requests[kind] = pageOf(kind, a[kind] or {}, page)
@@ -1406,12 +1428,16 @@ return function(env)
                         and (not f.inventoryType or f.inventoryType == r.inventoryType) then return true end
                 end
             end
-            def("CanSendAuctionQuery", function() return ready(), ready() and S.auctions.canGetAll ~= false end)
+            def("CanSendAuctionQuery", function()
+                local canGetAll = S.auctions.canGetAll ~= false and (not st.server.on or auction.canQuery(true))
+                return ready(), ready() and canGetAll
+            end)
             def("QueryAuctionItems", function(text, low, high, page, usable, quality, all, exact, filters)
-                if not ready() or (all and S.auctions.canGetAll == false) then return end
-                local items = {}
+                if not ready() or (all and (S.auctions.canGetAll == false or st.server.on and not auction.canQuery(true))) then return end
                 text = (text or ""):lower()
-                for _, r in ipairs(S.auctions.rows or {}) do
+                local function search(rows)
+                local items = {}
+                for _, r in ipairs(rows) do
                     local name = (r.name or ""):lower()
                     if all or ((text == "" or name == text or (not exact and name:find(text, 1, true)))
                         and (not usable or r.usable) and (not low or low <= 0 or (r.level and r.level >= low))
@@ -1421,7 +1447,23 @@ return function(env)
                         items[#items + 1] = r
                     end
                 end
-                S.auctions.pending = pageOf("list", items, page, all)
+                return pageOf("list", items, page, all)
+                end
+                if st.server.on then
+                    local a, p = S.auctions, { list = "list", all = all }
+                    function p.read()
+                        local found = search(auction.listed())
+                        return function()
+                            a.browse, a.list, a.total = found, found.rows, found.total
+                            if a.selection then a.selection.list = nil end
+                            if st.fireEvent then st.fireEvent("AUCTION_ITEM_LIST_UPDATE") end
+                        end
+                    end
+                    auction.queried(all)
+                    auction.ask("auctionquery", p, { list = "list", text = text, page = page or 0 })
+                    return
+                end
+                S.auctions.pending = search(S.auctions.rows or {})
             end)
             def("GetNumAuctionItems", function(kind)
                 local items, total = rows(kind)
@@ -1437,7 +1479,10 @@ return function(env)
                 local a = S.auctions
                 local item = a.open == true and (kind == "list" or kind == "bidder")
                     and auctionQuantity(index) and auctionQuantity(amount) and row(kind, index)
-                if item then
+                if item and st.server.on then
+                    -- The leader pays only the difference.
+                    if amount - (item.highBidder == true and item.bidAmount or 0) <= C().money then auction.ask("auctionbid", { id = auction.id(item), amount = amount }, { auction = item.auctionID, price = amount }) end
+                elseif item then
                     a.bidRequest = { kind = kind, index = index, itemID = item.itemID, amount = amount }
                 elseif st.onDefault then
                     st.onDefault("PlaceAuctionBid", kind, index, amount)
@@ -1456,6 +1501,7 @@ return function(env)
                 a.open = false
                 a.pending, a.requests, a.query, a.sell, a.selection, a.browse = nil, nil, nil, nil, nil, nil
                 a.post, a.postWarning, a.bidRequest, a.startAuctionRequest = nil, nil, nil, nil
+                auction.closed()
                 fire("AUCTION_HOUSE_CLOSED")
             end)
             local function cancelCost(r)
@@ -1473,6 +1519,7 @@ return function(env)
                 if not canCancel(i) then return end
                 local a = S.auctions
                 local selected = row("owner", i)
+                if st.server.on then auction.ask("auctioncancel", { id = auction.id(selected) }, { auction = selected.auctionID }) return end
                 for index, r in ipairs(a.owner or {}) do
                     if r == selected then
                         local cost = cancelCost(r)
@@ -1624,6 +1671,38 @@ return function(env)
                     return false
                 end
                 a.post = post
+                if st.server.on then
+                    if stacks > 1 and st.fireEvent then st.fireEvent("AUCTION_MULTISELL_START", stacks) end
+                    local function nextStack()
+                        if a.post ~= post then return end
+                        local from = sell.from
+                        if not sell.item then -- the stack moved away between two posts
+                            a.post = nil
+                            if st.fireEvent then st.fireEvent("AUCTION_MULTISELL_FAILURE") end
+                            return
+                        end
+                        auction.ask("auctionpost", { bag = from.bag, slot = from.slot, item = sell.item, size = size, bid = bid, buy = buyout, duration = duration,
+                            cost = cost, stacks = stacks, number = post.done + 1,
+                            posted = function()
+                                post.done = post.done + 1
+                                local left = C().bags[from.bag] and C().bags[from.bag].slots[from.slot]
+                                if left and left.id ~= sell.itemID then left = nil end
+                                sell.item = left
+                                sell.count, sell.totalCount = math.min(sell.count, left and left.count or 0), left and left.count or 0
+                                if a.sell == sell and not left then a.sell = nil end
+                                if post.done == stacks and a.post == post then a.post = nil end
+                            end,
+                            following = nextStack,
+                            stopped = function()
+                                if a.post ~= post then return end
+                                a.post = nil
+                                if stacks > 1 and st.fireEvent then st.fireEvent("AUCTION_MULTISELL_FAILURE") end
+                            end,
+                        }, { item = sell.itemID, count = size, stack = post.done + 1 })
+                    end
+                    nextStack()
+                    return true
+                end
                 if stacks > 1 then event("AUCTION_MULTISELL_START", stacks) end
                 _G.C_Timer.After(0, function() completePost(post) end)
                 return true
@@ -1637,6 +1716,20 @@ return function(env)
             end)
             def("C_AuctionHouse.IsThrottledMessageSystemReady", ready)
             def("C_AuctionHouse.ReplicateItems", function()
+                if st.server.on then
+                    if not auction.canQuery(true) then return end
+                    local a, p = S.auctions, { list = "scan", all = true }
+                    function p.read()
+                        local rows = auction.listed()
+                        return function()
+                            a.list = rows
+                            if st.fireEvent then st.fireEvent("REPLICATE_ITEM_LIST_UPDATE") end
+                        end
+                    end
+                    auction.queried(true)
+                    auction.ask("auctionquery", p, { list = "scan" })
+                    return
+                end
                 if ready() then S.auctions.pending = { rows = S.auctions.rows or {} } end
             end)
             def("C_AuctionHouse.GetNumReplicateItems", function() return #(S.auctions.list or {}) end)
@@ -5470,7 +5563,33 @@ return function(env)
             for _, r in ipairs(rows) do n = math.max(n, r[field] or 0) end
             return n
         end
-        local function queued(fn)
+        -- read(rows) is the work of the server. It gives what the client does with the answer.
+        -- rows(kind) answers the listings, or the player's own ones and bids.
+        local later, direct = fire, false
+        local function fire(...)
+            if direct then direct[#direct + 1] = { n = select("#", ...), ... } else later(...) end
+        end
+        local function queued(kind, read)
+            if st.server.on then
+                local function rows(name) return name == "rows" and auction.listed() or auction.of(name) end
+                auction.ask("auctionquery", { list = kind, read = function()
+                    local publish = read(rows)
+                    -- New results are told before the answer of the message, the lists after it (Forever 1.60.1.70862).
+                    return function(respond)
+                        local told = {}
+                        direct = told
+                        local ok, err = pcall(publish)
+                        direct = false
+                        if not ok then error(err, 0) end
+                        local function tell(e) if st.fireEvent then st.fireEvent(unpack(e, 1, e.n)) end end
+                        if told[1] and told[#told][1] == "AUCTION_HOUSE_NEW_RESULTS_RECEIVED" then tell(table.remove(told)) end
+                        respond()
+                        for i = #told, 1, -1 do tell(told[i]) end
+                    end
+                end }, { list = kind })
+                return
+            end
+            local function fn() read(list)() end
             if not d["C_AuctionHouse.IsThrottledMessageSystemReady"]() then return end
             local a = market()
             if a.dropNextQuery then
@@ -5587,14 +5706,13 @@ return function(env)
         local function browse(query, keys)
             local q, wanted = copy(query), {}
             for _, k in ipairs(keys or {}) do wanted[token(k)] = true end
-            queued(function()
+            queued("browse", function(listed)
                 if market().failNextBrowse then
                     market().failNextBrowse = nil
-                    fire("AUCTION_HOUSE_BROWSE_FAILURE")
-                    return
+                    return function() fire("AUCTION_HOUSE_BROWSE_FAILURE") end
                 end
                 local results, byKey = { rows = {}, all = {} }, {}
-                for _, r in ipairs(list("rows")) do
+                for _, r in ipairs(listed("rows")) do
                     local k = key(r)
                     local id = token(k)
                     if (not keys or wanted[id]) and matches(r, q) then
@@ -5609,9 +5727,11 @@ return function(env)
                 end
                 order(results.all, q.sorts)
                 page(results)
-                market().browse = results
-                fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
-                fire("AUCTION_HOUSE_NEW_RESULTS_RECEIVED", nil)
+                return function()
+                    market().browse = results
+                    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+                    fire("AUCTION_HOUSE_NEW_RESULTS_RECEIVED", nil)
+                end
             end)
         end
         api("SendBrowseQuery", browse)
@@ -5622,9 +5742,11 @@ return function(env)
         api("RequestMoreBrowseResults", function()
             local q = list("browse")
             if q.all and not q.full then
-                queued(function()
-                    fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", page(q))
-                    fire("AUCTION_HOUSE_NEW_RESULTS_RECEIVED", nil)
+                queued("browse", function()
+                    return function()
+                        fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", page(q))
+                        fire("AUCTION_HOUSE_NEW_RESULTS_RECEIVED", nil)
+                    end
                 end)
             end
         end)
@@ -5633,13 +5755,14 @@ return function(env)
         end
         local function search(k, sorts, separate, low, high)
             k, sorts = copy(k), copy(sorts)
-            queued(function()
+            queued("search", function(listed)
                 local q = { all = {}, rows = {}, minLevel = low, maxLevel = high, sorts = sorts, separate = separate }
-                local commodity = list("commodities")[k.itemID]
-                for _, r in ipairs(list("rows")) do
+                local commodity, market = list("commodities")[k.itemID], listed("rows")
+                for _, r in ipairs(market) do
                     if key(r).itemID == k.itemID and r.unitPrice then commodity = true end
                 end
-                for _, r in ipairs(list("rows")) do
+                if st.server.on then commodity = commodity or auction.isGoods(k.itemID) end
+                for _, r in ipairs(market) do
                     if commodity and r.unitPrice and key(r).itemID == k.itemID or not commodity and token(key(r)) == token(k) and level(r, q) then
                         q.all[#q.all + 1] = record(r)
                     end
@@ -5647,14 +5770,16 @@ return function(env)
                 order(q.all, sorts, commodity)
                 page(q)
                 local id = commodity and k.itemID or token(k)
-                list("search")[id] = q
-                if commodity then
-                    fire("COMMODITY_SEARCH_RESULTS_UPDATED", id)
-                    fire("COMMODITY_SEARCH_RESULTS_RECEIVED")
-                else
-                    fire("ITEM_SEARCH_RESULTS_UPDATED", copy(k))
+                return function()
+                    list("search")[id] = q
+                    if commodity then
+                        fire("COMMODITY_SEARCH_RESULTS_UPDATED", id)
+                        fire("COMMODITY_SEARCH_RESULTS_RECEIVED")
+                    else
+                        fire("ITEM_SEARCH_RESULTS_UPDATED", copy(k))
+                    end
+                    fire("AUCTION_HOUSE_NEW_RESULTS_RECEIVED", copy(k))
                 end
-                fire("AUCTION_HOUSE_NEW_RESULTS_RECEIVED", copy(k))
             end)
         end
         api("SendSearchQuery", search)
@@ -5677,10 +5802,12 @@ return function(env)
             api("RequestMore" .. kind .. "SearchResults", function(k)
                 local q = results(k)
                 if not q or q.full then return true end
-                queued(function()
-                    page(q)
-                    fire(kind:upper() .. "_SEARCH_RESULTS_ADDED", copy(k))
-                    fire("AUCTION_HOUSE_NEW_RESULTS_RECEIVED", type(k) == "number" and make(k) or copy(k))
+                queued("search", function()
+                    return function()
+                        page(q)
+                        fire(kind:upper() .. "_SEARCH_RESULTS_ADDED", copy(k))
+                        fire("AUCTION_HOUSE_NEW_RESULTS_RECEIVED", type(k) == "number" and make(k) or copy(k))
+                    end
                 end)
                 return false
             end)
@@ -5693,7 +5820,13 @@ return function(env)
         end
 
         local function owned(id) return find(list("owned"), id) end
-        local function byID(id) return owned(id) or find(list("rows"), id) or find(list("bids"), id) end
+        local function byID(id)
+            if not st.server.on then return owned(id) or find(list("rows"), id) or find(list("bids"), id) end
+            -- The client knows what the answers told it.
+            local r = owned(id) or find(list("bids"), id)
+            for _, q in pairs(list("search")) do r = r or find(q.rows, id) end
+            return r
+        end
         api("GetAuctionInfoByID", function(id) local r = byID(id); if r then return record(r) end end)
         for _, k in ipairs({ "Bid", "OwnedAuction" }) do
             local field = k == "Bid" and "bids" or "owned"
@@ -5716,15 +5849,18 @@ return function(env)
             end)
             api("HasFull" .. k .. "Results", function() return market()[field .. "Full"] ~= false end)
             api("Query" .. k .. "s", function(sorts, auctionIDs)
-                queued(function()
-                    local rows = list(field)
+                queued(field, function(listed)
+                    local rows, all = listed(field)
                     for _, id in ipairs(auctionIDs or {}) do
-                        local r = find(list("rows"), id)
+                        all = all or listed("rows")
+                        local r = find(all, id)
                         if r and r.isHighBidder and not find(rows, id) then rows[#rows + 1] = record(r) end
                     end
                     order(rows, sorts)
-                    market()[field .. "Full"] = true
-                    fire(k == "Bid" and "BIDS_UPDATED" or "OWNED_AUCTIONS_UPDATED")
+                    return function()
+                        market()[field], market()[field .. "Full"] = rows, true
+                        fire(k == "Bid" and "BIDS_UPDATED" or "OWNED_AUCTIONS_UPDATED")
+                    end
                 end)
             end)
             local prefix = k == "Bid" and "GetMaxBidItem" or "GetMaxOwnedAuction"
@@ -5750,8 +5886,12 @@ return function(env)
             return r ~= nil and r.status ~= 1 and r.canCancel ~= false and (r.cancelCost or 0) <= C().money
         end
         api("CanCancelAuction", canCancel)
-        api("GetCancelCost", function(id) local r = owned(id); return r and r.cancelCost or 0 end)
+        api("GetCancelCost", function(id)
+            local r = owned(id)
+            return r and (st.server.on and auction.cancelCost(r) or r.cancelCost) or 0
+        end)
         api("CancelAuction", function(id)
+            if st.server.on then return auction.ask("auctioncancel", { id = id }, { auction = id }) end
             if not canCancel(id) or not pay(owned(id).cancelCost or 0) then return end
             remove(list("owned"), id)
             remove(list("rows"), id)
@@ -5759,6 +5899,10 @@ return function(env)
             fire("OWNED_AUCTIONS_UPDATED")
         end)
         api("PlaceBid", function(id, amount)
+            if st.server.on then
+                if valid(amount) then auction.ask("auctionbid", { id = id, amount = amount }, { auction = id, price = amount }) end
+                return
+            end
             local r = find(list("rows"), id)
             if not r or r.unitPrice or owned(id) or r.containsOwnerItem or r.containsAccountItem or not valid(amount) then return end
             local buy = r.buyoutAmount or r.buyoutPrice or 0
@@ -5795,16 +5939,30 @@ return function(env)
         end
         api("StartCommoditiesPurchase", function(id, n)
             market().quote = nil
+            if st.server.on then
+                if valid(n) then
+                    market().quoting = { item = id, count = n }
+                    auction.ask("auctionquote", market().quoting, { item = id, count = n })
+                end
+                return
+            end
             local total = quote(id, n)
             if not total then fire("COMMODITY_PRICE_UNAVAILABLE"); return end
             market().quote = { id = id, n = n, total = total, expires = now() + (market().quoteDuration or 30) }
             fire("COMMODITY_PRICE_UPDATED", math.ceil(total / n), total)
         end)
         api("GetQuoteDurationRemaining", function() return math.max(0, (market().quote or {}).expires and market().quote.expires - now() or 0) end)
-        api("CancelCommoditiesPurchase", function() market().quote = nil end)
+        api("CancelCommoditiesPurchase", function()
+            market().quote = nil
+            if st.server.on then auction.cancelQuote() end
+        end)
         api("ConfirmCommoditiesPurchase", function(id, n)
             local q = market().quote
             market().quote = nil
+            if st.server.on then
+                if valid(n) then auction.ask("auctionbuy", { item = id, count = n }, { item = id, count = n }) end
+                return
+            end
             local total, take = quote(id, n)
             if not q or q.id ~= id or q.n ~= n or now() >= q.expires or total ~= q.total or not pay(total) then
                 fire("COMMODITY_PURCHASE_FAILED")
@@ -5862,6 +6020,12 @@ return function(env)
                 fire("AUCTION_HOUSE_POST_WARNING")
                 return true
             end
+            if st.server.on then
+                if confirm and p.cost ~= cost then return false end
+                auction.ask("auctionpost", { bag = bag, slot = slot, item = r, key = key(r), size = n, bid = bid, buy = buy, unit = bulk and buy or nil,
+                    duration = duration, cost = cost }, { item = r.id, count = n })
+                return false
+            end
             if confirm and p.cost ~= cost or not pay(cost) then return false end
             repeat a.lastID = (a.lastID or 0) + 1 until not byID(a.lastID)
             local sale = { auctionID = a.lastID, itemKey = copy(key(r)), itemID = r.id, itemLink = r.link, name = r.name,
@@ -5887,6 +6051,8 @@ return function(env)
             if st.ensureAuctionHost and not a.open then return end
             a.open = false
             a.sale, a.quote, a.query, a.pending, a.browse, a.search = nil, nil, nil, nil, nil, nil
+            a.message, a.waiting = nil, nil
+            auction.closed()
             fire("AUCTION_HOUSE_CLOSED")
         end)
     end
