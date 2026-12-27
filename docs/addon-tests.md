@@ -214,7 +214,7 @@ Pass a table as the optional second argument to `ct.test`.
 | `savedVariables`, `perCharacter` | Starting saved variables and separate stores keyed by `Name-Realm`. |
 | `savedVariablesFile` | [A saved variables file](#start-from-a-saved-variables-file) that the game wrote, such as one from a bug report. |
 | `character`, `state`, `uncachedItems` | First character, level 9 state reapplied on reload, and item IDs whose data starts uncached. |
-| `clientState` | Level 9 areas of `ctx.state`, such as `{ gameRules = { UserAddonsDisabled = false } }`, set before the addon loads and without events. Use it for a value that your addon or Blizzard's code reads during the login. A declared value replaces the recorded one, so an old recording does not block [verification](verification.md). |
+| `clientState` | Level 9 areas of `ctx.state`, such as `{ gameRules = { UserAddonsDisabled = false } }`, set before the addon loads and without events. It does not take incoming messages. Use it for a value that your addon or Blizzard's code reads during the login. A declared value replaces the recorded one, so an old recording does not block [verification](verification.md). |
 | `mocks` | API answers installed before the addon loads, including named recordings. |
 | `clients`, `level` | Selected clients (`era` or `forever`) and offline level (7–9, default 9). |
 | `checkThat` | [CheckThat availability or API surface](#test-your-checkthat-integration). Defaults to `"early"`. |

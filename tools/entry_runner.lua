@@ -894,7 +894,7 @@ local function run(spec, opts)
             local model = st[h[1]]
             if model then
                 local ok, err = pcall(model.set, h[2])
-                if not ok then error(tostring(err), 0) end
+                if not ok then error((h[2] == spec.clientState and "clientState: " or "") .. tostring(err), 0) end
                 if h.line then
                     local chat = model.get().chat
                     chat.lines = chat.lines or {}

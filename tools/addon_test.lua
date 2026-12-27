@@ -118,6 +118,9 @@ function ct.test(name, options, fn)
     if secrets and (lvl or job.level or Runner.DEFAULT) < 9 then error(("ct.test %q: secrets needs offline level 9"):format(name), 2) end
     local areas = (options or {}).clientState
     if areas ~= nil and type(areas) ~= "table" then error(("ct.test %q: clientState is a table of ctx.state areas, such as { gameRules = { ... } }"):format(name), 2) end
+    for _, k in ipairs({ "incomingChat", "incomingAddon", "incomingReportResult" }) do
+        if areas and areas[k] ~= nil then error(("ct.test %q: clientState fires no events, so it cannot take %s. Use ctx.state in the test"):format(name, k), 2) end
+    end
     if areas and (lvl or job.level or Runner.DEFAULT) < 9 then error(("ct.test %q: clientState needs offline level 9"):format(name), 2) end
     local sc = (options or {}).scenario
     if sc ~= nil and (type(sc) ~= "string" or sc == "") then

@@ -3987,6 +3987,7 @@ local function check(ctx, want)
     ctx.eq(ctx.ns.atLoad, want, "load"); ctx.eq(ctx.ns.PLAYER_LOGIN, want, "login"); ctx.eq(ctx.ns.GAME_RULES_CHANGED, nil, "no event")
 end
 ct.test("recorded", { scenario = "recorded" }, function(ctx) check(ctx, false) end)
+ct.test("another", { scenario = "another", clientState = { gameRules = { HardcoreRuleset = false } } }, function(ctx) check(ctx, false) end)
 for _, on in ipairs({ true, false }) do
     ct.test("declared " .. tostring(on), { scenario = "declared-" .. tostring(on), clientState = { gameRules = { UserAddonsDisabled = on } } }, function(ctx)
         check(ctx, on); ctx.reload(); check(ctx, on)
@@ -3994,15 +3995,17 @@ for _, on in ipairs({ true, false }) do
         ctx.reload(); check(ctx, not on)
     end)
 end
-""", "tests/scenarios.json": json.dumps({"forever": {s: ["load", "login", "no event"] for s in ("recorded", "declared-true", "declared-false")}})}, bare=True)
+""", "tests/scenarios.json": json.dumps({"forever": {s: ["load", "login", "no event"] for s in ("recorded", "another", "declared-true", "declared-false")}})}, bare=True)
         code, out, err = self.run_test(d, "--client", "forever", "--require-scenarios", os.path.join(d, "tests", "scenarios.json"), "--confidence", "--format", "json")
         self.assertEqual(code, 0, out + err)
         rows = {r["scenario"]: r.get("fidelity", {}) for r in json.loads(out)["scenarios"]}
-        self.assertIn(api, rows["recorded"]["measuredCalls"])
+        for name in ("recorded", "another"):   # the recording still answers an undeclared rule
+            self.assertGreater(rows[name]["measuredCalls"][api]["exact"], 0)
         for name in ("declared-true", "declared-false"):
             self.assertEqual(rows[name], {})
             self.assertTrue(verify_addon.supported_trace(rows[name]))
-        for options, problem in (("{ clientState = true }", "clientState is a table of ctx.state areas"), ("{ clientState = { nope = 1 } }", "unknown area nope"),
+        for options, problem in (("{ clientState = true }", "clientState is a table of ctx.state areas"), ("{ clientState = { nope = 1 } }", "clientState: st.capi.set: unknown area nope"),
+                                 ("{ clientState = { incomingChat = {} } }", "cannot take incomingChat"),
                                  ("{ level = 8, clientState = {} }", "clientState needs offline level 9")):
             with self.subTest(options=options):
                 bad = self.folder({"Core.lua": "", "tests/test_bad.lua": f'local ct = ...\nct.test("bad", {options}, function() end)\n'}, bare=True)

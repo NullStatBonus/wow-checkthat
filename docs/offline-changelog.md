@@ -16,7 +16,7 @@ A level sets how closely the fake client follows the game. An entry marked "Chan
 
 - New: **State before the addon loads.** The test option `clientState` sets areas of `ctx.state`, such as game rules, before the login. A declared value replaces an old recording.
 
-## 2026-12-27 · [#1209](https://github.com/NullStatBonus/wow-checkthat/pull/1209)
+## 2026-12-27 · [`8922ef26`](https://github.com/NullStatBonus/wow-checkthat/commit/8922ef26) · [#1209](https://github.com/NullStatBonus/wow-checkthat/pull/1209)
 
 - Changed: **Queries of Blizzard's auction window.** At level 11 they no longer lower the score when your addon and your test use no auction data. The report still names them.
 
