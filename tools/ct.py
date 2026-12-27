@@ -2462,6 +2462,7 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
                         guessedKeys=as_list(res.get("guessedKeys")), handledErrors=as_list(res.get("handledErrors")))
         if (block.get("level") or 1) >= 11:
             info["chosenDefaults"] = sorted(res.get("chosenDefaults") or {})
+        info["windowAnswers"] = sorted(set(res.get("windowAnswers") or {}).difference(info.get("chosenDefaults") or ()))
         if "uiSourceProviders" in res:
             info["uiSourceProviders"] = res["uiSourceProviders"]
         info["interface"] = res.get("interface")
@@ -2934,7 +2935,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         providers, without_code, not_loaded, needs = {}, set(), {}, collections.defaultdict(set)
         skipped_scenarios, filtered_scenarios = set(), set()
         names_by_client, iface_by_client, seen_handled, guessed_by_client = {}, {}, {}, {}
-        chosen, touched = collections.defaultdict(set), {cl: set() for cl in tocs}
+        chosen, windows, touched = collections.defaultdict(set), collections.defaultdict(set), {cl: set() for cl in tocs}
         unexplained = collections.defaultdict(set)
         expected, unresolved = collections.defaultdict(set), collections.defaultdict(set)
         measured = {cl: {} for cl in tocs}
@@ -2976,6 +2977,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 results.append(row)
             if res.get("chosenDefaults"):
                 chosen[cl].update(res["chosenDefaults"])
+            windows[cl].update(res.get("windowAnswers") or ())
             touched[cl].update(res.get("touched") or ())
             if res.get("guessedKeys"):
                 guessed_by_client.setdefault(cl, set()).update(res["guessedKeys"])
@@ -3034,6 +3036,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             "unverifiedAbsences": {cl: sorted(group) for cl, group in unresolved.items() if group},
             "emptyCalls": empty, "warnings": warned, "uiSourceProviders": providers, "withoutUiSource": sorted(without_code & providers.keys()), "uiSourceNotLoaded": {cl: sorted(v) for cl, v in not_loaded.items() if v}, "needsLevel10": {cl: sorted(names) for cl, names in needs.items() if names}, "uiSourcePins": pins, "builds": builds, "handledErrors": handled, "sharedLevel": shared,
             "chosenDefaults": {cl: sorted(v) for cl, v in chosen.items()},
+            "windowAnswers": {cl: sorted(v - chosen[cl]) for cl, v in windows.items() if v - chosen[cl]},
             "guessedKeys": {cl: sorted(v) for cl, v in guessed_by_client.items()}}
     if KEPT is not None and not name:
         KEPT.append((folder, got))
@@ -3160,6 +3163,11 @@ def assumption_lines(chosen):
     found = [(text, [n[len(prefix):] for n in chosen if n.startswith(prefix)]) for prefix, text in texts]
     return [text + ", ".join(names) for text, names in found if names]
 
+def window_lines(names):
+    """The assumed replies that only Blizzard's own window asked for, while the addon and the test used none of the data (#1202)."""
+    return ["only Blizzard's own window asked for these assumed replies. They do not lower the score. Do not rely on what that window shows: "
+            + ", ".join(n.split(".", 1)[-1] for n in names)] if names else []
+
 def claim_levels(level, touched, mocks, chosen=()):
     """The level of each type of claim. A type that no test touched is NOT_CHECKED."""
     seen = {"logic", *touched, *(["server"] if mocks or any(n.startswith("serverRules.") for n in chosen) else [])}
@@ -3218,6 +3226,7 @@ def confidence_report(got, *, defaults_only=None):
             **({"uiSourceNotLoaded": got["uiSourceNotLoaded"][cl]} if (got.get("uiSourceNotLoaded") or {}).get(cl) else {}),
             **({"mockAnswers": mocks} if mocks else {}),
             **({"chosenDefaults": chosen} if chosen else {}),
+            **({"windowAnswers": got["windowAnswers"][cl]} if got.get("windowAnswers", {}).get(cl) else {}),
             "guessedKeys": guessed, "nilReads": nils, "freshSavedReads": fresh, "handledErrors": len(errs),
         }
     return out
@@ -3254,6 +3263,7 @@ def confidence_text(conf):
         if c.get("chosenDefaults"):
             lines.append("    chosen defaults: " + ", ".join(c["chosenDefaults"]))
             lines += ["    " + line for line in assumption_lines(c["chosenDefaults"])]
+        lines += ["    " + line for line in window_lines(c.get("windowAnswers"))]
         if c.get("guessedKeys"):
             lines.append("    guessed keys: " + ", ".join(c["guessedKeys"][:12]) + (" ..." if len(c["guessedKeys"]) > 12 else ""))
         if c["nilReads"]:
@@ -8042,7 +8052,7 @@ def main(argv=None):
                 warnings += [w for w in info.get("warnings") or [] if w not in warnings]
                 er = empty_call_report(info.get("emptyCalls") or [])
                 empty_report += ("%s: %s" % (cl, er)) if er and len(clients) > 1 else er
-                for line in assumption_lines(info.get("chosenDefaults") or []):
+                for line in assumption_lines(info.get("chosenDefaults") or []) + window_lines(info.get("windowAnswers")):
                     empty_report += (cl + ": " if cl and len(clients) > 1 else "") + line + "\n"
                 if info.get("needsLevel10"):
                     empty_report += level10_report(toc_client(info["interface"]), info["needsLevel10"]) + "\n"

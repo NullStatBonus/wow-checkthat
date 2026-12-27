@@ -273,6 +273,7 @@ function M.new(st, client, orders)
             for i, o in ipairs(srv.orders(kind)) do names[i] = o.name end
             error(("%s has no recorded order %s on %s. Use one of: %s"):format(kind, tostring(plan.order), client, #names > 0 and table.concat(names, ", ") or "none"), 0)
         end
+        if kind == "auctionquery" and st.auctionUsed then st.auctionUsed(true) end -- the test is about the answer
         local planned = srv.world.planned
         planned[kind] = planned[kind] or {}
         table.insert(planned[kind], { fail = plan.fail, drop = plan.drop, delay = plan.delay, order = plan.order })
@@ -291,7 +292,7 @@ function M.new(st, client, orders)
     -- direct: another player asked. The server decides at once, and the client hears of it after half the delay. Returns the result then.
     function srv.send(kind, args, shown, by, direct)
         local f = flow(kind)
-        if srv.onUse then srv.onUse(kind) end
+        if srv.onUse and not (args and args.window) then srv.onUse(kind) end
         local plan = srv.world.planned[kind] and table.remove(srv.world.planned[kind], 1) or {}
         local row = { kind = kind, by = by or "player", args = shown, sent = st.now, state = "sent", source = "server rules" }
         table.insert(srv.world.log, row)

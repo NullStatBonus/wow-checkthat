@@ -12,7 +12,16 @@ return function(env)
     local d, src = {}, env.capiSources or {}
     env.capiSources = src
     local S = capi.get()
-    local function def(path, fn) d[path] = fn; src[path] = "capi-state" end
+    local function def(path, fn)
+        if path:find("Auction", 1, true) and not path:find("CloseAuctionHouse$") then
+            local inner = fn
+            fn = function(...)
+                if st.auctionUsed then st.auctionUsed() end
+                return inner(...)
+            end
+        end
+        d[path] = fn; src[path] = "capi-state"
+    end
     if client == "forever" then
         st.frameVisibility = {}
         def("C_FrameManager.GetFrameVisibilityState", function(kind) return st.frameVisibility[kind] == true end)
@@ -1244,7 +1253,10 @@ return function(env)
             return view and view.rows or a[kind] or {}, view and view.total
         end
         local function row(kind, i) return (rows(kind))[i] end
-        function st.character.tooltip.SetAuctionItem(kind, i) return st.character.tooltip.item(row(kind, i)) end
+        function st.character.tooltip.SetAuctionItem(kind, i)
+            if st.auctionUsed then st.auctionUsed() end
+            return st.character.tooltip.item(row(kind, i))
+        end
         function st.character.tooltip.SetAuctionSellItem() return st.character.tooltip.item(S.auctions.sell) end
         local function pet(r) if r then return r.creatureID, r.displayID end end
         local function info(r)

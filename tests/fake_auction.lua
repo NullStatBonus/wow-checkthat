@@ -243,7 +243,28 @@ return function(st, client, S, C)
     end
     -- What tells one item from another of the same ID.
     local MARKS = { "id", "name", "link", "guid", "sellPrice" }
+    -- Blizzard's window searches and reads its lists by itself. Such a query is only named in the report while the addon and the test use no
+    -- auction data (#1202). A post, a bid or a purchase changes the character and always counts.
+    local used, windowAsked = false, false
+    function st.auctionUsed(certain)
+        if used or not srv.on or not certain and st.askedByStock and st.askedByStock() then return end
+        used = true
+        if windowAsked and srv.onUse then srv.onUse("auctionquery") end
+    end
+    -- The events that a query leads to. A handler of the addon or the test uses the answer.
+    local ANSWERS = { "_LIST_UPDATE$", "^AUCTION_HOUSE_BROWSE_", "^AUCTION_HOUSE_NEW_RESULTS_", "^AUCTION_HOUSE_THROTTLED_", "_SEARCH_RESULTS_",
+        "^OWNED_AUCTIONS_UPDATED$", "^BIDS_UPDATED$" }
+    function st.auctionAnswer(event)
+        if used or not srv.on or not event:find("AUCTION", 1, true) and not event:find("BID", 1, true) and not event:find("SEARCH", 1, true)
+            and event ~= "REPLICATE_ITEM_LIST_UPDATE" then return false end
+        for _, pattern in ipairs(ANSWERS) do if event:find(pattern) then return true end end
+        return false
+    end
     function M.ask(kind, p, shown)
+        if kind == "auctionquery" and not used and srv.onWindow and st.askedByStock and st.askedByStock() then
+            p.window, windowAsked = true, true
+            srv.onWindow(kind)
+        end
         p.house, p.visit = house(), visit
         if p.item and kind == "auctionpost" then
             p.marks = {}
