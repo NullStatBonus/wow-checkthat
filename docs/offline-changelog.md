@@ -19,6 +19,9 @@ A level sets how closely the fake client follows the game. A test keeps its leve
 - **Measured answers** ([#1167](https://github.com/NullStatBonus/wow-checkthat/pull/1167)). Several answers now match recordings from the game, such as `GetTalentLink` on Era. A reload also closes the vendor, mail and trainer windows.
 - **Edit boxes and saved files** ([#1123](https://github.com/NullStatBonus/wow-checkthat/pull/1123)). The text region of an edit box shows new text one frame after `SetText`. Forever loads the `.bak` copy of a missing saved file, and Era starts without saved data.
 - **Settings panel** ([#1128](https://github.com/NullStatBonus/wow-checkthat/pull/1128)). `Settings.OpenToCategory(id)` now shows the panel. Before, it stayed hidden.
+- **Taint at level 10** ([#1188](https://github.com/NullStatBonus/wow-checkthat/issues/1188)). `ctx.assertClean()` no longer fails for a global that Blizzard's own code writes. It still fails when your addon or test called that code.
+- **Blizzard's numbers and texts at level 10** ([#1188](https://github.com/NullStatBonus/wow-checkthat/issues/1188)). An addon reads the value that Blizzard's code wrote last. Before, it read an old one.
+- **Chat and tooltips at level 10** ([#1188](https://github.com/NullStatBonus/wow-checkthat/issues/1188)). `ctx.said()` hears the chat windows that the login built. On Forever, an addon's tooltip callbacks run again.
 - **Tooltip lines** ([#1173](https://github.com/NullStatBonus/wow-checkthat/pull/1173)). A frame with a field named `lines` is no longer taken for a tooltip.
 
 ### New
@@ -30,6 +33,7 @@ A level sets how closely the fake client follows the game. A test keeps its leve
 - **Secret values** ([#1177](https://github.com/NullStatBonus/wow-checkthat/pull/1177)). With `secrets = true`, a test fails when the addon makes a decision on a secret value.
 - **Notes at level 9** ([#1156](https://github.com/NullStatBonus/wow-checkthat/pull/1156)). The run names each function your addon calls that needs Blizzard's own UI code.
 - **Confidence by type of claim** ([#1104](https://github.com/NullStatBonus/wow-checkthat/pull/1104)). The score shows what it covers and what it does not.
+- **Time limit** ([#1188](https://github.com/NullStatBonus/wow-checkthat/issues/1188)). `CT_TEST_TIMEOUT` sets how many seconds a test file can run. The default stays 300.
 - **Strict check** ([#1110](https://github.com/NullStatBonus/wow-checkthat/pull/1110)). `ct check --strict` also fails on a skipped stage or a client without a test.
 
 ### Fixed
