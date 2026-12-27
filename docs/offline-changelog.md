@@ -14,6 +14,12 @@ A level sets how closely the fake client follows the game. A test keeps its leve
 
 Each section is one merged commit, newest first. Merges that change nothing for your tests are left out. A pull request adds its own section at the top, without a commit link; the next one fills in that link.
 
+### Faster long waits
+
+2026-12-27 · [#1193](https://github.com/NullStatBonus/wow-checkthat/pull/1193)
+
+- **Fixed:** *Speed.* `ctx.advance(3600)` runs several times faster. The clock looks only at frames that have had an `OnUpdate` script.
+
 ### Mail attachments wait for the server
 
 2026-12-27 · commit [`af318de1`](https://github.com/NullStatBonus/wow-checkthat/commit/af318de1) · [#1192](https://github.com/NullStatBonus/wow-checkthat/pull/1192)
