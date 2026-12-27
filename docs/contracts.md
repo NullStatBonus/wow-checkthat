@@ -212,6 +212,15 @@ The Era 71313 Hunter and Forever 71427 Rogue samples establish result counts for
 
 On Classic Era 1.15.9.71313, a development inventory scan terminated during a native call inside Lua `pcall` (#844). The stack identifies the third query in a frame, before the optional catalog phase. It does not identify the function or prove which precondition failed. Both prior saved inventories contain 352 queries. The simulator can check dispatch order, argument counts and Lua error handling. It cannot certify native client safety.
 
+CTJournal version 1 crashed the same build twice on 2026-12-26, at another place than the scan above. **Likely cause, inferred from the game's two text reports and not reproduced:** `GetQuestLogLeaderBoard(0)` while the selected quest has no objectives.
+
+- Both reports stop at the same instruction, in a function that got one value, the number 0.
+- The address is one record of 328 bytes before a null list. So index 0 became -1, and the list was empty.
+- Two registers hold 783. Quest 783 only asks the player to speak with someone, so it has no objectives.
+- A third login made the same call without a crash. The selected quest then had an objective, and the call returned three nils.
+
+Do not pass index 0 to a function that counts from 1. `pcall` does not catch this. Forever crashed the same way on `GetCombatRatingBonus(0)` (#424).
+
 ### Forever 71427 capture and replay
 
 The Forever 1.60.1.71427 watch recorded the following observations. The

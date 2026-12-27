@@ -49,8 +49,9 @@ def policy(group):
 def templates(name, found, own, client):
     if name in own and re.search("item|location", own[name]):
         return own[name].split(";")
-    # A lone index 0 crashed Forever once (GetCombatRatingBonus(0), #424), so only bags and item classes get it there.
-    keys = [k for k, _ in found if re.fullmatch(r"[\w,.]*", k) and (client == "era" or k != "0" or re.match(r"C_Container\.|C_Item\.GetItem(Sub)?Class", name))]
+    # A lone index 0 crashed both clients: GetCombatRatingBonus(0) on Forever (#424) and most likely GetQuestLogLeaderBoard(0) on Classic Era
+    # (#844, docs/contracts.md). A list that counts from 1 reads before its start. So only bags and item classes get it.
+    keys = [k for k, _ in found if re.fullmatch(r"[\w,.]*", k) and (k != "0" or re.match(r"C_Container\.|C_Item\.GetItem(Sub)?Class", name))]
     if re.match(r"C_Item\.|GetItem|GetDetailedItem", name) and not re.search("Class|QualityColor|SetInfo|InventorySlot", name):
         keys = list(dict.fromkeys(re.sub(r"^\d+", "item", k) for k in keys))  # the answer for any other item makes the game ask the server
     return [k or "-" for k in keys[:TEMPLATES]] or [k for k in own.get(name, "").split(";") if k]
