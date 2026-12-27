@@ -175,7 +175,7 @@ test("a wait for a test slot does not count as test time", function()
         local f = assert(io.open(dir .. "/" .. name, "w")); f:write('os.execute("sleep 2") print("1 passed")\n'); f:close()
     end
     -- One slot: the second file waits 2 seconds, then runs for 2.
-    local out, code = run("-j 2", "CI= CT_SLOTS=1 CT_TEST_DIR='" .. dir .. "' CT_TIME_LIMIT=3 ")
+    local out, code = run("-j 2", "CI= CT_SLOTS=1 CT_SLOT_HELD= CT_SLOT_DIR='" .. dir .. "/slots' CT_TEST_DIR='" .. dir .. "' CT_TIME_LIMIT=3 ")
     T.eq(code, 0, out)
 end)
 
