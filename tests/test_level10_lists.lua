@@ -68,6 +68,15 @@ for _, entry in ipairs(W.BOTH) do
         T.eq(STREAMING_CURRENT_STATUS, 2, "the call")
         T.raises(ctx.assertClean, "tainted global STREAMING_CURRENT_STATUS")
     end)
+    with("a script in Blizzard's XML writes the client's global too", function(ctx)
+        FCF_OpenNewWindow("Trade")
+        local id
+        for i = 3, 10 do if _G["ChatFrame" .. i]:IsShown() or _G["ChatFrame" .. i].isDocked then id = i end end
+        local tab = _G["ChatFrame" .. id .. "Tab"]
+        ctx.drag(tab, 5, 5)
+        T.eq(SELECTED_CHAT_FRAME, _G["ChatFrame" .. id])
+        T.eq((issecurevariable("SELECTED_CHAT_FRAME")), true)
+    end)
     with("an addon's tooltip line comes once, from a setter and from Blizzard's own code", function(ctx)
         if client == "era" then return end -- no TooltipDataProcessor there
         TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tip) tip:AddLine("ADDON") end)

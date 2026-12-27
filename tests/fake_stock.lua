@@ -202,7 +202,8 @@ return function(st, H, folder, load, open, M)
     st.frames.recorded10, st.frames.rebuilt10 = {}, {}
     for _, f in ipairs(st.frames) do st.frames.recorded10[f] = true end
     -- Every template first: a frame can use one of an addon that this order builds later.
-    local scope = st.clientWrite and setmetatable({}, { __index = _G, __newindex = function(_, k, v) st.clientWrite(k, v) end })
+    -- Blizzard's scripts write globals here. st.clientWrite comes after the login, with the taint record.
+    local scope = setmetatable({}, { __index = _G, __newindex = function(_, k, v) if st.clientWrite then st.clientWrite(k, v) else rawset(_G, k, v) end end })
     for _, item in ipairs(parsed[key]) do
         H.compileXmlScripts(item.def, item.path, nil, nil, scope)
         if item.def.virtual then H.xmlWidget(item.def) end

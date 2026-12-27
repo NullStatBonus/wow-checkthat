@@ -4202,7 +4202,8 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_test_that_never_ends_is_stopped_and_no_load_gives_no_report(self):
-        with unittest.mock.patch.object(ct, "TEST_TIMEOUT", 2):
+        with unittest.mock.patch.object(ct, "TEST_TIMEOUT", 2), unittest.mock.patch.dict(os.environ):
+            os.environ.pop("CT_TEST_TIMEOUT", None)
             code, out, _ = self.run_test(self.folder({"tests/test_loop.lua": 'local ct = ...\nct.test("loop", function() while true do end end)\n'}, bare=True), "--client", "era", "--name", "loop")
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL  era      tests/test_loop.lua: ran longer than 2 seconds, so it was stopped", out)
