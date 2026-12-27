@@ -134,13 +134,48 @@ end)
                 ("era", "AuctionHouseFrame", True),       # its TOC does not allow Classic Era
                 ("era", "AuctionHuoseFrame", False),
                 ("era", "AuctionFrameTab4", True), ("era", "AuctionFrameTab3", False),
-                ("forever", "AuctionHouseFrameTab4", True), ("forever", "AuctionHouseFrameTab3", False),
+                ("forever", "AuctionHouseFrameTab4", True), ("forever", "AuctionHouseFrameTab1", True),   # its three tabs have names
+                ("forever", "FriendsFrameTab4", False),
                 ("forever", "AuctionHuoseFrameTab4", False), ("forever", "AuctionHouseFrameTab04", False),
                 ("forever", "AuctionFrameTab1", True),    # the whole window never loads
                 ("era", "SoftCursorTab1", False),         # never loads, but has no tabs
                 ("era", "IsOnGlueScreen", False)):        # in C_Glue, and Blizzard's Lua sets the global to false
             with self.subTest(client=client, name=name):
                 self.assertEqual(self.proven(client, name), want)
+
+    def test_global_that_comes_after_the_check(self):
+        def level(test, name="AuctionFrameTab4", core=None, client="era"):
+            self.core.write_text(core or f"local _, ns = ...; ns.read = function() return {name} and 'provider' or 'stock' end")
+            self.test.write_text(f'''local ct = ...
+ct.test("late", {{ scenario = "bags", clients = {{ "{client}" }} }}, function(ctx)
+    {test}
+end)''')
+            got = ct.addon_tests(str(self.folder), client=client, check_scenarios={client: self.required(name)["era"]})
+            self.assertTrue(all(row["ok"] for row in got["results"]), got)
+            return ct.confidence_report(got)[client]["level"]
+        check = 'ctx.eq(ctx.ns.read(), "stock", "uses stock")'
+        self.assertEqual(level(check), "HIGH")
+        self.assertEqual(level(check + "; AuctionFrameTab4 = {}"), "HIGH")
+        made = "local _, ns = ...; ns.read = function() local was = AuctionFrameTab4; AuctionFrameTab4 = {}; return was and 'provider' or 'stock' end"
+        self.assertEqual(level(check, core=made), "PARTIAL")                               # there before the check passed
+        self.assertEqual(level('AuctionFrameTab4 = {}; ctx.eq(ctx.ns.read(), "provider", "there"); AuctionFrameTab4 = nil; ' + check), "PARTIAL")
+        self.assertEqual(level(check + "; AuctionFrameTab4 = {}; ctx.eq(1, 1, 'uses stock')"), "PARTIAL")   # the same label with the global there
+        self.assertEqual(level(check + "; AuctionFrameTab4 = {}; ctx.reload()"), "HIGH")
+        # Blizzard's Lua builds this name from pieces, and only the other client's inventory has it.
+        late = "; DropDownList1Button2 = {}"
+        self.assertEqual(level(check, name="DropDownList1Button2", client="forever"), "HIGH")
+        self.assertEqual(level(check + late, name="DropDownList1Button2", client="forever"), "PARTIAL")
+        self.assertEqual(level(check + "; OptionalBags = {}", name="OptionalBags"), "HIGH")
+        self.assertEqual(level(check + "; OptionalBgas = {}", name="OptionalBgas"), "PARTIAL")   # a typo
+
+    def test_blizzards_own_global_that_comes_late_is_not_absent(self):
+        rules = ct.absence_rules({"era": {"a": {"checks": ["x"], "expectedAbsent": {"ItemModelBaseMixin": "x", "AuctionFrameTab4": "x"}}}})["era"]["a"]
+        self.assertFalse(rules["ItemModelBaseMixin"].get("settles"))
+        self.assertTrue(rules["AuctionFrameTab4"].get("settles"))
+        self.core.write_text("local _, ns = ...; ns.mode = ItemModelBaseMixin and 'provider' or 'stock'")
+        self.test.write_text(self.test.read_text().replace("end)", "ItemModelBaseMixin = {} end)"))
+        got = ct.addon_tests(str(self.folder), client="era", check_scenarios=self.required("ItemModelBaseMixin"))
+        self.assertEqual(ct.confidence_report(got)["era"]["level"], "PARTIAL")
 
     def test_window_that_loads_on_demand_is_not_absent(self):
         for client, name in (("era", "AuctionFrame"), ("forever", "AuctionHouseFrame")):
@@ -202,7 +237,11 @@ end)
         names = ("XxGone", "XxSet", "XxField", "XxMade", "XxNumber1", "XxExcluded")
         tree("forever", "Xx_A", only, w_xml=xml(*(window(n) for n in names), window("XxTabbed", 2)))
         tree("era", "Xx_A", only, w_xml=xml(window("XxGone")))   # there, but not for this client
-        tree("era", "Xx_B", "A.lua\nw.xml\ngone.lua\n", w_xml=xml(window("XxHas", 3)), a_lua='''
+        tree("era", "Xx_B", "A.lua\nw.xml\ngone.lua\n", w_xml=xml(
+            '<Frame name="XxInner" virtual="true"><Frames><Button name="$parentTab5" inherits="TabTemplate"/></Frames></Frame>',
+            '<Frame name="XxTemplate" virtual="true"><Frames><Frame inherits="XxInner"/></Frames></Frame>',
+            window("XxHas", 3), window("XxFromTemplate", 1).replace(">", ' inherits="XxTemplate">', 1),
+            window("XxNamed", 1).replace("$parentTab1", "$parentBuyTab")), a_lua='''
             XxSet = false
             local t = { XxField = 1 }
             CreateFrame("Frame", "XxMade")
@@ -214,8 +253,9 @@ end)
         self.assertIn("Xx_B lists a file that is not there: Xx_B/gone.lua", run.stderr)
         era = json.loads(out.read_text())["clients"]["era"]
         self.assertEqual(era["notLoaded"], ["XxExcluded", "XxField", "XxGone", "XxTabbed"])
-        self.assertEqual(era["tabs"], {"XxHas": 3})
-        self.assertEqual([n for n in era["loadable"] if n.startswith("Xx") and "Tab" not in n], ["XxHas", "XxLate", "XxSet"])
+        self.assertEqual(era["tabs"], {"XxHas": 3, "XxFromTemplate": 5, "XxNamed": 0})
+        self.assertIn("XxFromTemplateTab5", era["loadable"])
+        self.assertEqual([n for n in era["loadable"] if n.startswith("Xx") and "Tab" not in n], ["XxFromTemplate", "XxHas", "XxLate", "XxNamed", "XxSet"])
 
     def test_reject_invalid_manifest(self):
         for bad in ([], {}, {"not.a.global": "uses stock"}, {"X": "no check"}, {"X": []}, {"X": {"check": "uses stock"}},

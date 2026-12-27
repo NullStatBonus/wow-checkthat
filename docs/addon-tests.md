@@ -485,7 +485,7 @@ When an optional addon's global has another name than its folder, name the folde
 
 The folder must be in `## OptionalDeps` and must not be installed beside the addon. `source` is a Lua file of that addon, or a sample of it, with a path from the scenario file. It must set the global, as `MyAddon_Prices = …` or `_G.MyAddon_Prices = …`. The runner reads that file and never runs it. This catches a misspelled name.
 
-Run `ct test MyAddon --client era --require-scenarios MyAddon/tests/scenarios.json --confidence --format json`. The level 9 runner checks that the addon read the missing global before the assertion. Check the selected behavior in the assertion. A label alone cannot explain why a fallback is correct. You can also require `eventSequence` in the same object.
+Run `ct test MyAddon --client era --require-scenarios MyAddon/tests/scenarios.json --confidence --format json`. The level 9 runner checks that the addon read the missing global before the assertion. Check the selected behavior in the assertion. A label alone cannot explain why a fallback is correct. The global must be absent until the assertion passes. After that, your addon or test may make it, for example a stand-in for the optional addon. You can also require `eventSequence` in the same object.
 
 The verifier checks the [client and provider evidence](contracts.md#guarded-global-reads). A present global, an installed provider, a typo or an untested fallback keeps confidence conditional. Disabling optional loading cannot prove absence. An unexplained read in a different test still counts. A mock answer still limits handoff evidence.
 

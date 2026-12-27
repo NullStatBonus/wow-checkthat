@@ -599,7 +599,7 @@ end
 -- Evidence stays local to one test. A present value on any load invalidates the entire claim.
 local function absenceTracker(rules, surface, toc, folder, H, level9, root)
     if not rules then return end
-    local invalid, observed = {}, {}
+    local invalid, observed, settled = {}, {}, {}
     local parent = folder:match("^(.*)[/\\][^/\\]+$") or ".."
     for key, rule in pairs(rules) do
         if not level9 or not surface or surface.build ~= rule.build or surface.client ~= rule.client or rule.present then
@@ -618,10 +618,15 @@ local function absenceTracker(rules, surface, toc, folder, H, level9, root)
         end
     end
     local tracker = {}
-    function tracker.sample(counts, label)
+    -- Once the required check passed with the global absent, the addon or the test may make it. This holds only for a name that Blizzard's code
+    -- never makes (rule.settles): another one was only late. A check of the same label that finds the global present ends the claim.
+    function tracker.sample(counts, label, passed)
         for key, rule in pairs(rules) do
-            if rawget(_G, key) ~= nil then invalid[key] = true end
-            if counts and counts[key] and rule.check == label then observed[key] = true end
+            if rawget(_G, key) ~= nil and (not settled[key] or rule.check == label) then invalid[key] = true end
+            if counts and counts[key] and rule.check == label then
+                observed[key] = true
+                settled[key] = settled[key] or passed and rule.settles
+            end
         end
     end
     function tracker.finish(checks, failed, reads)
@@ -1692,7 +1697,7 @@ local function run(spec, opts)
     local function checked(label)
         if opts.visual then opts.visual.take(cur.st, "assert", label) end
         if pendingChecks and type(label) == "string" then
-            if absence then absence.sample(cur.nilCounts, label) end
+            if absence then absence.sample(cur.nilCounts, label, true) end
             pendingChecks[label] = pendingChecks[label] - 1
             opts.checks[#opts.checks + 1] = label
             if opts.observer then opts.observer.check(label, cur.facts, openRun, opts.forceErrors) end

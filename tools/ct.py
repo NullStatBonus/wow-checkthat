@@ -2736,6 +2736,9 @@ def absence_rules(required):
             pass
         elif not any(name in group for group in names.values()) and (cl, builds[cl], name) not in legacy:
             row["provider"] = aliases.get(name, name)
+        else:
+            return row   # only the other client's inventory has the name: Blizzard's code can still build it here from pieces
+        row["settles"] = not row.get("present", False)
         return row
     return {cl: {key: {n: rule(cl, n, label) for n, label in probes.items()}
                  for key, probes in cases.items()} for cl, cases in rules.items() if cases}
