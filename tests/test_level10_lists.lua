@@ -60,7 +60,8 @@ for _, entry in ipairs(W.BOTH) do
         T.raises(ctx.assertClean, "tainted global " .. name)
     end)
     with("a number that Blizzard's code writes is the one that an addon reads, and it is tainted only when an addon called that code", function(ctx)
-        T.eq(STREAMING_CURRENT_STATUS, 0)
+        T.eq(STREAMING_CURRENT_STATUS, 0); T.eq(MINIMAP_RECORDING_INDICATOR_ON, false)
+        if client == "forever" then ctx.fire("QUEST_ACCEPTED", 783); T.eq(TUTORIAL_QUEST_ACCEPTED, 783) end
         ctx.fire("STREAMING_ICON", 1)
         T.eq(STREAMING_CURRENT_STATUS, 1, "the event")
         T.eq((issecurevariable("STREAMING_CURRENT_STATUS")), true); ctx.assertClean()

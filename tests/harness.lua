@@ -2522,6 +2522,7 @@ function H.taint(st)
     -- Level 10: a global that Blizzard's own code writes. The value is the client's, unless an addon or a test called that code.
     -- An addon's earlier change stays recorded. The nearest function that is not Blizzard's or the fake client's decides; an event, a timer or
     -- the player's input ends the search. LuaJIT drops the frame of a function that ends with "return other()", so the function that it started is asked too.
+    -- Not seen: Blizzard's function as the body of a coroutine that an addon starts.
     function st.clientWrite(name, value)
         local known = st.secureValue
         if known and st.secure[name] then
@@ -3852,7 +3853,6 @@ end
         if not handled then error(err, 0) end
     end
     local function secureRun(fn, ...) return secureDone(st.pathCall(xpcall, fn, H.noteError, ...)) end
-    st.secureRun = secureRun
     st.secureRun = secureRun
     _G.securecall = function(f, ...)
         if type(f) == "string" then f = rawget(_G, f) end

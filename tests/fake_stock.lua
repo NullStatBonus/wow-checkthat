@@ -166,7 +166,9 @@ return function(st, H, folder, load, open, M)
             elseif type(value) == "table" and type(global) == "table" and value ~= global and rawget(value, "_frames8") then
                 rawset(_G, name, value) -- a frame that a file makes with CreateFrame: the recorded one only stood in for it
                 rawset(env, name, nil)
-            elseif type(value) ~= "table" and type(value) ~= "function" and type(name) == "string" and rawget(_G, name) ~= nil then
+            elseif type(value) ~= "table" and type(value) ~= "function" and type(name) == "string" and (rawget(_G, name) ~= nil or value == false) then
+                -- The recording leaves out a flag that is false. Any other value that it lacks belongs to a panel that loads on demand (gap H12).
+                if value == false and rawget(_G, name) == nil then rawset(_G, name, false) end
                 rawset(env, name, nil) -- a number, text or flag: Blizzard's code and an addon read the same one. The client's recorded value stays
             end
         end
