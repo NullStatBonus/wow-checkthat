@@ -117,7 +117,7 @@ function M.new(st, client, orders)
         return f
     end
     -- A flow of one player: { failures, check(p), stage(v, p), accepted(p), commit(p), done = name, dead = name }, and what the client says:
-    -- replied(p), say(p), announce(p), events(p), shown(p), failed(p, result).
+    -- unlock(p), replied(p), say(p), announce(p), events(p), shown(p), failed(p, result). unlock tells its events one by one, before all others.
     -- fleeting(p) is true for a line of chat: when its reply is lost, nothing is left of it.
     -- at is the event that tells of commit. parts = { { event =, commit(p), events(p) } } are changes with an event of their own.
     -- stage decides once, on the server, against what the player has then. It makes the change on a view and returns the reason when it cannot.
@@ -149,6 +149,7 @@ function M.new(st, client, orders)
             call("accepted", p)
             srv.owe(debt)
             return flow.done or "done", function()
+                call("unlock", p)
                 call("replied", p)
                 call("say", p)
                 srv.catchUp(debt.number)
@@ -202,6 +203,7 @@ function M.new(st, client, orders)
             local fire, heard = st.fireEvent, {}
             if not fire then return end -- the client is closing: srv.sync brings the state
             if i > last and f.over and f.over(p) then return end
+            if i == 1 then call("unlock") end
             st.fireEvent = function(...) heard[#heard + 1] = { inside = srv.kit.inside(), n = select("#", ...), ... } end
             local ok, err = pcall(function()
                 if i == 1 then

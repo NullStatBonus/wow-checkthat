@@ -22,6 +22,7 @@ A level sets how closely the fake client follows the game. A test keeps its leve
 - **Taint at level 10** ([#1188](https://github.com/NullStatBonus/wow-checkthat/issues/1188)). `ctx.assertClean()` no longer fails for a global that Blizzard's own code writes. It still fails when your addon or test called that code.
 - **Blizzard's numbers and texts at level 10** ([#1188](https://github.com/NullStatBonus/wow-checkthat/issues/1188)). An addon reads the value that Blizzard's code wrote last. Before, it read an old one.
 - **Chat and tooltips at level 10** ([#1188](https://github.com/NullStatBonus/wow-checkthat/issues/1188)). `ctx.said()` hears the chat windows that the login built. On Forever, an addon's tooltip callbacks run again.
+- **Mail attachments with the shared server** ([#1168](https://github.com/NullStatBonus/wow-checkthat/issues/1168)). An attached stack stays in its bag slot, locked, until the server takes it. Before, it left the bag at once.
 - **Tooltip lines** ([#1173](https://github.com/NullStatBonus/wow-checkthat/pull/1173)). A frame with a field named `lines` is no longer taken for a tooltip.
 
 ### New

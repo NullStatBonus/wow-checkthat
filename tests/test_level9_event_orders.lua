@@ -118,8 +118,6 @@ local FLOWS = {
 }
 -- A window with one thing left closes, with two it stays open. Money has no item message.
 local SHELF = { ["slot-first"] = { { id = 50, name = "Shell", count = 1 }, { id = 51, name = "Claw", count = 1 } }, money = { { money = 7 }, { id = 51, name = "Claw", count = 1 } } }
--- The model takes an attached item out of the bags before the letter is sent (#1168). So those events do not come with the reply.
-local ABSENT = { mailsend = { BAG_UPDATE = true, BAG_UPDATE_DELAYED = true } }
 
 for _, client in ipairs({ "era", "forever" }) do
     for kind, list in pairs(orders.orders[client]) do
@@ -136,7 +134,7 @@ for _, client in ipairs({ "era", "forever" }) do
                     for _, step in ipairs(frame) do
                         -- These flows give one thing, so the messages of a second thing do not come.
                         if not step.added then told = step.event == "BAG_UPDATE" or not step.optional end
-                        if told and not (ABSENT[kind] or {})[step.event] then
+                        if told then
                             names[step.event] = true
                             for _ = 1, step.times do want[#want + 1] = frame.at .. " " .. step.event end
                         end
@@ -150,7 +148,7 @@ for _, client in ipairs({ "era", "forever" }) do
                 end end
                 local start = {}
                 for k, v in pairs(flow[1]) do start[k] = v end
-                if start.bags and updates == 1 and not ABSENT[kind] then start.bags = bags(1, start.bags[0].slots) end
+                if start.bags and updates == 1 then start.bags = bags(1, start.bags[0].slots) end
                 ctx.character(start)
                 if kind == "loot" and SHELF[o.name] then ctx.character({ loot = SHELF[o.name] }) end
                 ctx.server.plan(kind, { order = o.name })
