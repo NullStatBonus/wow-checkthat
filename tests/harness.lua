@@ -2769,6 +2769,7 @@ function H.level7(st, opts)
     -- so no CHAT_MSG_ event comes back.
     local function send(message, chatType, languageID, target)
         st.sent[#st.sent + 1] = { message = message, chatType = chatType, language = languageID, target = target }
+        if st.sendChat and st.server.on then st.sendChat(message, chatType, target) end
     end
     _G.SendChatMessage = send
     local ci = {}

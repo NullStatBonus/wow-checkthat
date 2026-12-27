@@ -1326,6 +1326,7 @@ local function run(spec, opts)
                 state.group, state.invitation = liveChar.group, liveChar.invitation
                 if state.group then state.group.readyUntil, state.group.answers = nil, nil end -- the new client heard no ready check
                 state.guild, state.guildInvitation = liveChar.guild, liveChar.guildInvitation
+                state.channels, state.player.afk, state.player.dnd = liveChar.channels, liveChar.player.afk, liveChar.player.dnd
                 for _, key in ipairs({ "health", "power", "dead", "ghost", "releaseAt", "reclaimAt", "resurrectOffer" }) do state.player[key] = liveChar.player[key] end
                 if state.location and liveChar.location then state.location.corpse = liveChar.location.corpse end
                 if previous and not switched and st.capi and previous.capi then st.capi.get().bank = previous.capi.get().bank end
@@ -1723,6 +1724,8 @@ local function run(spec, opts)
                 end
             end
             if opts.observer and openRun then opts.observer.reload(cur.facts) end
+            local server = cur.st.server -- level 9
+            if server and server.world then server.world.loggedOut = kind ~= "reload" end
             local rok, rerr = asAddon(reloadNow, mocks, counts, character, kind)
             if not rok then error(("the %s failed: "):format(kind == "reload" and kind or "login after the " .. kind) .. tostring(rerr), 2) end
             ctx.ns = cur.ns

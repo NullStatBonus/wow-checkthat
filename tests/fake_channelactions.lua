@@ -1,7 +1,16 @@
 -- SlashCommands.lua, ChatFrameOverrides.lua and Blizzard_Channels/ChannelFrame.lua.
 -- Local custom channel state only. Invitations do not create remote members.
 local st,installed,era=...
+local SERVER={ChannelKick=true,ChannelBan=true,ChannelUnban=true,ChannelInvite=true,SetChannelOwner=true,ChannelModerator=true,
+    ChannelUnmoderator=true,ChannelToggleAnnouncements=true,SetChannelPassword=true}
 local function bind(key,fn)
+    if SERVER[key] then -- with the server option the request goes to the shared server (tests/fake_chatserver.lua)
+        local alone=fn
+        fn=function(...)
+            if st.server and st.server.on then return st.channelRequest(key,...) end
+            return alone(...)
+        end
+    end
     if st.generated[key] and _G[key]==st.generated[key] then
         _G[key]=fn
         st.generated[key],st.installedFrom[key]=nil,"fake_channelactions.lua"
