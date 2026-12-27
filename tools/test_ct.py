@@ -3975,6 +3975,42 @@ end)
                     self.assertEqual(got.get("windowAnswers", []), [] if counts else ["serverRules.auctionquery"])
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_client_state_is_there_before_the_addon_loads(self):
+        import verify_addon
+        api = "C_GameRules.IsGameRuleActive"
+        d = self.folder({"Core.lua": """local _, ns = ...
+ns.atLoad = C_GameRules.IsGameRuleActive(Enum.GameRule.UserAddonsDisabled)
+local f = CreateFrame("Frame"); f:RegisterEvent("PLAYER_LOGIN"); f:RegisterEvent("GAME_RULES_CHANGED")
+f:SetScript("OnEvent", function(_, e) ns[e] = C_GameRules.IsGameRuleActive(Enum.GameRule.UserAddonsDisabled) end)
+""", "tests/test_rules.lua": """local ct = ...
+local function check(ctx, want)
+    ctx.eq(ctx.ns.atLoad, want, "load"); ctx.eq(ctx.ns.PLAYER_LOGIN, want, "login"); ctx.eq(ctx.ns.GAME_RULES_CHANGED, nil, "no event")
+end
+ct.test("recorded", { scenario = "recorded" }, function(ctx) check(ctx, false) end)
+for _, on in ipairs({ true, false }) do
+    ct.test("declared " .. tostring(on), { scenario = "declared-" .. tostring(on), clientState = { gameRules = { UserAddonsDisabled = on } } }, function(ctx)
+        check(ctx, on); ctx.reload(); check(ctx, on)
+        ctx.state({ gameRules = { UserAddonsDisabled = not on } }); ctx.eq(ctx.ns.GAME_RULES_CHANGED, not on, "event")
+        ctx.reload(); check(ctx, not on)
+    end)
+end
+""", "tests/scenarios.json": json.dumps({"forever": {s: ["load", "login", "no event"] for s in ("recorded", "declared-true", "declared-false")}})}, bare=True)
+        code, out, err = self.run_test(d, "--client", "forever", "--require-scenarios", os.path.join(d, "tests", "scenarios.json"), "--confidence", "--format", "json")
+        self.assertEqual(code, 0, out + err)
+        rows = {r["scenario"]: r.get("fidelity", {}) for r in json.loads(out)["scenarios"]}
+        self.assertIn(api, rows["recorded"]["measuredCalls"])
+        for name in ("declared-true", "declared-false"):
+            self.assertEqual(rows[name], {})
+            self.assertTrue(verify_addon.supported_trace(rows[name]))
+        for options, problem in (("{ clientState = true }", "clientState is a table of ctx.state areas"), ("{ clientState = { nope = 1 } }", "unknown area nope"),
+                                 ("{ level = 8, clientState = {} }", "clientState needs offline level 9")):
+            with self.subTest(options=options):
+                bad = self.folder({"Core.lua": "", "tests/test_bad.lua": f'local ct = ...\nct.test("bad", {options}, function() end)\n'}, bare=True)
+                code, out, err = self.run_test(bad, "--client", "forever")
+                self.assertNotEqual(code, 0)
+                self.assertIn(problem, out + err)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_level_11_counts_an_assumed_answer_that_blizzard_s_code_asks_for(self):
         d = self.folder({"tests/test_stock.lua": 'local ct = ...\n' + "".join(
             'ct.test("at %d", { level = %d }, function(ctx) ctx.ok(Accumulate() ~= nil, "an answer") end)\n' % (n, n) for n in (10, 11))}, bare=True)

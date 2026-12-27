@@ -12,6 +12,10 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
+## 2026-12-27 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+
+- New: **State before the addon loads.** The test option `clientState` sets areas of `ctx.state`, such as game rules, before the login. A declared value replaces an old recording.
+
 ## 2026-12-27 · [#1209](https://github.com/NullStatBonus/wow-checkthat/pull/1209)
 
 - Changed: **Queries of Blizzard's auction window.** At level 11 they no longer lower the score when your addon and your test use no auction data. The report still names them.

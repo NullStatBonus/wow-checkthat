@@ -885,6 +885,7 @@ local function run(spec, opts)
     local function resetStateHistory()
         stateHistory, serverWorld = {}, {}
         if l9 and spec.state ~= nil then stateHistory[1] = { "character", spec.state } end
+        if l9 and spec.clientState ~= nil then stateHistory[#stateHistory + 1] = { "capi", spec.clientState } end -- ctx.state before the addon loads (#1211)
     end
     resetStateHistory()
     local function replayState(st)
