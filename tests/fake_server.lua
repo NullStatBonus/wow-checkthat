@@ -10,7 +10,10 @@ local M = {}
 local KINDS = { buy = true, sell = true, buyback = true, repair = true, train = true, bankslot = true, banktab = true, loot = true, questreward = true,
     hit = true, swing = true, offer = true, resurrect = true, healer = true, kill = true, cast = true, caststart = true, castend = true, interrupt = true, death = true, release = true, corpse = true, mailtake = true, maildelete = true, mailreturn = true, mailsend = true, questaccept = true, questabandon = true, taxi = true, gossip = true,
     auctionquery = true, auctionpost = true, auctionbid = true, auctioncancel = true, auctionquote = true, auctionbuy = true, auctionend = true,
-    tradeask = true, tradeanswer = true, tradeoffer = true, tradeaccept = true, tradeclose = true }
+    tradeask = true, tradeanswer = true, tradeoffer = true, tradeaccept = true, tradeclose = true,
+    groupinvite = true, groupanswer = true, groupleave = true, groupremove = true, groupleader = true, groupassist = true, groupconvert = true, groupmove = true, grouploot = true, grouponline = true,
+    groupready = true, groupreadyanswer = true, guildinvite = true, guildanswer = true, guildleave = true, guildremove = true, guildrank = true, guildleader = true, guilddisband = true,
+    guildmotd = true, guildinfo = true, guildnote = true, guildranks = true, guildonline = true }
 local function number(v) return type(v) == "number" and v >= 0 and v < math.huge end
 -- What is wrong with the server option of a test, or nil:
 -- true, or { delay = seconds or { least, most }, seed = n, limits = { [flow] = { count =, seconds = } } }
@@ -306,10 +309,16 @@ function M.new(st, client, orders)
             row.handled, row.state = st.now, "handled"
             if line and line.handled == handled then line.handled = 0 end -- ctx.settle() does not wait for the clock
             if plan.drop then row.state = "lost" return end
-            if line then due = math.max(due, line.heard); line.heard = due end
+            if line then
+                -- The next answer waits for the last frame of this one.
+                due = math.max(due, line.heard)
+                local frames = recorded and debt and not (f.plain and f.plain(args)) and orders.parse(recorded.events) or {}
+                local last = due + (#frames > 1 and frames[#frames].at + 1 or 0) / 1000
+                line.heard = last
+                at(last, function() if line.heard == last then line.heard = 0 end end)
+            end
             at(due, function()
                 row.heard, row.state = st.now, "heard"
-                if line and line.heard == due then line.heard = 0 end
                 if not reply then return end
                 -- A debt that is done came with another answer. Then the client heard of it already.
                 if not recorded or not debt or f.plain and f.plain(args) or debt.done or debt.charged or not st.fireEvent then return reply() end

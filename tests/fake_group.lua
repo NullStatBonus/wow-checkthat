@@ -22,19 +22,38 @@ return function(st, client, d, k)
     local function count(g, subgroup) local n = 0; for _, m in ipairs(g.members) do if m.subgroup == subgroup then n = n + 1 end end; return n end
     local function room(g) for i = 1, 8 do if count(g, i) < SUBGROUP then return i end end end
     local function full(g) return #g.members >= (g.raid and RAID or PARTY) end
-    local function add(g, name, rec) g.members[#g.members + 1] = { name = name, rec = rec, subgroup = g.raid and room(g) or 1 } end
+    -- given is what the test said of a member who was there before.
+    local function add(g, name, rec, given)
+        given = given or {}
+        local n = g.raid and (given.subgroup or room(g)) or 1
+        g.members[#g.members + 1] = { name = name, rec = rec, subgroup = n, assist = g.raid and given.assist or nil, offline = given.connected == false or nil }
+    end
     -- A group without other members is only the open invitations of its leader.
     local function begin(leader) local g = { leader = leader, members = {}, invites = {} }; srv.mine.group = g; return g end
     local function formed() local g = group(); return g and #g.members > 0 and g or nil end
+    -- The server knows a name in any case. what is the name as the group or an invitation has it.
+    local function proper(name)
+        local g, asked = group(), srv.mine.asked
+        local function same(other) return type(other) == "string" and other:lower() == name:lower() and other end
+        if type(name) ~= "string" then return name end
+        for _, m in ipairs(g and g.members or {}) do if same(m.name) then return m.name end end
+        for other in pairs(g and g.invites or {}) do if same(other) then return other end end
+        return same(me()) or asked and same(asked.from) or name
+    end
     -- What the test knows of a player: a unit of that name, or only the name.
     local TOKENS = { "target", "focus", "mouseover", "party1", "party2", "party3", "party4" }
     local function unit(name)
         for _, token in ipairs(TOKENS) do if d.UnitName(token) == name then return token end end
     end
+    -- A player keeps the GUID of the last group.
     local function record(name, given)
-        if type(given) == "table" then return st.newMember(given) end
         local token = unit(name)
-        return token and copy((k.unitRec(token))) or st.newMember({ name = name })
+        local r = type(given) == "table" and st.newMember(given) or token and copy((k.unitRec(token))) or st.newMember({ name = name })
+        local known = srv.mine.guids or {}
+        srv.mine.guids = known
+        if not (given and given.guid) then r.guid = known[name] or r.guid end
+        known[name] = r.guid
+        return r
     end
     -- The group that ctx.character set is new to the server. served marks the ones that the server told the client of.
     local function adopt()
@@ -46,14 +65,16 @@ return function(st, client, d, k)
             for _, e in ipairs(k.roster()) do
                 g.members[#g.members + 1] = { name = e.rec.name, rec = e.rec, assist = e.assist, subgroup = e.subgroup or 1, offline = e.rec.connected == false }
                 if e.leader then g.leader = e.rec.name end
+                srv.mine.guids = srv.mine.guids or {}
+                srv.mine.guids[e.rec.name] = e.rec.guid
             end
             srv.mine.groupShown = true
         elseif not shown and srv.mine.groupShown then srv.mine.group, srv.mine.groupShown = nil, nil end -- the test took it away
         local asked = S.invitation
         if asked and not asked.served then
-            asked.served = true
+            asked.served, srv.mine.askedShown = true, true
             srv.mine.asked = { from = asked.name, rec = asked, others = {} }
-        end
+        elseif not asked and srv.mine.askedShown then srv.mine.asked, srv.mine.askedShown = nil, nil end
     end
 
     -- ===== what the client hears =====
@@ -76,8 +97,19 @@ return function(st, client, d, k)
             if m.name == me() then shown.player = shown.player or {}; r = shown.player
             else shown.members[#shown.members + 1], r.connected = r, not m.offline end
             r.leader, r.assist, r.subgroup = m.name == g.leader, m.assist, g.raid and m.subgroup or nil
+            for _, token in ipairs({ "target", "focus", "mouseover" }) do -- the same player under another token
+                local other = d.UnitName(token) == m.name and k.unitRec(token)
+                if other and other ~= r then other.connected = not m.offline end
+            end
         end
         srv.mine.groupShown = true
+    end
+    -- The client ends a ready check when no member has an answer open.
+    local function closeReady()
+        local g = S.group
+        if not g or not g.readyUntil then return end
+        for _, e in ipairs(k.roster()) do if g.answers[e.rec.guid] == "waiting" then return end end
+        k.finishReady(g)
     end
     local function tell(p)
         if p.newLeader then
@@ -116,7 +148,11 @@ return function(st, client, d, k)
         flow.direct = function(args, who)
             known(kind, args, names)
             adopt()
+            who = proper(who)
+            args.name = proper(args.name)
             if flow.args then flow.args(args, who) end
+            local m = formed() and member(formed(), who)
+            if m and not online(m) and kind ~= "grouponline" then error(kind .. ": " .. who .. " is offline. Send grouponline first", 0) end
             local p = copy(args)
             p.who = who
             return srv.send(kind, p, args, who, true)
@@ -138,12 +174,21 @@ return function(st, client, d, k)
         args = function(args, who)
             if args.members ~= nil and type(args.members) ~= "table" then error("groupinvite: members is a list of names or units", 0) end
             args.name = args.name or me()
-            if args.name ~= me() then inGroup("groupinvite", who) end
+            if args.name ~= me() then return inGroup("groupinvite", who) end
+            local seen = { [who:lower()] = true, [me():lower()] = true }
+            for _, v in ipairs(args.members or {}) do
+                local name = type(v) == "table" and v.name or v
+                if type(name) ~= "string" or seen[name:lower()] then error("groupinvite: each of the members needs a name of their own", 0) end
+                seen[name:lower()] = true
+                local n = type(v) == "table" and v.subgroup
+                if n and (type(n) ~= "number" or n < 1 or n > 8 or n % 1 ~= 0) then error("groupinvite: a subgroup is 1 to 8", 0) end
+            end
         end,
         stage = function(_, p)
             local g, asked = group(), srv.mine.asked
+            p.name = proper(p.name)
             if p.who and p.name == me() then
-                if formed() or asked then return "target-busy" end
+                if g or asked then return "target-busy" end -- open invitations of the player count too
                 p.others = {}
                 for i, v in ipairs(p.members or {}) do p.others[i] = type(v) == "table" and v or { name = v } end
                 if #p.others + 1 >= (p.raid and RAID or PARTY) then return "group-full" end
@@ -166,7 +211,7 @@ return function(st, client, d, k)
         commit = function(p)
             if not p.mine then return end
             S.invitation = srv.mine.asked and srv.mine.asked.rec
-            if S.invitation then S.invitation.served = true end
+            if S.invitation then S.invitation.served, srv.mine.askedShown = true, true end
         end,
         events = function(p)
             if p.mine then
@@ -194,9 +239,19 @@ return function(st, client, d, k)
                 return
             end
             local asked = srv.mine.asked
-            if not asked then return "no-invite" end
-            p.asked, srv.mine.asked = asked, nil
+            srv.mine.asked = nil
+            if not asked or formed() then return "no-invite" end
+            p.asked = asked
             if p.answer == "yes" and #asked.others + 1 >= (asked.raid and RAID or PARTY) then return "group-full" end
+        end,
+        -- A refusal uses up the invitation too.
+        refused = function(p)
+            local g = group()
+            if not p.who then srv.mine.asked = nil
+            elseif g then
+                g.invites[p.who] = nil
+                if #g.members == 0 and not next(g.invites) then srv.mine.group = nil end
+            end
         end,
         accepted = function(p)
             local g = group()
@@ -212,7 +267,7 @@ return function(st, client, d, k)
                 g = begin(p.asked.from)
                 g.raid = p.asked.raid
                 add(g, p.asked.from, p.asked.rec)
-                for _, v in ipairs(p.asked.others) do add(g, v.name, record(v.name, v)) end
+                for _, v in ipairs(p.asked.others) do add(g, v.name, record(v.name, v), v) end
                 add(g, me(), {})
             end
         end,
@@ -233,6 +288,13 @@ return function(st, client, d, k)
         end,
     })
 
+    -- A ready check ends when nobody is left to answer.
+    local function settleReady(g)
+        local r = g.ready
+        if not r then return end
+        for _, m in ipairs(g.members) do if r.asked[m.name] and not r.answered[m.name] then return end end
+        g.ready = nil
+    end
     -- One member goes. The rest may lose the group or get a new leader.
     local function drop(p, name)
         local g = group()
@@ -253,22 +315,28 @@ return function(st, client, d, k)
             g.leader, p.newLeader = new.name, new.name
         end
         p.out = name == me() and (p.who and "removed" or "left") or p.disbanded and "disbanded" or nil
-        if p.out then srv.mine.group, p.newLeader = nil, nil end
+        if p.out then srv.mine.group, p.newLeader = nil, nil else settleReady(g) end
     end
     local function commitExit(p)
-        p.guid = S.group and S.group.partyGUID
+        p.left = p.left or S.group
         show(p)
     end
     -- Assumed: which line comes for a pair on Forever, where the server also sends that the group is disbanded. A pair on Era ends without a line.
     local OUT = { left = "ERR_LEFT_GROUP_YOU", removed = "ERR_UNINVITE_YOU", disbanded = "ERR_GROUP_DISBANDED" }
     local function tellExit(p)
-        if p.withdrawn then return end
+        if p.withdrawn then
+            if p.withdrawn == "left" then say("ERR_LEFT_GROUP_YOU") end
+            return
+        end
         if not p.out then
             say(p.wasRaid and "ERR_RAID_MEMBER_REMOVED_S" or "ERR_LEFT_GROUP_S", p.gone)
             tell(p)
+            closeReady()
             return
         end
-        fire("GROUP_LEFT", 1, p.guid)
+        p.left = p.left or S.group or {} -- with a recorded order the events are made before the change
+        fire("GROUP_LEFT", p.left.category or 1, p.left.partyGUID)
+        if forever then fire("CHANNEL_UI_UPDATE") end
         fire("GROUP_ROSTER_UPDATE")
         if forever or p.out == "left" or not p.disbanded then say(p.out == "left" and p.wasRaid and "ERR_RAID_YOU_LEFT" or OUT[p.out]) end
     end
@@ -280,7 +348,7 @@ return function(st, client, d, k)
         args = needGroup("groupleave"),
         stage = function() if not group() or not formed() and not forever then return "not-in-group" end end,
         accepted = function(p)
-            if formed() then drop(p, actor(p)) else srv.mine.group, p.withdrawn = nil, true end
+            if formed() then drop(p, actor(p)) else srv.mine.group, p.withdrawn = nil, "left" end
         end,
         commit = commitExit,
         events = tellExit,
@@ -322,14 +390,24 @@ return function(st, client, d, k)
         g.leader, p.newLeader = p.name, p.name
         if forever then member(g, p.name).assist = nil end
     end)
-    quiet("groupassist", "name on", function(g, p, by) return g.raid and g.leader == by and p.name ~= by and member(g, p.name or me()) ~= nil end,
-        function(p) member(group(), p.name or me()).assist = p.on ~= false or nil end)
+    -- everyone: true or false for the whole raid.
+    quiet("groupassist", "name on everyone", function(g, p, by)
+        if not g.raid or g.leader ~= by then return false end
+        if p.everyone ~= nil then return (g.everyone == true) ~= p.everyone end
+        return p.name ~= by and member(g, p.name or me()) ~= nil
+    end, function(p)
+        if p.everyone ~= nil then group().everyone = p.everyone or nil return end
+        member(group(), p.name or me()).assist = p.on ~= false or nil
+    end)
     quiet("groupconvert", "raid", function(g, p, by) return g.leader == by and (p.raid ~= false) ~= (g.raid == true) and (p.raid ~= false or #g.members <= PARTY) end,
         function(p)
             local g = group()
             g.raid, g.everyone = p.raid ~= false, nil
             for _, m in ipairs(g.members) do m.subgroup = 1; if not g.raid then m.assist = nil end end
-        end)
+        end, { events = function(p) -- the line of a raid is recorded on Forever, the other one is assumed
+            say(p.roster.raid and "ERR_PARTY_CONVERTED_TO_RAID" or "ERR_RAID_CONVERTED_TO_PARTY")
+            tell(p)
+        end })
     quiet("groupmove", "name subgroup with", function(g, p, by)
         local a, b = member(g, p.name), p.with and member(g, p.with)
         if not g.raid or not officer(g, by) or not a then return false end
@@ -341,13 +419,19 @@ return function(st, client, d, k)
         if b then a.subgroup, b.subgroup = b.subgroup, a.subgroup else a.subgroup = p.subgroup end
     end)
     quiet("grouploot", "method master", function(g, p, by)
-        return g.leader == by and (p.method ~= _G.Enum.LootMethod.Masterlooter or member(g, p.master or by) ~= nil)
+        local known = false
+        for _, method in pairs(_G.Enum.LootMethod) do known = known or method == p.method end
+        return g.leader == by and known and (p.method ~= _G.Enum.LootMethod.Masterlooter or member(g, p.master or by) ~= nil)
     end, function(p)
         local g = group()
         g.loot, g.master = p.method, nil
         if p.method == _G.Enum.LootMethod.Masterlooter then g.master = p.master or actor(p) end
         if g.master == me() then g.master = "player" end
-    end, { events = function() fire("PARTY_LOOT_METHOD_CHANGED"); fire("GROUP_ROSTER_UPDATE") end })
+    end, { events = function(p)
+        for name, key in pairs({ Freeforall = "FREEFORALL", Roundrobin = "ROUNDROBIN", Masterlooter = "MASTER", Group = "GROUP", Needbeforegreed = "NBG", Personal = "PERSONAL" }) do
+            if _G.Enum.LootMethod[name] == p.method then say("ERR_SET_LOOT_" .. key) end
+        end
+        fire("PARTY_LOOT_METHOD_CHANGED"); fire("GROUP_ROSTER_UPDATE") end })
     -- A member logs out or comes back. The lead stays: the time until it passes on is not modeled.
     quiet("grouponline", "online", function(g, p, by) return by ~= me() and online(member(g, by)) ~= (p.online ~= false) end,
         function(p) member(group(), p.who).offline = p.online == false end,
@@ -365,23 +449,23 @@ return function(st, client, d, k)
         if not g or not g.answers or g.answers[id] ~= "waiting" then return end
         g.answers[id] = value and "ready" or "notready"
         fire("READY_CHECK_CONFIRM", e.isPlayer and "player" or g.type == "raid" and "raid" .. e.index or "party" .. e.party, value)
-        for _, answer in pairs(g.answers) do if answer == "waiting" then return end end
-        k.finishReady(g)
+        closeReady()
     end
     quiet("groupready", "", function(g, _, by) return officer(g, by) and not ready() end, function(p)
         p.offline = {}
-        local r = { ends = st.now + (S.group and S.group.readyDuration or 30), answered = { [actor(p)] = true } }
-        for _, m in ipairs(group().members) do if not online(m) then r.answered[m.name] = true; p.offline[#p.offline + 1] = m.name end end
+        local r = { ends = st.now + (S.group and S.group.readyDuration or 30), answered = { [actor(p)] = true }, asked = {} }
+        for _, m in ipairs(group().members) do r.asked[m.name] = true; if not online(m) then r.answered[m.name] = true; p.offline[#p.offline + 1] = m.name end end
         group().ready = r
+        settleReady(group())
     end, { commit = function() end, events = function(p)
+        if S.group and S.group.readyUntil then k.finishReady(S.group) end -- the server knows that the last one is over
         k.startReady(actor(p), fire)
         for _, name in ipairs(p.offline) do heardAnswer(name, false) end
     end })
-    quiet("groupreadyanswer", "ready", function(_, p, by) local r = ready(); return r ~= nil and not r.answered[by] end, function(p)
+    quiet("groupreadyanswer", "ready", function(_, p, by) local r = ready(); return r ~= nil and r.asked[by] and not r.answered[by] end, function(p)
         local r = ready()
         r.answered[actor(p)] = true
-        for _, m in ipairs(group().members) do if not r.answered[m.name] then return end end
-        group().ready = nil
+        settleReady(group())
     end, { commit = function() end, events = function(p) heardAnswer(actor(p), p.ready ~= false) end })
 
     -- ===== the functions of the game =====
@@ -416,9 +500,17 @@ return function(st, client, d, k)
         local name = named(who)
         if name then send("groupinvite", { name = name }) end
     end
-    request("AcceptGroup", function() if S.invitation then S.invitation = nil; send("groupanswer", { answer = "yes" }) end end)
-    request("DeclineGroup", function() if S.invitation then S.invitation = nil; send("groupanswer", { answer = "no" }) end end)
-    request("LeaveParty C_PartyInfo.LeaveParty", function(category)
+    local function answer(value)
+        if not S.invitation then return end
+        S.invitation, srv.mine.askedShown = nil, nil
+        send("groupanswer", { answer = value })
+    end
+    request("AcceptGroup", function() answer("yes") end)
+    request("DeclineGroup", function() answer("no") end)
+    request("SetEveryoneIsAssistant C_PartyInfo.SetEveryoneIsAssistant", function(value)
+        if d.IsInRaid() and d.UnitIsGroupLeader("player") then send("groupassist", { everyone = value and true or false }) end
+    end)
+    request("LeaveParty C_PartyInfo.LeaveParty C_PartyInfo.ConfirmLeaveParty", function(category)
         if S.group and category ~= nil and category ~= S.group.category then return end
         send("groupleave", {})
     end)

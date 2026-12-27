@@ -175,6 +175,8 @@ Events: GUILD_INVITE_REQUEST (inviter, guildName, then achievement points, old g
 | Roster request | GUILD_ROSTER_UPDATE (documented [W]) |
 | Any failure | CHAT_MSG_SYSTEM with the error text; no guild event. Whether it also shows in UIErrorsFrame is unknown. |
 
+**The offline server** (`tests/fake_guild.lua`) picks these where the sources disagree or are silent. On both clients a successful invitation tells the inviter ERR_GUILD_INVITE_S. A decline tells the inviter only on Era. A promotion and a demotion tell the line on Forever too. The removed player hears ERR_GUILD_REMOVE_SELF, and the one who leaves hears ERR_GUILD_QUIT_S. The old leader gets rank 1 on Era and the lowest rank on Forever. A leader who names themselves changes nothing. After a change of rank, the first two ranks have every right and the others none. All requests of a guild arrive in the order they were sent. Every order of events is assumed.
+
 - The Era guild tab and Blizzard code request the roster again when GUILD_ROSTER_UPDATE arrives with a true argument while shown (documented, Blizzard code).
 - PLAYER_GUILD_UPDATE can fire often, including on loading screens, and GetGuildInfo("player") can be nil just after loading [W].
 - At login the MOTD can arrive before a chat frame listens, so Blizzard code reads C_GuildInfo.GetMOTD() once itself (documented).

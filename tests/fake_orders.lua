@@ -202,7 +202,8 @@ M.places = {
         { event = "PLAYER_LEVEL_UP", before = "PLAYER_XP_UPDATE", from = "forever-70862" },
         { event = "PLAYER_LEVEL_CHANGED", before = "PLAYER_XP_UPDATE", from = "forever-70862" },
         { event = "UNIT_LEVEL", before = "PLAYER_XP_UPDATE", from = "forever-70862" },
-        { event = "GROUP_LEFT", before = "GROUP_ROSTER_UPDATE", from = "inferred" },
+        { event = "GROUP_LEFT", before = "GROUP_ROSTER_UPDATE", from = "forever-wuber-group" },
+        { event = "CHANNEL_UI_UPDATE", before = "GROUP_ROSTER_UPDATE", from = "forever-wuber-group" },
     },
     era = { { event = "PLAYER_MONEY", before = "PLAYER_XP_UPDATE", from = "inferred" } },
 }

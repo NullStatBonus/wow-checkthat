@@ -37,6 +37,14 @@ return function(st, client, d, k)
     end
     local function others(g) local n = 0; for _, m in ipairs(g.members) do if not isMe(m) then n = n + 1 end end; return n end
     local function set(g) srv.mine.guild, srv.mine.guildInvites = g, {} end
+    -- The server knows a name in any case.
+    local function proper(name)
+        if type(name) ~= "string" then return name end
+        local g = guild()
+        for _, m in ipairs(g and g.members or {}) do if m.name:lower() == name:lower() then return m.name end end
+        for other in pairs(g and srv.mine.guildInvites or {}) do if other:lower() == name:lower() then return other end end
+        return me():lower() == name:lower() and me() or name
+    end
     -- What ctx.character set is new to the server. served marks what the server told the client.
     local function adopt()
         local shown = S.guild
@@ -116,7 +124,10 @@ return function(st, client, d, k)
         flow.direct = function(args, who)
             known(kind, args, names)
             adopt()
+            who, args.name = proper(who), proper(args.name)
             if flow.args then flow.args(args, who) else inGuild(kind, who) end
+            local m = guild() and member(guild(), who)
+            if m and not m.online and kind ~= "guildonline" then error(kind .. ": " .. who .. " is offline. Send guildonline first", 0) end
             local p = copy(args)
             p.who = who
             return srv.send(kind, p, args, who, true)
@@ -134,6 +145,7 @@ return function(st, client, d, k)
             if type(args.guild) ~= "table" or type(args.guild.name) ~= "string" then error("guildinvite needs guild = { name = \"...\" }", 0) end
         end,
         stage = function(p, g, by)
+            p.name = proper(p.name)
             if p.name == me() then
                 if not p.who then return "target-in-guild" end
                 p.mine = true
@@ -176,6 +188,7 @@ return function(st, client, d, k)
             if p.who then return (not g or not srv.mine.guildInvites[p.who]) and "ignored-silently" or nil end
             if g or not srv.mine.guildAsked then return "ignored-silently" end
         end,
+        refused = function(p) if not p.who then srv.mine.guildAsked = nil elseif guild() then srv.mine.guildInvites[p.who] = nil end end,
         accepted = function(p, g)
             if p.who then
                 p.inviter, srv.mine.guildInvites[p.who] = srv.mine.guildInvites[p.who], nil
@@ -433,7 +446,10 @@ return function(st, client, d, k)
         request(name, function(value)
             local index = type(value) == "number" and value or d.GuildControlGetRank()
             if what == "delete" and d.GetNumMembersInRank(index) > 0 then return end -- the client tests this, the server does not
-            srv.send("guildranks", { what = what, index = index, text = type(value) == "string" and value or nil, change = function() older(value) end },
+            srv.send("guildranks", { what = what, index = index, text = type(value) == "string" and value or nil, change = function()
+                if S.guild then S.guild.minRanks = S.guild.minRanks or FEWEST_RANKS end
+                older(value)
+            end },
                 { what = what, index = index, text = value })
         end)
     end
