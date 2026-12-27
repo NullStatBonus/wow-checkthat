@@ -904,6 +904,8 @@ end)
 - **`ctx.server.happen("death", { by = "creature" })`** starts what the server alone starts. `by = "player"` costs no durability. Plan its order with `ctx.server.plan("death", { order = "dead-twice-584ms" })`: one death can send `PLAYER_DEAD` twice, so do not count deaths by the event.
 - **Casts.** `CastSpellByID` and the action buttons ask the server. An instant cast is `cast`. A cast with a cast time is `caststart`, then `castend` after the cast time. Give the spell `castTime` in ms and `cooldown` in seconds, and the player `power` and `spellCosts`. `ctx.server.happen("interrupt", { by = guid })` interrupts the cast. The game can send `UNIT_SPELLCAST_INTERRUPTED` three or four times for one interrupt, so do not count them.
 - **Kills.** `ctx.server.happen("kill", { name = "Wolf", level = 20, reputation = { [72] = 25 } })` gives the experience and the reputation of a kill. `elite = true` doubles the experience, `xp` sets it, and `upTo` is the highest rank that the kill can reach. The faction must be in the character's `reputation`. The level can be new before `PLAYER_XP_UPDATE` comes. Groups, dungeons and quest counts of a kill are not modeled.
+- **What a spell needs.** Give the spell `gcd` in seconds, `needsStanding`, `outOfCombat`, `needsForm` (the index of a form) or `needsStealth`, and the server refuses the cast when the character does not fit. `needs` is the name in a text such as "Missing reagent: %s". The other refusals in the table come only from `ctx.server.plan`.
+- **Damage.** A `hit` pushes a cast back: 1.0 s, then less for each hit, on Era, and 0.5 s on Forever. `castend` then logs `delayed` and runs again at the new end. A `hit` and a `swing` leave at least 1 health, so use `death` and `kill` for the end of a fight. Channels stay outside the server.
 - **`ctx.server.log()`** lists each request with `kind`, `by`, `args`, `result` and `state`: `sent`, `handled` (the server did it), `heard` (the client knows it), `lost` or `ignored`.
 - **Failures.** `{ fail = name }` takes a name from the table. A request over the limit gets `over-limit`.
 
@@ -925,6 +927,18 @@ end)
 | `questreward` | `GetQuestReward` | `rewarded` | `not-on-quest`, `not-complete`, `missing-items`, `not-enough-money`, `cannot-store`, `giver-unreachable` |
 | `gossip` | `C_GossipInfo.SelectOption` | `chosen` | `bad-choice`, `code-missing`, `npc-unreachable`, and `not-enough-money` on Forever |
 | `taxi` | `TakeTaxiNode` | `flying` | `busy`, `not-visited`, `not-enough-money`, `flight-master-unreachable` |
+| `cast`, `caststart` | `CastSpellByID`, `CastSpellByName`, an action button | `cast`, `started` | `out-of-range`, `too-close`, `line-of-sight`, `not-facing`, `bad-target`, `target-not-dead`, `tapped`, `stronger-buff`, `nothing-to-dispel`, `no-power`, `no-combo-points`, `no-reagents`, `wrong-weapon`, `not-ready`, `cast-in-progress`, `moving`, `not-standing`, `in-combat`, `wrong-stance`, `not-stealthed`, `caster-state`, `caster-dead`, `on-taxi`, `spell-disabled`, `only-above-water`, `only-underwater`, `only-outdoors`, `only-indoors`, `stunned`, `confused`, `fleeing`, `charmed`, `silenced`, `pacified` |
+| `castend` | the server, after the cast time | `cast` | `stopped`, `moving`, `line-of-sight`, `bad-target`, `no-power` |
+| `interrupt` | `happen("interrupt", { by = guid })` | `interrupted` | `not-casting` |
+| `hit` | `happen("hit", { damage = 10 })` | `hit` | `already-dead` |
+| `swing` | `happen("swing", { damage = 10 })` | `hit` | `not-attacking`, `casting`, `not-in-range`, `not-facing`, `attack-dead`, `cannot-attack` |
+| `kill` | `happen("kill", { name = "Wolf", level = 20 })` | `credited` | `not-credited` |
+| `death` | `happen("death", { by = "creature" })` | `died` | `already-dead` |
+| `release` | `RepopMe` | `released` | `not-dead`, `no-release` |
+| `corpse` | `RetrieveCorpse` | `revived` | `not-a-ghost`, `no-corpse`, `too-soon`, `too-far` |
+| `offer` | `happen("offer", { name = "Ann", health = 40 })` | `offered` | `not-dead`, `already-offered` |
+| `resurrect` | `AcceptResurrect` | `revived` | `no-offer` |
+| `healer` | `C_PlayerInteractionManager.ConfirmationInteraction` at a spirit healer | `revived` | `not-a-ghost`, `healer-unreachable` |
 
 - **Gossip.** Give an option `opens` with the state it leads to, as `ctx.character` takes it: `{ gossipOptionID = 5, name = "Shop", opens = { merchant = {...} } }`. The window opens with the reply. `coded = true` needs a code, and `cost` is money on Forever.
 - **Quests.** A turn-in needs the quest in `quests`, not only at the giver. Its objectives must be done.
@@ -945,7 +959,7 @@ The order, the waits and the repeats of the events come from recordings where th
 
 | Client | Flows with recorded orders |
 |---|---|
-| WoW Forever | `cast`, `caststart`, `castend`, `interrupt`, `kill`, `death`, `release`, `corpse`, `buy`, `sell`, `buyback`, `repair`, `train`, `mailtake`, `mailsend`, `questaccept`, `questreward`, `loot`, `taxi` |
+| WoW Forever | `cast`, `caststart`, `castend`, `interrupt`, `hit`, `kill`, `death`, `release`, `corpse`, `buy`, `sell`, `buyback`, `repair`, `train`, `mailtake`, `mailsend`, `questaccept`, `questreward`, `loot`, `taxi` |
 | Classic Era | `death`, `sell`, `buyback`, `questreward`, `loot` |
 
 ```lua

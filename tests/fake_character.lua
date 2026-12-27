@@ -1438,6 +1438,7 @@ return function(env)
     local function cool(rec) if rec then return rec.start, rec.duration end; return 0, 0 end
     local function cdOf(kind, key)
         local c = S.cooldowns[kind]; local r = c and c[key]
+        if kind == "spells" and st.globalCooldown then r = st.globalCooldown(key, r) end
         local on = kind ~= "actions" and 1 or true -- GetActionCooldown answers a boolean (measured on Era and Forever)
         if not r then return 0, 0, on, 1 end
         local dur = r.duration or 0
@@ -8101,6 +8102,7 @@ return function(env)
             local field = turn and "turning" or "moving"
             if (owner[field] == true) == active then return end
             owner[field] = active
+            if active and not turn and st.server.on and st.stopTimedCast then st.stopTimedCast() end
             fire((active and "PLAYER_STARTED_" or "PLAYER_STOPPED_") .. field:upper())
         end
         for _, name in ipairs({"MoveForward","MoveBackward","StrafeLeft","StrafeRight","MoveAndSteer","TurnLeft","TurnRight","PitchUp","PitchDown"}) do
@@ -8549,6 +8551,7 @@ return function(env)
         d.TimeoutResurrect = d.DeclineResurrect
         d.AcceptResurrect = function()
             local row = offer()
+            if row and st.server.on then st.server.send("resurrect", { offer = row }, { by = row.name }) return end
             if row and (not (row.timer or row.sickness) or d.GetCorpseRecoveryDelay() == 0) then revive() end
         end
         d.RetrieveCorpse = function()
@@ -8591,6 +8594,14 @@ return function(env)
                 local left = math.max(0, (world.deathsUntil or 0) - now())
                 p.wait = ({ 30, 60, 120 })[math.min(3, math.ceil(left / 300) + 1)]
                 world.reclaimWait, world.deathsUntil = p.wait, now() + math.min(900, left + 300)
+                -- The server releases a player who waits for 6 minutes. Not in an instance.
+                if not d.IsInInstance() then
+                    local due = now() + 360
+                    me.releaseAt = due
+                    _G.C_Timer.After(360, function()
+                        if st.server.on and S.player == me and me.dead and me.releaseAt == due then st.server.send("release", {}, {}, "server") end
+                    end)
+                end
                 if p.by ~= "creature" then return end
                 for _, it in pairs(S.equipment) do
                     if it.maxDurability and it.maxDurability > 0 then
@@ -8644,11 +8655,67 @@ return function(env)
                 if corpse.inRange == false then return "too-far" end
             end,
             commit = function() revive(math.floor((S.player.maxHealth or 100) / 2), false) end,
-            events = function()
-                if client == "forever" then fire("PLAYER_FLAGS_CHANGED", "player") end
-                fire("PLAYER_UNGHOST")
-                fire("UNIT_HEALTH", "player")
-                if client == "era" then fire("UNIT_HEALTH_FREQUENT", "player") end
+            events = function() st.tellLife(true) end,
+        })
+        function st.tellLife(ghost)
+            if ghost and client == "forever" then fire("PLAYER_FLAGS_CHANGED", "player") end
+            fire(ghost and "PLAYER_UNGHOST" or "PLAYER_ALIVE")
+            fire("UNIT_HEALTH", "player")
+            if client == "era" then fire("UNIT_HEALTH_FREQUENT", "player") end
+        end
+        st.server.define("offer", {
+            failures = { ["not-dead"] = true, ["already-offered"] = true }, done = "offered", at = "RESURRECT_REQUEST",
+            world = function(args)
+                if type(args) ~= "table" or type(args.name) ~= "string" or args.name == "" then error("an offer is a table such as { name = \"Ann\", health = 40 }", 0) end
+                for k, v in pairs(args) do if k ~= "name" and (k ~= "health" or type(v) ~= "number" or v < 1) then error("an offer takes name and health", 0) end end
+                return { name = args.name, health = args.health }
+            end,
+            stage = function()
+                if not (S.player.dead or S.player.ghost) then return "not-dead" end
+                if S.player.resurrectOffer or st.server.kit.pending("offer") > 0 then return "already-offered" end
+            end,
+            commit = function(p) S.player.resurrectOffer = { name = p.name, health = p.health } end,
+            events = function(p) fire("RESURRECT_REQUEST", p.name) end,
+        })
+        st.server.define("resurrect", {
+            failures = { ["no-offer"] = true }, done = "revived", at = "UNIT_HEALTH",
+            stage = function(_, p)
+                if not offer() or S.player.resurrectOffer ~= p.offer or d.CannotBeResurrected() or st.server.kit.pending("resurrect") > 0 then return "no-offer" end
+            end,
+            commit = function(p) p.ghost = S.player.ghost; revive(p.offer.health or math.floor((S.player.maxHealth or 100) / 2), false) end,
+            events = function(p) st.tellLife(p.ghost) end,
+        })
+        st.server.define("healer", {
+            failures = { ["not-a-ghost"] = true, ["healer-unreachable"] = true }, done = "revived", at = "PLAYER_UNGHOST",
+            stage = function()
+                if not S.player.ghost or d.CannotBeResurrected() or st.server.kit.pending("healer") > 0 then return "not-a-ghost" end
+                if not S.interaction or S.interaction.valid == false then return "healer-unreachable" end
+            end,
+            commit = function(p)
+                local me = S.player
+                revive(math.floor((me.maxHealth or 100) / 2), false)
+                local function wear(it)
+                    if type(it) == "table" and (it.maxDurability or 0) > 0 then
+                        it.durability = math.max(0, (it.durability or it.maxDurability) - math.max(1, math.floor(it.maxDurability / 4)))
+                        p.worn = true
+                    end
+                end
+                for _, it in pairs(S.equipment) do wear(it) end
+                for _, bag in pairs(S.bags or {}) do for _, it in pairs(type(bag) == "table" and bag.slots or {}) do wear(it) end end
+                -- The sickness: none below level 11, then one minute for each level above 10, at most 10.
+                local minutes = math.min(10, (me.level or level) - 10)
+                if minutes > 0 then
+                    S.auras.player = S.auras.player or {}
+                    local id = 0
+                    for _, list in pairs(S.auras) do for _, a in ipairs(list) do id = math.max(id, a.instanceID or 0) end end
+                    p.sick = { instanceID = id + 1, spellId = 15007, name = "Resurrection Sickness", harmful = true, duration = minutes * 60, expires = now() + minutes * 60 }
+                    table.insert(S.auras.player, p.sick)
+                end
+            end,
+            events = function(p)
+                st.tellLife(true)
+                if p.sick then fire("UNIT_AURA", "player", { isFullUpdate = true }) end
+                if p.worn then fire("UPDATE_INVENTORY_DURABILITY") end
             end,
         })
     end
@@ -10185,14 +10252,34 @@ return function(env)
         local function sayCast(id, s, text)
             fire("UNIT_SPELLCAST_FAILED", "player", id, s.id)
             fire("CURRENT_SPELL_CAST_CHANGED", false)
-            text = _G[text] or text
+            if text == "ERR_OUT_OF_MANA" then text = "ERR_OUT_OF_" .. (select(2, powerOf(S.player)) or "MANA") end
+            text = (_G[text] or _G.ERR_OUT_OF_MANA):gsub("%%s", function() return s.needs or s.needsForm and (forms()[s.needsForm] or {}).name or "" end)
             local kind
-            for _, name in ipairs({ "ERR_ABILITY_COOLDOWN", "ERR_OUT_OF_MANA" }) do if _G[name] == text then kind = _G["LE_GAME_" .. name] end end
+            for _, name in ipairs({ "ERR_ABILITY_COOLDOWN", "ERR_OUT_OF_MANA", "ERR_OUT_OF_RAGE", "ERR_OUT_OF_ENERGY" }) do if _G[name] == text then kind = _G["LE_GAME_" .. name] end end
             fire("UI_ERROR_MESSAGE", kind or _G.LE_GAME_ERR_SPELL_FAILED_S or 0, text)
         end
         local REFUSED = { ["out-of-range"] = "SPELL_FAILED_OUT_OF_RANGE", ["line-of-sight"] = "SPELL_FAILED_LINE_OF_SIGHT", ["not-facing"] = "SPELL_FAILED_UNIT_NOT_INFRONT",
             ["bad-target"] = "SPELL_FAILED_BAD_TARGETS", ["no-power"] = "ERR_OUT_OF_MANA", ["not-ready"] = "ERR_ABILITY_COOLDOWN", moving = "SPELL_FAILED_MOVING",
             ["cast-in-progress"] = "SPELL_FAILED_SPELL_IN_PROGRESS", ["caster-dead"] = "SPELL_FAILED_CASTER_DEAD" }
+        for name, text in pairs({ ["spell-disabled"] = "SPELL_UNAVAILABLE", ["not-standing"] = "NOT_STANDING", ["in-combat"] = "AFFECTING_COMBAT", ["wrong-stance"] = "ONLY_SHAPESHIFT",
+            ["not-stealthed"] = "ONLY_STEALTHED", ["only-above-water"] = "ONLY_ABOVEWATER", ["only-underwater"] = "ONLY_UNDERWATER", ["only-outdoors"] = "ONLY_OUTDOORS",
+            ["only-indoors"] = "ONLY_INDOORS", ["caster-state"] = "CASTER_AURASTATE", ["stronger-buff"] = "AURA_BOUNCED", ["target-not-dead"] = "TARGET_NOT_DEAD",
+            tapped = "CANT_CAST_ON_TAPPED", ["on-taxi"] = "NOT_ON_TAXI", ["wrong-weapon"] = "EQUIPPED_ITEM_CLASS", ["no-reagents"] = "REAGENTS", ["too-close"] = "TOO_CLOSE",
+            ["no-combo-points"] = "NO_COMBO_POINTS", ["nothing-to-dispel"] = "NOTHING_TO_DISPEL", stunned = "STUNNED", confused = "CONFUSED", fleeing = "FLEEING",
+            charmed = "CHARMED", silenced = "SILENCED", pacified = "PACIFIED" }) do REFUSED[name] = "SPELL_FAILED_" .. text end
+        -- The global cooldown shows on each spell that has one (spell.gcd, in seconds) while it is longer than the cooldown of the spell itself.
+        function st.globalCooldown(key, r)
+            local g = st.server.on and st.server.world.gcd
+            if not g or now() >= g.start + g.duration then return r end
+            local s = bookSpell(key)
+            if not s or not s.gcd or r and (r.start or now()) + (r.duration or 0) > g.start + g.duration then return r end
+            return g
+        end
+        -- Walking stops a cast that has a cast time. The global cooldown comes back.
+        function st.stopTimedCast()
+            local c = S.casting and S.casting.player
+            if c and not c.channel then d.SpellStopCasting() end
+        end
         local function onCooldown(s)
             local start, duration = d.GetSpellCooldown(s.id)
             return (duration or 0) > 0 and now() < start + duration
@@ -10204,15 +10291,34 @@ return function(env)
             return 0
         end
         local function owedCasts(fn) return st.server.kit.pending("cast", fn) + st.server.kit.pending("castend", fn) end
+        -- Each check returns true when it refuses. A spell says what it needs: needsStanding, outOfCombat, needsForm, needsStealth.
+        local CHECKS = {
+            ["cast-in-progress"] = function() return castingNow("player") ~= nil or st.server.kit.pending("caststart") > 0 end,
+            moving = function(s) return s.castTime and s.castTime > 0 and S.player.moving end,
+            ["not-standing"] = function(s) return s.needsStanding and S.player.sitting end,
+            ["not-ready"] = function(s)
+                return onCooldown(s) or owedCasts(function(x) return s.cooldown and x.spell.id == s.id or s.gcd and x.spell.gcd and not x.cast end) > 0
+            end,
+            ["caster-dead"] = function() return S.player.dead or S.player.ghost end,
+            ["in-combat"] = function(s) return s.outOfCombat and S.player.combat end,
+            ["wrong-stance"] = function(s) return s.needsForm and d.GetShapeshiftForm() ~= s.needsForm end,
+            ["not-stealthed"] = function(s) return s.needsStealth and not S.player.stealthed end,
+            ["bad-target"] = function(s, p) return p.unit and not acceptsTarget(s, p.unit) end,
+            ["on-taxi"] = function() return loc().taxi end,
+            ["no-power"] = function(s)
+                local spent = 0
+                owedCasts(function(x) spent = spent + powerCost(x.spell); return false end)
+                return (S.player.power or 0) - spent < powerCost(s)
+            end,
+        }
+        -- The order of the checks: tools/server-rules/spells.md, A and B. Only Forever refuses a cast at its start because the player walks.
+        local SEQUENCE = client == "era"
+            and { "cast-in-progress", "not-standing", "not-ready", "caster-dead", "in-combat", "wrong-stance", "not-stealthed", "bad-target", "on-taxi", "no-power" }
+            or { "cast-in-progress", "moving", "caster-dead", "not-standing", "not-ready", "wrong-stance", "not-stealthed", "in-combat", "bad-target", "on-taxi", "no-power" }
         local function checkCast(p)
-            local s, spent = p.spell, 0
-            if S.player.dead then return "caster-dead" end
-            if castingNow("player") or st.server.kit.pending("caststart") > 0 then return "cast-in-progress" end
-            if onCooldown(s) or s.cooldown and owedCasts(function(x) return x.spell.id == s.id end) > 0 then return "not-ready" end
-            if p.unit and not acceptsTarget(s, p.unit) then return "bad-target" end
-            owedCasts(function(x) spent = spent + powerCost(x.spell); return false end)
-            if (S.player.power or 0) - spent < powerCost(s) then return "no-power" end
+            for _, name in ipairs(SEQUENCE) do if CHECKS[name](p.spell, p) then return name end end
         end
+        local function startGCD(s) if s.gcd then st.server.world.gcd = { start = now(), duration = s.gcd } end end
         local function spend(s)
             local cost = powerCost(s)
             if cost > 0 then S.player.power = math.max(0, (S.player.power or 0) - cost) end
@@ -10230,7 +10336,7 @@ return function(env)
         for name in pairs(REFUSED) do failures[name] = true end
         st.server.define("cast", {
             failures = failures, done = "cast", at = "UNIT_SPELLCAST_SUCCEEDED", stage = function(_, p) return checkCast(p) end,
-            commit = function(p) p.paid = spend(p.spell) end,
+            commit = function(p) p.paid = spend(p.spell); startGCD(p.spell) end,
             events = function(p)
                 saySent(p)
                 fire("UNIT_SPELLCAST_SUCCEEDED", "player", p.id, p.spell.id, nil)
@@ -10247,7 +10353,9 @@ return function(env)
                 p.cast = { name = s.name, spellID = s.id, castID = p.id, startTime = now(), duration = s.castTime / 1000, texture = s.icon,
                     target = p.unit, targetName = r and r.name, targetClass = r and r.class }
                 S.casting.player = p.cast
+                startGCD(s)
             end,
+            shown = function() if S.player.moving then st.stopTimedCast() end end, -- Era starts the cast of a walking player, and stops it
             events = function(p)
                 saySent(p)
                 fire("UNIT_SPELLCAST_START", "player", p.id, p.spell.id)
@@ -10261,9 +10369,13 @@ return function(env)
         st.server.define("castend", {
             failures = { stopped = true, moving = true, ["line-of-sight"] = true, ["bad-target"] = true, ["no-power"] = true },
             done = "cast", at = "UNIT_SPELLCAST_SUCCEEDED",
-            wait = function(p) return p.cast.duration end,
+            wait = function(p)
+                p.due = p.cast.startTime + p.cast.duration
+                return math.max(0, p.due - now())
+            end,
             stage = function(_, p)
                 if not S.casting or S.casting.player ~= p.cast then return "stopped" end
+                if p.cast.startTime + p.cast.duration > p.due + 1e-6 then return "delayed" end -- damage pushed the end back
                 if p.unit and not acceptsTarget(p.spell, p.unit) then return "bad-target" end
                 if (S.player.power or 0) < powerCost(p.spell) then return "no-power" end
             end,
@@ -10276,7 +10388,10 @@ return function(env)
             end,
             failed = function(p, result)
                 if not S.casting or S.casting.player ~= p.cast then return end
-                S.casting.player = nil
+                if result == "delayed" then
+                    return st.server.send("castend", { spell = p.spell, id = p.id, unit = p.unit, cast = p.cast }, { spell = p.spell.id }, "server")
+                end
+                S.casting.player, st.server.world.gcd = nil, nil
                 fire("UNIT_SPELLCAST_INTERRUPTED", "player", p.id, p.spell.id, nil)
                 castStop(fire, "player", p.cast, true)
                 if REFUSED[result] then fire("UI_ERROR_MESSAGE", _G.LE_GAME_ERR_SPELL_FAILED_S or 0, _G[REFUSED[result]] or result) end
@@ -10293,10 +10408,61 @@ return function(env)
                 p.cast = castingNow("player")
                 if not p.cast or not S.casting or p.cast.channel or S.casting.player ~= p.cast then return "not-casting" end
             end,
-            commit = function(p) if S.casting.player == p.cast then S.casting.player = nil end end,
+            commit = function(p) if S.casting.player == p.cast then S.casting.player, st.server.world.gcd = nil, nil end end,
             events = function(p)
                 fire("UNIT_SPELLCAST_INTERRUPTED", "player", p.cast.castID, p.cast.spellID, p.by)
                 castStop(fire, "player", p.cast, true)
+            end,
+        })
+        -- Damage that the player takes, and a swing of the player. Both take only { damage = n }, and leave at least 1 health: a death is a flow of its own.
+        local function damage(what)
+            return function(args)
+                if type(args) ~= "table" or type(args.damage) ~= "number" or args.damage < 0 then error(what .. " is a table such as { damage = 10 }", 0) end
+                for k in pairs(args) do if k ~= "damage" then error(what .. " has an unknown key " .. tostring(k) .. " (damage)", 0) end end
+                return { damage = args.damage }
+            end
+        end
+        st.server.define("hit", {
+            failures = { ["already-dead"] = true }, done = "hit", at = "UNIT_HEALTH", world = damage("a hit"),
+            stage = function() if S.player.dead or S.player.ghost then return "already-dead" end end,
+            commit = function(p)
+                S.player.health = math.max(1, (S.player.health or 1) - p.damage)
+                local c = S.casting and S.casting.player
+                if not c or c.channel then return end
+                -- Era: 1.0 s, then 0.8, 0.6, 0.4 and 0.2 s. Forever: 0.5 s. What is left never exceeds the cast time.
+                c.hits = (c.hits or 0) + 1
+                local more = math.min(now() - c.startTime, client == "era" and math.max(0.2, 1.2 - 0.2 * c.hits) or 0.5)
+                if more > 0 then c.startTime, p.cast = c.startTime + more, c end
+            end,
+            events = function(p)
+                if p.cast then fire("UNIT_SPELLCAST_DELAYED", "player", p.cast.castID, p.cast.spellID) end
+                fire("UNIT_HEALTH", "player")
+                if client == "era" then fire("UNIT_HEALTH_FREQUENT", "player") end
+            end,
+        })
+        local SWING = { ["not-in-range"] = "ERR_BADATTACKPOS", ["not-facing"] = "ERR_BADATTACKFACING", ["attack-dead"] = "ERR_ATTACK_DEAD", ["cannot-attack"] = "ERR_ATTACK_PACIFIED" }
+        st.server.define("swing", {
+            failures = { ["not-attacking"] = true, casting = true, ["not-in-range"] = true, ["not-facing"] = true, ["attack-dead"] = true, ["cannot-attack"] = true },
+            done = "hit", at = "UNIT_HEALTH", world = damage("a swing"),
+            stage = function()
+                local target = unitRec("target")
+                if not S.player.meleeTargetGUID and not d.IsCurrentSpell(6603) then return "not-attacking" end
+                if S.player.dead or S.player.ghost or not target or target.dead then return "attack-dead" end
+                if castingNow("player") then return "casting" end
+            end,
+            commit = function(p)
+                local target = unitRec("target")
+                st.server.world.swingError = nil
+                if target then target.health = math.max(1, (target.health or 1) - p.damage) end
+            end,
+            events = function() fire("UNIT_HEALTH", "target") end,
+            -- The swing waits and tries again. The error comes once.
+            failed = function(_, result)
+                local text, world = SWING[result], st.server.world
+                if result == "attack-dead" then d.StopAttack() end
+                if not text or world.swingError == result then return end
+                world.swingError = result
+                fire("UI_ERROR_MESSAGE", _G["LE_GAME_" .. text] or 0, _G[text])
             end,
         })
         local function cast(s, unit)
@@ -10450,6 +10616,7 @@ return function(env)
             local c = castingNow("player")
             if not c then return false end
             if S.casting and S.casting.player == c then S.casting.player = nil else S.player.cast = nil end
+            if st.server.on and not c.channel then st.server.world.gcd = nil end
             castStop(fire, "player", c, true)
             return true
         end
@@ -15802,6 +15969,7 @@ return function(env)
         env.widgets9["census9:tabardmodel"] = tabardModel
         d["C_PlayerInteractionManager.ConfirmationInteraction"] = function(kind)
             if not active(kind) then return end
+            if st.server.on and kind == _G.Enum.PlayerInteractionType.SpiritHealer then return st.server.send("healer", {}, {}) end
             if client == "forever" and kind == _G.Enum.PlayerInteractionType.Binder then
                 if S.interaction.valid == false then return end
                 d.ConfirmBinder()

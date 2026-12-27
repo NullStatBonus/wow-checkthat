@@ -46,6 +46,9 @@ M.orders = {
         castend = {
             { name = "succeeded-stop", from = "forever-71619", episode = 154, events = "0 UNIT_SPELLCAST_SUCCEEDED UNIT_SPELLCAST_STOP ACTIONBAR_UPDATE_COOLDOWN +ACTIONBAR_UPDATE_STATE" },
         },
+        hit = {
+            { name = "delayed-health", from = "forever-71619", episode = 330, events = "0 UNIT_SPELLCAST_DELAYED? UNIT_HEALTH" },
+        },
         kill = {
             { name = "experience-at-once", from = "forever-71619", episode = 331, events = "0 UNIT_DIED CHAT_MSG_COMBAT_XP_GAIN PLAYER_XP_UPDATE" },
             { name = "experience-141ms", from = "forever-70862", rows = { "boss end", 1, 150, 232 },

@@ -45,6 +45,7 @@ local function caster(more, castTime)
     return { player = player, known = { 8, 9 }, target = { name = "Wolf", reaction = 2, health = 10, maxHealth = 10, hostile = true },
         spellbook = { tabs = { { spells = { { id = 8, name = "Spark", harmful = true, cooldown = 6 }, { id = 9, name = "Bolt", harmful = true, castTime = castTime or 500 } } } } } }
 end
+local function near(got, want, by) if math.abs(got - want) > by then error(("expected about %s, got %s"):format(want, tostring(got)), 2) end end
 local function hunter(more)
     local player = { level = 20, xp = 0, xpMax = 21300, health = 100, maxHealth = 100 }
     for k, v in pairs(more or {}) do player[k] = v end
@@ -59,6 +60,9 @@ local function standing()
     return rank .. "/" .. value
 end
 local FLOWS = {
+    hit = { caster(nil, 5000), function(ctx) ctx.server.happen("hit", { damage = 10 }) end,
+        function() local _, _, _, first, last = UnitCastingInfo("player"); return UnitHealth("player") == 90 and last - first == 5000 and first / 1000 > GetTime() - 2.7 end,
+        before = function(ctx) CastSpellByID(9); ctx.advance(1.8) end },
     kill = { hunter({ xpMax = 100 }), function(ctx) ctx.server.happen("kill", { name = "Wolf", level = 20, reputation = { [72] = 25 } }) end,
         function() return UnitLevel("player") == 21 and UnitXP("player") == 45 and standing() == "5/3015" end },
     cast = { caster(), function() CastSpellByID(8) end, function() return UnitPower("player") == 40 end },
@@ -354,6 +358,104 @@ for order, want in pairs({ ["interrupted-stop-repeated"] = "0 INTERRUPTED , 0 ST
         ctx.server.happen("interrupt", { by = "Creature-0-1-1-1-1-1" }); for _ = 1, 700 do ctx.advance(0.001) end; ctx.settle()
         T.eq(table.concat(got, ", "), want); T.eq(UnitPower("player"), 50)
         T.eq(ctx.server.log()[2].result .. " " .. ctx.server.log()[3].result, "stopped interrupted")
+    end)
+end
+
+-- Every refusal of the rule sheet that follows from the state of the character, and the ones that only a plan can cause.
+local function spell8(more, player)
+    local c = caster(player)
+    for k, v in pairs(more) do c.spellbook.tabs[1].spells[1][k] = v end
+    return c
+end
+local FORMS = { { name = "Battle Stance", spellID = 2457 }, { name = "Bear Form", spellID = 5487 } }
+local STATES = {
+    { "not-standing", spell8({ needsStanding = true }, { sitting = true }), "SPELL_FAILED_NOT_STANDING" },
+    { "in-combat", spell8({ outOfCombat = true }, { combat = true }), "SPELL_FAILED_AFFECTING_COMBAT" },
+    { "wrong-stance", spell8({ needsForm = 2 }, { forms = FORMS, form = 1 }), "SPELL_FAILED_ONLY_SHAPESHIFT", "Bear Form" },
+    { "not-stealthed", spell8({ needsStealth = true }), "SPELL_FAILED_ONLY_STEALTHED" },
+}
+for _, client in ipairs({ "era", "forever" }) do
+    run(client, "the state of the character refuses a cast", function(ctx)
+        for _, x in ipairs(STATES) do
+            ctx.character(x[2]); local got = heard(); CastSpellByID(8); ctx.settle()
+            T.eq(ctx.server.log()[#ctx.server.log()].result, x[1]); T.eq(UnitPower("player"), 50)
+            T.eq(got[3]:match("UI_ERROR_MESSAGE:(.*)"), (_G[x[3]]:gsub("%%s", x[4] or "")), x[1])
+        end
+        ctx.character(spell8({ needsForm = 2, needsStealth = true, needsStanding = true, outOfCombat = true }, { forms = FORMS, form = 2, stealthed = true }))
+        CastSpellByID(8); ctx.settle(); T.eq(ctx.server.log()[#ctx.server.log()].result, "cast")
+    end)
+    run(client, "the other refusals of the rule sheet come from a plan, each with its own text", function(ctx)
+        for fail, text in pairs({ ["spell-disabled"] = "SPELL_UNAVAILABLE", ["caster-state"] = "CASTER_AURASTATE", ["stronger-buff"] = "AURA_BOUNCED", ["target-not-dead"] = "TARGET_NOT_DEAD",
+            tapped = "CANT_CAST_ON_TAPPED", ["on-taxi"] = "NOT_ON_TAXI", ["too-close"] = "TOO_CLOSE", ["no-combo-points"] = "NO_COMBO_POINTS", ["wrong-weapon"] = "EQUIPPED_ITEM_CLASS",
+            ["no-reagents"] = "REAGENTS", stunned = "STUNNED", confused = "CONFUSED", fleeing = "FLEEING", charmed = "CHARMED", silenced = "SILENCED", pacified = "PACIFIED",
+            ["nothing-to-dispel"] = "NOTHING_TO_DISPEL", ["only-above-water"] = "ONLY_ABOVEWATER", ["only-underwater"] = "ONLY_UNDERWATER",
+            ["only-outdoors"] = "ONLY_OUTDOORS", ["only-indoors"] = "ONLY_INDOORS" }) do
+            ctx.character(spell8({ needs = "Thing" })); ctx.server.plan("cast", { fail = fail }); local got = heard(); CastSpellByID(8); ctx.settle()
+            T.eq(got[3]:match("UI_ERROR_MESSAGE:(.*)"), (_G["SPELL_FAILED_" .. text]:gsub("%%s", "Thing")), fail); T.eq(UnitPower("player"), 50)
+        end
+    end)
+    run(client, "the global cooldown starts with the cast, and a stopped cast gives it back", function(ctx)
+        local c = caster({ power = 100 }); c.spellbook.tabs[1].spells[1].gcd, c.spellbook.tabs[1].spells[2].gcd = 1.5, 1.5; c.spellbook.tabs[1].spells[1].cooldown = nil
+        local function wait(id) if C_Spell.GetSpellCooldown then return C_Spell.GetSpellCooldown(id).duration end; return (select(2, GetSpellCooldown(id))) end
+        ctx.character(c); CastSpellByID(8); CastSpellByID(8); ctx.settle()
+        T.eq(ctx.server.log()[2].result, "not-ready"); T.eq(wait(8), 1.5); T.eq(wait(9), 1.5)
+        CastSpellByID(9); T.eq(#ctx.server.log(), 2); ctx.advance(1.6); T.eq(wait(9), 0)
+        CastSpellByID(9); ctx.advance(1.1); T.eq(wait(8), 1.5); SpellStopCasting(); T.eq(wait(8), 0)
+    end)
+    run(client, "damage pushes the cast back, and its end comes later", function(ctx)
+        ctx.character(caster(nil, 3000)); CastSpellByID(9); ctx.advance(3) -- started at 1, so 2 s are done
+        local _, _, _, first, last = UnitCastingInfo("player")
+        local steps = client == "era" and { 1000, 800, 200 } or { 500, 500, 500 }
+        local total = 0
+        for _, more in ipairs(steps) do
+            ctx.server.plan("hit", { delay = 0 }); ctx.server.happen("hit", { damage = 5 }); ctx.advance(0)
+            total = total + more; local _, _, _, start, stop = UnitCastingInfo("player"); near(start, first + total, 2); near(stop, last + total, 2)
+        end
+        T.eq(UnitHealth("player"), 85); T.eq(UnitPower("player"), 50)
+        local got = heard(); ctx.advance(1 + total / 1000 - 0.1); T.eq(#got, 0); ctx.advance(0.2); T.eq(got[1]:match("SUCCEEDED"), "SUCCEEDED"); T.eq(UnitPower("player"), 20)
+    end)
+    run(client, "walking stops a cast with a cast time", function(ctx)
+        ctx.character(caster()); CastSpellByID(9); ctx.advance(1.1); MoveForwardStart(); T.eq((UnitCastingInfo("player")), nil); MoveForwardStop(); ctx.settle(); T.eq(UnitPower("player"), 50)
+        ctx.character(caster()); MoveForwardStart(); CastSpellByID(9); ctx.settle(); T.eq((UnitCastingInfo("player")), nil); T.eq(UnitPower("player"), 50)
+        local results = {}; for _, x in ipairs(ctx.server.log()) do results[#results + 1] = x.result end
+        T.eq(table.concat(results, " "), client == "forever" and "started stopped moving" or "started stopped started stopped"); MoveForwardStop()
+    end)
+    run(client, "a player offers life: the first offer stays, and one answer counts", function(ctx)
+        local c = graveyard(); ctx.character(c); local got = {}
+        on("RESURRECT_REQUEST PLAYER_ALIVE PLAYER_UNGHOST", function(event, name) got[#got + 1] = event .. ":" .. tostring(name) .. (UnitIsDeadOrGhost("player") and " dead" or " alive") end)
+        ctx.server.happen("offer", { name = "Ann", health = 40 }); ctx.settle(); T.eq(ctx.server.log()[1].result, "not-dead")
+        ctx.server.happen("death"); ctx.settle(); ctx.server.happen("offer", { name = "Ann", health = 40 }); ctx.server.happen("offer", { name = "Bob", health = 90 }); ctx.settle()
+        T.eq(ResurrectGetOfferer(), "Ann"); AcceptResurrect(); AcceptResurrect(); T.eq(UnitIsDeadOrGhost("player"), true); ctx.settle()
+        T.eq(UnitHealth("player"), 40); T.eq(table.concat(got, ", "), "RESURRECT_REQUEST:Ann dead, PLAYER_ALIVE:nil alive")
+        local log = ctx.server.log(); T.eq(log[4].result .. " " .. log[5].result .. " " .. log[6].result, "already-offered revived no-offer")
+        ctx.server.happen("death"); ctx.settle(); ctx.server.happen("offer", { name = "Bob" }); ctx.settle(); DeclineResurrect(); AcceptResurrect(); ctx.settle(); T.eq(UnitIsDead("player"), true)
+    end)
+    run(client, "the spirit healer takes a quarter of the durability and leaves a sickness", function(ctx)
+        local c = graveyard(); c.player.level, c.player.dead, c.player.ghost, c.player.health = 15, false, true, 1
+        c.interaction = { type = Enum.PlayerInteractionType.SpiritHealer }
+        c.equipment = { [1] = { id = 100, name = "Helm", durability = 40, maxDurability = 40 } }
+        c.bags = { [0] = { size = 4, slots = { { id = 101, name = "Sword", count = 1, durability = 20, maxDurability = 20 } } } }; ctx.character(c)
+        local slot, before, most; for i = 1, 18 do local now, max = GetInventoryItemDurability(i); if max then slot, before, most = i, now, max break end end
+        C_PlayerInteractionManager.ConfirmationInteraction(Enum.PlayerInteractionType.SpiritHealer); T.eq(UnitIsGhost("player"), true); ctx.settle()
+        T.eq(UnitIsGhost("player"), false); T.eq(UnitHealth("player"), math.floor(UnitHealthMax("player") / 2)); T.eq((GetInventoryItemDurability(slot)), before - math.floor(most / 4)); T.eq((C_Container.GetContainerItemDurability(0, 1)), 15)
+        local sick; for i = 1, 40 do local a = C_UnitAuras.GetAuraDataByIndex("player", i, "HARMFUL"); if a and a.spellId == 15007 then sick = a end end
+        T.eq(sick.duration, 300) -- one minute for each level above 10, at most 10
+        C_PlayerInteractionManager.ConfirmationInteraction(Enum.PlayerInteractionType.SpiritHealer); ctx.settle(); T.eq(ctx.server.log()[2].result, "not-a-ghost")
+    end)
+    run(client, "a player who does not release is released after 6 minutes", function(ctx)
+        ctx.character(graveyard()); ctx.server.happen("death"); ctx.settle(); near(GetReleaseTimeRemaining(), 360, 2)
+        ctx.advance(355); T.eq(UnitIsGhost("player"), false); ctx.advance(10); T.eq(UnitIsGhost("player"), true)
+    end)
+    run(client, "a swing that cannot land says so once", function(ctx)
+        local c = caster(); c.actionbars = { { type = "spell", id = 6603, attack = true } }; ctx.character(c)
+        ctx.server.happen("swing", { damage = 3 }); ctx.settle(); T.eq(ctx.server.log()[1].result, "not-attacking")
+        StartAttack(); local got = heard()
+        for _, fail in ipairs({ "not-in-range", "not-in-range", "not-facing" }) do ctx.server.plan("swing", { fail = fail }); ctx.server.happen("swing", { damage = 3 }); ctx.settle() end
+        T.eq(#got, 2); T.eq(got[1]:match("UI_ERROR_MESSAGE:(.*)"), ERR_BADATTACKPOS); T.eq(got[2]:match("UI_ERROR_MESSAGE:(.*)"), ERR_BADATTACKFACING); T.eq(UnitHealth("target"), 10)
+        ctx.server.happen("swing", { damage = 3 }); ctx.settle(); T.eq(UnitHealth("target"), 7)
+        ctx.server.plan("swing", { fail = "not-in-range" }); ctx.server.happen("swing", { damage = 3 }); ctx.settle(); T.eq(#got, 3) -- a hit makes the next error new
+        ctx.server.plan("swing", { fail = "attack-dead" }); ctx.server.happen("swing", { damage = 3 }); ctx.settle(); ctx.server.happen("swing", { damage = 3 }); ctx.settle()
+        T.eq(ctx.server.log()[#ctx.server.log()].result, "not-attacking")
     end)
 end
 
