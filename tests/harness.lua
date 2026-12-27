@@ -545,19 +545,26 @@ local function setShown(f, v)
 end
 
 local stubFrame
--- A GameTooltip frame keeps the lines an addon adds (self.lines = { { left =, right =, color = {r, g, b} } }) and starts hidden,
+-- The lines of each tooltip, off its own fields: an addon may name a field of any frame "lines" (#1170). The field still answers them
+-- for the tests that read it, until an addon sets it.
+local TIP = setmetatable({}, { __mode = "k" })
+local function setTipLines(tip, lines)
+    if rawget(tip, "lines") == TIP[tip] then rawset(tip, "lines", lines) end
+    TIP[tip] = lines
+end
+-- A GameTooltip frame keeps the lines an addon adds (TIP[self] = { { left =, right =, color = {r, g, b} } }) and starts hidden,
 -- as the game's tooltip does. Not modelled: whether a Set* call shows it and argument checks. Level 7 adds the TextLeftN regions (TOOLTIP7).
 local TOOLTIP = {
-    AddLine = function(self, text, r, g, b, wrap) self.lines[#self.lines + 1] = { left = text, color = r and { r, g, b }, wrap = wrap } end,
-    AddDoubleLine = function(self, left, right, lr, lg, lb, rr, rg, rb) self.lines[#self.lines + 1] = { left = left, right = right, color = lr and { lr, lg, lb }, rightColor = rr and { rr, rg, rb } } end,
-    SetText = function(self, text, r, g, b, _, wrap) self.lines = { { left = text, color = r and { r, g, b }, wrap = wrap } } end,
-    ClearLines = function(self) self.lines = {} end,
-    NumLines = function(self) return #self.lines end,
-    SetOwner = function(self, owner) self.owner = owner; self.lines = {} end,
+    AddLine = function(self, text, r, g, b, wrap) TIP[self][#TIP[self] + 1] = { left = text, color = r and { r, g, b }, wrap = wrap } end,
+    AddDoubleLine = function(self, left, right, lr, lg, lb, rr, rg, rb) TIP[self][#TIP[self] + 1] = { left = left, right = right, color = lr and { lr, lg, lb }, rightColor = rr and { rr, rg, rb } } end,
+    SetText = function(self, text, r, g, b, _, wrap) setTipLines(self, { { left = text, color = r and { r, g, b }, wrap = wrap } }) end,
+    ClearLines = function(self) setTipLines(self, {}) end,
+    NumLines = function(self) return #TIP[self] end,
+    SetOwner = function(self, owner) self.owner = owner; setTipLines(self, {}) end,
     GetOwner = function(self) return self.owner end,
     -- An item link or id sets the tooltip to an item and runs the client's item hooks at once (measured). It adds no lines.
-    SetHyperlink = function(self, link) self.lines = {}; if type(link) == "string" and link:find("item:", 1, true) then H.itemTooltipSet(self) end end,
-    SetItemByID = function(self) self.lines = {}; H.itemTooltipSet(self) end,
+    SetHyperlink = function(self, link) setTipLines(self, {}); if type(link) == "string" and link:find("item:", 1, true) then H.itemTooltipSet(self) end end,
+    SetItemByID = function(self) setTipLines(self, {}); H.itemTooltipSet(self) end,
 }
 
 local function tooltipCallbacks(tip)
@@ -630,7 +637,7 @@ end
 
 -- The lines of a fake GameTooltip as { { left =, right = }, ... } (a copy), or nil when it is not one.
 function H.tooltipLines(tip)
-    local lines = type(tip) == "table" and rawget(tip, "lines")
+    local lines = type(tip) == "table" and TIP[tip]
     if not lines then return nil end
     local out = {}
     for i, l in ipairs(lines) do out[i] = { left = l.left, right = l.right, color = l.color, rightColor = l.rightColor, wrap = l.wrap } end
@@ -998,7 +1005,7 @@ local function tipRegion(tip, side, i)
     return r
 end
 local function tipSync(tip)
-    local lines, upto = tip.lines, rawget(tip, "_regions") or 0
+    local lines, upto = TIP[tip], rawget(tip, "_regions") or 0
     for i, l in ipairs(lines) do
         local left, right = tipRegion(tip, "Left", i), tipRegion(tip, "Right", i)
         left.text, left.shown = l.left, true
@@ -1025,13 +1032,13 @@ local function cancelTipFade(tip)
 end
 local function tipReset(tip)
     cancelTipFade(tip)
-    local had = #tip.lines > 0 or rawget(tip, "_item") ~= nil
+    local had = #TIP[tip] > 0 or rawget(tip, "_item") ~= nil
     local frames = rawget(tip, "_frames")
     if frames and frames.l9 and (rawget(tip, "_item") or rawget(tip, "_spell") or rawget(tip, "_unit") or rawget(tip, "processingInfo")) then
         rawset(tip, "processingInfo", nil)
         rawset(tip, "infoList", nil)
     end
-    tip.lines = {}
+    setTipLines(tip, {})
     rawset(tip, "_item", nil)
     rawset(tip, "_refreshItem", nil)
     rawset(tip, "_spell", nil)
@@ -1090,7 +1097,7 @@ end
 local function charTipShow(self, item, a, b, c)
     local lines = lastCharTip
     lastCharTip = nil
-    self.lines = {}
+    setTipLines(self, {})
     local frames = rawget(self, "_frames")
     rawset(self, "_item", lines.item)
     if item and frames and frames.preCalls then
@@ -1106,7 +1113,7 @@ local function charTipShow(self, item, a, b, c)
         setShown(self, true)
         return true
     end
-    for i, l in ipairs(lines) do self.lines[i] = { left = l.left, right = l.right, color = l.color, rightColor = l.rightColor } end
+    for i, l in ipairs(lines) do TIP[self][i] = { left = l.left, right = l.right, color = l.color, rightColor = l.rightColor } end
     tipSync(self)
     setShown(self, true)
     if item then H.itemTooltipSet(self) end
@@ -1210,7 +1217,7 @@ TOOLTIP9 = {
     end,
     -- AppendText(text) adds the text to the end of the first line (wiki: API GameTooltip:AppendText); an empty tooltip has no line to add to.
     AppendText = function(self, text)
-        local l = self.lines[1]
+        local l = TIP[self][1]
         if not l or text == nil then return end
         l.left = tostring(l.left or "") .. tostring(text)
         tipSync(self)
@@ -1239,7 +1246,7 @@ TOOLTIP9 = {
     end,
     -- AddTexture(texture) puts a texture on the last line (wiki: API GameTooltip:AddTexture); with no line it does nothing.
     AddTexture = function(self, texture)
-        local l = self.lines[#self.lines]
+        local l = TIP[self][#TIP[self]]
         if l then l.texture = texture end
     end,
     -- AddFontStrings(left, right) hands the tooltip the font strings of its next line (Blizzard GameTooltip.xml); the fake keeps its own.
@@ -1273,7 +1280,7 @@ TOOLTIP9 = {
     end,
     Show = function(self)
         cancelTipFade(self)
-        if #self.lines > 0 or ws(self).allowEmpty ~= false then setShown(self, true) end
+        if #TIP[self] > 0 or ws(self).allowEmpty ~= false then setShown(self, true) end
     end,
     SetAllowShowWithNoLines = function(self, allow) ws(self).allowEmpty = allow end,
     SetCustomWordWrapMinWidth = function(self, width) ws(self).wrapMinWidth = width end,
@@ -1283,7 +1290,7 @@ TOOLTIP9 = {
         if self.owner then self:ClearAllPoints(); self:SetPoint("BOTTOM", self.owner, "TOP") end
     end,
     AddAtlas = function(self, atlas, settings)
-        local l = self.lines[#self.lines]
+        local l = TIP[self][#TIP[self]]
         if l then l.atlas, l.textureSettings, l.texture = atlas, settings, nil end
     end,
     SetFrameStack = function(self, hidden, regions, changed)
@@ -1299,9 +1306,9 @@ TOOLTIP9 = {
     CopyTooltip = function(self, from)
         if from == self then return end
         tipReset(self)
-        for i, line in ipairs(from.lines) do
-            self.lines[i] = {}
-            for k, v in pairs(line) do self.lines[i][k] = v end
+        for i, line in ipairs(TIP[from] or {}) do
+            TIP[self][i] = {}
+            for k, v in pairs(line) do TIP[self][i][k] = v end
         end
         for _, key in ipairs({ "_item", "_unit", "_spell" }) do rawset(self, key, rawget(from, key)) end
         tipSync(self)
@@ -1473,7 +1480,7 @@ local function member(frames, k)
         return function(self, ev, fn)
             if fn then needsScript(self, "HookScript", ev) end
             -- A client on the processor path has no OnTooltipSetItem script on its tooltip: registering the hook fails (measured; the message is not).
-            if ev == "OnTooltipSetItem" and rawget(self, "lines") and frames.surface and frames.surface.tooltipHooks == "processor" then
+            if ev == "OnTooltipSetItem" and TIP[self] and frames.surface and frames.surface.tooltipHooks == "processor" then
                 error('Frame:HookScript(): GameTooltip doesn\'t have a "OnTooltipSetItem" script', 2)
             end
             -- Level 7: a hook on a script with no handler is the handler (wiki: "equivalent to SetScript"), and it returns true.
@@ -1966,7 +1973,7 @@ local function sharedMeta(frames, kind, census)
                 error("Usage: " .. k .. " requires an argument", 2)
             end
             local real = (vector and vector[k])
-                or (type(self) == "table" and rawget(self, "lines") and ((frames.l9 and TOOLTIP9[k]) or TOOLTIP7[k])) or REAL8[k]
+                or (type(self) == "table" and TIP[self] and ((frames.l9 and TOOLTIP9[k]) or TOOLTIP7[k])) or REAL8[k]
                 or (frames.l9 and SMF9[k] and type(self) == "table" and (tostring(rawget(self, "kind")):lower() == "scrollingmessageframe"
                     or (H.widgetName(self) or ""):match("^ChatFrame%d+$")) and smfMethod(k)) or member(frames, k)
             if type(self) == "table" and self.protected and combatRestricted(frames,k) then
@@ -2297,7 +2304,7 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
     end
     f.protected = template and (template:find("Secure", 1, true) or frames.l9 and template:lower():find("%f[%a]secure")) and true or false
     frames[#frames + 1] = f
-    if type(kind) == "string" and kind:lower() == "gametooltip" then f.lines = {}; f.shown = false; rawset(f, "_frames", frames) end
+    if type(kind) == "string" and kind:lower() == "gametooltip" then setTipLines(f, {}); f.shown = false; rawset(f, "_frames", frames) end
     local methods = frames.surface and type(kind) == "string" and frames.surface.widgetsByLower[kind:lower()]
     local keys
     if methods and template then methods, keys = H.templateMethods(frames.surface, kind, template) end
@@ -2310,7 +2317,7 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
         -- The census's template methods the type lacks (BackdropTemplate's SetBackdrop) go on the frame, as a mixin puts them.
         local typeSet = type(kind) == "string" and frames.surface and frames.surface.widgetsByLower[kind:lower()]
         if methods and typeSet and methods ~= typeSet then
-            for k in pairs(methods) do if not typeSet[k] and rawget(f, k) == nil then rawset(f, k, (frames.l9 and rawget(f, "lines") and (TOOLTIP9[k] or TOOLTIP7[k])) or member(frames, k)) end end
+            for k in pairs(methods) do if not typeSet[k] and rawget(f, k) == nil then rawset(f, k, (frames.l9 and TIP[f] and (TOOLTIP9[k] or TOOLTIP7[k])) or member(frames, k)) end end
         end
         -- Level 9 (#405): an EditBox has a text font string and a caret texture of its own, in that order, before any template's
         -- regions (a frame's GetRegions lists them; Blizzard's InputBoxTemplate regions follow).
@@ -2347,7 +2354,7 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
             -- and AuctionatorAHFrameTemplate's open-event setup.
             if frames.l9 and H.visible(made) then H.notifyVisibility(frames, made, true, true) end
         end
-        if rawget(f, "lines") then for i = 1, tipStatic(frames) do tipRegion(made, "Left", i); tipRegion(made, "Right", i) end end
+        if TIP[f] then for i = 1, tipStatic(frames) do tipRegion(made, "Left", i); tipRegion(made, "Right", i) end end
         return made
     end
     local made = setmetatable(f, { __index = function(t, k)
@@ -2359,7 +2366,7 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
         if methods and not methods[k] then return nil end
         -- A permissive method stub must not impersonate addon data or a missing template child.
         if not methods and (type(k) ~= "string" or not k:match("^%u") or k == "ScrollBar") then return nil end
-        local fn = rawget(f, "lines") and ((frames.l9 and TOOLTIP9[k]) or (frames.real and TOOLTIP7 or TOOLTIP)[k]) or member(frames, k)
+        local fn = TIP[f] and ((frames.l9 and TOOLTIP9[k]) or (frames.real and TOOLTIP7 or TOOLTIP)[k]) or member(frames, k)
         if not (f.protected and combatRestricted(frames,k)) then return fn end
         return function(self, ...)
             if inCombat() then
@@ -2383,7 +2390,7 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
             return fn(self, ...)
         end
     end })
-    if frames.real and rawget(f, "lines") then -- level 7: the template's hidden text regions (tipRegion)
+    if frames.real and TIP[f] then -- level 7: the template's hidden text regions (tipRegion)
         for i = 1, tipStatic(frames) do tipRegion(made, "Left", i); tipRegion(made, "Right", i) end
     end
     return made
@@ -5498,7 +5505,7 @@ function H.applyTemplates(frames, f, templates, onLoads)
             local t = rawget(_G, m)
             if type(t) == "table" then
                 -- Level 9: keep measured widget methods ahead of the tooltip mixin.
-                local tip9 = frames.l9 and rawget(f, "lines") ~= nil
+                local tip9 = frames.l9 and TIP[f] ~= nil
                 for k, v in pairs(t) do if not (tip9 and (TOOLTIP9[k] or TOOLTIP7[k])) then rawset(f, k, v) end end
             end
         end
