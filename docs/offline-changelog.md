@@ -12,6 +12,11 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
+## 2026-12-27 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+
+- Changed: **When `expectedAbsent` decides.** A global must be absent until the required check passes. The addon or the test can make it after that.
+- Fixed: **Tab numbers in `expectedAbsent`.** `AuctionHouseFrameTab1` to `3` count as absent on Forever. The tabs of that window have names and no numbers.
+
 ## 2026-12-27 · [#1203](https://github.com/NullStatBonus/wow-checkthat/pull/1203)
 
 - New: **Optional addons in `expectedAbsent`.** A claim can name the addon folder and a Lua file that sets the global. Use it for a global with another name.

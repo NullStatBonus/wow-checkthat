@@ -38,9 +38,9 @@ local function addons(root)
     table.sort(out)
     return out
 end
--- What the client can load, on demand or at login: { frames = each named frame, top = the windows among them, windows = { [window] = its number of tabs }, sets = the globals that Lua sets, made = the lines that call CreateFrame }.
+-- What the client can load, on demand or at login: { frames = each named frame, top = the windows among them, windows = { [window] = the highest tab number of its templates }, sets = the globals that Lua sets, made = the lines that call CreateFrame }.
 local function loads(client)
-    local root, frames, top, windows, made, sets = ROOTS[client], {}, {}, {}, {}, {}
+    local root, frames, top, windows, made, sets, templates, inherits = ROOTS[client], {}, {}, {}, {}, {}, {}, {}
     local function lua(path, addon)
         local text = read(path)
         if not text then io.stderr:write(client, ": the TOC of ", addon, " lists a file that is not there: ", path:sub(#root + 2), "\n") return end
@@ -57,12 +57,14 @@ local function loads(client)
         if not tree then return end
         local dir = path:match("^(.*)/[^/]*$")
         local function widget(d, parent)
+            if d.virtual and d.name then templates[d.name] = d end
             if d.virtual or d.intrinsic then return end
             local name = d.name and d.name:gsub("$parent", function() return parent or "" end)
             if name and not name:find("%$") then
                 frames[name] = true
                 if not parent then top[name] = true end
-                if parent and (d.inherits or ""):find("Tab") then windows[parent] = (windows[parent] or 0) + 1 end
+                if parent and (d.inherits or ""):find("Tab") then windows[parent] = true end
+                inherits[name] = d.inherits
             end
             for _, c in ipairs(d.children or {}) do widget(c.def or c, name or parent or "") end
         end
@@ -81,6 +83,22 @@ local function loads(client)
             for _, rel in ipairs(xmls) do xml(root .. "/" .. addon .. "/" .. rel, seen) end
         end
     end
+    -- The highest tab number that a window gets from its templates.
+    local function fromTemplates(list, seen)
+        local highest = 0
+        for name in (list or ""):gmatch("[%w_]+") do
+            local t = templates[name]
+            if t and not seen[name] then
+                seen[name] = true
+                for _, c in ipairs(t.children or {}) do
+                    highest = math.max(highest, tonumber(((c.def or c).name or ""):match("^$parentTab(%d+)$")) or 0)
+                end
+                highest = math.max(highest, fromTemplates(t.inherits, seen))
+            end
+        end
+        return highest
+    end
+    for window in pairs(windows) do windows[window] = fromTemplates(inherits[window], {}) end
     return { frames = frames, top = top, windows = windows, sets = sets, made = table.concat(made, "\n") }
 end
 
@@ -95,7 +113,7 @@ for client, other in pairs({ era = "forever", forever = "era" }) do
         if not name:find("%d$") and not mine.frames[name] and not mine.sets[name] and not names[name] and not mine.made:find('"' .. name .. '"', 1, true) then notLoaded[#notLoaded + 1] = name end
     end
     table.sort(notLoaded)
-    for window, highest in pairs(mine.windows) do -- at least the number of its tabs, which can have other names
+    for window, highest in pairs(mine.windows) do -- its tabs can have other names: then the highest number is 0
         for name in pairs(mine.frames) do
             local n = name:match("^" .. window .. "Tab(%d+)$")
             if n then highest = math.max(highest, tonumber(n)) end

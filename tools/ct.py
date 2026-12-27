@@ -2728,6 +2728,8 @@ def absence_rules(required):
     def rule(cl, name, claim):
         claim = claim if isinstance(claim, dict) else {"check": claim}
         row = dict(check=claim["check"], build=builds[cl], client=cl)
+        if name in absent[cl]["loadable"]:
+            row["loadable"] = True
         if name in names[cl] or "provider" in claim and name in absent[cl]["loadable"]:
             row["present"] = True
         elif "provider" in claim:
