@@ -8606,6 +8606,7 @@ return function(env)
                 me.dead, me.ghost, me.health, me.resurrectOffer = true, false, 0, nil
                 -- The wait at the corpse: 30 s, then 60 s and 120 s when the deaths follow each other. Each death adds 5 minutes, up to 15.
                 local left = math.max(0, (world.deathsUntil or 0) - now())
+                p.duel = st.duelDies()
                 p.wait = ({ 30, 60, 120 })[math.min(3, math.ceil(left / 300) + 1)]
                 world.reclaimWait, world.deathsUntil = p.wait, now() + math.min(900, left + 300)
                 -- The server releases a player who waits for 6 minutes. Not in an instance.
@@ -8628,6 +8629,7 @@ return function(env)
                 if S.casting and S.casting.player then d.SpellStopCasting() end
                 if S.loot then d.CloseLoot() end
                 st.tellDeath(fire)
+                if p.duel then fire("DUEL_FINISHED") end
                 if p.worn then fire("UPDATE_INVENTORY_DURABILITY") end
             end,
         })
@@ -18658,6 +18660,7 @@ return function(env)
             a.autoAccept, a.privateGroup = a.isAutoAccept == true, a.isPrivateGroup == true
             a.isAutoAccept, a.isPrivateGroup = nil, nil
             a.name, a.comment, a.voiceChat = fields.name or title(id) or "", fields.comment or "", fields.voiceChat or ""
+            if st.server.on then st.adoptMeetings(); st.sendListing(a, updating); return true end
             l.activeEntry = a
             fire("LFG_LIST_ACTIVE_ENTRY_UPDATE", not updating)
             return true
@@ -20146,6 +20149,8 @@ return function(env)
         d["C_SummonInfo.IsSummonSkippingStartExperience"] = function() return (prompt() or {}).skippingStartExperience == true end
         d["C_SummonInfo.ConfirmSummon"] = function() reply(status.Accepted) end
         d["C_SummonInfo.CancelSummon"] = function() reply(status.Declined) end
+        assert(env.loadfile(env.root .. "/tests/fake_meetserver.lua"))()(st, client, d, { state = function() return S end, fire = fire, unitRec = unitRec,
+            payload = function(...) return chatPayload(st, client, ...) end })
         onUnit("C_IncomingSummon.IncomingSummonStatus", function(r)
             if r.guid == guid and S.player.summon then
                 local row = active()

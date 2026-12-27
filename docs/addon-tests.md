@@ -998,6 +998,24 @@ end)
 | `chatjoin` | `JoinPermanentChannel`, `JoinTemporaryChannel`, `JoinChannelByName` | `joined` | `invalid-name`, `already-member`, `banned`, `wrong-password`, `ignored-silently` |
 | `chatleave` | `LeaveChannelByName` | `left` | `not-member`, `ignored-silently` |
 | `chatmod` | `ChannelKick`, `ChannelBan`, `ChannelUnban`, `ChannelInvite`, `ChannelModerator`, `ChannelUnmoderator`, `SetChannelOwner`, `SetChannelPassword`, `ChannelToggleAnnouncements` | `done` | `not-member`, `not-moderator`, `not-owner`, `target-not-found`, `not-banned`, `already-member`, `target-banned`, `ignored-silently` |
+| `finderlist` | `C_LFGList.CreateListing`, `C_LFGList.UpdateListing` | `listed` | `no-listing`, `ignored-silently` |
+| `finderremove` | `C_LFGList.RemoveListing` | `removed` | `no-listing`, `ignored-silently` |
+| `finderend` | `happen("finderend", { reason = "timeout" })`: the server ends the listing (or `"full"`) | `removed` | `no-listing`, `ignored-silently` |
+| `findersearch` | `C_LFGList.Search` | `found` | `failed`, `ignored-silently` |
+| `bgjoin` | `C_PvP.JoinBattlefield` | `queued` | `unknown-battleground`, `in-battleground`, `no-bracket`, `deserter`, `already-queued`, `queues-full`, `not-in-group`, `not-leader` (Forever), `group-too-large`, `member-offline`, `mixed-levels`, `member-queued`, `member-deserter`, `member-queues-full`, `ignored-silently` |
+| `bginvite` | `happen("bginvite", { slot = 1, seconds = 60 })`: the battleground is ready | `invited` | `not-queued`, `ignored-silently` |
+| `bgexpire` | `happen("bgexpire", { slot = 1 })`, or the time to answer is over | `removed` | `not-invited`, `ignored-silently` |
+| `bgenter` | `AcceptBattlefieldPort(1, true)` | `entered` | `not-queued`, `no-invitation`, `expired`, `deserter`, `level-too-high`, `ignored-silently` |
+| `bgleave` | `AcceptBattlefieldPort(1, false)` | `left` | `not-queued`, `ignored-silently` |
+| `bgexit` | `LeaveBattlefield` | `left` | `not-in-battleground`, `in-combat`, `ignored-silently` |
+| `duelask` | `StartDuel` | `asked` | `bad-target`, `out-of-range`, `target-dueling`, `already-dueling`, `no-dueling-here`, `ignored-silently` |
+| `duelanswer` | `AcceptDuel` | `accepted` | `no-duel`, `own-challenge`, `already-started`, `ignored-silently` |
+| `duelcancel` | `CancelDuel`, `ForfeitDuel` | `ended` | `no-duel`, `ignored-silently` |
+| `duelend` | `happen("duelend", { winner = "Ann", fled = true })` | `ended` | `no-duel`, `ignored-silently` |
+| `duelrange` | `happen("duelrange", { out = true })`: your player leaves the duel area, or comes back | `told` | `no-duel`, `ignored-silently` |
+| `summon` | `happen("summon", { by = "Ann", area = "Orgrimmar" })` | `offered` | `ignored-silently` |
+| `summonanswer` | `C_SummonInfo.ConfirmSummon`, `C_SummonInfo.CancelSummon` | `answered` | `no-summon`, `expired`, `player-dead`, `in-combat`, `ignored-silently` |
+| `summonarrive` | The arrival after a summon | `arrived` | `ignored-silently` |
 
 - **Groups.** The other members are yours to play. After `C_PartyInfo.InviteUnit("Ann")`, `ctx.server.act("Ann", "groupanswer", { answer = "yes", unit = { name = "Ann", class = "MAGE", level = 12 } })` joins (or `no`). `act("Ann", "groupinvite", { members = { "Ben" } })` invites your player to Ann's group, and `raid = true` makes it a raid. `act("Ann", "groupleave")`, `groupremove`, `groupleader` and `groupready` do the rest. Without a `name` they mean your player.
 - **What you hear when your group ends.** On Forever the roster is empty first, and the line with `CANCEL_SUMMON` comes 150 ms later. `ctx.server.plan("groupleave", { order = "line-first" })` chooses the other recorded order. Era has no recording.
@@ -1028,7 +1046,12 @@ end)
 - **Addon messages** arrive too, for a registered prefix. Lift the restriction first with `ctx.state({ chat = { addonRestricted = false } })`. A message to the group or guild also comes back to you. `act("Ann", "chataddon", { prefix = "MyAddon", text = "v2" })` sends one from another player. Each prefix has 10 messages and gets one more each second, then the result is `AddonMessageThrottle`. A whisper outside an instance does not count.
 - **Channels.** `act("Ann", "chatjoin", { channel = "Club", password = "x" })` makes a channel of another player. `act("Ann", "chatmod", { channel = "Club", what = "kick" })` acts on your player, or on `name`. `what` is `kick`, `ban`, `unban`, `invite`, `owner`, `moderator`, `unmoderator`, `password` or `announce`. A channel set with `ctx.character({ channels = ... })` replaces the one that the server knew. `ctx.quit()` leaves the channels of `JoinTemporaryChannel`, and a reload keeps them.
 - **Not modeled in chat:** the click that the game wants for `SAY`, `YELL` and `CHANNEL`, languages, distance, Battle.net, communities, voice, trial accounts and the flood limit of addon messages. A 1.12 server refuses a line outside your subgroup in a raid, and so does this one.
-- **`buy`, `auctionbid`, `auctionbuy`, the trade flows, the group flows, the guild flows and the chat flows can be shared** with another player through `ctx.server.act`.
+- **Group finder.** `act("Ann", "finderlist", { activities = { 7 }, name = "Go", members = 2 })` lists another player, and `act("Ann", "finderremove")` takes it back. A search finds it when its activity is in `lfg.activities` with the category of the search. `otherFaction = true` needs a search across factions. The rows of `lfg.results` are the test's and stay. A full group ends your listing by itself.
+- **Battlegrounds.** Fill `pvp.battlegrounds`, join, then `happen("bginvite")`. The invitation ends after 80 seconds on Era and 90 on Forever, or after `seconds`. Entering changes the instance and the map. Leaving before the end gives Deserter for 15 minutes.
+- **Duels.** `act("Ann", "duelask")` challenges your player, and `act("Ann", "duelanswer")` accepts your challenge. The fight starts 3 seconds later. End it with `happen("duelend", ...)`. Ten seconds out of the area, a death by someone else or a far summon also ends it.
+- **Summons.** `location` is the place of the arrival, as `ctx.character` takes it. `far = false` is a summon within one zone, such as from Durotar to Orgrimmar. Then the world does not load again. After the click a far summon takes 2.9 seconds and a near one 0.6 seconds, as recorded on Forever. Era uses the same times without a recording. An offer ends after 120 seconds, or after `seconds`.
+- **Not modeled here:** applicants, roles, matches and scores of a battleground, wait times, the position of players in a duel, and the range and line of sight of the summoner.
+- **`buy`, `auctionbid`, `auctionbuy`, the trade flows, the group flows, the guild flows, the chat flows, `finderlist`, `finderremove`, `duelask`, `duelanswer` and `duelcancel` can be shared** with another player through `ctx.server.act`.
 - **Limited stock** belongs to the vendor (its `guid` or `name`), not to the window. Vendors without either share one stock, so name them. Set `numAvailable`, and `restock` in seconds to fill it again.
 - A request has no timeout, and closing the window does not cancel it. The same request twice is two purchases. A reload, a logout or a change of character does not stop a request that is on its way, and each character keeps what it bought.
 - Money and items change in the order the server handled the requests. An item without room in the bags waits until there is some.
