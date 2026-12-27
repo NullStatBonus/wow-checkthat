@@ -942,12 +942,26 @@ end)
 | `offer` | `happen("offer", { name = "Ann", health = 40 })` | `offered` | `not-dead`, `already-offered` |
 | `resurrect` | `AcceptResurrect` | `revived` | `no-offer`, `cannot-revive` |
 | `healer` | `C_PlayerInteractionManager.ConfirmationInteraction` at a spirit healer | `revived` | `not-a-ghost`, `healer-unreachable`, `cannot-revive` |
+| `auctionquery` | A search, a full scan, or the lists of your own listings and bids | `answered` | `auctioneer-unreachable`, `busy` (Forever) |
+| `auctionpost` | `PostAuction` (Era, one request for each stack), `C_AuctionHouse.PostItem`, `PostCommodity` | `posted` | `item-not-found`, `not-enough-money`, `not-tradeable`, `price-too-high`, `bad-duration`, `restricted-account`, `auctioneer-unreachable`, `bid-above-buyout` (Era), `too-many-auctions` (Era), `busy` (Forever) |
+| `auctionbid` | `PlaceAuctionBid`, `C_AuctionHouse.PlaceBid` | `bid` | `item-not-found`, `bid-own`, `higher-bid`, `bid-increment`, `not-enough-money`, `restricted-account`, `auctioneer-unreachable`, `bid-too-low` (Era), `busy` (Forever) |
+| `auctioncancel` | `CancelAuction`, `C_AuctionHouse.CancelAuction` | `cancelled` | `not-yours`, `not-enough-money`, `auctioneer-unreachable`, `busy` (Forever) |
+| `auctionquote` | `C_AuctionHouse.StartCommoditiesPurchase` | `quoted` | `no-quote`, `auctioneer-unreachable`, `busy` |
+| `auctionbuy` | `C_AuctionHouse.ConfirmCommoditiesPurchase` | `bought` | `purchase-failed`, `auctioneer-unreachable`, `busy` |
+| `auctionend` | `happen("auctionend", { auction = 5 })`: the time of a listing is over | `told` | `item-not-found` |
+
+- **Auction house.** `ctx.state({ auctions = { open = true, rows = {...} } })` fills the house, and `owner`, `bidder` (Era) or `owned`, `bids` (Forever) are your own rows. From the first request the server keeps the house. A list on the screen is the last answer, so it can be out of date. Set the lists again to start a new house.
+- **Other buyers.** `ctx.server.act("Ann", "auctionbid", { item = 7, price = 150 })` bids. Without `price` it buys out. Name the listing with `auction` (its ID) or `item`. On Forever `act("Ann", "auctionbuy", { item = 8, count = 5 })` buys goods. The bid rules are the same for every player. Your client hears of it only when it led or owns the listing.
+- **Auction mail.** A won, expired or cancelled item and the money of a lost bid come to the mailbox. The money of a sale comes an hour later: `ctx.advance(3601)`. Letters for another character of the account wait until the test logs that character in.
+- **Waits of the auction house.** Era lets one search go every 0.3 s and a full scan every 15 minutes. Forever sends one message at a time and is ready 0.3 s after the answer, so call `ctx.settle()` and then `ctx.advance(0.3)`. A new search replaces a search that waits. The 101st request in a minute gets `busy`. A full scan is not counted. After a lost answer Forever stays busy, and an Era post stays open, until the window closes.
+- **Deposit.** Set `deposits` for exact prices. Without them the deposit is 5% (`depositRate`) of the vendor price for each 2 hours.
+- **Not modeled in the auction house:** the item stays unlocked in the bag until the answer, listings do not end by themselves, and the letters of other players are not kept.
 
 - **Gossip.** Give an option `opens` with the state it leads to, as `ctx.character` takes it: `{ gossipOptionID = 5, name = "Shop", opens = { merchant = {...} } }`. The window opens with the reply. `coded = true` needs a code, and `cost` is money on Forever.
 - **Quests.** A turn-in needs the quest in `quests`, not only at the giver. Its objectives must be done.
 - **A lost or limited mail request** keeps the mailbox busy until a reload.
 - **Not modeled:** the gold limit, and the buy-back list after the merchant window closes.
-- **Only `buy` can be shared** with another player through `ctx.server.act`.
+- **`buy`, `auctionbid` and `auctionbuy` can be shared** with another player through `ctx.server.act`.
 - **Limited stock** belongs to the vendor (its `guid` or `name`), not to the window. Vendors without either share one stock, so name them. Set `numAvailable`, and `restock` in seconds to fill it again.
 - A request has no timeout, and closing the window does not cancel it. The same request twice is two purchases. A reload, a logout or a change of character does not stop a request that is on its way, and each character keeps what it bought.
 - Money and items change in the order the server handled the requests. An item without room in the bags waits until there is some.

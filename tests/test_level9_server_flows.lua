@@ -395,8 +395,9 @@ both("each failure in the docs can be forced, and no other", true, function(ctx)
                 has[name] = true
                 if not names:find("`" .. name .. "`", 1, true) then error(kind .. ": the docs miss " .. name, 0) end
             end
-            for name in names:gmatch("`([%l%-]+)`") do
-                if not has[name] and not (kind == "mailreturn" and name == "cod-mail" or era() and name == "not-enough-money") then error(kind .. ": the docs name " .. name, 0) end
+            for name, only in names:gmatch("`([%l%-]+)`( ?%(?%a*)") do -- `busy` (Forever) is on one client
+                local here = not only:find("(", 1, true) or only == (era() and " (Era" or " (Forever")
+                if here and not has[name] and not (kind == "mailreturn" and name == "cod-mail" or era() and name == "not-enough-money") then error(kind .. ": the docs name " .. name, 0) end
             end
         end
     end

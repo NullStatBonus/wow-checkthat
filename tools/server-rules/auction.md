@@ -91,6 +91,8 @@ Silent drops give no event.
 - Seller money: the live game delays it about 1 hour (assumed). vmangos and cmangos deliver auction mail at once. Item mail to the buyer: at once. [V8]
 - vmangos hides a new auction from other network addresses for 5 minutes. This is a server anti-bot rule, not a game rule. [V16]
 
+**The offline server** (`tests/fake_auction.lua`) follows vmangos where the two disagree, with these choices: a silent refusal when the money is short, a post of the wrong length and a price over the limit only when a test asks for them, and the client itself refuses a price below the start price of a post. A row that brings its own `minIncrement` keeps it for the next bid. Bidder and seller names follow the test's rows.
+
 ## Races
 - Two buyers: the first request wins; the second gets "item not found" (cmangos: `bid-own`) or "higher bid".
 - Bid on a list that is out of date: same answers. Refresh the list.
@@ -180,6 +182,8 @@ Event names are documented [U2]. Order **assumed**.
 - The goods quote is announced as 30 s, but the server removes it only at its next once-a-minute update, so a late confirm can still work. [F7][F10]
 - Full scan: once per 15 minutes by default. [F12]
 - Auctions closing within 1 minute are processed. [F10]
+
+**The offline server** takes the row's `minBid` as the lowest next bid, so a first bid at the start price is allowed. ForeverCore asks for 5% more there, and Blizzard's window offers the `minBid` that the server sent. After a bid the next one is the bid + 5% of its whole silver, at least 1 copper. The wait after a reply is always 0.3 s: the 3 s for addon code and the longer wait after the 100th request are not modeled. For searches and lists, the order comes from a published recording of build 1.60.1.70862: `AUCTION_HOUSE_NEW_RESULTS_RECEIVED` (searches only), `..._RESPONSE_RECEIVED`, the list event, then `..._SYSTEM_READY` 0.09 to 0.44 s after the response. When a message waits, it is sent instead and no `..._SYSTEM_READY` comes. For a post, a bid, a cancel and a purchase the place of `..._RESPONSE_RECEIVED` is assumed.
 
 ## Races
 - The quote protects the buyer from a price rise. A price drop costs less than quoted: you pay the current total. [F7]
