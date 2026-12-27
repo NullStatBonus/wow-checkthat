@@ -7372,6 +7372,21 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(t:GetAtlas(),nil)
         c:Detach()
     end)
+    test("compositor gaps: " .. client .. " an attached frame runs its OnUpdate, also after it was pooled",function()
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=client,widgets=true,gameData=true,level8=true,level9=true,clock={frameStep=1},uiSource=H.uiSourceDir(client)})
+        local root=CreateFrame("Frame")
+        local c=CreateCompositor(root)
+        for round=1,2 do
+            local b,ran=root:AttachFrame("Button"),0
+            b:Show()
+            b:SetScript("OnUpdate",function() ran=ran+1 end)
+            st.advance(1)
+            T.ok(ran>0,"round "..round)
+            c:Clear()
+        end
+        c:Detach()
+    end)
     test("compositor gaps: " .. client .. " first menu style insets and generated layers",function()
         utilityClient()
         local frame=CreateFrame("Frame")

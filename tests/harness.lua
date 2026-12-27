@@ -813,6 +813,7 @@ local function ws(f) local s = W[f]; if not s then s = {}; W[f] = s; wSerial = w
 function H.eventScript(f,ev,fn)
     local frames = rawget(f, "_frames8")
     local st = frames and frames.st
+    if ev == "OnUpdate" and fn then H.noteUpdater(f) end
     if st and st.traceScript then st.traceScript(f.scripts, ev, fn) end
     local map=W[f] and W[f].intrinsicScripts
     local hook=map and map[ev]
@@ -1502,6 +1503,7 @@ local function member(frames, k)
             local remember = frames.st and frames.st.traceScript
             if frames.real and not self.scripts[ev] then
                 self.scripts[ev] = fn
+                if ev == "OnUpdate" and fn then H.noteUpdater(self) end
                 if remember then remember(self.scripts, ev, fn) end
                 return true
             end
@@ -2314,13 +2316,50 @@ function H.expandParent(name, parent)
     end
     return (name:gsub("%$parent", function() return pname or "" end))
 end
+-- The frames that have had an OnUpdate script, by their place in frames, in rising order: the clock looks only at these, not at each
+-- frame for each step (st.advance). frames only grows, so a place stays true. A frame stays in the list when its script is cleared.
+H.framesOf = setmetatable({}, { __mode = "kv" }) -- the client of a frame; weak both ways, so an old client is still collected
+function H.noteUpdater(f)
+    local frames = H.framesOf[f]
+    local n = frames and frames.places[f]
+    if not n or frames.listed[n] then return end
+    frames.listed[n] = true
+    local list = frames.updaters
+    local i = #list
+    while i > 0 and list[i] > n do list[i + 1] = list[i]; i = i - 1 end
+    list[i + 1] = n
+end
+-- An empty script table for a frame. The client writes some scripts straight into it, so the table reports a new OnUpdate itself.
+-- SetScript and HookScript report it too: an addon can put a table of its own in the field "scripts".
+function H.scriptTable(frames, f)
+    if not frames.owners then
+        local owners = setmetatable({}, { __mode = "k" })
+        frames.owners, frames.listed, frames.updaters = owners, {}, {}
+        frames.scriptMeta = { __newindex = function(t, k, v)
+            rawset(t, k, v)
+            if k == "OnUpdate" and v ~= nil then H.noteUpdater(frames[owners[t]]) end
+        end }
+    end
+    local t = setmetatable({}, frames.scriptMeta)
+    frames.owners[t] = frames.places[f]
+    return t
+end
+-- The next place in the rising list after n (step 1) or before it (step -1), or nil. The list can grow while a script runs.
+function H.nextUpdater(list, n, step)
+    local low, high = 1, #list + 1 -- the first entry above n (step 1), or the first at n or above (step -1)
+    while low < high do
+        local mid = math.floor((low + high) / 2)
+        if list[mid] > n or step < 0 and list[mid] == n then high = mid else low = mid + 1 end
+    end
+    return list[step > 0 and low or low - 1]
+end
 function stubFrame(frames, template, name, kind, parent, census, register, initial)
     if template and frames.l8 and type(template) == "string" then noteUnknownTemplate(frames, template) end
     local eventType = frames.eventTypes and frames.eventTypes[kind]
     if eventType then kind = eventType.type end
     local intrinsic = frames.intrinsicBase and frames.intrinsicBase[kind] and kind -- level 10: its frame answers with the type it extends
     if intrinsic then kind = frames.intrinsicBase[intrinsic] end
-    local f = { shown = true, scripts = {}, hooks = {}, attrs = {}, drivers = {}, events = {}, template = template, name = name, kind = kind }
+    local f = { shown = true, hooks = {}, attrs = {}, drivers = {}, events = {}, template = template, name = name, kind = kind }
     if frames.l9 then ws(f).widgetName, ws(f).census = name or false, census or nil end
     if parent then ws(f).parent = parent end
     for method, fn in pairs(frames.kindMethods and frames.kindMethods[kind] or {}) do f[method] = fn end -- tests/fake_stock.lua
@@ -2330,6 +2369,9 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
     end
     f.protected = template and (template:find("Secure", 1, true) or frames.l9 and template:lower():find("%f[%a]secure")) and true or false
     frames[#frames + 1] = f
+    frames.places = frames.places or setmetatable({}, { __mode = "k" })
+    frames.places[f], H.framesOf[f] = #frames, frames
+    f.scripts = H.scriptTable(frames, f)
     if type(kind) == "string" and kind:lower() == "gametooltip" then setTipLines(f, {}); f.shown = false; rawset(f, "_frames", frames) end
     local methods = frames.surface and type(kind) == "string" and frames.surface.widgetsByLower[kind:lower()]
     local keys
@@ -5338,10 +5380,10 @@ function H.clock(st, clock)
             end
             -- W3: On both clients the newer one-shot frame runs before the older counter.
             local reverse = st.level9 and st.surface
-            local i, step = reverse and #st.frames or 1, reverse and -1 or 1
-            while st.frames[i] do
+            local step, list = reverse and -1 or 1, st.frames.updaters or {}
+            local i = H.nextUpdater(list, reverse and #st.frames + 1 or 0, step)
+            while i do
                 local f = st.frames[i]
-                i = i + step
                 local fn = f.scripts.OnUpdate
                 if fn and visible(f) then
                     local ok, err = st.pathCall(H.budgeted, st.scriptBudget, fn, f, elapsed)
@@ -5351,6 +5393,7 @@ function H.clock(st, clock)
                         if not ok and not firstErr then firstErr = tostring(err) end
                     end
                 end
+                i = H.nextUpdater(list, i, step)
             end
         end
         -- Runs the timers due by upto; returns false when the callback limit stopped the wait.
