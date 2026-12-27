@@ -12,7 +12,7 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-27 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+## 2026-12-27 · [#1204](https://github.com/NullStatBonus/wow-checkthat/pull/1204)
 
 - Fixed: **Speed of one small test file.** Since #1194, a repository test file with few tests took up to twice as long on its own. It is as fast as before again.
 
