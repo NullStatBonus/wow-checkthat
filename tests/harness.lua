@@ -4645,6 +4645,9 @@ local function cloneSurface(s)
 end
 local decodeSurface
 local Pool = { list = {}, asked = {}, surfaces = {} } -- surfaces: one for each client, which every pooled client of it shares
+-- A file runs its first tests without a copy: what they read stays for the next ones. A file with few tests took twice as long with copies.
+-- A process that already holds a client starts at once.
+Pool.FIRST = 6
 H.pool = Pool
 function H.clientSurface(client, root)
     local e = Pool.child and (root == nil or root == ".") and Pool.surfaces[client]
@@ -7704,7 +7707,7 @@ return function()
             return ok, err
         end
         local ok, err, failed
-        local Fork = Pool.fork and H.forkTests and not batch and Pool.fork
+        local Fork = Pool.fork and H.forkTests and not batch and (Pool.list[1] or pass + fails >= Pool.FIRST) and Pool.fork
         if Fork then
             Pool.path = Pool.path or hostOs.tmpname()
             Pool.stubs, Pool.start = nil, {}

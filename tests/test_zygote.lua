@@ -1,5 +1,5 @@
 -- tests/zygote.lua and the client pool of tests/harness.lua: a copy of a warmed process gives the result that a process of its own gives.
-local ns, test, T, finish = dofile("tests/harness.lua")()
+local ns, test, T, finish, H = dofile("tests/harness.lua")()
 
 local HEAD = 'local ns, test, T, finish, H = dofile("tests/harness.lua")()\n'
 local WARM = HEAD .. 'local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)\n'
@@ -15,7 +15,7 @@ local function run(files, env)
     end
     -- A run that waits forever is ended after 60 seconds, with every process it started.
     -- A slot folder of its own: another run on this computer can hold the shared slots for minutes.
-    local p = io.popen((env or "") .. " CT_SLOT_DIR='" .. dir .. "/slots' CT_TEST_DIR='" .. dir .. "' python3 tests/fixtures/limit.py 60 luajit tests/run.lua -j 1 2>&1; echo EXIT:$?")
+    local p = io.popen((env or "") .. " CT_ZYGOTE=1 CT_SLOT_DIR='" .. dir .. "/slots' CT_TEST_DIR='" .. dir .. "' python3 tests/fixtures/limit.py 60 luajit tests/run.lua -j 1 2>&1; echo EXIT:$?")
     local out = p:read("*a")
     p:close()
     return out, tonumber(out:match("EXIT:(%d+)%s*$")), dir
@@ -159,6 +159,36 @@ local f = io.open("@DIR@/many"); local runs = #f:read("*a"); f:close()
 T.ok(runs <= 13, runs .. " runs of 10 tests")
 finish()]] })
     T.eq(code, 0, out)
+end)
+
+test("a file on its own runs its first tests without a copy, a warmed process does not wait", function()
+    local body = WARM .. [[
+local f = io.open("@DIR@/copies", "w")
+for i = 1, 8 do test("t" .. i, function() f:write(H.pool.child and "c" or "-"); f:flush() end) end
+f:close()
+finish()]]
+    local out, code, dir = run({ a = PASS, b = PASS, c = body })
+    T.eq(code, 0, out)
+    local function copies()
+        local f = assert(io.open(dir .. "/copies"))
+        local text = f:read("*a"); f:close()
+        return text
+    end
+    local function alone(env)
+        local ok = os.execute(env .. " luajit '" .. dir .. "/test_level9_c.lua' > /dev/null")
+        T.ok(ok == 0 or ok == true, env) -- LuaJIT builds differ in what this returns
+    end
+    T.eq(copies(), H.pool.fork and "cccccccc" or "--------", "warmed")
+    alone("env -u CT_TEST_PART")
+    T.eq(copies(), H.pool.fork and "------cc" or "--------", "on its own")
+    alone("CT_TEST_PART=1/2")
+    T.eq(copies(), "----", "only the tests that run count")
+end)
+
+test("a file that ends before its summary fails without a copy too", function()
+    local out, code = run({ c = WARM .. 'test("a", function() os.exit(0) end) test("b", function() T.eq(1, 2) end) finish()' })
+    T.eq(code, 1, out)
+    T.ok(out:find("ended before its summary", 1, true), out)
 end)
 
 test("a test cannot change what a later test reads", function()
