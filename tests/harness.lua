@@ -100,6 +100,13 @@ do
         chunkCache = pkg.loaded["checkthat.chunks"]
     end
 end
+-- Our own test suite keeps its decoded JSON files (tests/decoded_json.lua). Off unless the Makefile names a folder.
+local decodedJson
+do
+    local dir = hostOs.getenv("CT_DECODED")
+    local chunk = dir and dir ~= "" and hostLoadfile((debug.getinfo(1, "S").source:match("^@(.*)[/\\][^/\\]+$") or ".") .. "/decoded_json.lua")
+    decodedJson = chunk and chunk()(dir, hostIo, hostOs) or nil
+end
 local function loadfile(path, ...)
     if select("#", ...) > 0 or type(path) ~= "string" or not (path:find("[/\\]fake_[%w_]+%.lua$") or path:find("[/\\]Model[/\\]Json%.lua$")) then
         return hostLoadfile(path, ...)
@@ -110,6 +117,14 @@ local function loadfile(path, ...)
     fn, err = hostLoadfile(path)
     -- A missing model would silently leave census stubs in its place.
     if not fn and path:find("[/\\]fake_[%w_]+%.lua$") then error(err or ("cannot load " .. path), 2) end
+    if fn and decodedJson and path:find("Json%.lua$") then
+        local chunk = fn
+        fn = function(name, ns, ...)
+            local result = chunk(name, ns, ...)
+            if type(ns) == "table" and ns.Json then ns.Json.Decode = decodedJson(ns.Json.Decode) end
+            return result
+        end
+    end
     if fn then chunkCache[path] = fn end
     return fn, err
 end
