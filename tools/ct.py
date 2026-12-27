@@ -2504,6 +2504,15 @@ def toc_interfaces(path):
 TOC_SUFFIXES = {"era": ("vanilla", "classic"), "forever": ("camelot",)}
 TEST_TIMEOUT = 300   # seconds for one test file on one client: a test that never ends fails instead of hanging ct test
 
+def test_timeout():
+    """TEST_TIMEOUT, or the seconds in CT_TEST_TIMEOUT."""
+    text = os.environ.get("CT_TEST_TIMEOUT")
+    if not text:
+        return TEST_TIMEOUT
+    if not re.fullmatch(r"[1-9][0-9]{0,4}", text):
+        raise ValueError("CT_TEST_TIMEOUT must be a whole number of seconds from 1 to 99999 (it is %s)" % text)
+    return int(text)
+
 def toc_client(n):
     """The client the fake client models for an interface number: Era 10000-15999, Forever 16000-19999, otherwise None."""
     return "era" if 10000 <= n < 16000 else "forever" if 16000 <= n < 20000 else None
@@ -2731,6 +2740,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         raise ValueError("test needs tools/addon_test.lua (missing): reinstall the tools")
     if jobs is not None and (not isinstance(jobs, int) or jobs < 1):
         raise ValueError("--jobs must be a whole number from 1")
+    limit = test_timeout()
     shared = None
     if not level and os.environ.get("CT_TEST_LEVEL"):   # for the tests that name no level
         level = os.environ["CT_TEST_LEVEL"]
@@ -2853,9 +2863,9 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             try:
                 command = [os.path.join(ROOT, "tools", "addon_test.lua"), job]
                 if visual and visual.live:
-                    r = visual.run(command, folder, payload["visual"], TEST_TIMEOUT)
+                    r = visual.run(command, folder, payload["visual"], limit)
                 else:
-                    r = run_luajit(command, folder, TEST_TIMEOUT)
+                    r = run_luajit(command, folder, limit)
                 printed = (r.stdout or "") + (r.stderr or "")
             except subprocess.TimeoutExpired as e:
                 r, printed = None, e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
@@ -2863,7 +2873,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 with open(out, encoding="utf-8") as f:
                     res = json.load(f)
             except (OSError, ValueError):
-                why = "ran longer than %d seconds, so it was stopped" % TEST_TIMEOUT if r is None else "the runner wrote no result"
+                why = "ran longer than %d seconds, so it was stopped" % limit if r is None else "the runner wrote no result"
                 res = {"error": why, "tests": []}
             if res.get("needsUiSource") and "pinnedSource" not in payload:
                 pinned_source(cl)   # raises with the setup command when there is none
