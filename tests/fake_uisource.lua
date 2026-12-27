@@ -2354,6 +2354,8 @@ function M.load(st, folder, client, env, late)
         st.uiSource.late = { env = E, take = take, files = #index.files, loaded = report.loaded, skipped = report.skipped, installed = installed }
         return installed
     end
+    st.stockEmpty = {} -- functions that Blizzard's own files leave empty: their empty answer is no assumption
+    for _, names in pairs(emptyGlobals) do for name in pairs(names) do st.stockEmpty[name] = true end end
     st.uiSource = { env = E, folder = folder, client = client, files = #index.files, loaded = report.loaded, skipped = report.skipped, installed = installed }
     return installed
 end

@@ -2444,7 +2444,7 @@ class SeededTest(unittest.TestCase):
         with patch.dict(os.environ, CT_TEST_LEVEL="9"), patch.object(ct, "addon_tests", run):
             for shared in (None, 8):
                 self.assertEqual(cs.exercise_control(".", "era", {}, {"builds": {}, "sharedLevel": shared}, None, ())[0], "wrong build")
-        self.assertEqual(levels, [ct.newest_level(), 8])
+        self.assertEqual(levels, [ct.default_level(), 8])
 
     def test_the_controls_name_their_level_and_ignore_the_author_s(self):
         from unittest.mock import patch

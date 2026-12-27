@@ -1726,7 +1726,7 @@ def venv_python(venv, platform=None):
 
 
 # The numbers of docs/agent-integration.md's ct-integration block. test_ct.AgentContract checks them against that block and the code (#336).
-CONTRACT = {"doc": 12, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 10, "ctx": 11}
+CONTRACT = {"doc": 12, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 11, "ctx": 11}
 CONTRACT_URL = "https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md"
 STAMP_RE = re.compile(r"^CheckThat integration: doc (\d+), api (\d+), plan (\d+), offline (\d+), ctx (\d+)\s*$", re.M)
 
@@ -2427,7 +2427,7 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
         if pin_ui_source:
             import ui_source
             if (block.get("level") or 1) < 9:
-                raise ValueError("--ui-source requires an offline block at level 9 or 10")
+                raise ValueError("--ui-source requires an offline block at level 9, 10 or 11")
             track = toc_client(selected)
             if not track or (client and track != client):
                 raise ValueError(f"{toc_name} has no interface for {client or 'Era or Forever'}")
@@ -2440,7 +2440,7 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
                 selected = next(iter(toc_interfaces(toc)), 0)
             track = toc_client(selected)
             if not track or (client and track != client):
-                raise ValueError("%s has no interface for %s, and offline level 10 needs one" % (toc_name, client or "Era or Forever"))
+                raise ValueError("%s has no interface for %s, and offline level %s needs one" % (toc_name, client or "Era or Forever", block["level"]))
             env = {**os.environ, "CT_UI_SOURCE_" + track.upper(): ui_source.ready([track])[track]}
             pin = ui_source.PINS[track][1]
         r = run_luajit(cmd, ROOT, env=env)
@@ -2460,6 +2460,8 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
                         freshSavedReads=sorted(res.get("freshSavedReads") or {}),
                         chosenDefaults=sorted(res.get("chosenDefaults") or {}),
                         guessedKeys=as_list(res.get("guessedKeys")), handledErrors=as_list(res.get("handledErrors")))
+        if (block.get("level") or 1) >= 11:
+            info["chosenDefaults"] = sorted(res.get("chosenDefaults") or {})
         if "uiSourceProviders" in res:
             info["uiSourceProviders"] = res["uiSourceProviders"]
         info["interface"] = res.get("interface")
@@ -2714,10 +2716,10 @@ def absence_rules(required):
 
 KEPT = None  # ct check puts a list here: (folder, result) of each whole test run, so that its report needs no run of its own
 
-def newest_level():
-    """The newest offline level the runner knows."""
+def default_level():
+    """The offline level of a test that names none. The runner also knows a newer one (Runner.LEVEL), which a test or CT_TEST_LEVEL asks for."""
     with open(os.path.join(ROOT, "tools", "entry_runner.lua"), encoding="utf-8") as f:
-        return int(re.search(r"^Runner\.LEVEL = (\d+)$", f.read(), re.M).group(1))
+        return int(re.search(r"^Runner\.DEFAULT = (\d+)$", f.read(), re.M).group(1))
 
 def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False, ui_helpers=(), gap_trace=None, checkpoints=None, surfaces=None, visual=None, level=None):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
@@ -2734,9 +2736,9 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         level = os.environ["CT_TEST_LEVEL"]
         if not re.fullmatch("[7-9]|[1-9][0-9]", level):
             raise ValueError("CT_TEST_LEVEL must be an offline level from 7, such as 9 (it is %s)" % level)
-        if int(level) != newest_level():
+        if int(level) != default_level():
             shared = int(level)
-            print("note: CT_TEST_LEVEL=%d: tests that name no level run at offline level %d, not %d" % (shared, shared, newest_level()), file=sys.stderr)
+            print("note: CT_TEST_LEVEL=%d: tests that name no level run at offline level %d, not %d" % (shared, shared, default_level()), file=sys.stderr)
     folder = os.path.realpath(folder)
     if not os.path.isdir(folder):
         raise ValueError("%s is not a folder" % folder)
@@ -2793,7 +2795,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             if cl in unpinned:
                 raise ValueError(unpinned[cl])
             return pinned[cl]
-    if int(level or newest_level()) >= 10:
+    if int(level or default_level()) >= 10:
         for cl in clients:
             with contextlib.suppress(ValueError):
                 pinned_source(cl)
@@ -3112,9 +3114,16 @@ CLAIM_TYPES = {
     "server": ("server answers", "PARTIAL"),
 }
 
-def claim_levels(level, touched, mocks):
+def assumption_lines(chosen):
+    """What a reader must know about the assumed answers of a run: the replies that follow server rules, and those that Blizzard's code asked for."""
+    texts = (("serverRules.", "these replies follow server rules from documents and emulators, not a reading of the game: "),
+             ("blizzard.", "Blizzard's own code asked for these assumed answers: "))
+    found = [(text, [n[len(prefix):] for n in chosen if n.startswith(prefix)]) for prefix, text in texts]
+    return [text + ", ".join(names) for text, names in found if names]
+
+def claim_levels(level, touched, mocks, chosen=()):
     """The level of each type of claim. A type that no test touched is NOT_CHECKED."""
-    seen = {"logic", *touched, *(["server"] if mocks else [])}
+    seen = {"logic", *touched, *(["server"] if mocks or any(n.startswith("serverRules.") for n in chosen) else [])}
     return {kind: min(level, best, key=CONFIDENCE_RANK.get) if kind in seen and level != "UNTESTED" else "NOT_CHECKED"
             for kind, (_, best) in CLAIM_TYPES.items()}
 
@@ -3158,7 +3167,7 @@ def confidence_report(got, *, defaults_only=None):
             level = "HIGH"
         out[cl] = {
             "level": level, "passed": passed, "failed": failed,
-            **({"types": claim_levels(level, got["touched"].get(cl, ()), mocks)} if "touched" in got else {}),
+            **({"types": claim_levels(level, got["touched"].get(cl, ()), mocks, chosen)} if "touched" in got else {}),
             "scenarios": scenarios, "interactions": interactions,
             "unmodeledStubs": stubs, "typedDefaults": defaults,
             **({"expectedAbsent": absent} if absent else {}),
@@ -3189,7 +3198,7 @@ def confidence_text(conf):
         if "uiSourcePin" in c:
             lines.append("    Blizzard UI commit: " + c["uiSourcePin"])
         if "uiSourceProviders" in c:
-            lines.append("    Minimum Blizzard UI providers installed per load at level 9 or 10: %d" % c["uiSourceProviders"]
+            lines.append("    Minimum Blizzard UI providers installed per load from level 9: %d" % c["uiSourceProviders"]
                          + (" (some tests ran at level 9 without Blizzard's code)" if c.get("withoutUiSource") else ""))
         if c.get("uiSourceErrors"):
             lines.append("    UI source failures: " + ", ".join(c["uiSourceErrors"]))
@@ -3205,6 +3214,7 @@ def confidence_text(conf):
                 for api, counts in sorted(c["mockAnswers"].items())))
         if c.get("chosenDefaults"):
             lines.append("    chosen defaults: " + ", ".join(c["chosenDefaults"]))
+            lines += ["    " + line for line in assumption_lines(c["chosenDefaults"])]
         if c.get("guessedKeys"):
             lines.append("    guessed keys: " + ", ".join(c["guessedKeys"][:12]) + (" ..." if len(c["guessedKeys"]) > 12 else ""))
         if c["nilReads"]:
@@ -7993,6 +8003,8 @@ def main(argv=None):
                 warnings += [w for w in info.get("warnings") or [] if w not in warnings]
                 er = empty_call_report(info.get("emptyCalls") or [])
                 empty_report += ("%s: %s" % (cl, er)) if er and len(clients) > 1 else er
+                for line in assumption_lines(info.get("chosenDefaults") or []):
+                    empty_report += (cl + ": " if cl and len(clients) > 1 else "") + line + "\n"
                 if info.get("needsLevel10"):
                     empty_report += level10_report(toc_client(info["interface"]), info["needsLevel10"]) + "\n"
         except (ValueError, RuntimeError) as e:

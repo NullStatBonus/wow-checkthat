@@ -197,7 +197,7 @@ If the game names CheckThat, save the report from `/ct log` before reloading. In
 
 **Symptom:** `ct test`, `ct offline`, `ct check-plan` or `ct verify-addon` stops with `offline level 10 runs Blizzard's own UI code, and the code for era is not set up`.
 
-**Cause:** `ct test` runs level 10, which always uses Blizzard's own UI code. CheckThat cannot ship that code.
+**Cause:** `ct test` runs level 10, which always uses Blizzard's own UI code, as level 11 does. CheckThat cannot ship that code.
 
 **Fix:** run `ct setup --ui-source` once. Run it again after a toolkit upgrade with a new game version. To run without the code, put `level = 9` in the test and `level: 9` in the plan's offline block. `CT_TEST_LEVEL=9` does it for `ct test` alone. When the message says that a copy is modified or has the wrong commit, delete that folder and run the setup again.
 
