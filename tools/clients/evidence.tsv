@@ -1787,10 +1787,10 @@ era	events	WEAPON_SLOT_CHANGED	2	event	none	-	-	character	player	-
 era	events	ZONE_CHANGED	15	event	read	journal	1.15.9.71313	map	player	-
 era	events	ZONE_CHANGED_INDOORS	15	event	read	journal	1.15.9.71313	map	player	-
 era	events	ZONE_CHANGED_NEW_AREA	21	event	none	-	-	map	player	-
-era	frames	AchievementMicroButton	2	window	none	W13	1.15.9.71313	empty	player	-
-era	frames	ActionBarActionEventsFrame	4	window	none	W13	1.15.9.71313	spells	player	-
-era	frames	ActionBarButtonEventsFrame	3	window	none	W13	1.15.9.71313	spells	player	-
-era	frames	ActionBarController	2	window	none	W13	1.15.9.71313	spells	player	-
+era	frames	AchievementMicroButton	2	window	blizzard-open	W13	1.15.9.71313	empty	player	-
+era	frames	ActionBarActionEventsFrame	4	window	blizzard-open	W13	1.15.9.71313	spells	player	-
+era	frames	ActionBarButtonEventsFrame	3	window	blizzard-open	W13	1.15.9.71313	spells	player	-
+era	frames	ActionBarController	2	window	blizzard-open	W13	1.15.9.71313	spells	player	-
 era	frames	ActionButton1	6	frame	none	W13	1.15.9.71313	spells	player	-
 era	frames	ActionButton10	2	frame	none	W13	1.15.9.71313	spells	player	-
 era	frames	ActionButton11	2	frame	none	W13	1.15.9.71313	spells	player	-
@@ -1806,33 +1806,33 @@ era	frames	ActionButton8	2	frame	none	W13	1.15.9.71313	spells	player	-
 era	frames	ActionButton9	2	frame	none	W13	1.15.9.71313	spells	player	-
 era	frames	AddFriendEntryFrameAcceptButton	3	window	none	W13	1.15.9.71313	friends	player	in AddFriendFrame
 era	frames	AddFriendEntryFrameCancelButton	2	window	none	W13	1.15.9.71313	friends	player	in AddFriendFrame
-era	frames	AddFriendFrame	2	window	none	W13	1.15.9.71313	friends	player	-
+era	frames	AddFriendFrame	2	window	blizzard-open	W13	1.15.9.71313	friends	player	-
 era	frames	AddFriendInfoFrame	2	window	none	W13	1.15.9.71313	friends	player	in AddFriendFrame
 era	frames	AddFriendNameEditBox	3	window	none	W13	1.15.9.71313	friends	player	in AddFriendFrame
-era	frames	AddonList	4	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	AlertFrame	6	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	AutoCompleteBox	2	window	none	W13	1.15.9.71313	chat	player	-
+era	frames	AddonList	4	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	AlertFrame	6	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	AutoCompleteBox	2	window	blizzard-open	W13	1.15.9.71313	chat	player	-
 era	frames	AvailableQuestsText	2	frame	none	W13	1.15.9.71313	quest	player	-
-era	frames	BNToastFrame	4	window	none	W13	1.15.9.71313	friends	player	-
-era	frames	BackpackTokenFrame	2	window	none	W13	1.15.9.71313	bags	player	-
+era	frames	BNToastFrame	4	window	blizzard-open	W13	1.15.9.71313	friends	player	-
+era	frames	BackpackTokenFrame	2	window	blizzard-open	W13	1.15.9.71313	bags	player	-
 era	frames	BagItemSearchBox	3	window	none	W13	1.15.9.71313	bags	player	-
-era	frames	BagsBar	6	window	none	W13	1.15.9.71313	bags	player	-
+era	frames	BagsBar	6	window	blizzard-open	W13	1.15.9.71313	bags	player	-
 era	frames	BankCloseButton	2	window	none	W13	1.15.9.71313	bank	player	in BankFrame
-era	frames	BankFrame	3	window	none	W13	1.15.9.71313	bank	player	-
+era	frames	BankFrame	3	window	blizzard-open	W13	1.15.9.71313	bank	player	-
 era	frames	BankFramePurchaseButton	2	frame	none	W13	1.15.9.71313	bank	player	-
 era	frames	BankSlotsFrame	2	window	none	W13	1.15.9.71313	bank	player	in BankFrame
-era	frames	BasicMessageDialog	3	window	none	W13	1.15.9.71313	windows	player	-
+era	frames	BasicMessageDialog	3	window	blizzard-open	W13	1.15.9.71313	windows	player	-
 era	frames	BasicMessageDialogButton	2	window	none	W13	1.15.9.71313	windows	player	in BasicMessageDialog
-era	frames	BattlefieldFrame	3	window	none	W13	1.15.9.71313	battleground	player	-
+era	frames	BattlefieldFrame	3	window	blizzard-open	W13	1.15.9.71313	battleground	player	-
 era	frames	BattlefieldFrameCloseButton	2	window	none	W13	1.15.9.71313	battleground	player	in BattlefieldFrame
 era	frames	BattlefieldFrameGroupJoinButton	2	window	none	W13	1.15.9.71313	group	player	in BattlefieldFrame
 era	frames	BattlefieldListScrollFrame	2	window	none	W13	1.15.9.71313	battleground	player	in BattlefieldFrame
-era	frames	BonusRollFrame	3	window	none	W13	1.15.9.71313	empty	player	-
-era	frames	Boss1TargetFrame	3	window	none	W13	1.15.9.71313	instance	player	-
-era	frames	BuffFrame	6	window	none	W13	1.15.9.71313	auras	player	-
+era	frames	BonusRollFrame	3	window	blizzard-open	W13	1.15.9.71313	empty	player	-
+era	frames	Boss1TargetFrame	3	window	blizzard-open	W13	1.15.9.71313	instance	player	-
+era	frames	BuffFrame	6	window	blizzard-open	W13	1.15.9.71313	auras	player	-
 era	frames	COMBATLOG	2	frame	none	W13	1.15.9.71313	combat	player	-
 era	frames	CVarCallbackRegistry	2	frame	none	W13	1.15.9.71313	windows	player	-
-era	frames	ChannelFrame	2	window	none	W13	1.15.9.71313	chat	player	-
+era	frames	ChannelFrame	2	window	blizzard-open	W13	1.15.9.71313	chat	player	-
 era	frames	CharacterAmmoSlot	2	window	none	W13	1.15.9.71313	windows	player	in PaperDollFrame
 era	frames	CharacterAttributesFrame	2	window	none	W13	1.15.9.71313	windows	player	in PaperDollFrame
 era	frames	CharacterBackSlot	2	window	none	W13	1.15.9.71313	windows	player	in PaperDollFrame
@@ -1844,16 +1844,16 @@ era	frames	CharacterChestSlot	2	window	none	W13	1.15.9.71313	windows	player	in P
 era	frames	CharacterFeetSlot	2	window	none	W13	1.15.9.71313	windows	player	in PaperDollFrame
 era	frames	CharacterFinger0Slot	2	window	none	W13	1.15.9.71313	windows	player	in PaperDollFrame
 era	frames	CharacterFinger1Slot	2	window	none	W13	1.15.9.71313	windows	player	in PaperDollFrame
-era	frames	CharacterFrame	6	window	none	W13	1.15.9.71313	character	player	-
+era	frames	CharacterFrame	6	window	blizzard-open	W13	1.15.9.71313	character	player	-
 era	frames	CharacterFrameCloseButton	2	window	none	W13	1.15.9.71313	character	player	in CharacterFrame
 era	frames	CharacterFramePortrait	3	frame	none	W13	1.15.9.71313	character	player	-
-era	frames	CharacterFrameTab1	2	window	none	W13	1.15.9.71313	character	player	-
+era	frames	CharacterFrameTab1	2	window	blizzard-open	W13	1.15.9.71313	character	player	-
 era	frames	CharacterHandsSlot	4	window	none	W13	1.15.9.71313	windows	player	in PaperDollFrame
 era	frames	CharacterHeadSlot	4	window	none	W13	1.15.9.71313	windows	player	in PaperDollFrame
 era	frames	CharacterLegsSlot	2	window	none	W13	1.15.9.71313	windows	player	in PaperDollFrame
 era	frames	CharacterLevelText	4	frame	none	W13	1.15.9.71313	windows	player	-
 era	frames	CharacterMainHandSlot	4	window	none	W13	1.15.9.71313	windows	player	in PaperDollFrame
-era	frames	CharacterMicroButton	6	window	none	W13	1.15.9.71313	character	player	-
+era	frames	CharacterMicroButton	6	window	blizzard-open	W13	1.15.9.71313	character	player	-
 era	frames	CharacterModelFrame	4	window	none	W13	1.15.9.71313	character	player	in PaperDollFrame
 era	frames	CharacterModelFrameRotateLeftButton	3	window	none	W13	1.15.9.71313	character	player	in PaperDollFrame
 era	frames	CharacterModelFrameRotateRightButton	3	window	none	W13	1.15.9.71313	character	player	in PaperDollFrame
@@ -1875,7 +1875,7 @@ era	frames	ChatConfigCombatSettingsFilters	2	window	none	W13	1.15.9.71313	chat	p
 era	frames	ChatConfigCombatSettingsFiltersAddFilterButton	2	window	none	W13	1.15.9.71313	chat	player	in ChatConfigFrame
 era	frames	ChatConfigCombatSettingsFiltersCopyFilterButton	2	window	none	W13	1.15.9.71313	chat	player	in ChatConfigFrame
 era	frames	ChatConfigCombatSettingsFiltersDeleteButton	2	window	none	W13	1.15.9.71313	chat	player	in ChatConfigFrame
-era	frames	ChatConfigFrame	4	window	none	W13	1.15.9.71313	chat	player	-
+era	frames	ChatConfigFrame	4	window	blizzard-open	W13	1.15.9.71313	chat	player	-
 era	frames	ChatConfigFrameChatTabManager	2	window	none	W13	1.15.9.71313	chat	player	in ChatConfigFrame
 era	frames	ChatConfigFrameOkayButton	2	window	none	W13	1.15.9.71313	chat	player	in ChatConfigFrame
 era	frames	ChatConfigMoveFilterDownButton	2	window	none	W13	1.15.9.71313	chat	player	in ChatConfigFrame
@@ -1885,15 +1885,15 @@ era	frames	ChatConfigOtherSettingsCreature	2	window	none	W13	1.15.9.71313	chat	p
 era	frames	ChatConfigOtherSettingsPVP	2	window	none	W13	1.15.9.71313	battleground	player	in ChatConfigFrame
 era	frames	ChatConfigOtherSettingsSystem	2	window	none	W13	1.15.9.71313	chat	player	in ChatConfigFrame
 era	frames	ChatFontNormal	21	frame	none	W13	1.15.9.71313	chat	player	-
-era	frames	ChatFrame1	11	window	none	W13	1.15.9.71313	chat	player	-
-era	frames	ChatFrame2	4	window	none	W13	1.15.9.71313	chat	player	-
-era	frames	ChatFrame5	2	window	none	W13	1.15.9.71313	chat	player	-
-era	frames	ChatFrameChannelButton	5	window	none	W13	1.15.9.71313	chat	player	-
-era	frames	ChatFrameMenuButton	5	window	none	W13	1.15.9.71313	chat	player	-
-era	frames	CinematicFrame	3	window	none	W13	1.15.9.71313	sound	player	-
+era	frames	ChatFrame1	11	window	blizzard-open	W13	1.15.9.71313	chat	player	-
+era	frames	ChatFrame2	4	window	blizzard-open	W13	1.15.9.71313	chat	player	-
+era	frames	ChatFrame5	2	window	blizzard-open	W13	1.15.9.71313	chat	player	-
+era	frames	ChatFrameChannelButton	5	window	blizzard-open	W13	1.15.9.71313	chat	player	-
+era	frames	ChatFrameMenuButton	5	window	blizzard-open	W13	1.15.9.71313	chat	player	-
+era	frames	CinematicFrame	3	window	blizzard-open	W13	1.15.9.71313	sound	player	-
 era	frames	ClubFinderCommunityAndGuildFinderFrame	2	window	none	W13	1.15.9.71313	guild	player	in CommunitiesFrame
 era	frames	ClubFinderGuildFinderFrame	2	window	none	W13	1.15.9.71313	guild	player	in CommunitiesFrame
-era	frames	CollectionsMicroButton	2	window	none	W13	1.15.9.71313	windows	player	-
+era	frames	CollectionsMicroButton	2	window	blizzard-open	W13	1.15.9.71313	windows	player	-
 era	frames	ColorPickerCancelButton	4	window	none	W13	1.15.9.71313	windows	player	in ColorPickerFrame
 era	frames	ColorPickerFrame	27	window	blizzard-open	W13	1.15.9.71313	windows	player	-
 era	frames	ColorPickerFrameHeader	3	frame	none	W13	1.15.9.71313	windows	player	-
@@ -1935,41 +1935,41 @@ era	frames	CombatConfigSettingsSolo	2	window	none	W13	1.15.9.71313	combat	player
 era	frames	CombatLogDefaultButton	2	window	none	W13	1.15.9.71313	combat	player	in ChatConfigFrame
 era	frames	CombatLogQuickButtonFrame_Custom	3	window	none	W13	1.15.9.71313	combat	player	-
 era	frames	CombatTextFont	2	frame	none	W13	1.15.9.71313	combat	player	-
-era	frames	ComboFrame	4	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	CommunitiesAvatarPickerDialog	2	window	none	W13	1.15.9.71313	guild	player	-
-era	frames	CommunitiesFrame	6	window	none	W13	1.15.9.71313	guild	player	-
-era	frames	CommunitiesGuildLogFrame	2	window	none	W13	1.15.9.71313	guild	player	-
-era	frames	CommunitiesGuildNewsFiltersFrame	2	window	none	W13	1.15.9.71313	guild	player	-
-era	frames	CommunitiesSettingsDialog	2	window	none	W13	1.15.9.71313	guild	player	-
-era	frames	CommunitiesTicketManagerDialog	2	window	none	W13	1.15.9.71313	guild	player	-
-era	frames	CompactPartyFrame	2	window	none	W13	1.15.9.71313	group	player	-
-era	frames	CompactRaidFrameContainer	4	window	none	W13	1.15.9.71313	group	player	-
-era	frames	CompactRaidFrameManager	6	window	none	W13	1.15.9.71313	group	player	-
-era	frames	ContainerFrame1	3	window	none	W13	1.15.9.71313	bags	player	-
-era	frames	CreateChannelPopup	2	window	none	W13	1.15.9.71313	chat	player	-
+era	frames	ComboFrame	4	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	CommunitiesAvatarPickerDialog	2	window	blizzard-open	W13	1.15.9.71313	guild	player	-
+era	frames	CommunitiesFrame	6	window	blizzard-open	W13	1.15.9.71313	guild	player	-
+era	frames	CommunitiesGuildLogFrame	2	window	blizzard-open	W13	1.15.9.71313	guild	player	-
+era	frames	CommunitiesGuildNewsFiltersFrame	2	window	blizzard-open	W13	1.15.9.71313	guild	player	-
+era	frames	CommunitiesSettingsDialog	2	window	blizzard-open	W13	1.15.9.71313	guild	player	-
+era	frames	CommunitiesTicketManagerDialog	2	window	blizzard-open	W13	1.15.9.71313	guild	player	-
+era	frames	CompactPartyFrame	2	window	blizzard-open	W13	1.15.9.71313	group	player	-
+era	frames	CompactRaidFrameContainer	4	window	blizzard-open	W13	1.15.9.71313	group	player	-
+era	frames	CompactRaidFrameManager	6	window	blizzard-open	W13	1.15.9.71313	group	player	-
+era	frames	ContainerFrame1	3	window	blizzard-open	W13	1.15.9.71313	bags	player	-
+era	frames	CreateChannelPopup	2	window	blizzard-open	W13	1.15.9.71313	chat	player	-
 era	frames	CurrentQuestsText	2	frame	none	W13	1.15.9.71313	quest	player	-
 era	frames	DEFAULT_CHAT_FRAME	24	frame	none	W13	1.15.9.71313	chat	player	-
-era	frames	DebuffFrame	5	window	none	W13	1.15.9.71313	auras	player	-
-era	frames	DeveloperConsole	3	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	DressUpFrame	4	window	none	W13	1.15.9.71313	character	player	-
+era	frames	DebuffFrame	5	window	blizzard-open	W13	1.15.9.71313	auras	player	-
+era	frames	DeveloperConsole	3	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	DressUpFrame	4	window	blizzard-open	W13	1.15.9.71313	character	player	-
 era	frames	DressUpFrameCancelButton	3	window	none	W13	1.15.9.71313	character	player	in DressUpFrame
 era	frames	DressUpFrameDescriptionText	2	frame	none	W13	1.15.9.71313	character	player	-
 era	frames	DressUpFrameResetButton	2	window	none	W13	1.15.9.71313	character	player	in DressUpFrame
 era	frames	DressUpFrameTitleText	2	frame	none	W13	1.15.9.71313	character	player	-
 era	frames	DressUpModelFrame	2	window	none	W13	1.15.9.71313	character	player	in DressUpFrame
 era	frames	DressUpModelFrameRotateRightButton	2	window	none	W13	1.15.9.71313	character	player	in DressUpFrame
-era	frames	DropDownList1	6	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	DurabilityFrame	5	window	none	W13	1.15.9.71313	vendor	player	-
-era	frames	EJMicroButton	2	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	EditModeManagerFrame	10	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	EditModeSystemSettingsDialog	4	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	EmbeddedItemTooltip	3	window	none	W13	1.15.9.71313	windows	player	-
+era	frames	DropDownList1	6	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	DurabilityFrame	5	window	blizzard-open	W13	1.15.9.71313	vendor	player	-
+era	frames	EJMicroButton	2	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	EditModeManagerFrame	10	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	EditModeSystemSettingsDialog	4	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	EmbeddedItemTooltip	3	window	blizzard-open	W13	1.15.9.71313	windows	player	-
 era	frames	EmptyQuestLogFrame	5	window	none	W13	1.15.9.71313	quest	player	in QuestLogFrame
-era	frames	ExtraAbilityContainer	5	window	none	W13	1.15.9.71313	bags	player	-
-era	frames	ExtraActionBarFrame	4	window	none	W13	1.15.9.71313	empty	player	-
+era	frames	ExtraAbilityContainer	5	window	blizzard-open	W13	1.15.9.71313	bags	player	-
+era	frames	ExtraActionBarFrame	4	window	blizzard-open	W13	1.15.9.71313	empty	player	-
 era	frames	ExtraActionButton1	4	window	none	W13	1.15.9.71313	empty	player	in ExtraActionBarFrame
 era	frames	Fancy22Font	2	frame	none	W13	1.15.9.71313	windows	player	-
-era	frames	FocusFrame	5	window	none	W13	1.15.9.71313	units	player	-
+era	frames	FocusFrame	5	window	blizzard-open	W13	1.15.9.71313	units	player	-
 era	frames	FocusFrameBackground	2	frame	none	W13	1.15.9.71313	units	player	-
 era	frames	FocusFrameFlash	2	frame	none	W13	1.15.9.71313	units	player	-
 era	frames	FocusFrameHealthBar	3	window	none	W13	1.15.9.71313	units	player	in FocusFrame
@@ -1990,7 +1990,7 @@ era	frames	FocusFrameToTTextureFrameName	2	frame	none	W13	1.15.9.71313	units	pla
 era	frames	FocusFrameToTTextureFrameTexture	2	frame	none	W13	1.15.9.71313	units	player	-
 era	frames	FriendsFont_Normal	2	frame	none	W13	1.15.9.71313	friends	player	-
 era	frames	FriendsFont_Small	2	frame	none	W13	1.15.9.71313	friends	player	-
-era	frames	FriendsFrame	4	window	none	W13	1.15.9.71313	friends	player	-
+era	frames	FriendsFrame	4	window	blizzard-open	W13	1.15.9.71313	friends	player	-
 era	frames	FriendsFrameAddFriendButton	2	window	none	W13	1.15.9.71313	friends	player	in FriendsFrame
 era	frames	FriendsFrameBattlenetFrame	3	window	none	W13	1.15.9.71313	friends	player	in FriendsFrame
 era	frames	FriendsFrameFriendsScrollFrame	2	window	none	W13	1.15.9.71313	friends	player	in FriendsFrame
@@ -2000,7 +2000,7 @@ era	frames	FriendsFrameIgnorePlayerButton	2	window	none	W13	1.15.9.71313	friends
 era	frames	FriendsFrameSendMessageButton	2	window	none	W13	1.15.9.71313	friends	player	in FriendsFrame
 era	frames	FriendsFrameStatusDropdown	2	window	none	W13	1.15.9.71313	friends	player	in FriendsFrame
 era	frames	FriendsFrameUnsquelchButton	2	window	none	W13	1.15.9.71313	friends	player	in FriendsFrame
-era	frames	FriendsFriendsFrame	2	window	none	W13	1.15.9.71313	friends	player	-
+era	frames	FriendsFriendsFrame	2	window	blizzard-open	W13	1.15.9.71313	friends	player	-
 era	frames	FriendsFriendsFrameDropdown	2	window	none	W13	1.15.9.71313	friends	player	in FriendsFriendsFrame
 era	frames	FriendsListFrame	2	window	none	W13	1.15.9.71313	friends	player	in FriendsFrame
 era	frames	FriendsTabHeader	2	window	none	W13	1.15.9.71313	friends	player	in FriendsFrame
@@ -2022,30 +2022,30 @@ era	frames	GameFontNormalSmall	18	frame	none	W13	1.15.9.71313	windows	player	-
 era	frames	GameFontNormalSmall2	2	frame	none	W13	1.15.9.71313	windows	player	-
 era	frames	GameFontNormalSmallLeft	4	frame	none	W13	1.15.9.71313	windows	player	-
 era	frames	GameFontWhite	2	frame	none	W13	1.15.9.71313	windows	player	-
-era	frames	GameMenuFrame	8	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	GameTimeFrame	6	window	none	W13	1.15.9.71313	map	player	-
-era	frames	GameTooltip	45	window	none	W13	1.15.9.71313	windows	player	-
+era	frames	GameMenuFrame	8	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	GameTimeFrame	6	window	blizzard-open	W13	1.15.9.71313	map	player	-
+era	frames	GameTooltip	45	window	blizzard-open	W13	1.15.9.71313	windows	player	-
 era	frames	GameTooltipStatusBar	4	window	none	W13	1.15.9.71313	windows	player	in GameTooltip
 era	frames	GameTooltipTextLeft1	8	frame	none	W13	1.15.9.71313	windows	player	-
-era	frames	GeneralDockManager	2	window	none	W13	1.15.9.71313	windows	player	-
+era	frames	GeneralDockManager	2	window	blizzard-open	W13	1.15.9.71313	windows	player	-
 era	frames	GeneralDockManagerScrollFrame	2	window	none	W13	1.15.9.71313	windows	player	in GeneralDockManager
-era	frames	GossipFrame	6	window	none	W13	1.15.9.71313	gossip	player	-
-era	frames	GroupLootContainer	5	window	none	W13	1.15.9.71313	group	player	-
+era	frames	GossipFrame	6	window	blizzard-open	W13	1.15.9.71313	gossip	player	-
+era	frames	GroupLootContainer	5	window	blizzard-open	W13	1.15.9.71313	group	player	-
 era	frames	GuildControlUI	2	window	none	W13	1.15.9.71313	guild	player	-
 era	frames	GuildControlUICloseButton	2	window	none	W13	1.15.9.71313	guild	player	in GuildControlUI
 era	frames	GuildControlUIHbar	2	window	none	W13	1.15.9.71313	guild	player	in GuildControlUI
 era	frames	GuildFrame	2	window	none	W13	1.15.9.71313	guild	player	in FriendsFrame
 era	frames	GuildListScrollFrame	2	window	none	W13	1.15.9.71313	guild	player	in FriendsFrame
-era	frames	GuildMicroButton	5	window	none	W13	1.15.9.71313	guild	player	-
-era	frames	GuildRegistrarFrame	2	window	none	W13	1.15.9.71313	guild	player	-
+era	frames	GuildMicroButton	5	window	blizzard-open	W13	1.15.9.71313	guild	player	-
+era	frames	GuildRegistrarFrame	2	window	blizzard-open	W13	1.15.9.71313	guild	player	-
 era	frames	GuildRegistrarFrameCancelButton	2	window	none	W13	1.15.9.71313	guild	player	in GuildRegistrarFrame
 era	frames	GuildRegistrarFrameEditBox	2	window	none	W13	1.15.9.71313	guild	player	in GuildRegistrarFrame
 era	frames	GuildRegistrarFrameGoodbyeButton	2	window	none	W13	1.15.9.71313	guild	player	in GuildRegistrarFrame
 era	frames	GuildRegistrarFramePurchaseButton	2	window	none	W13	1.15.9.71313	guild	player	in GuildRegistrarFrame
-era	frames	HelpFrame	2	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	HelpMicroButton	4	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	HelpOpenWebTicketButton	2	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	HonorFrame	3	window	none	W13	1.15.9.71313	battleground	player	-
+era	frames	HelpFrame	2	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	HelpMicroButton	4	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	HelpOpenWebTicketButton	2	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	HonorFrame	3	window	blizzard-open	W13	1.15.9.71313	battleground	player	-
 era	frames	HonorFrameProgressBar	2	window	none	W13	1.15.9.71313	battleground	player	in HonorFrame
 era	frames	IgnoreListFrame	2	window	none	W13	1.15.9.71313	friends	player	in FriendsFrame
 era	frames	InboxFrame	3	window	none	W13	1.15.9.71313	mail	player	in MailFrame
@@ -2053,10 +2053,10 @@ era	frames	InboxNextPageButton	2	window	none	W13	1.15.9.71313	mail	player	in Mai
 era	frames	InboxPrevPageButton	2	window	none	W13	1.15.9.71313	mail	player	in MailFrame
 era	frames	InvoiceTextFontNormal	2	frame	none	W13	1.15.9.71313	windows	player	-
 era	frames	ItemRefCloseButton	2	window	none	W13	1.15.9.71313	bags	player	in ItemRefTooltip
-era	frames	ItemRefShoppingTooltip1	5	window	none	W13	1.15.9.71313	bags	player	-
-era	frames	ItemRefShoppingTooltip2	5	window	none	W13	1.15.9.71313	bags	player	-
-era	frames	ItemRefTooltip	11	window	none	W13	1.15.9.71313	bags	player	-
-era	frames	ItemTextFrame	3	window	none	W13	1.15.9.71313	gossip	player	-
+era	frames	ItemRefShoppingTooltip1	5	window	blizzard-open	W13	1.15.9.71313	bags	player	-
+era	frames	ItemRefShoppingTooltip2	5	window	blizzard-open	W13	1.15.9.71313	bags	player	-
+era	frames	ItemRefTooltip	11	window	blizzard-open	W13	1.15.9.71313	bags	player	-
+era	frames	ItemTextFrame	3	window	blizzard-open	W13	1.15.9.71313	gossip	player	-
 era	frames	ItemTextMaterialBotLeft	2	frame	none	W13	1.15.9.71313	gossip	player	-
 era	frames	ItemTextMaterialBotRight	2	frame	none	W13	1.15.9.71313	gossip	player	-
 era	frames	ItemTextMaterialTopLeft	2	frame	none	W13	1.15.9.71313	gossip	player	-
@@ -2069,16 +2069,16 @@ era	frames	KeyRingButton	6	window	none	W13	1.15.9.71313	bags	player	in BagsBar
 era	frames	LFGBrowseFrame	4	window	none	W13	1.15.9.71313	finder	player	-
 era	frames	LFGBrowseSearchEntryTooltip	2	window	none	W13	1.15.9.71313	finder	player	-
 era	frames	LFGListingFrame	5	window	none	W13	1.15.9.71313	finder	player	-
-era	frames	LFGMicroButton	2	window	none	W13	1.15.9.71313	finder	player	-
-era	frames	LFGMinimapFrame	4	window	none	W13	1.15.9.71313	finder	player	-
+era	frames	LFGMicroButton	2	window	blizzard-open	W13	1.15.9.71313	finder	player	-
+era	frames	LFGMinimapFrame	4	window	blizzard-open	W13	1.15.9.71313	finder	player	-
 era	frames	LFGParentFrame	4	window	none	W13	1.15.9.71313	finder	player	-
 era	frames	LFGParentFrameTab1	2	window	none	W13	1.15.9.71313	finder	player	-
 era	frames	LFGParentFrameTab2	2	window	none	W13	1.15.9.71313	finder	player	-
-era	frames	LootFrame	6	window	none	W13	1.15.9.71313	loot	player	-
+era	frames	LootFrame	6	window	blizzard-open	W13	1.15.9.71313	loot	player	-
 era	frames	LootFrameDownButton	2	window	none	W13	1.15.9.71313	loot	player	in LootFrame
 era	frames	LootFramePortraitOverlay	2	frame	none	W13	1.15.9.71313	loot	player	-
 era	frames	LootFrameUpButton	2	window	none	W13	1.15.9.71313	loot	player	in LootFrame
-era	frames	LootHistoryFrame	2	window	none	W13	1.15.9.71313	loot	player	-
+era	frames	LootHistoryFrame	2	window	blizzard-open	W13	1.15.9.71313	loot	player	-
 era	frames	MagicResFrame1	2	window	none	W13	1.15.9.71313	windows	player	in PaperDollFrame
 era	frames	MailEditBox	2	window	none	W13	1.15.9.71313	mail	player	in MailFrame
 era	frames	MailEditBoxScrollBar	2	window	none	W13	1.15.9.71313	mail	player	in MailFrame
@@ -2086,8 +2086,8 @@ era	frames	MailFrame	6	window	blizzard-open	W13	1.15.9.71313	mail	player	-
 era	frames	MailFrameTab1	2	window	blizzard-open	W13	1.15.9.71313	mail	player	-
 era	frames	MailFrameTab2	2	window	blizzard-open	W13	1.15.9.71313	mail	player	-
 era	frames	MailTextFontNormal	2	frame	none	W13	1.15.9.71313	mail	player	-
-era	frames	MainActionBar	5	window	none	W13	1.15.9.71313	spells	player	-
-era	frames	MainMenuBar	6	window	none	W13	1.15.9.71313	spells	player	-
+era	frames	MainActionBar	5	window	blizzard-open	W13	1.15.9.71313	spells	player	-
+era	frames	MainMenuBar	6	window	blizzard-open	W13	1.15.9.71313	spells	player	-
 era	frames	MainMenuBarArtFrame	5	window	none	W13	1.15.9.71313	spells	player	in MainMenuBar
 era	frames	MainMenuBarBackpackButton	7	window	none	W13	1.15.9.71313	spells	player	in BagsBar
 era	frames	MainMenuBarBackpackButtonNormalTexture	2	frame	none	W13	1.15.9.71313	spells	player	-
@@ -2101,11 +2101,11 @@ era	frames	MainMenuBarTexture1	2	frame	none	W13	1.15.9.71313	spells	player	-
 era	frames	MainMenuBarTexture2	2	frame	none	W13	1.15.9.71313	spells	player	-
 era	frames	MainMenuBarTexture3	3	frame	none	W13	1.15.9.71313	spells	player	-
 era	frames	MainMenuBarTextureExtender	2	frame	none	W13	1.15.9.71313	spells	player	-
-era	frames	MainMenuBarVehicleLeaveButton	6	window	none	W13	1.15.9.71313	vehicle	player	-
-era	frames	MainMenuMicroButton	5	window	none	W13	1.15.9.71313	windows	player	-
+era	frames	MainMenuBarVehicleLeaveButton	6	window	blizzard-open	W13	1.15.9.71313	vehicle	player	-
+era	frames	MainMenuMicroButton	5	window	blizzard-open	W13	1.15.9.71313	windows	player	-
 era	frames	MainStatusTrackingBarContainer	2	window	none	W13	1.15.9.71313	bags	player	in StatusTrackingBarManager
-era	frames	MapQuestInfoRewardsFrame	2	window	none	W13	1.15.9.71313	quest	player	-
-era	frames	MasterLooterFrame	3	window	none	W13	1.15.9.71313	group	player	-
+era	frames	MapQuestInfoRewardsFrame	2	window	blizzard-open	W13	1.15.9.71313	quest	player	-
+era	frames	MasterLooterFrame	3	window	blizzard-open	W13	1.15.9.71313	group	player	-
 era	frames	MerchantBuyBackItem	4	window	none	W13	1.15.9.71313	vendor	player	in MerchantFrame
 era	frames	MerchantFrame	16	window	blizzard-open	W13	1.15.9.71313	vendor	player	-
 era	frames	MerchantFrameBottomLeftBorder	2	frame	none	W13	1.15.9.71313	vendor	player	-
@@ -2120,24 +2120,24 @@ era	frames	MerchantNextPageButton	3	window	none	W13	1.15.9.71313	vendor	player	i
 era	frames	MerchantPrevPageButton	3	window	none	W13	1.15.9.71313	vendor	player	in MerchantFrame
 era	frames	MerchantRepairAllButton	3	window	none	W13	1.15.9.71313	vendor	player	in MerchantFrame
 era	frames	MerchantRepairItemButton	2	window	none	W13	1.15.9.71313	vendor	player	in MerchantFrame
-era	frames	MicroButtonAndBagsBar	2	window	none	W13	1.15.9.71313	bags	player	-
+era	frames	MicroButtonAndBagsBar	2	window	blizzard-open	W13	1.15.9.71313	bags	player	-
 era	frames	MicroButtonPortrait	3	frame	none	W13	1.15.9.71313	units	player	-
-era	frames	MicroMenu	6	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	MicroMenuContainer	5	window	none	W13	1.15.9.71313	bags	player	-
+era	frames	MicroMenu	6	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	MicroMenuContainer	5	window	blizzard-open	W13	1.15.9.71313	bags	player	-
 era	frames	MiniMapBattlefieldFrame	3	window	none	W13	1.15.9.71313	battleground	player	in MinimapCluster
 era	frames	MiniMapBattlefieldIcon	2	frame	none	W13	1.15.9.71313	battleground	player	-
 era	frames	MiniMapInstanceDifficulty	2	window	none	W13	1.15.9.71313	instance	player	in MinimapCluster
 era	frames	MiniMapMailBorder	3	frame	none	W13	1.15.9.71313	mail	player	-
 era	frames	MiniMapMailFrame	4	window	none	W13	1.15.9.71313	mail	player	in MinimapCluster
 era	frames	MiniMapMailIcon	5	frame	none	W13	1.15.9.71313	mail	player	-
-era	frames	MiniMapTracking	6	window	none	W13	1.15.9.71313	map	player	-
+era	frames	MiniMapTracking	6	window	blizzard-open	W13	1.15.9.71313	map	player	-
 era	frames	MiniMapTrackingBorder	2	frame	none	W13	1.15.9.71313	map	player	-
 era	frames	MiniMapTrackingIcon	5	frame	none	W13	1.15.9.71313	map	player	-
 era	frames	MiniMapWorldMapButton	4	window	none	W13	1.15.9.71313	map	player	in MinimapCluster
 era	frames	Minimap	17	window	none	W13	1.15.9.71313	map	player	in MinimapCluster
 era	frames	MinimapBackdrop	5	window	none	W13	1.15.9.71313	map	player	in MinimapCluster
 era	frames	MinimapBorder	2	frame	none	W13	1.15.9.71313	map	player	-
-era	frames	MinimapCluster	6	window	none	W13	1.15.9.71313	map	player	-
+era	frames	MinimapCluster	6	window	blizzard-open	W13	1.15.9.71313	map	player	-
 era	frames	MinimapCompassTexture	3	frame	none	W13	1.15.9.71313	map	player	-
 era	frames	MinimapNorthTag	2	frame	none	W13	1.15.9.71313	map	player	-
 era	frames	MinimapToggleButton	3	window	none	W13	1.15.9.71313	map	player	in MinimapCluster
@@ -2145,44 +2145,44 @@ era	frames	MinimapZoneText	4	frame	none	W13	1.15.9.71313	map	player	-
 era	frames	MinimapZoneTextButton	2	window	none	W13	1.15.9.71313	map	player	in MinimapCluster
 era	frames	MinimapZoomIn	4	window	none	W13	1.15.9.71313	map	player	in MinimapCluster
 era	frames	MinimapZoomOut	4	window	none	W13	1.15.9.71313	map	player	in MinimapCluster
-era	frames	MovieFrame	6	window	none	W13	1.15.9.71313	sound	player	-
-era	frames	MultiBar5	2	window	none	W13	1.15.9.71313	spells	player	-
-era	frames	MultiBar6	2	window	none	W13	1.15.9.71313	spells	player	-
-era	frames	MultiBar7	2	window	none	W13	1.15.9.71313	spells	player	-
-era	frames	MultiBarBottomLeft	4	window	none	W13	1.15.9.71313	spells	player	-
-era	frames	MultiBarBottomRight	5	window	none	W13	1.15.9.71313	spells	player	-
-era	frames	MultiBarLeft	5	window	none	W13	1.15.9.71313	spells	player	-
-era	frames	MultiBarRight	5	window	none	W13	1.15.9.71313	spells	player	-
-era	frames	NamePlateDriverFrame	4	window	none	W13	1.15.9.71313	units	player	-
-era	frames	OpacityFrame	2	window	none	W13	1.15.9.71313	windows	player	-
+era	frames	MovieFrame	6	window	blizzard-open	W13	1.15.9.71313	sound	player	-
+era	frames	MultiBar5	2	window	blizzard-open	W13	1.15.9.71313	spells	player	-
+era	frames	MultiBar6	2	window	blizzard-open	W13	1.15.9.71313	spells	player	-
+era	frames	MultiBar7	2	window	blizzard-open	W13	1.15.9.71313	spells	player	-
+era	frames	MultiBarBottomLeft	4	window	blizzard-open	W13	1.15.9.71313	spells	player	-
+era	frames	MultiBarBottomRight	5	window	blizzard-open	W13	1.15.9.71313	spells	player	-
+era	frames	MultiBarLeft	5	window	blizzard-open	W13	1.15.9.71313	spells	player	-
+era	frames	MultiBarRight	5	window	blizzard-open	W13	1.15.9.71313	spells	player	-
+era	frames	NamePlateDriverFrame	4	window	blizzard-open	W13	1.15.9.71313	units	player	-
+era	frames	OpacityFrame	2	window	blizzard-open	W13	1.15.9.71313	windows	player	-
 era	frames	OpacitySliderFrame	15	window	none	W13	1.15.9.71313	windows	player	in ColorPickerFrame
 era	frames	OpenAllMail	2	window	none	W13	1.15.9.71313	mail	player	in MailFrame
 era	frames	OpenMailArithmeticLine	2	frame	none	W13	1.15.9.71313	mail	player	-
 era	frames	OpenMailCancelButton	2	window	none	W13	1.15.9.71313	mail	player	in OpenMailFrame
 era	frames	OpenMailDeleteButton	2	window	none	W13	1.15.9.71313	mail	player	in OpenMailFrame
-era	frames	OpenMailFrame	3	window	none	W13	1.15.9.71313	mail	player	-
+era	frames	OpenMailFrame	3	window	blizzard-open	W13	1.15.9.71313	mail	player	-
 era	frames	OpenMailLetterButton	2	window	none	W13	1.15.9.71313	mail	player	in OpenMailFrame
 era	frames	OpenMailMoneyButton	2	window	none	W13	1.15.9.71313	mail	player	in OpenMailFrame
 era	frames	OpenMailReplyButton	2	window	none	W13	1.15.9.71313	mail	player	in OpenMailFrame
 era	frames	OpenMailReportSpamButton	2	window	none	W13	1.15.9.71313	mail	player	in OpenMailFrame
 era	frames	OpenMailScrollFrame	2	window	none	W13	1.15.9.71313	mail	player	in OpenMailFrame
-era	frames	OverlayPlayerCastingBarFrame	2	window	none	W13	1.15.9.71313	spells	player	-
-era	frames	OverrideActionBar	5	window	none	W13	1.15.9.71313	spells	player	-
+era	frames	OverlayPlayerCastingBarFrame	2	window	blizzard-open	W13	1.15.9.71313	spells	player	-
+era	frames	OverrideActionBar	5	window	blizzard-open	W13	1.15.9.71313	spells	player	-
 era	frames	PVPArenaTextString	2	frame	none	W13	1.15.9.71313	battleground	player	-
 era	frames	PVPInfoTextString	2	frame	none	W13	1.15.9.71313	battleground	player	-
-era	frames	PVPMicroButton	2	window	none	W13	1.15.9.71313	battleground	player	-
+era	frames	PVPMicroButton	2	window	blizzard-open	W13	1.15.9.71313	battleground	player	-
 era	frames	PVPMicroButtonTexture	3	frame	none	W13	1.15.9.71313	battleground	player	-
-era	frames	PVPReadyDialog	4	window	none	W13	1.15.9.71313	battleground	player	-
-era	frames	PaperDollFrame	4	window	none	W13	1.15.9.71313	character	player	-
+era	frames	PVPReadyDialog	4	window	blizzard-open	W13	1.15.9.71313	battleground	player	-
+era	frames	PaperDollFrame	4	window	blizzard-open	W13	1.15.9.71313	character	player	-
 era	frames	PaperDollItemsFrame	5	window	none	W13	1.15.9.71313	character	player	in PaperDollFrame
-era	frames	PartyFrame	7	window	none	W13	1.15.9.71313	group	player	-
-era	frames	PartyMemberBuffTooltip	2	window	none	W13	1.15.9.71313	group	player	-
-era	frames	PetActionBar	6	window	none	W13	1.15.9.71313	pet	player	-
+era	frames	PartyFrame	7	window	blizzard-open	W13	1.15.9.71313	group	player	-
+era	frames	PartyMemberBuffTooltip	2	window	blizzard-open	W13	1.15.9.71313	group	player	-
+era	frames	PetActionBar	6	window	blizzard-open	W13	1.15.9.71313	pet	player	-
 era	frames	PetAttackModeTexture	2	frame	none	W13	1.15.9.71313	windows	player	-
 era	frames	PetAttributesFrame	2	window	none	W13	1.15.9.71313	windows	player	in PetPaperDollFrame
-era	frames	PetBattleQueueReadyFrame	2	window	none	W13	1.15.9.71313	empty	player	-
-era	frames	PetCastingBarFrame	4	window	none	W13	1.15.9.71313	pet	player	-
-era	frames	PetFrame	5	window	none	W13	1.15.9.71313	pet	player	-
+era	frames	PetBattleQueueReadyFrame	2	window	blizzard-open	W13	1.15.9.71313	empty	player	-
+era	frames	PetCastingBarFrame	4	window	blizzard-open	W13	1.15.9.71313	pet	player	-
+era	frames	PetFrame	5	window	blizzard-open	W13	1.15.9.71313	pet	player	-
 era	frames	PetFrameHappiness	3	window	none	W13	1.15.9.71313	pet	player	in PetFrame
 era	frames	PetFrameHealthBar	2	window	none	W13	1.15.9.71313	pet	player	in PetFrame
 era	frames	PetFrameHealthBarText	2	frame	none	W13	1.15.9.71313	pet	player	-
@@ -2198,15 +2198,15 @@ era	frames	PetModelFrame	3	window	none	W13	1.15.9.71313	windows	player	in PetPap
 era	frames	PetModelFrameRotateLeftButton	2	window	none	W13	1.15.9.71313	windows	player	in PetPaperDollFrame
 era	frames	PetModelFrameRotateRightButton	2	window	none	W13	1.15.9.71313	windows	player	in PetPaperDollFrame
 era	frames	PetPaperDollCloseButton	3	window	none	W13	1.15.9.71313	character	player	in PetPaperDollFrame
-era	frames	PetPaperDollFrame	4	window	none	W13	1.15.9.71313	character	player	-
+era	frames	PetPaperDollFrame	4	window	blizzard-open	W13	1.15.9.71313	character	player	-
 era	frames	PetPaperDollFrameExpBar	2	window	none	W13	1.15.9.71313	character	player	in PetPaperDollFrame
 era	frames	PetPortrait	2	frame	none	W13	1.15.9.71313	units	player	-
 era	frames	PetResistanceFrame	2	window	none	W13	1.15.9.71313	windows	player	in PetPaperDollFrame
 era	frames	PetStableCurrentPet	2	window	none	W13	1.15.9.71313	pet	player	in PetStableFrame
-era	frames	PetStableFrame	2	window	none	W13	1.15.9.71313	pet	player	-
+era	frames	PetStableFrame	2	window	blizzard-open	W13	1.15.9.71313	pet	player	-
 era	frames	PetStableMoneyFrame	2	window	none	W13	1.15.9.71313	pet	player	in PetStableFrame
 era	frames	PetStablePurchaseButton	2	window	none	W13	1.15.9.71313	pet	player	in PetStableFrame
-era	frames	PetitionFrame	2	window	none	W13	1.15.9.71313	guild	player	-
+era	frames	PetitionFrame	2	window	blizzard-open	W13	1.15.9.71313	guild	player	-
 era	frames	PetitionFrameCancelButton	2	window	none	W13	1.15.9.71313	guild	player	in PetitionFrame
 era	frames	PetitionFrameCharterTitle	2	frame	none	W13	1.15.9.71313	guild	player	-
 era	frames	PetitionFrameCloseButton	2	window	none	W13	1.15.9.71313	guild	player	in PetitionFrame
@@ -2218,8 +2218,8 @@ era	frames	PetitionFrameRequestButton	2	window	none	W13	1.15.9.71313	guild	playe
 era	frames	PetitionFrameSignButton	2	window	none	W13	1.15.9.71313	guild	player	in PetitionFrame
 era	frames	PlayerAttackBackground	2	frame	none	W13	1.15.9.71313	windows	player	-
 era	frames	PlayerAttackIcon	2	frame	none	W13	1.15.9.71313	windows	player	-
-era	frames	PlayerCastingBarFrame	10	window	none	W13	1.15.9.71313	spells	player	-
-era	frames	PlayerFrame	9	window	none	W13	1.15.9.71313	units	player	-
+era	frames	PlayerCastingBarFrame	10	window	blizzard-open	W13	1.15.9.71313	spells	player	-
+era	frames	PlayerFrame	9	window	blizzard-open	W13	1.15.9.71313	units	player	-
 era	frames	PlayerFrameBackground	3	frame	none	W13	1.15.9.71313	units	player	-
 era	frames	PlayerFrameGroupIndicator	3	window	none	W13	1.15.9.71313	group	player	in PlayerFrame
 era	frames	PlayerFrameHealthBar	2	window	none	W13	1.15.9.71313	units	player	in PlayerFrame
@@ -2230,17 +2230,17 @@ era	frames	PlayerLevelText	4	frame	none	W13	1.15.9.71313	windows	player	-
 era	frames	PlayerName	3	frame	none	W13	1.15.9.71313	windows	player	-
 era	frames	PlayerPVPIcon	2	frame	none	W13	1.15.9.71313	battleground	player	-
 era	frames	PlayerPortrait	2	frame	none	W13	1.15.9.71313	units	player	-
-era	frames	PlayerPowerBarAlt	3	window	none	W13	1.15.9.71313	windows	player	-
+era	frames	PlayerPowerBarAlt	3	window	blizzard-open	W13	1.15.9.71313	windows	player	-
 era	frames	PlayerRestGlow	2	frame	none	W13	1.15.9.71313	windows	player	-
 era	frames	PlayerRestIcon	2	frame	none	W13	1.15.9.71313	windows	player	-
 era	frames	PlayerStatusGlow	2	window	none	W13	1.15.9.71313	windows	player	in PlayerFrame
 era	frames	PlayerStatusTexture	2	frame	none	W13	1.15.9.71313	windows	player	-
-era	frames	PossessActionBar	4	window	none	W13	1.15.9.71313	spells	player	-
+era	frames	PossessActionBar	4	window	blizzard-open	W13	1.15.9.71313	spells	player	-
 era	frames	QuestDetailScrollChildFrame	2	window	none	W13	1.15.9.71313	quest	player	in QuestFrame
 era	frames	QuestDetailScrollFrame	2	window	none	W13	1.15.9.71313	quest	player	in QuestFrame
 era	frames	QuestDetailScrollFrameScrollBar	2	window	none	W13	1.15.9.71313	quest	player	in QuestFrame
 era	frames	QuestFont	3	frame	none	W13	1.15.9.71313	quest	player	-
-era	frames	QuestFrame	6	window	none	W13	1.15.9.71313	quest	player	-
+era	frames	QuestFrame	6	window	blizzard-open	W13	1.15.9.71313	quest	player	-
 era	frames	QuestFrameAcceptButton	3	window	none	W13	1.15.9.71313	quest	player	in QuestFrame
 era	frames	QuestFrameCancelButton	2	window	none	W13	1.15.9.71313	quest	player	in QuestFrame
 era	frames	QuestFrameCloseButton	3	window	none	W13	1.15.9.71313	quest	player	in QuestFrame
@@ -2261,14 +2261,14 @@ era	frames	QuestGreetingFrameHorizontalBreak	2	frame	none	W13	1.15.9.71313	quest
 era	frames	QuestGreetingScrollFrame	3	window	none	W13	1.15.9.71313	quest	player	in QuestFrame
 era	frames	QuestInfoDescriptionHeader	2	frame	none	W13	1.15.9.71313	quest	player	-
 era	frames	QuestInfoDescriptionText	2	frame	none	W13	1.15.9.71313	quest	player	-
-era	frames	QuestInfoFrame	3	window	none	W13	1.15.9.71313	quest	player	-
+era	frames	QuestInfoFrame	3	window	blizzard-open	W13	1.15.9.71313	quest	player	-
 era	frames	QuestInfoGroupSize	2	frame	none	W13	1.15.9.71313	quest	player	-
 era	frames	QuestInfoItemHighlight	3	window	none	W13	1.15.9.71313	quest	player	in QuestInfoRewardsFrame
-era	frames	QuestInfoObjectivesFrame	2	window	none	W13	1.15.9.71313	quest	player	-
+era	frames	QuestInfoObjectivesFrame	2	window	blizzard-open	W13	1.15.9.71313	quest	player	-
 era	frames	QuestInfoObjectivesHeader	2	frame	none	W13	1.15.9.71313	quest	player	-
 era	frames	QuestInfoObjectivesText	2	frame	none	W13	1.15.9.71313	quest	player	-
 era	frames	QuestInfoRewardText	2	frame	none	W13	1.15.9.71313	quest	player	-
-era	frames	QuestInfoRewardsFrame	3	window	none	W13	1.15.9.71313	quest	player	-
+era	frames	QuestInfoRewardsFrame	3	window	blizzard-open	W13	1.15.9.71313	quest	player	-
 era	frames	QuestInfoSealFrame	2	window	none	W13	1.15.9.71313	quest	player	in QuestInfoFrame
 era	frames	QuestInfoTitleHeader	4	frame	none	W13	1.15.9.71313	quest	player	-
 era	frames	QuestLogDetailScrollChildFrame	2	window	none	W13	1.15.9.71313	quest	player	in QuestLogFrame
@@ -2276,13 +2276,13 @@ era	frames	QuestLogDetailScrollFrame	8	window	none	W13	1.15.9.71313	quest	player
 era	frames	QuestLogDetailScrollFrameScrollBar	3	window	none	W13	1.15.9.71313	quest	player	in QuestLogFrame
 era	frames	QuestLogDummyText	3	frame	none	W13	1.15.9.71313	quest	player	-
 era	frames	QuestLogExpandButtonFrame	2	window	none	W13	1.15.9.71313	quest	player	in QuestLogFrame
-era	frames	QuestLogFrame	10	window	none	W13	1.15.9.71313	quest	player	-
+era	frames	QuestLogFrame	10	window	blizzard-open	W13	1.15.9.71313	quest	player	-
 era	frames	QuestLogFrameAbandonButton	4	window	none	W13	1.15.9.71313	quest	player	in QuestLogFrame
 era	frames	QuestLogFrameCloseButton	2	window	none	W13	1.15.9.71313	quest	player	in QuestLogFrame
 era	frames	QuestLogHighlightFrame	2	window	none	W13	1.15.9.71313	quest	player	in QuestLogFrame
 era	frames	QuestLogListScrollFrame	9	window	none	W13	1.15.9.71313	quest	player	in QuestLogFrame
 era	frames	QuestLogListScrollFrameScrollBar	4	window	none	W13	1.15.9.71313	quest	player	in QuestLogFrame
-era	frames	QuestLogMicroButton	3	window	none	W13	1.15.9.71313	quest	player	-
+era	frames	QuestLogMicroButton	3	window	blizzard-open	W13	1.15.9.71313	quest	player	-
 era	frames	QuestLogNoQuestsText	3	frame	none	W13	1.15.9.71313	quest	player	-
 era	frames	QuestLogQuestTitle	3	frame	none	W13	1.15.9.71313	quest	player	-
 era	frames	QuestLogTitle1	2	window	none	W13	1.15.9.71313	quest	player	in QuestLogFrame
@@ -2294,13 +2294,13 @@ era	frames	QuestNPCModelTextScrollFrame	2	window	none	W13	1.15.9.71313	quest	pla
 era	frames	QuestProgressRequiredMoneyText	2	frame	none	W13	1.15.9.71313	quest	player	-
 era	frames	QuestProgressScrollFrame	3	window	none	W13	1.15.9.71313	quest	player	in QuestFrame
 era	frames	QuestRewardScrollFrame	3	window	none	W13	1.15.9.71313	quest	player	in QuestFrame
-era	frames	QuestTimerFrame	5	window	none	W13	1.15.9.71313	quest	player	-
+era	frames	QuestTimerFrame	5	window	blizzard-open	W13	1.15.9.71313	quest	player	-
 era	frames	QuestTimerHeader	2	frame	none	W13	1.15.9.71313	quest	player	-
 era	frames	QuestTitleFont	3	frame	none	W13	1.15.9.71313	quest	player	-
-era	frames	QuestWatchFrame	9	window	none	W13	1.15.9.71313	quest	player	-
-era	frames	QueueStatusFrame	5	window	none	W13	1.15.9.71313	finder	player	-
-era	frames	RaidBossEmoteFrame	7	window	none	W13	1.15.9.71313	group	player	-
-era	frames	RaidFrame	3	window	none	W13	1.15.9.71313	group	player	-
+era	frames	QuestWatchFrame	9	window	blizzard-open	W13	1.15.9.71313	quest	player	-
+era	frames	QueueStatusFrame	5	window	blizzard-open	W13	1.15.9.71313	finder	player	-
+era	frames	RaidBossEmoteFrame	7	window	blizzard-open	W13	1.15.9.71313	group	player	-
+era	frames	RaidFrame	3	window	blizzard-open	W13	1.15.9.71313	group	player	-
 era	frames	RaidFrameAllAssistCheckButton	2	window	none	W13	1.15.9.71313	group	player	in RaidFrame
 era	frames	RaidFrameConvertToRaidButton	3	window	none	W13	1.15.9.71313	group	player	in RaidFrame
 era	frames	RaidFrameRaidInfoButton	2	window	none	W13	1.15.9.71313	group	player	in RaidFrame
@@ -2308,29 +2308,29 @@ era	frames	RaidInfoCloseButton	2	window	none	W13	1.15.9.71313	group	player	in Ra
 era	frames	RaidInfoFrame	2	window	none	W13	1.15.9.71313	group	player	in RaidFrame
 era	frames	RaidInfoIDLabel	2	frame	none	W13	1.15.9.71313	group	player	-
 era	frames	RaidInfoInstanceLabel	2	frame	none	W13	1.15.9.71313	group	player	-
-era	frames	RaidWarningFrame	6	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	ReadyCheckFrame	2	window	none	W13	1.15.9.71313	group	player	-
+era	frames	RaidWarningFrame	6	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	ReadyCheckFrame	2	window	blizzard-open	W13	1.15.9.71313	group	player	-
 era	frames	ReadyCheckFrameNoButton	2	window	none	W13	1.15.9.71313	group	player	in ReadyCheckFrame
 era	frames	ReadyCheckFrameText	2	frame	none	W13	1.15.9.71313	group	player	-
 era	frames	ReadyCheckFrameYesButton	2	window	none	W13	1.15.9.71313	group	player	in ReadyCheckFrame
 era	frames	ReadyCheckListenerFrame	3	window	none	W13	1.15.9.71313	group	player	in ReadyCheckFrame
-era	frames	ReportFrame	3	window	none	W13	1.15.9.71313	windows	player	-
+era	frames	ReportFrame	3	window	blizzard-open	W13	1.15.9.71313	windows	player	-
 era	frames	ReputationBar1	2	window	none	W13	1.15.9.71313	character	player	in ReputationFrame
 era	frames	ReputationDetailCloseButton	3	window	none	W13	1.15.9.71313	character	player	in ReputationFrame
 era	frames	ReputationDetailFrame	3	window	none	W13	1.15.9.71313	character	player	in ReputationFrame
 era	frames	ReputationDetailInactiveCheckbox	2	window	none	W13	1.15.9.71313	character	player	in ReputationFrame
 era	frames	ReputationDetailMainScreenCheckbox	2	window	none	W13	1.15.9.71313	character	player	in ReputationFrame
-era	frames	ReputationFrame	4	window	none	W13	1.15.9.71313	character	player	-
+era	frames	ReputationFrame	4	window	blizzard-open	W13	1.15.9.71313	character	player	-
 era	frames	ReputationListScrollFrame	3	window	none	W13	1.15.9.71313	character	player	in ReputationFrame
 era	frames	ReputationListScrollFrameScrollBar	2	window	none	W13	1.15.9.71313	character	player	in ReputationFrame
-era	frames	RolePollPopup	5	window	none	W13	1.15.9.71313	group	player	-
+era	frames	RolePollPopup	5	window	blizzard-open	W13	1.15.9.71313	group	player	-
 era	frames	RolePollPopupAcceptButton	2	window	none	W13	1.15.9.71313	group	player	in RolePollPopup
 era	frames	RolePollPopupRoleButtonDPS	2	window	none	W13	1.15.9.71313	group	player	in RolePollPopup
 era	frames	RolePollPopupRoleButtonHealer	2	window	none	W13	1.15.9.71313	group	player	in RolePollPopup
 era	frames	RolePollPopupRoleButtonTank	2	window	none	W13	1.15.9.71313	group	player	in RolePollPopup
 era	frames	RuneFrameControlButton	2	window	none	W13	1.15.9.71313	windows	player	in PaperDollFrame
 era	frames	SELECTED_CHAT_FRAME	13	frame	none	W13	1.15.9.71313	chat	player	-
-era	frames	ScriptErrorsFrame	3	window	none	W13	1.15.9.71313	windows	player	-
+era	frames	ScriptErrorsFrame	3	window	blizzard-open	W13	1.15.9.71313	windows	player	-
 era	frames	ScriptErrorsFrameClose	2	window	none	W13	1.15.9.71313	windows	player	in ScriptErrorsFrame
 era	frames	SecondaryStatusTrackingBarContainer	2	window	none	W13	1.15.9.71313	bags	player	in StatusTrackingBarManager
 era	frames	SendMailCODButton	2	window	none	W13	1.15.9.71313	mail	player	in MailFrame
@@ -2346,44 +2346,44 @@ era	frames	SendMailSubjectEditBox	2	window	none	W13	1.15.9.71313	mail	player	in 
 era	frames	SendMailTitleText	2	frame	none	W13	1.15.9.71313	mail	player	-
 era	frames	SendStationeryBackgroundLeft	2	frame	none	W13	1.15.9.71313	windows	player	-
 era	frames	SendStationeryBackgroundRight	2	frame	none	W13	1.15.9.71313	windows	player	-
-era	frames	SettingsPanel	21	window	none	W13	1.15.9.71313	windows	player	-
+era	frames	SettingsPanel	21	window	blizzard-open	W13	1.15.9.71313	windows	player	-
 era	frames	SettingsPanelSearchIcon	2	frame	none	W13	1.15.9.71313	windows	player	-
-era	frames	SettingsTooltip	4	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	ShoppingTooltip1	8	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	ShoppingTooltip2	7	window	none	W13	1.15.9.71313	windows	player	-
+era	frames	SettingsTooltip	4	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	ShoppingTooltip1	8	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	ShoppingTooltip2	7	window	blizzard-open	W13	1.15.9.71313	windows	player	-
 era	frames	ShowAllSpellRanksCheckbox	4	window	none	W13	1.15.9.71313	spells	player	in SpellBookFrame
-era	frames	SideDressUpFrame	2	window	none	W13	1.15.9.71313	character	player	-
+era	frames	SideDressUpFrame	2	window	blizzard-open	W13	1.15.9.71313	character	player	-
 era	frames	SkillDetailScrollFrame	3	window	none	W13	1.15.9.71313	windows	player	in SkillFrame
-era	frames	SkillFrame	5	window	none	W13	1.15.9.71313	craft	player	-
+era	frames	SkillFrame	5	window	blizzard-open	W13	1.15.9.71313	craft	player	-
 era	frames	SkillFrameCancelButton	5	window	none	W13	1.15.9.71313	craft	player	in SkillFrame
 era	frames	SkillFrameCollapseAllButton	2	window	none	W13	1.15.9.71313	craft	player	in SkillFrame
 era	frames	SkillFrameExpandButtonFrame	4	window	none	W13	1.15.9.71313	craft	player	in SkillFrame
 era	frames	SkillListScrollFrame	3	window	none	W13	1.15.9.71313	windows	player	in SkillFrame
-era	frames	SocialsMicroButton	3	window	none	W13	1.15.9.71313	windows	player	-
+era	frames	SocialsMicroButton	3	window	blizzard-open	W13	1.15.9.71313	windows	player	-
 era	frames	SpellBookCloseButton	4	window	none	W13	1.15.9.71313	spells	player	in SpellBookFrame
-era	frames	SpellBookFrame	13	window	none	W13	1.15.9.71313	spells	player	-
-era	frames	SpellBookFrameTabButton2	2	window	none	W13	1.15.9.71313	spells	player	-
+era	frames	SpellBookFrame	13	window	blizzard-open	W13	1.15.9.71313	spells	player	-
+era	frames	SpellBookFrameTabButton2	2	window	blizzard-open	W13	1.15.9.71313	spells	player	-
 era	frames	SpellBookNextPageButton	3	window	none	W13	1.15.9.71313	spells	player	in SpellBookFrame
 era	frames	SpellBookPageText	3	frame	none	W13	1.15.9.71313	spells	player	-
 era	frames	SpellBookPrevPageButton	3	window	none	W13	1.15.9.71313	spells	player	in SpellBookFrame
 era	frames	SpellBookSideTabsFrame	2	window	none	W13	1.15.9.71313	spells	player	in SpellBookFrame
-era	frames	SpellBookSkillLineTab1	2	window	none	W13	1.15.9.71313	craft	player	-
+era	frames	SpellBookSkillLineTab1	2	window	blizzard-open	W13	1.15.9.71313	craft	player	-
 era	frames	SpellBookSpellIconsFrame	2	window	none	W13	1.15.9.71313	spells	player	in SpellBookFrame
 era	frames	SpellBookTitleText	2	frame	none	W13	1.15.9.71313	spells	player	-
-era	frames	SpellFlyout	4	window	none	W13	1.15.9.71313	spells	player	-
-era	frames	SpellbookMicroButton	2	window	none	W13	1.15.9.71313	spells	player	-
+era	frames	SpellFlyout	4	window	blizzard-open	W13	1.15.9.71313	spells	player	-
+era	frames	SpellbookMicroButton	2	window	blizzard-open	W13	1.15.9.71313	spells	player	-
 era	frames	StackSplitCancelButton	2	window	none	W13	1.15.9.71313	windows	player	in StackSplitFrame
-era	frames	StackSplitFrame	2	window	none	W13	1.15.9.71313	windows	player	-
+era	frames	StackSplitFrame	2	window	blizzard-open	W13	1.15.9.71313	windows	player	-
 era	frames	StackSplitOkayButton	2	window	none	W13	1.15.9.71313	windows	player	in StackSplitFrame
-era	frames	StanceBar	4	window	none	W13	1.15.9.71313	spells	player	-
-era	frames	StaticPopup1	6	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	StaticPopup2	3	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	StatusTrackingBarManager	7	window	none	W13	1.15.9.71313	map	player	-
+era	frames	StanceBar	4	window	blizzard-open	W13	1.15.9.71313	spells	player	-
+era	frames	StaticPopup1	6	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	StaticPopup2	3	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	StatusTrackingBarManager	7	window	blizzard-open	W13	1.15.9.71313	map	player	-
 era	frames	StopwatchCloseButton	2	window	none	W13	1.15.9.71313	windows	player	in StopwatchFrame
 era	frames	StopwatchFrame	2	window	none	W13	1.15.9.71313	windows	player	-
 era	frames	StopwatchPlayPauseButton	2	window	none	W13	1.15.9.71313	windows	player	in StopwatchFrame
 era	frames	StopwatchResetButton	2	window	none	W13	1.15.9.71313	windows	player	in StopwatchFrame
-era	frames	StoreMicroButton	5	window	none	W13	1.15.9.71313	login	player	-
+era	frames	StoreMicroButton	5	window	blizzard-open	W13	1.15.9.71313	login	player	-
 era	frames	SubSpellFont	2	frame	none	W13	1.15.9.71313	spells	player	-
 era	frames	SystemFont_LargeNamePlate	2	frame	none	W13	1.15.9.71313	units	player	-
 era	frames	SystemFont_LargeNamePlateFixed	2	frame	none	W13	1.15.9.71313	units	player	-
@@ -2392,15 +2392,15 @@ era	frames	SystemFont_NamePlateFixed	2	frame	none	W13	1.15.9.71313	units	player	
 era	frames	SystemFont_NamePlate_Outlined	2	frame	none	W13	1.15.9.71313	units	player	-
 era	frames	TabardCharacterModelRotateLeftButton	2	window	none	W13	1.15.9.71313	character	player	in TabardFrame
 era	frames	TabardCharacterModelRotateRightButton	2	window	none	W13	1.15.9.71313	character	player	in TabardFrame
-era	frames	TabardFrame	2	window	none	W13	1.15.9.71313	windows	player	-
+era	frames	TabardFrame	2	window	blizzard-open	W13	1.15.9.71313	windows	player	-
 era	frames	TabardFrameAcceptButton	2	window	none	W13	1.15.9.71313	windows	player	in TabardFrame
 era	frames	TabardFrameCancelButton	2	window	none	W13	1.15.9.71313	windows	player	in TabardFrame
 era	frames	TabardFrameCostFrame	2	window	none	W13	1.15.9.71313	windows	player	in TabardFrame
 era	frames	TabardFrameEmblemTopRight	2	frame	none	W13	1.15.9.71313	windows	player	-
 era	frames	TabardFrameMoneyBg	2	window	none	W13	1.15.9.71313	windows	player	in TabardFrame
 era	frames	TabardFrameMoneyInset	2	window	none	W13	1.15.9.71313	windows	player	in TabardFrame
-era	frames	TalentMicroButton	2	window	none	W13	1.15.9.71313	talents	player	-
-era	frames	TargetFrame	8	window	none	W13	1.15.9.71313	units	player	-
+era	frames	TalentMicroButton	2	window	blizzard-open	W13	1.15.9.71313	talents	player	-
+era	frames	TargetFrame	8	window	blizzard-open	W13	1.15.9.71313	units	player	-
 era	frames	TargetFrameBackground	2	frame	none	W13	1.15.9.71313	units	player	-
 era	frames	TargetFrameFlash	2	frame	none	W13	1.15.9.71313	units	player	-
 era	frames	TargetFrameHealthBar	3	window	none	W13	1.15.9.71313	units	player	in TargetFrame
@@ -2420,16 +2420,16 @@ era	frames	TargetFrameToTPortrait	2	frame	none	W13	1.15.9.71313	units	player	-
 era	frames	TargetFrameToTTextureFrameName	2	frame	none	W13	1.15.9.71313	units	player	-
 era	frames	TargetFrameToTTextureFrameTexture	2	frame	none	W13	1.15.9.71313	units	player	-
 era	frames	TaxiCloseButton	3	window	none	W13	1.15.9.71313	taxi	player	in TaxiFrame
-era	frames	TaxiFrame	3	window	none	W13	1.15.9.71313	taxi	player	-
+era	frames	TaxiFrame	3	window	blizzard-open	W13	1.15.9.71313	taxi	player	-
 era	frames	TaxiMap	2	frame	none	W13	1.15.9.71313	taxi	player	-
 era	frames	TaxiMerchant	2	frame	none	W13	1.15.9.71313	vendor	player	-
 era	frames	TaxiPortrait	2	frame	none	W13	1.15.9.71313	taxi	player	-
 era	frames	TaxiRouteMap	2	window	none	W13	1.15.9.71313	taxi	player	in TaxiFrame
 era	frames	TextToSpeechButton	2	window	none	W13	1.15.9.71313	chat	player	in TextToSpeechButtonFrame
-era	frames	TextToSpeechButtonFrame	2	window	none	W13	1.15.9.71313	chat	player	-
+era	frames	TextToSpeechButtonFrame	2	window	blizzard-open	W13	1.15.9.71313	chat	player	-
 era	frames	TextToSpeechCharacterSpecificButton	2	window	none	W13	1.15.9.71313	chat	player	in ChatConfigFrame
 era	frames	TextToSpeechDefaultButton	2	window	none	W13	1.15.9.71313	chat	player	in ChatConfigFrame
-era	frames	TicketStatusFrame	3	window	none	W13	1.15.9.71313	windows	player	-
+era	frames	TicketStatusFrame	3	window	blizzard-open	W13	1.15.9.71313	windows	player	-
 era	frames	TicketStatusFrameButton	2	window	none	W13	1.15.9.71313	windows	player	in TicketStatusFrame
 era	frames	TimeManagerAlarmEnabledButton	2	window	none	W13	1.15.9.71313	windows	player	in TimeManagerFrame
 era	frames	TimeManagerAlarmMessageEditBox	2	window	none	W13	1.15.9.71313	windows	player	in TimeManagerFrame
@@ -2439,12 +2439,12 @@ era	frames	TimeManagerFrame	3	window	none	W13	1.15.9.71313	windows	player	-
 era	frames	TimeManagerLocalTimeCheck	2	window	none	W13	1.15.9.71313	windows	player	in TimeManagerFrame
 era	frames	TimeManagerMilitaryTimeCheck	2	window	none	W13	1.15.9.71313	windows	player	in TimeManagerFrame
 era	frames	TimeManagerStopwatchCheck	2	window	none	W13	1.15.9.71313	windows	player	in TimeManagerFrame
-era	frames	TimerTracker	6	window	none	W13	1.15.9.71313	windows	player	-
+era	frames	TimerTracker	6	window	blizzard-open	W13	1.15.9.71313	windows	player	-
 era	frames	TokenFrame	4	window	none	W13	1.15.9.71313	windows	player	-
 era	frames	TokenFrameCancelButton	2	window	none	W13	1.15.9.71313	windows	player	in TokenFrame
 era	frames	TokenFrameContainer	2	window	none	W13	1.15.9.71313	bags	player	in TokenFrame
 era	frames	TokenFramePopup	3	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	TradeFrame	4	window	none	W13	1.15.9.71313	trade	player	-
+era	frames	TradeFrame	4	window	blizzard-open	W13	1.15.9.71313	trade	player	-
 era	frames	TradeFrameCancelButton	2	window	none	W13	1.15.9.71313	trade	player	in TradeFrame
 era	frames	TradeFramePlayerNameText	2	frame	none	W13	1.15.9.71313	trade	player	-
 era	frames	TradeFramePlayerPortrait	3	frame	none	W13	1.15.9.71313	trade	player	-
@@ -2454,13 +2454,13 @@ era	frames	TradeFrameTradeButton	2	window	none	W13	1.15.9.71313	trade	player	in 
 era	frames	TradePlayerInputMoneyInset	2	window	none	W13	1.15.9.71313	trade	player	in TradeFrame
 era	frames	TradeRecipientMoneyBg	2	window	none	W13	1.15.9.71313	trade	player	in TradeFrame
 era	frames	TradeRecipientMoneyInset	2	window	none	W13	1.15.9.71313	trade	player	in TradeFrame
-era	frames	TutorialFrame	3	window	none	W13	1.15.9.71313	windows	player	-
+era	frames	TutorialFrame	3	window	blizzard-open	W13	1.15.9.71313	windows	player	-
 era	frames	TutorialFrameCheckButton	2	window	none	W13	1.15.9.71313	windows	player	in TutorialFrame
 era	frames	TutorialFrameOkayButton	2	window	none	W13	1.15.9.71313	windows	player	in TutorialFrame
-era	frames	UIErrorsFrame	14	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	UIParent	51	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	UIWidgetBelowMinimapContainerFrame	3	window	none	W13	1.15.9.71313	bags	player	-
-era	frames	UIWidgetTopCenterContainerFrame	3	window	none	W13	1.15.9.71313	bags	player	-
+era	frames	UIErrorsFrame	14	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	UIParent	51	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	UIWidgetBelowMinimapContainerFrame	3	window	blizzard-open	W13	1.15.9.71313	bags	player	-
+era	frames	UIWidgetTopCenterContainerFrame	3	window	blizzard-open	W13	1.15.9.71313	bags	player	-
 era	frames	UserScaledFontGameDisable	2	frame	none	W13	1.15.9.71313	windows	player	-
 era	frames	UserScaledFontGameHighlight	2	frame	none	W13	1.15.9.71313	windows	player	-
 era	frames	UserScaledFontGameNormal	2	frame	none	W13	1.15.9.71313	windows	player	-
@@ -2476,12 +2476,12 @@ era	frames	WhoFrameGroupInviteButton	2	window	none	W13	1.15.9.71313	group	player
 era	frames	WhoFrameListInset	2	window	none	W13	1.15.9.71313	windows	player	in FriendsFrame
 era	frames	WhoFrameWhoButton	2	window	none	W13	1.15.9.71313	windows	player	in FriendsFrame
 era	frames	WhoListScrollFrame	2	window	none	W13	1.15.9.71313	windows	player	in FriendsFrame
-era	frames	WorldFrame	23	window	none	W13	1.15.9.71313	windows	player	-
-era	frames	WorldMapFrame	12	window	none	W13	1.15.9.71313	map	player	-
+era	frames	WorldFrame	23	window	blizzard-open	W13	1.15.9.71313	windows	player	-
+era	frames	WorldMapFrame	12	window	blizzard-open	W13	1.15.9.71313	map	player	-
 era	frames	WorldMapFrameCloseButton	3	window	none	W13	1.15.9.71313	map	player	in WorldMapFrame
-era	frames	WorldMapTooltip	3	window	none	W13	1.15.9.71313	map	player	-
+era	frames	WorldMapTooltip	3	window	blizzard-open	W13	1.15.9.71313	map	player	-
 era	frames	WorldMapZoomOutButton	2	window	none	W13	1.15.9.71313	map	player	in WorldMapFrame
-era	frames	ZoneTextFrame	3	window	none	W13	1.15.9.71313	map	player	-
+era	frames	ZoneTextFrame	3	window	blizzard-open	W13	1.15.9.71313	map	player	-
 era	tableMethods	AchievementAlertSystem.setUpFunction	2	ours	none	-	-	probe	player	-
 era	tableMethods	ActionButtonSpellAlertManager.ShowAlert	3	blizzard	blizzard-open	-	-	probe	player	?AssistedCombatManager.ShouldDowngradeSpellAlertForButton ?call C_ActionBar.IsAssistedCombatAction CreateFrame Frame.GetDebugName Frame.GetSize Frame.Hide Frame.Play Frame.SetAllPoints Frame.SetAtlas Frame.SetPoint Frame.SetSize Frame.Show Frame.Stop GetCallstackHeight ProcessExceptionClient SetErrorCallstackHeight format geterrorhandler
 era	tableMethods	AnchorUtil.CreateAnchor	4	blizzard	blizzard-open	-	-	probe	player	?Init CreateFromMixins
@@ -5056,11 +5056,11 @@ forever	events	WEAPON_SLOT_CHANGED	2	event	read	journal	1.60.1.71619	character	p
 forever	events	ZONE_CHANGED	14	event	read	journal	1.60.1.71619	map	player	-
 forever	events	ZONE_CHANGED_INDOORS	14	event	none	-	-	map	player	-
 forever	events	ZONE_CHANGED_NEW_AREA	22	event	read	journal	1.60.1.71619	map	player	-
-forever	frames	AchievementMicroButton	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	empty	player	-
-forever	frames	AchievementObjectiveTracker	3	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	-
-forever	frames	ActionBarActionEventsFrame	4	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	spells	player	-
-forever	frames	ActionBarButtonEventsFrame	3	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	spells	player	-
-forever	frames	ActionBarController	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	spells	player	-
+forever	frames	AchievementMicroButton	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	empty	player	-
+forever	frames	AchievementObjectiveTracker	3	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	-
+forever	frames	ActionBarActionEventsFrame	4	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	spells	player	-
+forever	frames	ActionBarButtonEventsFrame	3	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	spells	player	-
+forever	frames	ActionBarController	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	spells	player	-
 forever	frames	ActionButton1	6	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	spells	player	-
 forever	frames	ActionButton10	3	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	spells	player	-
 forever	frames	ActionButton11	2	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	spells	player	-
@@ -5076,53 +5076,53 @@ forever	frames	ActionButton8	3	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.7
 forever	frames	ActionButton9	3	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	spells	player	-
 forever	frames	AddFriendEntryFrameAcceptButton	3	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	-
 forever	frames	AddFriendEntryFrameCancelButton	2	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	-
-forever	frames	AddFriendFrame	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	-
+forever	frames	AddFriendFrame	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	-
 forever	frames	AddFriendInfoFrame	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	in AddFriendFrame
 forever	frames	AddFriendNameEditBox	3	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	in AddFriendFrame
-forever	frames	AddonCompartmentFrame	17	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	windows	player	-
-forever	frames	AddonList	4	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
+forever	frames	AddonCompartmentFrame	17	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	windows	player	-
+forever	frames	AddonList	4	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
 forever	frames	AdventureObjectiveTracker	5	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	quest	player	-
-forever	frames	AlertFrame	7	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
+forever	frames	AlertFrame	7	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
 forever	frames	AlternatePowerBar	3	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
-forever	frames	ArcheologyDigsiteProgressBar	5	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
+forever	frames	ArcheologyDigsiteProgressBar	5	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
 forever	frames	ArenaEnemyMatchFramesContainer	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	battleground	player	in ArenaEnemyFramesContainer
-forever	frames	AutoCompleteBox	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
+forever	frames	AutoCompleteBox	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
 forever	frames	AvailableQuestsText	2	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	quest	player	-
-forever	frames	BNToastFrame	5	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	-
+forever	frames	BNToastFrame	5	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	-
 forever	frames	BagBarExpandToggle	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	bags	player	in BagsBar
-forever	frames	BagItemAutoSortButton	3	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	bags	player	-
-forever	frames	BagItemSearchBox	3	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	bags	player	-
-forever	frames	BagsBar	7	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	bags	player	-
-forever	frames	BankFrame	3	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	bank	player	-
+forever	frames	BagItemAutoSortButton	3	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	bags	player	-
+forever	frames	BagItemSearchBox	3	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	bags	player	-
+forever	frames	BagsBar	7	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	bags	player	-
+forever	frames	BankFrame	3	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	bank	player	-
 forever	frames	BankItemSearchBox	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	bank	player	in BankFrame
-forever	frames	BasicMessageDialog	3	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
+forever	frames	BasicMessageDialog	3	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
 forever	frames	BasicMessageDialogButton	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	in BasicMessageDialog
-forever	frames	BattlePetTooltip	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
-forever	frames	BonusObjectiveTracker	4	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	quest	player	-
-forever	frames	BonusRollFrame	3	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	-
-forever	frames	Boss1TargetFrame	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	instance	player	-
-forever	frames	BossBanner	4	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	instance	player	-
-forever	frames	BossTargetFrameContainer	5	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	instance	player	-
-forever	frames	BuffBarCooldownViewer	6	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	auras	player	-
-forever	frames	BuffFrame	6	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	auras	player	-
-forever	frames	BuffIconCooldownViewer	7	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	auras	player	-
+forever	frames	BattlePetTooltip	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
+forever	frames	BonusObjectiveTracker	4	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	quest	player	-
+forever	frames	BonusRollFrame	3	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	-
+forever	frames	Boss1TargetFrame	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	instance	player	-
+forever	frames	BossBanner	4	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	instance	player	-
+forever	frames	BossTargetFrameContainer	5	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	instance	player	-
+forever	frames	BuffBarCooldownViewer	6	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	auras	player	-
+forever	frames	BuffFrame	6	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	auras	player	-
+forever	frames	BuffIconCooldownViewer	7	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	auras	player	-
 forever	frames	COMBATLOG	2	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	combat	player	-
 forever	frames	CVarCallbackRegistry	2	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	windows	player	-
-forever	frames	CampaignQuestObjectiveTracker	7	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	quest	player	-
-forever	frames	CatalogShopFrame	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
-forever	frames	ChannelFrame	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
+forever	frames	CampaignQuestObjectiveTracker	7	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	quest	player	-
+forever	frames	CatalogShopFrame	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
+forever	frames	ChannelFrame	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
 forever	frames	CharacterAmmoSlot	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	windows	player	in PaperDollFrame
 forever	frames	CharacterBag0Slot	5	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	bags	player	in BagsBar
 forever	frames	CharacterBag1Slot	4	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	bags	player	in BagsBar
 forever	frames	CharacterBag2Slot	4	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	bags	player	in BagsBar
 forever	frames	CharacterBag3Slot	4	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	bags	player	in BagsBar
-forever	frames	CharacterFrame	5	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	character	player	-
+forever	frames	CharacterFrame	5	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	character	player	-
 forever	frames	CharacterFramePortrait	2	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	character	player	-
 forever	frames	CharacterHandsSlot	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	windows	player	in PaperDollFrame
 forever	frames	CharacterHeadSlot	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	windows	player	in PaperDollFrame
 forever	frames	CharacterLevelText	3	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	windows	player	-
 forever	frames	CharacterMainHandSlot	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	windows	player	in PaperDollFrame
-forever	frames	CharacterMicroButton	6	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	character	player	-
+forever	frames	CharacterMicroButton	6	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	character	player	-
 forever	frames	CharacterModelFrameBackgroundBotLeft	2	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	character	player	-
 forever	frames	CharacterModelFrameBackgroundBotRight	2	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	character	player	-
 forever	frames	CharacterModelFrameBackgroundTopLeft	2	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	character	player	-
@@ -5139,7 +5139,7 @@ forever	frames	ChatConfigCombatSettingsFilters	2	window	none	W13	1.60.1.71309 1.
 forever	frames	ChatConfigCombatSettingsFiltersAddFilterButton	2	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
 forever	frames	ChatConfigCombatSettingsFiltersCopyFilterButton	2	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
 forever	frames	ChatConfigCombatSettingsFiltersDeleteButton	2	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
-forever	frames	ChatConfigFrame	3	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
+forever	frames	ChatConfigFrame	3	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
 forever	frames	ChatConfigFrameOkayButton	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	in ChatConfigFrame
 forever	frames	ChatConfigMoveFilterDownButton	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	in ChatConfigFrame
 forever	frames	ChatConfigMoveFilterUpButton	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	in ChatConfigFrame
@@ -5149,16 +5149,16 @@ forever	frames	ChatConfigOtherSettingsCreature	2	window	none	W13	1.60.1.71309 1.
 forever	frames	ChatConfigOtherSettingsPVP	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	battleground	player	in ChatConfigFrame
 forever	frames	ChatConfigOtherSettingsSystem	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	in ChatConfigFrame
 forever	frames	ChatFontNormal	15	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
-forever	frames	ChatFrame1	11	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	chat	player	-
+forever	frames	ChatFrame1	11	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	chat	player	-
 forever	frames	ChatFrame1EditBox	3	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	chat	player	in ChatFrame1
-forever	frames	ChatFrame2	4	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
-forever	frames	ChatFrame5	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
-forever	frames	ChatFrameChannelButton	6	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	chat	player	-
-forever	frames	ChatFrameMenuButton	6	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	chat	player	-
-forever	frames	ChatFrameToggleVoiceDeafenButton	4	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
-forever	frames	ChatFrameToggleVoiceMuteButton	4	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
-forever	frames	CinematicFrame	3	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	sound	player	-
-forever	frames	ClassNameplateManaBarFrame	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
+forever	frames	ChatFrame2	4	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
+forever	frames	ChatFrame5	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
+forever	frames	ChatFrameChannelButton	6	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	chat	player	-
+forever	frames	ChatFrameMenuButton	6	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	chat	player	-
+forever	frames	ChatFrameToggleVoiceDeafenButton	4	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
+forever	frames	ChatFrameToggleVoiceMuteButton	4	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
+forever	frames	CinematicFrame	3	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	sound	player	-
+forever	frames	ClassNameplateManaBarFrame	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
 forever	frames	ClubFinderCommunityAndGuildFinderFrame	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	guild	player	in CommunitiesFrame
 forever	frames	ClubFinderGuildFinderFrame	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	guild	player	in CommunitiesFrame
 forever	frames	ColorPickerFrame	23	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
@@ -5199,68 +5199,68 @@ forever	frames	CombatConfigSettingsSolo	2	window	none	W13	1.60.1.71309 1.60.1.71
 forever	frames	CombatLogDefaultButton	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	combat	player	in ChatConfigFrame
 forever	frames	CombatLogQuickButtonFrame_Custom	4	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	combat	player	-
 forever	frames	CombatTextFont	3	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	combat	player	-
-forever	frames	ComboFrame	5	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
-forever	frames	CommunitiesAvatarPickerDialog	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	guild	player	-
-forever	frames	CommunitiesFrame	7	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	guild	player	-
-forever	frames	CommunitiesGuildLogFrame	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	guild	player	-
-forever	frames	CommunitiesGuildNewsFiltersFrame	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	guild	player	-
-forever	frames	CommunitiesSettingsDialog	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	guild	player	-
-forever	frames	CommunitiesTicketManagerDialog	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	guild	player	-
-forever	frames	CompactPartyFrame	4	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	group	player	-
-forever	frames	CompactRaidFrameContainer	7	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	group	player	-
-forever	frames	CompactRaidFrameManager	8	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	group	player	-
-forever	frames	ContainerFrame1	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	bags	player	-
-forever	frames	ContainerFrameCombinedBags	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	bags	player	-
-forever	frames	CooldownViewerImportLayoutDialog	4	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	spells	player	-
-forever	frames	CooldownViewerLayoutDialog	4	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	spells	player	-
-forever	frames	CooldownViewerSettings	5	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	spells	player	-
-forever	frames	CooldownViewerSettingsEditAlert	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	spells	player	-
-forever	frames	CreateChannelPopup	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
-forever	frames	CurrencyTransferMenu	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	character	player	-
+forever	frames	ComboFrame	5	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
+forever	frames	CommunitiesAvatarPickerDialog	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	guild	player	-
+forever	frames	CommunitiesFrame	7	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	guild	player	-
+forever	frames	CommunitiesGuildLogFrame	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	guild	player	-
+forever	frames	CommunitiesGuildNewsFiltersFrame	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	guild	player	-
+forever	frames	CommunitiesSettingsDialog	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	guild	player	-
+forever	frames	CommunitiesTicketManagerDialog	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	guild	player	-
+forever	frames	CompactPartyFrame	4	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	group	player	-
+forever	frames	CompactRaidFrameContainer	7	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	group	player	-
+forever	frames	CompactRaidFrameManager	8	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	group	player	-
+forever	frames	ContainerFrame1	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	bags	player	-
+forever	frames	ContainerFrameCombinedBags	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	bags	player	-
+forever	frames	CooldownViewerImportLayoutDialog	4	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	spells	player	-
+forever	frames	CooldownViewerLayoutDialog	4	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	spells	player	-
+forever	frames	CooldownViewerSettings	5	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	spells	player	-
+forever	frames	CooldownViewerSettingsEditAlert	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	spells	player	-
+forever	frames	CreateChannelPopup	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	chat	player	-
+forever	frames	CurrencyTransferMenu	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	character	player	-
 forever	frames	CurrentQuestsText	2	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	quest	player	-
 forever	frames	DEFAULT_CHAT_FRAME	19	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	chat	player	-
-forever	frames	DamageMeter	6	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	instance	player	-
-forever	frames	DebuffFrame	4	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	auras	player	-
-forever	frames	DelvesCompanionAbilityListFrame	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	-
-forever	frames	DelvesCompanionConfigurationFrame	3	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	-
-forever	frames	DeveloperConsole	3	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
-forever	frames	DressUpFrame	4	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	character	player	-
+forever	frames	DamageMeter	6	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	instance	player	-
+forever	frames	DebuffFrame	4	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	auras	player	-
+forever	frames	DelvesCompanionAbilityListFrame	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	-
+forever	frames	DelvesCompanionConfigurationFrame	3	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	-
+forever	frames	DeveloperConsole	3	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
+forever	frames	DressUpFrame	4	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	character	player	-
 forever	frames	DressUpFrameCancelButton	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	character	player	in DressUpFrame
-forever	frames	DropDownList1	6	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
-forever	frames	DurabilityFrame	5	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	vendor	player	-
-forever	frames	EJMicroButton	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	windows	player	-
-forever	frames	EditModeManagerFrame	12	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
-forever	frames	EditModeSystemSettingsDialog	4	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
-forever	frames	EmbeddedItemTooltip	4	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
-forever	frames	EncounterBar	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	instance	player	-
-forever	frames	EquipmentFlyoutFrame	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	spells	player	-
+forever	frames	DropDownList1	6	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
+forever	frames	DurabilityFrame	5	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	vendor	player	-
+forever	frames	EJMicroButton	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	windows	player	-
+forever	frames	EditModeManagerFrame	12	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
+forever	frames	EditModeSystemSettingsDialog	4	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
+forever	frames	EmbeddedItemTooltip	4	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
+forever	frames	EncounterBar	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	instance	player	-
+forever	frames	EquipmentFlyoutFrame	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	spells	player	-
 forever	frames	EquipmentFlyoutFrameHighlight	2	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	spells	player	-
-forever	frames	EssentialCooldownViewer	7	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	spells	player	-
-forever	frames	EventToastManagerFrame	4	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	windows	player	-
+forever	frames	EssentialCooldownViewer	7	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	spells	player	-
+forever	frames	EventToastManagerFrame	4	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427 1.60.1.71619	windows	player	-
 forever	frames	ExpansionLandingPageMinimapButton	7	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	map	player	in MinimapCluster
-forever	frames	ExternalDefensivesFrame	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
-forever	frames	ExtraAbilityContainer	5	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	bags	player	-
-forever	frames	ExtraActionBarFrame	6	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	-
+forever	frames	ExternalDefensivesFrame	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
+forever	frames	ExtraAbilityContainer	5	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	bags	player	-
+forever	frames	ExtraActionBarFrame	6	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	-
 forever	frames	ExtraActionButton1	6	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	in ExtraActionBarFrame
 forever	frames	Fancy22Font	2	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
-forever	frames	FloatingBattlePetTooltip	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
-forever	frames	FloatingGarrisonFollowerAbilityTooltip	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	-
-forever	frames	FloatingGarrisonFollowerTooltip	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	-
-forever	frames	FloatingGarrisonMissionTooltip	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	-
-forever	frames	FloatingGarrisonShipyardFollowerTooltip	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	-
-forever	frames	FloatingPetBattleAbilityTooltip	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	-
-forever	frames	FocusFrame	6	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	units	player	-
+forever	frames	FloatingBattlePetTooltip	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
+forever	frames	FloatingGarrisonFollowerAbilityTooltip	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	-
+forever	frames	FloatingGarrisonFollowerTooltip	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	-
+forever	frames	FloatingGarrisonMissionTooltip	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	-
+forever	frames	FloatingGarrisonShipyardFollowerTooltip	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	-
+forever	frames	FloatingPetBattleAbilityTooltip	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	empty	player	-
+forever	frames	FocusFrame	6	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	units	player	-
 forever	frames	FocusFrameSpellBar	3	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	spells	player	-
 forever	frames	FocusFrameToT	4	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	units	player	-
 forever	frames	FriendsFont_Normal	2	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	-
 forever	frames	FriendsFont_Small	2	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	-
-forever	frames	FriendsFrame	3	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	-
+forever	frames	FriendsFrame	3	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	-
 forever	frames	FriendsFrameAddFriendButton	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	in FriendsFrame
 forever	frames	FriendsFrameBattlenetFrame	3	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	in FriendsFrame
 forever	frames	FriendsFrameIcon	2	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	-
 forever	frames	FriendsFrameSendMessageButton	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	in FriendsFrame
 forever	frames	FriendsFrameStatusDropdown	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	in FriendsFrame
-forever	frames	FriendsFriendsFrame	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	-
+forever	frames	FriendsFriendsFrame	2	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	-
 forever	frames	FriendsFriendsFrameDropdown	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	in FriendsFriendsFrame
 forever	frames	FriendsListFrame	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	in FriendsFrame
 forever	frames	FriendsTabHeader	2	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	friends	player	in FriendsFrame
@@ -5281,56 +5281,56 @@ forever	frames	GameFontNormalMed2	2	frame	none	W13	1.60.1.71309 1.60.1.71346 1.6
 forever	frames	GameFontNormalSmall	12	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
 forever	frames	GameFontNormalSmallLeft	3	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
 forever	frames	GameFontWhite	2	frame	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
-forever	frames	GameMenuFrame	9	window	none	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
+forever	frames	GameMenuFrame	9	window	blizzard-open	W13	1.60.1.71309 1.60.1.71346 1.60.1.71427	windows	player	-
 forever	frames	GameTimeCalendarInvitesGlow	2	frame	none	W13	1.60.1.71309 1.60.1.71427	empty	player	-
 forever	frames	GameTimeCalendarInvitesTexture	2	frame	none	W13	1.60.1.71309 1.60.1.71427	empty	player	-
-forever	frames	GameTimeFrame	7	window	none	W13	1.60.1.71309 1.60.1.71427 1.60.1.71619	map	player	-
-forever	frames	GameTooltip	42	window	none	W13	1.60.1.71309 1.60.1.71427 1.60.1.71619	windows	player	-
-forever	frames	GameTooltipDefaultContainer	4	window	none	W13	1.60.1.71309 1.60.1.71427	bags	player	-
+forever	frames	GameTimeFrame	7	window	blizzard-open	W13	1.60.1.71309 1.60.1.71427 1.60.1.71619	map	player	-
+forever	frames	GameTooltip	42	window	blizzard-open	W13	1.60.1.71309 1.60.1.71427 1.60.1.71619	windows	player	-
+forever	frames	GameTooltipDefaultContainer	4	window	blizzard-open	W13	1.60.1.71309 1.60.1.71427	bags	player	-
 forever	frames	GameTooltipHeaderText	2	frame	none	W13	1.60.1.71427	windows	player	-
 forever	frames	GameTooltipStatusBar	4	window	none	W13	1.60.1.71427 1.60.1.71619	windows	player	in GameTooltip
 forever	frames	GameTooltipText	3	frame	none	W13	1.60.1.71427	windows	player	-
 forever	frames	GameTooltipTextLeft1	9	frame	none	W13	1.60.1.71427 1.60.1.71619	windows	player	-
 forever	frames	GameTooltipTextLeft2	2	frame	none	W13	1.60.1.71427 1.60.1.71619	windows	player	-
-forever	frames	GarrisonFollowerAbilityTooltip	2	window	none	W13	1.60.1.71427	empty	player	-
-forever	frames	GarrisonFollowerAbilityWithoutCountersTooltip	2	window	none	W13	1.60.1.71427	empty	player	-
-forever	frames	GarrisonFollowerMissionAbilityWithoutCountersTooltip	2	window	none	W13	1.60.1.71427	empty	player	-
-forever	frames	GarrisonFollowerTooltip	2	window	none	W13	1.60.1.71427	empty	player	-
-forever	frames	GarrisonShipyardFollowerTooltip	2	window	none	W13	1.60.1.71427	empty	player	-
-forever	frames	GearManagerPopupFrame	2	window	none	W13	1.60.1.71427	windows	player	-
-forever	frames	GeneralDockManager	2	window	none	W13	1.60.1.71427 1.60.1.71619	windows	player	-
+forever	frames	GarrisonFollowerAbilityTooltip	2	window	blizzard-open	W13	1.60.1.71427	empty	player	-
+forever	frames	GarrisonFollowerAbilityWithoutCountersTooltip	2	window	blizzard-open	W13	1.60.1.71427	empty	player	-
+forever	frames	GarrisonFollowerMissionAbilityWithoutCountersTooltip	2	window	blizzard-open	W13	1.60.1.71427	empty	player	-
+forever	frames	GarrisonFollowerTooltip	2	window	blizzard-open	W13	1.60.1.71427	empty	player	-
+forever	frames	GarrisonShipyardFollowerTooltip	2	window	blizzard-open	W13	1.60.1.71427	empty	player	-
+forever	frames	GearManagerPopupFrame	2	window	blizzard-open	W13	1.60.1.71427	windows	player	-
+forever	frames	GeneralDockManager	2	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	windows	player	-
 forever	frames	GeneralDockManagerScrollFrame	2	window	none	W13	1.60.1.71427 1.60.1.71619	windows	player	in GeneralDockManager
 forever	frames	GenericPlayerChoiceToggleButton	2	window	none	-	-	empty	player	-
-forever	frames	GhostFrame	4	window	none	W13	1.60.1.71427	windows	player	-
+forever	frames	GhostFrame	4	window	blizzard-open	W13	1.60.1.71427	windows	player	-
 forever	frames	GhostFrameContentsFrame	2	window	none	W13	1.60.1.71427	windows	player	in GhostFrame
 forever	frames	GhostFrameContentsFrameIcon	2	frame	none	W13	1.60.1.71427	windows	player	-
-forever	frames	GossipFrame	5	window	none	W13	1.60.1.71427 1.60.1.71619	gossip	player	-
-forever	frames	GroupBuffFilterEditVisualAlert	2	window	none	W13	1.60.1.71427	group	player	-
-forever	frames	GroupLootContainer	6	window	none	W13	1.60.1.71427	group	player	-
-forever	frames	GroupLootFrame1	2	window	none	W13	1.60.1.71427	group	player	-
-forever	frames	GroupLootHistoryFrame	4	window	none	W13	1.60.1.71427	group	player	-
+forever	frames	GossipFrame	5	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	gossip	player	-
+forever	frames	GroupBuffFilterEditVisualAlert	2	window	blizzard-open	W13	1.60.1.71427	group	player	-
+forever	frames	GroupLootContainer	6	window	blizzard-open	W13	1.60.1.71427	group	player	-
+forever	frames	GroupLootFrame1	2	window	blizzard-open	W13	1.60.1.71427	group	player	-
+forever	frames	GroupLootHistoryFrame	4	window	blizzard-open	W13	1.60.1.71427	group	player	-
 forever	frames	GuildControlUI	2	window	none	W13	1.60.1.71427	guild	player	-
 forever	frames	GuildControlUICloseButton	2	window	none	W13	1.60.1.71427	guild	player	in GuildControlUI
 forever	frames	GuildControlUIHbar	2	window	none	W13	1.60.1.71427	guild	player	in GuildControlUI
-forever	frames	GuildInviteFrame	2	window	none	W13	1.60.1.71427	guild	player	-
+forever	frames	GuildInviteFrame	2	window	blizzard-open	W13	1.60.1.71427	guild	player	-
 forever	frames	GuildInviteFrameDeclineButton	2	window	none	W13	1.60.1.71427	guild	player	in GuildInviteFrame
 forever	frames	GuildInviteFrameJoinButton	2	window	none	W13	1.60.1.71427	guild	player	in GuildInviteFrame
-forever	frames	GuildMicroButton	5	window	none	W13	1.60.1.71427 1.60.1.71619	guild	player	-
-forever	frames	GuildRegistrarFrame	2	window	none	W13	1.60.1.71427	guild	player	-
+forever	frames	GuildMicroButton	5	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	guild	player	-
+forever	frames	GuildRegistrarFrame	2	window	blizzard-open	W13	1.60.1.71427	guild	player	-
 forever	frames	GuildRegistrarFrameCancelButton	2	window	none	W13	1.60.1.71427	guild	player	in GuildRegistrarFrame
 forever	frames	GuildRegistrarFrameEditBox	2	window	none	W13	1.60.1.71427	guild	player	in GuildRegistrarFrame
 forever	frames	GuildRegistrarFrameGoodbyeButton	2	window	none	W13	1.60.1.71427	guild	player	in GuildRegistrarFrame
 forever	frames	GuildRegistrarFramePurchaseButton	2	window	none	W13	1.60.1.71427	guild	player	in GuildRegistrarFrame
-forever	frames	HelpFrame	2	window	none	W13	1.60.1.71427	windows	player	-
-forever	frames	HelpMicroButton	4	window	none	W13	1.60.1.71427	windows	player	-
-forever	frames	HelpOpenWebTicketButton	2	window	none	W13	1.60.1.71427	windows	player	-
+forever	frames	HelpFrame	2	window	blizzard-open	W13	1.60.1.71427	windows	player	-
+forever	frames	HelpMicroButton	4	window	blizzard-open	W13	1.60.1.71427	windows	player	-
+forever	frames	HelpOpenWebTicketButton	2	window	blizzard-open	W13	1.60.1.71427	windows	player	-
 forever	frames	InboxFrame	4	window	none	W13	1.60.1.71427 1.60.1.71619	mail	player	in MailFrame
-forever	frames	InitiativeTasksObjectiveTracker	2	window	none	W13	1.60.1.71427	quest	player	-
+forever	frames	InitiativeTasksObjectiveTracker	2	window	blizzard-open	W13	1.60.1.71427	quest	player	-
 forever	frames	InvoiceTextFontNormal	2	frame	none	W13	1.60.1.71427	windows	player	-
-forever	frames	ItemRefShoppingTooltip1	6	window	none	W13	1.60.1.71427	bags	player	-
-forever	frames	ItemRefShoppingTooltip2	6	window	none	W13	1.60.1.71427	bags	player	-
-forever	frames	ItemRefTooltip	9	window	none	W13	1.60.1.71427 1.60.1.71619	bags	player	-
-forever	frames	ItemTextFrame	3	window	none	W13	1.60.1.71427	gossip	player	-
+forever	frames	ItemRefShoppingTooltip1	6	window	blizzard-open	W13	1.60.1.71427	bags	player	-
+forever	frames	ItemRefShoppingTooltip2	6	window	blizzard-open	W13	1.60.1.71427	bags	player	-
+forever	frames	ItemRefTooltip	9	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	bags	player	-
+forever	frames	ItemTextFrame	3	window	blizzard-open	W13	1.60.1.71427	gossip	player	-
 forever	frames	ItemTextFramePageBg	2	frame	none	W13	1.60.1.71427	gossip	player	-
 forever	frames	ItemTextMaterialBotLeft	2	frame	none	W13	1.60.1.71427	gossip	player	-
 forever	frames	ItemTextMaterialBotRight	2	frame	none	W13	1.60.1.71427	gossip	player	-
@@ -5341,10 +5341,10 @@ forever	frames	ItemTextPageText	2	window	none	W13	1.60.1.71427	gossip	player	in 
 forever	frames	ItemTextPrevPageButton	3	window	none	W13	1.60.1.71427	gossip	player	in ItemTextFrame
 forever	frames	ItemTextScrollFrame	3	window	none	W13	1.60.1.71427	gossip	player	in ItemTextFrame
 forever	frames	KeyRingButton	6	window	none	W13	1.60.1.71427 1.60.1.71619	bags	player	in BagsBar
-forever	frames	LFDMicroButton	2	window	none	W13	1.60.1.71427 1.60.1.71619	finder	player	-
+forever	frames	LFDMicroButton	2	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	finder	player	-
 forever	frames	LFGBrowseFrame	3	window	none	W13	1.60.1.71427	finder	player	-
 forever	frames	LFGBrowseSearchEntryTooltip	2	window	none	W13	1.60.1.71427	finder	player	-
-forever	frames	LFGInvitePopup	3	window	none	W13	1.60.1.71427	finder	player	-
+forever	frames	LFGInvitePopup	3	window	blizzard-open	W13	1.60.1.71427	finder	player	-
 forever	frames	LFGInvitePopupAcceptButton	2	window	none	W13	1.60.1.71427	finder	player	in LFGInvitePopup
 forever	frames	LFGInvitePopupDeclineButton	2	window	none	W13	1.60.1.71427	finder	player	in LFGInvitePopup
 forever	frames	LFGListingFrame	4	window	none	W13	1.60.1.71427	finder	player	-
@@ -5353,20 +5353,20 @@ forever	frames	LFGParentFrameCloseButton	2	window	none	W13	1.60.1.71427	finder	p
 forever	frames	LFGParentFrameTab1	2	window	none	W13	1.60.1.71427	finder	player	-
 forever	frames	LFGParentFrameTab2	2	window	none	W13	1.60.1.71427	finder	player	-
 forever	frames	LFGWhoListFrame	3	window	none	W13	1.60.1.71427	finder	player	-
-forever	frames	LootFrame	6	window	none	W13	1.60.1.71427 1.60.1.71619	loot	player	-
-forever	frames	LossOfControlFrame	4	window	none	W13	1.60.1.71427 1.60.1.71619	auras	player	-
+forever	frames	LootFrame	6	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	loot	player	-
+forever	frames	LossOfControlFrame	4	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	auras	player	-
 forever	frames	MailFrame	6	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	mail	player	-
 forever	frames	MailFrameTab1	2	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	mail	player	-
 forever	frames	MailFrameTab2	2	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	mail	player	-
 forever	frames	MailItem1	2	window	none	W13	1.60.1.71427 1.60.1.71619	mail	player	in MailFrame
 forever	frames	MailTextFontNormal	2	frame	none	W13	1.60.1.71427	mail	player	-
-forever	frames	MainActionBar	5	window	none	W13	1.60.1.71427 1.60.1.71619	spells	player	-
+forever	frames	MainActionBar	5	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	spells	player	-
 forever	frames	MainMenuBarBackpackButton	7	window	none	W13	1.60.1.71427 1.60.1.71619	spells	player	in BagsBar
-forever	frames	MainMenuBarVehicleLeaveButton	7	window	none	W13	1.60.1.71427	vehicle	player	-
-forever	frames	MainMenuMicroButton	5	window	none	W13	1.60.1.71427 1.60.1.71619	windows	player	-
+forever	frames	MainMenuBarVehicleLeaveButton	7	window	blizzard-open	W13	1.60.1.71427	vehicle	player	-
+forever	frames	MainMenuMicroButton	5	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	windows	player	-
 forever	frames	MainStatusTrackingBarContainer	3	window	none	W13	1.60.1.71427 1.60.1.71619	bags	player	in StatusTrackingBarManager
-forever	frames	MapQuestInfoRewardsFrame	2	window	none	W13	1.60.1.71427	quest	player	-
-forever	frames	MasterLooterFrame	3	window	none	W13	1.60.1.71427	group	player	-
+forever	frames	MapQuestInfoRewardsFrame	2	window	blizzard-open	W13	1.60.1.71427	quest	player	-
+forever	frames	MasterLooterFrame	3	window	blizzard-open	W13	1.60.1.71427	group	player	-
 forever	frames	MerchantBuyBackItem	4	window	none	W13	1.60.1.71427 1.60.1.71619	vendor	player	in MerchantFrame
 forever	frames	MerchantExtraCurrencyBg	2	window	none	W13	1.60.1.71427	vendor	player	in MerchantFrame
 forever	frames	MerchantExtraCurrencyInset	2	window	none	W13	1.60.1.71427	vendor	player	in MerchantFrame
@@ -5384,23 +5384,23 @@ forever	frames	MerchantPrevPageButton	3	window	none	W13	1.60.1.71427 1.60.1.7161
 forever	frames	MerchantRepairAllButton	3	window	none	W13	1.60.1.71427 1.60.1.71619	vendor	player	in MerchantFrame
 forever	frames	MerchantRepairItemButton	2	window	none	W13	1.60.1.71427 1.60.1.71619	vendor	player	in MerchantFrame
 forever	frames	MerchantSellAllJunkButton	3	window	none	W13	1.60.1.71427 1.60.1.71619	vendor	player	in MerchantFrame
-forever	frames	MicroButtonAndBagsBar	3	window	none	W13	1.60.1.71427 1.60.1.71619	bags	player	-
-forever	frames	MicroMenu	7	window	none	W13	1.60.1.71427 1.60.1.71619	windows	player	-
-forever	frames	MicroMenuContainer	6	window	none	W13	1.60.1.71427 1.60.1.71619	bags	player	-
+forever	frames	MicroButtonAndBagsBar	3	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	bags	player	-
+forever	frames	MicroMenu	7	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	windows	player	-
+forever	frames	MicroMenuContainer	6	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	bags	player	-
 forever	frames	MiniMapMailIcon	5	frame	none	W13	1.60.1.71427 1.60.1.71619	mail	player	-
 forever	frames	Minimap	18	window	none	W13	1.60.1.71427 1.60.1.71619	map	player	in MinimapCluster
 forever	frames	MinimapBackdrop	7	window	none	W13	1.60.1.71427 1.60.1.71619	map	player	in MinimapCluster
-forever	frames	MinimapCluster	8	window	none	W13	1.60.1.71427 1.60.1.71619	map	player	-
+forever	frames	MinimapCluster	8	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	map	player	-
 forever	frames	MinimapCompassTexture	4	frame	none	W13	1.60.1.71427 1.60.1.71619	map	player	-
 forever	frames	MinimapCompassTextureUnderlay	3	frame	none	W13	1.60.1.71427	map	player	-
 forever	frames	MinimapZoneText	5	frame	none	W13	1.60.1.71427 1.60.1.71619	map	player	-
-forever	frames	MirrorTimerContainer	10	window	none	W13	1.60.1.71427 1.60.1.71619	combat	player	-
-forever	frames	MonthlyActivitiesObjectiveTracker	3	window	none	W13	1.60.1.71427	quest	player	-
-forever	frames	MovieFrame	6	window	none	W13	1.60.1.71427	sound	player	-
-forever	frames	MultiBar5	2	window	none	W13	1.60.1.71427	spells	player	-
-forever	frames	MultiBar6	2	window	none	W13	1.60.1.71427	spells	player	-
-forever	frames	MultiBar7	2	window	none	W13	1.60.1.71427	spells	player	-
-forever	frames	MultiBarBottomLeft	4	window	none	W13	1.60.1.71427	spells	player	-
+forever	frames	MirrorTimerContainer	10	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	combat	player	-
+forever	frames	MonthlyActivitiesObjectiveTracker	3	window	blizzard-open	W13	1.60.1.71427	quest	player	-
+forever	frames	MovieFrame	6	window	blizzard-open	W13	1.60.1.71427	sound	player	-
+forever	frames	MultiBar5	2	window	blizzard-open	W13	1.60.1.71427	spells	player	-
+forever	frames	MultiBar6	2	window	blizzard-open	W13	1.60.1.71427	spells	player	-
+forever	frames	MultiBar7	2	window	blizzard-open	W13	1.60.1.71427	spells	player	-
+forever	frames	MultiBarBottomLeft	4	window	blizzard-open	W13	1.60.1.71427	spells	player	-
 forever	frames	MultiBarBottomLeftButton1	2	frame	none	W13	1.60.1.71427	spells	player	-
 forever	frames	MultiBarBottomLeftButton10	2	frame	none	W13	1.60.1.71427	spells	player	-
 forever	frames	MultiBarBottomLeftButton12	2	frame	none	W13	1.60.1.71427	spells	player	-
@@ -5409,63 +5409,63 @@ forever	frames	MultiBarBottomLeftButton3	2	frame	none	W13	1.60.1.71427	spells	pl
 forever	frames	MultiBarBottomLeftButton7	2	frame	none	W13	1.60.1.71427	spells	player	-
 forever	frames	MultiBarBottomLeftButton8	2	frame	none	W13	1.60.1.71427	spells	player	-
 forever	frames	MultiBarBottomLeftButton9	2	frame	none	W13	1.60.1.71427	spells	player	-
-forever	frames	MultiBarBottomRight	5	window	none	W13	1.60.1.71427	spells	player	-
+forever	frames	MultiBarBottomRight	5	window	blizzard-open	W13	1.60.1.71427	spells	player	-
 forever	frames	MultiBarBottomRightButton1	2	frame	none	W13	1.60.1.71427	spells	player	-
 forever	frames	MultiBarBottomRightButton9	2	frame	none	W13	1.60.1.71427	spells	player	-
-forever	frames	MultiBarLeft	5	window	none	W13	1.60.1.71427	spells	player	-
+forever	frames	MultiBarLeft	5	window	blizzard-open	W13	1.60.1.71427	spells	player	-
 forever	frames	MultiBarLeftButton1	2	frame	none	W13	1.60.1.71427	spells	player	-
-forever	frames	MultiBarRight	5	window	none	W13	1.60.1.71427	spells	player	-
+forever	frames	MultiBarRight	5	window	blizzard-open	W13	1.60.1.71427	spells	player	-
 forever	frames	MultiBarRightButton1	2	frame	none	W13	1.60.1.71427	spells	player	-
-forever	frames	MultiCastActionBarFrame	5	window	none	W13	1.60.1.71427	empty	player	-
+forever	frames	MultiCastActionBarFrame	5	window	blizzard-open	W13	1.60.1.71427	empty	player	-
 forever	frames	MultiCastFlyoutFrameCloseButton	2	window	none	W13	1.60.1.71427	empty	player	in MultiCastActionBarFrame
 forever	frames	MultiCastFlyoutFrameOpenButton	2	window	none	W13	1.60.1.71427	empty	player	in MultiCastActionBarFrame
 forever	frames	MultiCastRecallSpellButton	2	window	none	W13	1.60.1.71427	empty	player	in MultiCastActionBarFrame
 forever	frames	MultiCastSummonSpellButton	2	window	none	W13	1.60.1.71427	empty	player	in MultiCastActionBarFrame
-forever	frames	NamePlateDriverFrame	5	window	none	W13	1.60.1.71427 1.60.1.71619	units	player	-
+forever	frames	NamePlateDriverFrame	5	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	units	player	-
 forever	frames	NumberFontNormal	3	frame	none	W13	1.60.1.71427	windows	player	-
 forever	frames	NumberFontNormalSmallGray	2	frame	none	W13	1.60.1.71427	windows	player	-
 forever	frames	NumberFont_Outline_Med	2	frame	none	W13	1.60.1.71427	windows	player	-
-forever	frames	ObjectiveTrackerFrame	11	window	none	W13	1.60.1.71427 1.60.1.71619	quest	player	-
+forever	frames	ObjectiveTrackerFrame	11	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	quest	player	-
 forever	frames	ObjectiveTrackerLineFont	2	frame	none	W13	1.60.1.71427	quest	player	-
-forever	frames	OpacityFrame	2	window	none	W13	1.60.1.71427	windows	player	-
+forever	frames	OpacityFrame	2	window	blizzard-open	W13	1.60.1.71427	windows	player	-
 forever	frames	OpenAllMail	3	window	none	W13	1.60.1.71427 1.60.1.71619	mail	player	in MailFrame
 forever	frames	OpenMailArithmeticLine	2	frame	none	W13	1.60.1.71427	mail	player	-
 forever	frames	OpenMailCancelButton	2	window	none	W13	1.60.1.71427	mail	player	in OpenMailFrame
 forever	frames	OpenMailDeleteButton	2	window	none	W13	1.60.1.71427	mail	player	in OpenMailFrame
-forever	frames	OpenMailFrame	3	window	none	W13	1.60.1.71427	mail	player	-
+forever	frames	OpenMailFrame	3	window	blizzard-open	W13	1.60.1.71427	mail	player	-
 forever	frames	OpenMailLetterButton	2	window	none	W13	1.60.1.71427	mail	player	in OpenMailFrame
 forever	frames	OpenMailMoneyButton	2	window	none	W13	1.60.1.71427	mail	player	in OpenMailFrame
 forever	frames	OpenMailReplyButton	2	window	none	W13	1.60.1.71427	mail	player	in OpenMailFrame
 forever	frames	OpenMailReportSpamButton	2	window	none	W13	1.60.1.71427	mail	player	in OpenMailFrame
 forever	frames	OpenMailScrollFrame	2	window	none	W13	1.60.1.71427	mail	player	in OpenMailFrame
-forever	frames	OverlayPlayerCastingBarFrame	2	window	none	W13	1.60.1.71427	spells	player	-
-forever	frames	OverrideActionBar	6	window	none	W13	1.60.1.71427	spells	player	-
+forever	frames	OverlayPlayerCastingBarFrame	2	window	blizzard-open	W13	1.60.1.71427	spells	player	-
+forever	frames	OverrideActionBar	6	window	blizzard-open	W13	1.60.1.71427	spells	player	-
 forever	frames	PVPArenaTextString	2	frame	none	W13	1.60.1.71427 1.60.1.71619	battleground	player	-
 forever	frames	PVPInfoTextString	2	frame	none	W13	1.60.1.71427 1.60.1.71619	battleground	player	-
-forever	frames	PVPMatchResults	3	window	none	W13	1.60.1.71427	battleground	player	-
-forever	frames	PVPMatchScoreboard	2	window	none	W13	1.60.1.71427	battleground	player	-
-forever	frames	PVPRankFrame	2	window	none	W13	1.60.1.71427	battleground	player	-
-forever	frames	PVPReadyDialog	4	window	none	W13	1.60.1.71427	battleground	player	-
+forever	frames	PVPMatchResults	3	window	blizzard-open	W13	1.60.1.71427	battleground	player	-
+forever	frames	PVPMatchScoreboard	2	window	blizzard-open	W13	1.60.1.71427	battleground	player	-
+forever	frames	PVPRankFrame	2	window	blizzard-open	W13	1.60.1.71427	battleground	player	-
+forever	frames	PVPReadyDialog	4	window	blizzard-open	W13	1.60.1.71427	battleground	player	-
 forever	frames	PVPReadyDialogCloseButton	2	window	none	W13	1.60.1.71427	battleground	player	in PVPReadyDialog
-forever	frames	PaperDollFrame	4	window	none	W13	1.60.1.71427 1.60.1.71619	character	player	-
+forever	frames	PaperDollFrame	4	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	character	player	-
 forever	frames	PaperDollItemsFrame	3	window	none	W13	1.60.1.71427 1.60.1.71619	character	player	in PaperDollFrame
 forever	frames	PaperDollSidebarTabs	2	window	none	W13	1.60.1.71427 1.60.1.71619	character	player	in PaperDollFrame
-forever	frames	PartyFrame	8	window	none	W13	1.60.1.71427 1.60.1.71619	group	player	-
-forever	frames	PersonalResourceDisplayFrame	3	window	none	W13	1.60.1.71427	windows	player	-
-forever	frames	PetActionBar	7	window	none	W13	1.60.1.71427	pet	player	-
-forever	frames	PetBattleFrame	5	window	none	W13	1.60.1.71427	empty	player	-
-forever	frames	PetBattlePrimaryAbilityTooltip	2	window	none	W13	1.60.1.71427	empty	player	-
-forever	frames	PetBattlePrimaryUnitTooltip	3	window	none	W13	1.60.1.71427	empty	player	-
-forever	frames	PetBattleQueueReadyFrame	2	window	none	W13	1.60.1.71427	empty	player	-
-forever	frames	PetCastingBarFrame	7	window	none	W13	1.60.1.71427	pet	player	-
-forever	frames	PetFrame	7	window	none	W13	1.60.1.71427	pet	player	-
+forever	frames	PartyFrame	8	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	group	player	-
+forever	frames	PersonalResourceDisplayFrame	3	window	blizzard-open	W13	1.60.1.71427	windows	player	-
+forever	frames	PetActionBar	7	window	blizzard-open	W13	1.60.1.71427	pet	player	-
+forever	frames	PetBattleFrame	5	window	blizzard-open	W13	1.60.1.71427	empty	player	-
+forever	frames	PetBattlePrimaryAbilityTooltip	2	window	blizzard-open	W13	1.60.1.71427	empty	player	-
+forever	frames	PetBattlePrimaryUnitTooltip	3	window	blizzard-open	W13	1.60.1.71427	empty	player	-
+forever	frames	PetBattleQueueReadyFrame	2	window	blizzard-open	W13	1.60.1.71427	empty	player	-
+forever	frames	PetCastingBarFrame	7	window	blizzard-open	W13	1.60.1.71427	pet	player	-
+forever	frames	PetFrame	7	window	blizzard-open	W13	1.60.1.71427	pet	player	-
 forever	frames	PetFrameHappiness	2	window	none	W13	1.60.1.71427	pet	player	in PetFrame
 forever	frames	PetFrameHealthBar	2	window	none	W13	1.60.1.71427	pet	player	in PetFrame
 forever	frames	PetFrameManaBar	2	window	none	W13	1.60.1.71427	pet	player	in PetFrame
 forever	frames	PetStableCurrentPet	2	window	none	W13	1.60.1.71427 1.60.1.71619	pet	player	in PetStableFrame
-forever	frames	PetStableFrame	2	window	none	W13	1.60.1.71427 1.60.1.71619	pet	player	-
+forever	frames	PetStableFrame	2	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	pet	player	-
 forever	frames	PetStableMoneyFrame	2	window	none	W13	1.60.1.71427 1.60.1.71619	pet	player	in PetStableFrame
-forever	frames	PetitionFrame	2	window	none	W13	1.60.1.71427	guild	player	-
+forever	frames	PetitionFrame	2	window	blizzard-open	W13	1.60.1.71427	guild	player	-
 forever	frames	PetitionFrameCancelButton	2	window	none	W13	1.60.1.71427	guild	player	in PetitionFrame
 forever	frames	PetitionFrameCharterTitle	2	frame	none	W13	1.60.1.71427	guild	player	-
 forever	frames	PetitionFrameCloseButton	2	window	none	W13	1.60.1.71427	guild	player	in PetitionFrame
@@ -5475,18 +5475,18 @@ forever	frames	PetitionFrameMemberTitle	2	frame	none	W13	1.60.1.71427	guild	play
 forever	frames	PetitionFrameRenameButton	2	window	none	W13	1.60.1.71427	guild	player	in PetitionFrame
 forever	frames	PetitionFrameRequestButton	2	window	none	W13	1.60.1.71427	guild	player	in PetitionFrame
 forever	frames	PetitionFrameSignButton	2	window	none	W13	1.60.1.71427	guild	player	in PetitionFrame
-forever	frames	PlayerCastingBarFrame	11	window	none	W13	1.60.1.71427	spells	player	-
+forever	frames	PlayerCastingBarFrame	11	window	blizzard-open	W13	1.60.1.71427	spells	player	-
 forever	frames	PlayerChoiceFrame	4	window	none	-	-	empty	player	-
-forever	frames	PlayerFrame	12	window	none	W13	1.60.1.71427 1.60.1.71619	units	player	-
+forever	frames	PlayerFrame	12	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	units	player	-
 forever	frames	PlayerLevelText	3	frame	none	W13	1.60.1.71427 1.60.1.71619	windows	player	-
 forever	frames	PlayerName	3	frame	none	W13	1.60.1.71427 1.60.1.71619	windows	player	-
-forever	frames	PlayerPowerBarAlt	5	window	none	W13	1.60.1.71427	windows	player	-
-forever	frames	PossessActionBar	4	window	none	W13	1.60.1.71427	spells	player	-
-forever	frames	ProfessionMicroButton	2	window	none	W13	1.60.1.71427 1.60.1.71619	craft	player	-
+forever	frames	PlayerPowerBarAlt	5	window	blizzard-open	W13	1.60.1.71427	windows	player	-
+forever	frames	PossessActionBar	4	window	blizzard-open	W13	1.60.1.71427	spells	player	-
+forever	frames	ProfessionMicroButton	2	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	craft	player	-
 forever	frames	ProfessionsRecipeTracker	4	window	none	W13	1.60.1.71427	craft	player	-
 forever	frames	QuestDetailScrollChildFrame	2	window	none	W13	1.60.1.71427 1.60.1.71619	quest	player	in QuestFrame
 forever	frames	QuestFont	3	frame	none	W13	1.60.1.71427	quest	player	-
-forever	frames	QuestFrame	5	window	none	W13	1.60.1.71427 1.60.1.71619	quest	player	-
+forever	frames	QuestFrame	5	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	quest	player	-
 forever	frames	QuestFrameAcceptButton	2	window	none	W13	1.60.1.71427 1.60.1.71619	quest	player	in QuestFrame
 forever	frames	QuestFrameCloseButton	2	window	none	W13	1.60.1.71427 1.60.1.71619	quest	player	in QuestFrame
 forever	frames	QuestFrameCompleteButton	3	window	none	W13	1.60.1.71427 1.60.1.71619	quest	player	in QuestFrame
@@ -5502,37 +5502,37 @@ forever	frames	QuestGreetingFrameHorizontalBreak	2	frame	none	W13	1.60.1.71427	q
 forever	frames	QuestGreetingScrollFrame	2	window	none	W13	1.60.1.71427	quest	player	in QuestFrame
 forever	frames	QuestInfoDescriptionHeader	2	frame	none	W13	1.60.1.71427	quest	player	-
 forever	frames	QuestInfoDescriptionText	2	frame	none	W13	1.60.1.71427 1.60.1.71619	quest	player	-
-forever	frames	QuestInfoFrame	3	window	none	W13	1.60.1.71427	quest	player	-
+forever	frames	QuestInfoFrame	3	window	blizzard-open	W13	1.60.1.71427	quest	player	-
 forever	frames	QuestInfoGroupSize	2	frame	none	W13	1.60.1.71427	quest	player	-
 forever	frames	QuestInfoItemHighlight	3	window	none	W13	1.60.1.71427	quest	player	in QuestInfoRewardsFrame
-forever	frames	QuestInfoObjectivesFrame	2	window	none	W13	1.60.1.71427	quest	player	-
+forever	frames	QuestInfoObjectivesFrame	2	window	blizzard-open	W13	1.60.1.71427	quest	player	-
 forever	frames	QuestInfoObjectivesHeader	2	frame	none	W13	1.60.1.71427 1.60.1.71619	quest	player	-
 forever	frames	QuestInfoObjectivesText	2	frame	none	W13	1.60.1.71427 1.60.1.71619	quest	player	-
 forever	frames	QuestInfoRewardText	2	frame	none	W13	1.60.1.71427 1.60.1.71619	quest	player	-
-forever	frames	QuestInfoRewardsFrame	3	window	none	W13	1.60.1.71427 1.60.1.71619	quest	player	-
+forever	frames	QuestInfoRewardsFrame	3	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	quest	player	-
 forever	frames	QuestInfoSealFrame	2	window	none	W13	1.60.1.71427	quest	player	in QuestInfoFrame
 forever	frames	QuestInfoTitleHeader	3	frame	none	W13	1.60.1.71427 1.60.1.71619	quest	player	-
 forever	frames	QuestLogCount	2	window	none	W13	1.60.1.71427	quest	player	in QuestMapFrame
-forever	frames	QuestLogMicroButton	3	window	none	W13	1.60.1.71427 1.60.1.71619	quest	player	-
-forever	frames	QuestLogPopupDetailFrame	3	window	none	W13	1.60.1.71427	quest	player	-
-forever	frames	QuestMapFrame	8	window	none	W13	1.60.1.71427	quest	player	-
-forever	frames	QuestModelScene	3	window	none	W13	1.60.1.71427	quest	player	-
+forever	frames	QuestLogMicroButton	3	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	quest	player	-
+forever	frames	QuestLogPopupDetailFrame	3	window	blizzard-open	W13	1.60.1.71427	quest	player	-
+forever	frames	QuestMapFrame	8	window	blizzard-open	W13	1.60.1.71427	quest	player	-
+forever	frames	QuestModelScene	3	window	blizzard-open	W13	1.60.1.71427	quest	player	-
 forever	frames	QuestNPCModelNameText	2	frame	none	W13	1.60.1.71427	quest	player	-
 forever	frames	QuestNPCModelText	2	frame	none	W13	1.60.1.71427	quest	player	-
 forever	frames	QuestNPCModelTextScrollChildFrame	2	window	none	W13	1.60.1.71427	quest	player	in QuestModelScene
 forever	frames	QuestNPCModelTextScrollFrame	2	window	none	W13	1.60.1.71427	quest	player	in QuestModelScene
-forever	frames	QuestObjectiveTracker	7	window	none	W13	1.60.1.71427 1.60.1.71619	quest	player	-
+forever	frames	QuestObjectiveTracker	7	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	quest	player	-
 forever	frames	QuestProgressRequiredMoneyText	2	frame	none	W13	1.60.1.71427	quest	player	-
 forever	frames	QuestProgressScrollFrame	2	window	none	W13	1.60.1.71427 1.60.1.71619	quest	player	in QuestFrame
 forever	frames	QuestRewardScrollFrame	2	window	none	W13	1.60.1.71427 1.60.1.71619	quest	player	in QuestFrame
 forever	frames	QuestScrollFrame	4	window	none	W13	1.60.1.71427	quest	player	in QuestMapFrame
-forever	frames	QuestTimerFrame	4	window	none	W13	1.60.1.71427	quest	player	-
+forever	frames	QuestTimerFrame	4	window	blizzard-open	W13	1.60.1.71427	quest	player	-
 forever	frames	QuestTitleFont	3	frame	none	W13	1.60.1.71427	quest	player	-
-forever	frames	QueueStatusButton	8	window	none	W13	1.60.1.71427	finder	player	-
-forever	frames	QueueStatusFrame	5	window	none	W13	1.60.1.71427	finder	player	-
-forever	frames	QuickJoinFrame	2	window	none	W13	1.60.1.71427	finder	player	-
-forever	frames	QuickJoinToastButton	6	window	none	W13	1.60.1.71427 1.60.1.71619	finder	player	-
-forever	frames	RaidFrame	2	window	none	W13	1.60.1.71427	group	player	-
+forever	frames	QueueStatusButton	8	window	blizzard-open	W13	1.60.1.71427	finder	player	-
+forever	frames	QueueStatusFrame	5	window	blizzard-open	W13	1.60.1.71427	finder	player	-
+forever	frames	QuickJoinFrame	2	window	blizzard-open	W13	1.60.1.71427	finder	player	-
+forever	frames	QuickJoinToastButton	6	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	finder	player	-
+forever	frames	RaidFrame	2	window	blizzard-open	W13	1.60.1.71427	group	player	-
 forever	frames	RaidFrameAllAssistCheckButton	2	window	none	W13	1.60.1.71427	group	player	in RaidFrame
 forever	frames	RaidFrameConvertToRaidButton	2	window	none	W13	1.60.1.71427	group	player	in RaidFrame
 forever	frames	RaidFrameRaidInfoButton	2	window	none	W13	1.60.1.71427	group	player	in RaidFrame
@@ -5542,27 +5542,27 @@ forever	frames	RaidInfoExtendButton	2	window	none	W13	1.60.1.71427	group	player	
 forever	frames	RaidInfoFrame	2	window	none	W13	1.60.1.71427	group	player	in RaidFrame
 forever	frames	RaidInfoIDLabel	2	window	none	W13	1.60.1.71427	group	player	in RaidFrame
 forever	frames	RaidInfoInstanceLabel	2	window	none	W13	1.60.1.71427	group	player	in RaidFrame
-forever	frames	RaidWarningFrame	7	window	none	W13	1.60.1.71427	windows	player	-
-forever	frames	ReadyCheckFrame	2	window	none	W13	1.60.1.71427	group	player	-
+forever	frames	RaidWarningFrame	7	window	blizzard-open	W13	1.60.1.71427	windows	player	-
+forever	frames	ReadyCheckFrame	2	window	blizzard-open	W13	1.60.1.71427	group	player	-
 forever	frames	ReadyCheckFrameNoButton	2	window	none	W13	1.60.1.71427	group	player	in ReadyCheckFrame
 forever	frames	ReadyCheckFrameText	2	frame	none	W13	1.60.1.71427	group	player	-
 forever	frames	ReadyCheckFrameYesButton	2	window	none	W13	1.60.1.71427	group	player	in ReadyCheckFrame
 forever	frames	ReadyCheckListenerFrame	3	window	none	W13	1.60.1.71427	group	player	in ReadyCheckFrame
 forever	frames	ReadyStatus	2	window	none	W13	1.60.1.71427	windows	player	in PVPReadyPopup
 forever	frames	RecentAlliesFrame	2	window	none	W13	1.60.1.71427	friends	player	in FriendsFrame
-forever	frames	RecruitAFriendFrame	2	window	none	W13	1.60.1.71427	friends	player	-
-forever	frames	RecruitAFriendRecruitmentFrame	2	window	none	W13	1.60.1.71427	friends	player	-
-forever	frames	RecruitAFriendRewardsFrame	2	window	none	W13	1.60.1.71427	friends	player	-
-forever	frames	ReportFrame	3	window	none	W13	1.60.1.71427	windows	player	-
-forever	frames	ReputationFrame	3	window	none	W13	1.60.1.71427	character	player	-
-forever	frames	RolePollPopup	5	window	none	W13	1.60.1.71427	group	player	-
+forever	frames	RecruitAFriendFrame	2	window	blizzard-open	W13	1.60.1.71427	friends	player	-
+forever	frames	RecruitAFriendRecruitmentFrame	2	window	blizzard-open	W13	1.60.1.71427	friends	player	-
+forever	frames	RecruitAFriendRewardsFrame	2	window	blizzard-open	W13	1.60.1.71427	friends	player	-
+forever	frames	ReportFrame	3	window	blizzard-open	W13	1.60.1.71427	windows	player	-
+forever	frames	ReputationFrame	3	window	blizzard-open	W13	1.60.1.71427	character	player	-
+forever	frames	RolePollPopup	5	window	blizzard-open	W13	1.60.1.71427	group	player	-
 forever	frames	RolePollPopupAcceptButton	2	window	none	W13	1.60.1.71427	group	player	in RolePollPopup
 forever	frames	RolePollPopupRoleButtonDPS	2	window	none	W13	1.60.1.71427	group	player	in RolePollPopup
 forever	frames	RolePollPopupRoleButtonHealer	2	window	none	W13	1.60.1.71427	group	player	in RolePollPopup
 forever	frames	RolePollPopupRoleButtonTank	2	window	none	W13	1.60.1.71427	group	player	in RolePollPopup
 forever	frames	SELECTED_CHAT_FRAME	7	frame	none	W13	1.60.1.71427 1.60.1.71619	chat	player	-
-forever	frames	ScenarioObjectiveTracker	5	window	none	W13	1.60.1.71427	empty	player	-
-forever	frames	ScriptErrorsFrame	4	window	none	W13	1.60.1.71427	windows	player	-
+forever	frames	ScenarioObjectiveTracker	5	window	blizzard-open	W13	1.60.1.71427	empty	player	-
+forever	frames	ScriptErrorsFrame	4	window	blizzard-open	W13	1.60.1.71427	windows	player	-
 forever	frames	ScriptErrorsFrameClose	2	window	none	W13	1.60.1.71427	windows	player	in ScriptErrorsFrame
 forever	frames	SecondaryStatusTrackingBarContainer	2	window	none	W13	1.60.1.71427	bags	player	in StatusTrackingBarManager
 forever	frames	SendMailCODButton	2	window	none	W13	1.60.1.71427	mail	player	in MailFrame
@@ -5578,36 +5578,36 @@ forever	frames	SendMailSendMoneyButton	2	window	none	W13	1.60.1.71427	mail	playe
 forever	frames	SendMailSubjectEditBox	2	window	none	W13	1.60.1.71427	mail	player	in MailFrame
 forever	frames	SendStationeryBackgroundLeft	2	frame	none	W13	1.60.1.71427	windows	player	-
 forever	frames	SendStationeryBackgroundRight	2	frame	none	W13	1.60.1.71427	windows	player	-
-forever	frames	SettingsPanel	22	window	none	W13	1.60.1.71427	windows	player	-
+forever	frames	SettingsPanel	22	window	blizzard-open	W13	1.60.1.71427	windows	player	-
 forever	frames	SettingsPanelSearchIcon	2	frame	none	W13	1.60.1.71427	windows	player	-
-forever	frames	SettingsTooltip	3	window	none	W13	1.60.1.71427	windows	player	-
-forever	frames	ShoppingTooltip1	8	window	none	W13	1.60.1.71427	windows	player	-
-forever	frames	ShoppingTooltip2	7	window	none	W13	1.60.1.71427	windows	player	-
-forever	frames	SideDressUpFrame	2	window	none	W13	1.60.1.71427	character	player	-
+forever	frames	SettingsTooltip	3	window	blizzard-open	W13	1.60.1.71427	windows	player	-
+forever	frames	ShoppingTooltip1	8	window	blizzard-open	W13	1.60.1.71427	windows	player	-
+forever	frames	ShoppingTooltip2	7	window	blizzard-open	W13	1.60.1.71427	windows	player	-
+forever	frames	SideDressUpFrame	2	window	blizzard-open	W13	1.60.1.71427	character	player	-
 forever	frames	SideDressUpFrameCloseButton	2	window	none	W13	1.60.1.71427	character	player	in SideDressUpFrame
-forever	frames	SkillsFrame	2	window	none	W13	1.60.1.71427	windows	player	-
-forever	frames	SmartNavigation	3	window	none	W13	1.60.1.71427	windows	player	-
-forever	frames	SocialUIFrame	3	window	none	W13	1.60.1.71427	windows	player	-
-forever	frames	SpellActivationOverlayFrame	3	window	none	W13	1.60.1.71427 1.60.1.71619	spells	player	-
-forever	frames	SpellFlyout	5	window	none	W13	1.60.1.71427	spells	player	-
-forever	frames	SpellbookMicroButton	2	window	none	W13	1.60.1.71427 1.60.1.71619	spells	player	-
-forever	frames	SplashFrame	2	window	none	W13	1.60.1.71427	windows	player	-
-forever	frames	StackSplitFrame	2	window	none	W13	1.60.1.71427	windows	player	-
-forever	frames	StanceBar	5	window	none	W13	1.60.1.71427	spells	player	-
-forever	frames	StaticPopup1	6	window	none	W13	1.60.1.71427	windows	player	-
-forever	frames	StaticPopup2	3	window	none	W13	1.60.1.71427	windows	player	-
-forever	frames	StatisticsFrame	2	window	none	W13	1.60.1.71427	windows	player	-
-forever	frames	StatusTrackingBarManager	7	window	none	W13	1.60.1.71427 1.60.1.71619	map	player	-
+forever	frames	SkillsFrame	2	window	blizzard-open	W13	1.60.1.71427	windows	player	-
+forever	frames	SmartNavigation	3	window	blizzard-open	W13	1.60.1.71427	windows	player	-
+forever	frames	SocialUIFrame	3	window	blizzard-open	W13	1.60.1.71427	windows	player	-
+forever	frames	SpellActivationOverlayFrame	3	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	spells	player	-
+forever	frames	SpellFlyout	5	window	blizzard-open	W13	1.60.1.71427	spells	player	-
+forever	frames	SpellbookMicroButton	2	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	spells	player	-
+forever	frames	SplashFrame	2	window	blizzard-open	W13	1.60.1.71427	windows	player	-
+forever	frames	StackSplitFrame	2	window	blizzard-open	W13	1.60.1.71427	windows	player	-
+forever	frames	StanceBar	5	window	blizzard-open	W13	1.60.1.71427	spells	player	-
+forever	frames	StaticPopup1	6	window	blizzard-open	W13	1.60.1.71427	windows	player	-
+forever	frames	StaticPopup2	3	window	blizzard-open	W13	1.60.1.71427	windows	player	-
+forever	frames	StatisticsFrame	2	window	blizzard-open	W13	1.60.1.71427	windows	player	-
+forever	frames	StatusTrackingBarManager	7	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	map	player	-
 forever	frames	StopwatchCloseButton	2	window	none	W13	1.60.1.71427	windows	player	in StopwatchFrame
 forever	frames	StopwatchFrame	2	window	none	W13	1.60.1.71427	windows	player	-
 forever	frames	StopwatchPlayPauseButton	2	window	none	W13	1.60.1.71427	windows	player	in StopwatchFrame
 forever	frames	StopwatchResetButton	2	window	none	W13	1.60.1.71427	windows	player	in StopwatchFrame
-forever	frames	StoreMicroButton	4	window	none	W13	1.60.1.71427 1.60.1.71619	login	player	-
+forever	frames	StoreMicroButton	4	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	login	player	-
 forever	frames	SubSpellFont	2	frame	none	W13	1.60.1.71427	spells	player	-
-forever	frames	SuperTrackedFrame	2	window	none	W13	1.60.1.71427 1.60.1.71619	quest	player	-
-forever	frames	SwingTimerMainHandFrame	4	window	none	W13	1.60.1.71427	combat	player	-
-forever	frames	SwingTimerOffHandFrame	4	window	none	W13	1.60.1.71427	combat	player	-
-forever	frames	SwingTimerRangedFrame	4	window	none	W13	1.60.1.71427	combat	player	-
+forever	frames	SuperTrackedFrame	2	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	quest	player	-
+forever	frames	SwingTimerMainHandFrame	4	window	blizzard-open	W13	1.60.1.71427	combat	player	-
+forever	frames	SwingTimerOffHandFrame	4	window	blizzard-open	W13	1.60.1.71427	combat	player	-
+forever	frames	SwingTimerRangedFrame	4	window	blizzard-open	W13	1.60.1.71427	combat	player	-
 forever	frames	SystemFont_LargeNamePlate	3	frame	none	W13	1.60.1.71427	units	player	-
 forever	frames	SystemFont_LargeNamePlateFixed	3	frame	none	W13	1.60.1.71427	units	player	-
 forever	frames	SystemFont_NamePlate	3	frame	none	W13	1.60.1.71427	units	player	-
@@ -5616,24 +5616,24 @@ forever	frames	SystemFont_NamePlate_Outlined	3	frame	none	W13	1.60.1.71427	units
 forever	frames	SystemFont_Shadow_Huge3	2	frame	none	W13	1.60.1.71427	windows	player	-
 forever	frames	TabardCharacterModelRotateLeftButton	2	window	none	W13	1.60.1.71427	character	player	in TabardFrame
 forever	frames	TabardCharacterModelRotateRightButton	2	window	none	W13	1.60.1.71427	character	player	in TabardFrame
-forever	frames	TabardFrame	2	window	none	W13	1.60.1.71427	windows	player	-
+forever	frames	TabardFrame	2	window	blizzard-open	W13	1.60.1.71427	windows	player	-
 forever	frames	TabardFrameAcceptButton	2	window	none	W13	1.60.1.71427	windows	player	in TabardFrame
 forever	frames	TabardFrameCancelButton	2	window	none	W13	1.60.1.71427	windows	player	in TabardFrame
 forever	frames	TabardFrameCostFrame	2	window	none	W13	1.60.1.71427	windows	player	in TabardFrame
 forever	frames	TabardFrameEmblemTopRight	2	frame	none	W13	1.60.1.71427	windows	player	-
 forever	frames	TabardFrameMoneyBg	2	window	none	W13	1.60.1.71427	windows	player	in TabardFrame
 forever	frames	TabardFrameMoneyInset	2	window	none	W13	1.60.1.71427	windows	player	in TabardFrame
-forever	frames	TalentMicroButton	2	window	none	W13	1.60.1.71427 1.60.1.71619	talents	player	-
-forever	frames	TalkingHeadFrame	9	window	none	W13	1.60.1.71427	chat	player	-
-forever	frames	TargetFrame	10	window	none	W13	1.60.1.71427 1.60.1.71619	units	player	-
+forever	frames	TalentMicroButton	2	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	talents	player	-
+forever	frames	TalkingHeadFrame	9	window	blizzard-open	W13	1.60.1.71427	chat	player	-
+forever	frames	TargetFrame	10	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	units	player	-
 forever	frames	TargetFrameSpellBar	4	frame	none	W13	1.60.1.71427	spells	player	-
 forever	frames	TargetFrameToT	4	frame	none	W13	1.60.1.71427	units	player	-
-forever	frames	TaxiFrame	2	window	none	W13	1.60.1.71427 1.60.1.71619	taxi	player	-
+forever	frames	TaxiFrame	2	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	taxi	player	-
 forever	frames	TextToSpeechButton	2	window	none	W13	1.60.1.71427	chat	player	in TextToSpeechButtonFrame
-forever	frames	TextToSpeechButtonFrame	3	window	none	W13	1.60.1.71427 1.60.1.71619	chat	player	-
+forever	frames	TextToSpeechButtonFrame	3	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	chat	player	-
 forever	frames	TextToSpeechCharacterSpecificButton	2	window	none	W13	1.60.1.71427	chat	player	in ChatConfigFrame
 forever	frames	TextToSpeechDefaultButton	2	window	none	W13	1.60.1.71427	chat	player	in ChatConfigFrame
-forever	frames	TicketStatusFrame	3	window	none	W13	1.60.1.71427	windows	player	-
+forever	frames	TicketStatusFrame	3	window	blizzard-open	W13	1.60.1.71427	windows	player	-
 forever	frames	TicketStatusFrameButton	2	window	none	W13	1.60.1.71427	windows	player	in TicketStatusFrame
 forever	frames	TimeManagerAlarmEnabledButton	2	window	none	W13	1.60.1.71427	windows	player	in TimeManagerFrame
 forever	frames	TimeManagerAlarmMessageEditBox	2	window	none	W13	1.60.1.71427	windows	player	in TimeManagerFrame
@@ -5643,43 +5643,43 @@ forever	frames	TimeManagerFrame	2	window	none	W13	1.60.1.71427	windows	player	-
 forever	frames	TimeManagerLocalTimeCheck	2	window	none	W13	1.60.1.71427	windows	player	in TimeManagerFrame
 forever	frames	TimeManagerMilitaryTimeCheck	2	window	none	W13	1.60.1.71427	windows	player	in TimeManagerFrame
 forever	frames	TimeManagerStopwatchCheck	2	window	none	W13	1.60.1.71427	windows	player	in TimeManagerFrame
-forever	frames	TimerTracker	6	window	none	W13	1.60.1.71427 1.60.1.71619	windows	player	-
-forever	frames	TokenFrame	4	window	none	W13	1.60.1.71427	windows	player	-
+forever	frames	TimerTracker	6	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	windows	player	-
+forever	frames	TokenFrame	4	window	blizzard-open	W13	1.60.1.71427	windows	player	-
 forever	frames	Tooltip_Small	2	frame	none	W13	1.60.1.71427	windows	player	-
 forever	frames	TorghastPlayerChoiceToggleButton	2	window	none	-	-	empty	player	-
-forever	frames	TotemFrame	6	window	none	W13	1.60.1.71427	spells	player	-
-forever	frames	TradeFrame	2	window	none	W13	1.60.1.71427	trade	player	-
+forever	frames	TotemFrame	6	window	blizzard-open	W13	1.60.1.71427	spells	player	-
+forever	frames	TradeFrame	2	window	blizzard-open	W13	1.60.1.71427	trade	player	-
 forever	frames	TradeFrameCancelButton	2	window	none	W13	1.60.1.71427	trade	player	in TradeFrame
 forever	frames	TradeFrameTradeButton	2	window	none	W13	1.60.1.71427	trade	player	in TradeFrame
 forever	frames	TradePlayerInputMoneyInset	2	window	none	W13	1.60.1.71427	trade	player	in TradeFrame
 forever	frames	TradeRecipientMoneyBg	2	window	none	W13	1.60.1.71427	trade	player	in TradeFrame
 forever	frames	TradeRecipientMoneyInset	2	window	none	W13	1.60.1.71427	trade	player	in TradeFrame
-forever	frames	TransmogAndMountDressupFrame	2	window	none	W13	1.60.1.71427	empty	player	-
-forever	frames	TutorialFrame	3	window	none	W13	1.60.1.71427	windows	player	-
+forever	frames	TransmogAndMountDressupFrame	2	window	blizzard-open	W13	1.60.1.71427	empty	player	-
+forever	frames	TutorialFrame	3	window	blizzard-open	W13	1.60.1.71427	windows	player	-
 forever	frames	TutorialFrameBackground	2	frame	none	W13	1.60.1.71427	windows	player	-
 forever	frames	TutorialFrameCloseButton	2	window	none	W13	1.60.1.71427	windows	player	in TutorialFrame
 forever	frames	TutorialFrameNextButton	2	window	none	W13	1.60.1.71427	windows	player	in TutorialFrame
 forever	frames	TutorialFrameOkayButton	2	window	none	W13	1.60.1.71427	windows	player	in TutorialFrame
 forever	frames	TutorialFramePrevButton	2	window	none	W13	1.60.1.71427	windows	player	in TutorialFrame
-forever	frames	TutorialSingleKey_Frame	2	window	none	W13	1.60.1.71427	windows	player	-
-forever	frames	UIErrorsFrame	14	window	none	W13	1.60.1.71427 1.60.1.71619	windows	player	-
+forever	frames	TutorialSingleKey_Frame	2	window	blizzard-open	W13	1.60.1.71427	windows	player	-
+forever	frames	UIErrorsFrame	14	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	windows	player	-
 forever	frames	UIParent	50	frame	none	W13	1.60.1.71427 1.60.1.71619	windows	player	-
-forever	frames	UIWidgetBelowMinimapContainerFrame	3	window	none	W13	1.60.1.71427 1.60.1.71619	bags	player	-
+forever	frames	UIWidgetBelowMinimapContainerFrame	3	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	bags	player	-
 forever	frames	UIWidgetObjectiveTracker	3	window	none	W13	1.60.1.71427	quest	player	-
-forever	frames	UIWidgetPowerBarContainerFrame	5	window	none	W13	1.60.1.71427 1.60.1.71619	bags	player	-
-forever	frames	UIWidgetTopCenterContainerFrame	3	window	none	W13	1.60.1.71427 1.60.1.71619	bags	player	-
+forever	frames	UIWidgetPowerBarContainerFrame	5	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	bags	player	-
+forever	frames	UIWidgetTopCenterContainerFrame	3	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	bags	player	-
 forever	frames	UserScaledFontGameDisable	2	frame	none	W13	1.60.1.71427	windows	player	-
 forever	frames	UserScaledFontGameHighlight	2	frame	none	W13	1.60.1.71427	windows	player	-
 forever	frames	UserScaledFontGameNormal	2	frame	none	W13	1.60.1.71427	windows	player	-
-forever	frames	UtilityCooldownViewer	6	window	none	W13	1.60.1.71427	spells	player	-
-forever	frames	VehicleSeatIndicator	3	window	none	W13	1.60.1.71427	vehicle	player	-
+forever	frames	UtilityCooldownViewer	6	window	blizzard-open	W13	1.60.1.71427	spells	player	-
+forever	frames	VehicleSeatIndicator	3	window	blizzard-open	W13	1.60.1.71427	vehicle	player	-
 forever	frames	WhoFrameEditBox	2	window	none	W13	1.60.1.71427	windows	player	in LFGWhoListFrame
 forever	frames	WorldFrame	21	frame	none	W13	1.60.1.71427 1.60.1.71619	windows	player	-
-forever	frames	WorldMapFrame	13	window	none	W13	1.60.1.71427	map	player	-
+forever	frames	WorldMapFrame	13	window	blizzard-open	W13	1.60.1.71427	map	player	-
 forever	frames	WorldMapFrameCloseButton	3	frame	none	W13	1.60.1.71427	map	player	-
-forever	frames	WorldQuestObjectiveTracker	5	window	none	W13	1.60.1.71427	empty	player	-
-forever	frames	ZoneAbilityFrame	8	window	none	W13	1.60.1.71427	map	player	-
-forever	frames	ZoneTextFrame	3	window	none	W13	1.60.1.71427 1.60.1.71619	map	player	-
+forever	frames	WorldQuestObjectiveTracker	5	window	blizzard-open	W13	1.60.1.71427	empty	player	-
+forever	frames	ZoneAbilityFrame	8	window	blizzard-open	W13	1.60.1.71427	map	player	-
+forever	frames	ZoneTextFrame	3	window	blizzard-open	W13	1.60.1.71427 1.60.1.71619	map	player	-
 forever	tableMethods	AchievementAlertSystem.setUpFunction	2	ours	none	-	-	probe	player	-
 forever	tableMethods	ActionButtonSpellAlertManager.ShowAlert	3	blizzard	blizzard-open	-	-	probe	player	?call AssistedCombatManager.ShouldDowngradeSpellAlertForButton C_ActionBar.IsAssistedCombatAction CreateFrame Frame.GetDebugName Frame.GetSize Frame.Hide Frame.Play Frame.SetAllPoints Frame.SetAtlas Frame.SetPoint Frame.SetSize Frame.Show Frame.Stop GetCallstackHeight ProcessExceptionClient SetErrorCallstackHeight format geterrorhandler
 forever	tableMethods	AnchorUtil.CreateAnchor	4	blizzard	blizzard-open	-	-	probe	player	?Init CreateFromMixins

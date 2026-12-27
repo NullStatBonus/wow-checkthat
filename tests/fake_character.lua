@@ -23,7 +23,10 @@ local function powerOf(r)
 end
 local function resource(r, kind)
     if not r or kind == nil or kind == powerOf(r) then return r end
-    return r.powerByType and r.powerByType[kind]
+    local own = r.powerByType and r.powerByType[kind]
+    -- A rogue and a druid have up to 5 combo points (MAX_COMBO_POINTS), the ones that GetComboPoints counts.
+    if not own and kind == 4 and r.player and (r.class == "ROGUE" or r.class == "DRUID") then return { power = r.comboPoints or 0, maxPower = 5 } end
+    return own
 end
 
 local function need(cond, text) if not cond then error(text, 0) end end
@@ -1044,7 +1047,7 @@ return function(env)
     end, false)
     onUnit("UnitInVehicleHidesPetFrame", function(r) return r.vehicle == true and r.vehicleHidesPet == true end, false)
     onUnit("UnitTargetsVehicleInRaidUI", function(r) return r.vehicle == true and r.targetsVehicleInRaidUI == true end, false)
-    d.PetUsesPetFrame = function() return S.pet ~= nil and S.pet.usesPetFrame == true end
+    d.PetUsesPetFrame = function() return S.pet ~= nil and S.pet.usesPetFrame ~= false end -- the pet frame of the game shows a normal pet
     onUnit("IsUnitModelReadyForUI", function(r, unit)
         if same(unit, "player") then r = S.player end
         return r.modelReady ~= false and r.connected ~= false and not r.outOfPhase

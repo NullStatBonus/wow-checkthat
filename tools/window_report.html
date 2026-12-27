@@ -40,6 +40,7 @@ ul{padding-left:1.25em;color:var(--muted)}
 <p>Totals include named windows, dialogs and tabs. The denominator includes all selected source candidates, including uncertain runtime conditions. Off-track files and rejected loads are shown separately. Generated names and anonymous frames may be absent.</p>
 <ul>
 <li>Stock hosts run the named Lua scenario. Auction tabs have verified labels and bounds. Mail and merchant tabs have selection checks.</li>
+<li>Checked windows open, show the named controls, close and open again at level 10 with Blizzard's code. A row that stays closed says why.</li>
 <li>Dialog models have a registered stock callback. The simulated popup pool shows and hides twice without accepting a prompt. Labels can include fixture values. Supplied hosts test only the caller.</li>
 <li>Partial and unknown entries need more evidence. A startup global may be a placeholder. The load catalogue is separate from source reachability.</li>
 <li>Uses counts addon families referencing a name, including bundled libraries. For aliases we show the largest count. Static references do not prove runtime use.</li>
@@ -68,7 +69,7 @@ const builds=@@BUILDS@@
 const get=id=>document.getElementById(id)
 const records=JSON.parse(get('records').textContent)
 const names={era:'Classic Era',forever:'Forever',lod:'On demand',startup:'Startup',unavailable:'Off track'}
-const tested=['Stock host','Stock tab','Dialog model']
+const tested=['Stock host','Stock tab','Checked window','Dialog model']
 const project='https://github.com/NullStatBonus/wow-checkthat/'
 function el(parent,tag,text,cls){
  const node=document.createElement(tag)
@@ -84,7 +85,7 @@ for(const [client,build] of Object.entries(builds)){
  const active=rows.filter(r=>!['Off track','Unavailable'].includes(r.status))
  const n=key=>rows.filter(r=>r.status===key).length
  const metrics=el(card,'div','','metrics')
- for(const [value,label] of [[active.length,'Selected entries'],[n('Stock host'),'Stock hosts'],[n('Dialog model'),'Dialog models']]){
+ for(const [value,label] of [[active.length,'Selected entries'],[n('Stock host')+n('Stock tab')+n('Checked window'),'Checked windows'],[n('Dialog model'),'Dialog models']]){
   const metric=el(metrics,'div','','metric')
   el(metric,'b',String(value))
   el(metric,'span',label)
@@ -108,7 +109,7 @@ for(const key of fields){
   opt.value=value
  }
 }
-const rank=r=>r.status==='Stock host'?0:r.status==='Stock tab'?1:['Off track','Unavailable'].includes(r.status)?4:r.uses?2:3
+const rank=r=>r.status==='Stock host'?0:['Stock tab','Checked window'].includes(r.status)?1:['Off track','Unavailable'].includes(r.status)?4:r.uses?2:3
 records.sort((a,b)=>rank(a)-rank(b)||b.uses-a.uses||a.name.localeCompare(b.name)||a.client.localeCompare(b.client))
 const search=records.map(r=>JSON.stringify(r).toLowerCase())
 const size=30

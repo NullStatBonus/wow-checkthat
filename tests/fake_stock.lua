@@ -233,6 +233,9 @@ return function(st, H, folder, load, open, M)
             if not ok then failed("GameEvent." .. name, nil, err) end
         end
     end
+    -- The client makes Forever's world frame itself, so no file gives its place. It covers the screen, as Era's file says for its own (setAllPoints).
+    local world = _G.WorldFrame -- not rawget: a recorded frame is made when something reads it
+    if world and world:GetNumPoints() == 0 then world:SetAllPoints() end
     if st.eraDeletePrompt and UIParent:IsEventRegistered("DELETE_ITEM_CONFIRM") then st.eraDeletePrompt:UnregisterAllEvents() end -- UIParent asks now
     layouts()
     -- The client sends both events once the saved chat windows are read, before an addon can look.
