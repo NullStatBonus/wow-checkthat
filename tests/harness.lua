@@ -7720,7 +7720,7 @@ return function()
                 local before = Fork.fingerprint(roots, H.forkTests)
                 if not before then return { changed = true } end
                 local cok, cerr = whole()
-                if Fork.fingerprint(roots, H.forkTests) ~= before then return { changed = true } end
+                if Fork.fingerprint(roots, H.forkTests) ~= before then return { changed = true, source = Pool.source } end
                 return { ok = cok and true or false, err = tostring(cerr), used = Pool.usedKind, cold = Pool.built, source = Pool.source, want = Pool.wantNow, held = Pool.heldNow }
             end, Pool.path)
             if r and r.ok ~= nil then
@@ -7734,6 +7734,10 @@ return function()
                     if r.want then if Pool.asked[r.want.kind] then Pool.add(r.want) end; Pool.asked[r.want.kind] = true end
                     for i, e in ipairs(Pool.list) do if e.kind == r.used then table.insert(Pool.list, 1, table.remove(Pool.list, i)); break end end
                 end
+            elseif r and r.changed then
+                -- This test runs a second time below. A file whose tests share a table would run each of them twice.
+                Pool.cold = (Pool.cold or 0) + 2
+                if r.source or Pool.cold >= 3 then H.forkTests = nil end
             elseif not r and why then ok, err = false, "the copy of the process that ran this test did not finish: " .. why end -- never run it again: it could pass
         end
         if ok == nil then
