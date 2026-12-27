@@ -288,10 +288,14 @@ on(BOTH, "a subgroup holds five, and the GUID of a unit counts", true, function(
     C_PartyInfo.InviteUnit("Ann"); ctx.settle(); ctx.server.act("Ann", "groupanswer"); ctx.settle(); ctx.server.act("Ann", "groupleave"); ctx.advance(1); ctx.character({ target = { name = "Ann", player = true, guid = "Player-1-ZZ" } }); C_PartyInfo.InviteUnit("Ann"); ctx.settle(); ctx.server.act("Ann", "groupanswer"); ctx.settle(); T.eq(UnitGUID("party1"), "Player-1-ZZ")
 end)
 
--- UIParent does not open this popup by itself in the simulator yet (#1143), so the test shows it as Blizzard's handler does.
+-- Blizzard's event routing opens this popup where it is loaded (#1185). Showing it again would decline the invitation, so the test shows it only when it is not open.
+local function invitePopup()
+    if not StaticPopup_Visible("PARTY_INVITE") then StaticPopup_Show("PARTY_INVITE", "Ann") end
+    return StaticPopup_Visible("PARTY_INVITE")
+end
 on(BOTH, "the stock popup of an invitation joins the group, and closing it declines", true, function(ctx)
-    solo(ctx); ctx.server.act("Ann", "groupinvite"); ctx.settle(); StaticPopup_Show("PARTY_INVITE", "Ann"); local name = StaticPopup_Visible("PARTY_INVITE"); _G[name .. "Button1"]:Click(); ctx.settle(); T.eq(names(), "Ann"); T.eq(StaticPopup_Visible("PARTY_INVITE") == nil, true)
-    solo(ctx); ctx.server.act("Ann", "groupinvite"); ctx.settle(); StaticPopup_Show("PARTY_INVITE", "Ann"); ctx.advance(2); StaticPopup_Hide("PARTY_INVITE"); ctx.settle(); T.eq(row(ctx).args.answer, "no"); T.eq(#ctx.server.log(), 4); T.eq(IsInGroup(), false)
+    solo(ctx); ctx.server.act("Ann", "groupinvite"); ctx.settle(); _G[invitePopup() .. "Button1"]:Click(); ctx.settle(); T.eq(names(), "Ann"); T.eq(StaticPopup_Visible("PARTY_INVITE") == nil, true)
+    solo(ctx); ctx.server.act("Ann", "groupinvite"); ctx.settle(); T.ok(invitePopup()); ctx.advance(2); StaticPopup_Hide("PARTY_INVITE"); ctx.settle(); T.eq(row(ctx).args.answer, "no"); T.eq(#ctx.server.log(), 4); T.eq(IsInGroup(), false)
 end, true)
 
 finish()
