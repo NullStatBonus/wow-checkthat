@@ -144,28 +144,34 @@ end)
                 self.assertEqual(self.proven(client, name), want)
 
     def test_global_that_comes_after_the_check(self):
-        def level(test, name="AuctionFrameTab4", core=None):
+        def level(test, name="AuctionFrameTab4", core=None, client="era"):
             self.core.write_text(core or f"local _, ns = ...; ns.read = function() return {name} and 'provider' or 'stock' end")
             self.test.write_text(f'''local ct = ...
-ct.test("late", {{ scenario = "bags", clients = {{ "era" }} }}, function(ctx)
+ct.test("late", {{ scenario = "bags", clients = {{ "{client}" }} }}, function(ctx)
     {test}
 end)''')
-            got = ct.addon_tests(str(self.folder), client="era", check_scenarios=self.required(name))
+            got = ct.addon_tests(str(self.folder), client=client, check_scenarios={client: self.required(name)["era"]})
             self.assertTrue(all(row["ok"] for row in got["results"]), got)
-            return ct.confidence_report(got)["era"]["level"]
+            return ct.confidence_report(got)[client]["level"]
         check = 'ctx.eq(ctx.ns.read(), "stock", "uses stock")'
         self.assertEqual(level(check), "HIGH")
         self.assertEqual(level(check + "; AuctionFrameTab4 = {}"), "HIGH")
         made = "local _, ns = ...; ns.read = function() local was = AuctionFrameTab4; AuctionFrameTab4 = {}; return was and 'provider' or 'stock' end"
         self.assertEqual(level(check, core=made), "PARTIAL")                               # there before the check passed
         self.assertEqual(level('AuctionFrameTab4 = {}; ctx.eq(ctx.ns.read(), "provider", "there"); AuctionFrameTab4 = nil; ' + check), "PARTIAL")
+        self.assertEqual(level(check + "; AuctionFrameTab4 = {}; ctx.eq(1, 1, 'uses stock')"), "PARTIAL")   # the same label with the global there
+        self.assertEqual(level(check + "; AuctionFrameTab4 = {}; ctx.reload()"), "HIGH")
+        # Blizzard's Lua builds this name from pieces, and only the other client's inventory has it.
+        late = "; DropDownList1Button2 = {}"
+        self.assertEqual(level(check, name="DropDownList1Button2", client="forever"), "HIGH")
+        self.assertEqual(level(check + late, name="DropDownList1Button2", client="forever"), "PARTIAL")
         self.assertEqual(level(check + "; OptionalBags = {}", name="OptionalBags"), "HIGH")
         self.assertEqual(level(check + "; OptionalBgas = {}", name="OptionalBgas"), "PARTIAL")   # a typo
 
     def test_blizzards_own_global_that_comes_late_is_not_absent(self):
         rules = ct.absence_rules({"era": {"a": {"checks": ["x"], "expectedAbsent": {"ItemModelBaseMixin": "x", "AuctionFrameTab4": "x"}}}})["era"]["a"]
-        self.assertTrue(rules["ItemModelBaseMixin"].get("loadable"))
-        self.assertNotIn("loadable", rules["AuctionFrameTab4"])
+        self.assertFalse(rules["ItemModelBaseMixin"].get("settles"))
+        self.assertTrue(rules["AuctionFrameTab4"].get("settles"))
         self.core.write_text("local _, ns = ...; ns.mode = ItemModelBaseMixin and 'provider' or 'stock'")
         self.test.write_text(self.test.read_text().replace("end)", "ItemModelBaseMixin = {} end)"))
         got = ct.addon_tests(str(self.folder), client="era", check_scenarios=self.required("ItemModelBaseMixin"))
@@ -232,7 +238,8 @@ end)''')
         tree("forever", "Xx_A", only, w_xml=xml(*(window(n) for n in names), window("XxTabbed", 2)))
         tree("era", "Xx_A", only, w_xml=xml(window("XxGone")))   # there, but not for this client
         tree("era", "Xx_B", "A.lua\nw.xml\ngone.lua\n", w_xml=xml(
-            '<Frame name="XxTemplate" virtual="true"><Frames><Button name="$parentTab5" inherits="TabTemplate"/></Frames></Frame>',
+            '<Frame name="XxInner" virtual="true"><Frames><Button name="$parentTab5" inherits="TabTemplate"/></Frames></Frame>',
+            '<Frame name="XxTemplate" virtual="true"><Frames><Frame inherits="XxInner"/></Frames></Frame>',
             window("XxHas", 3), window("XxFromTemplate", 1).replace(">", ' inherits="XxTemplate">', 1),
             window("XxNamed", 1).replace("$parentTab1", "$parentBuyTab")), a_lua='''
             XxSet = false
@@ -247,6 +254,7 @@ end)''')
         era = json.loads(out.read_text())["clients"]["era"]
         self.assertEqual(era["notLoaded"], ["XxExcluded", "XxField", "XxGone", "XxTabbed"])
         self.assertEqual(era["tabs"], {"XxHas": 3, "XxFromTemplate": 5, "XxNamed": 0})
+        self.assertIn("XxFromTemplateTab5", era["loadable"])
         self.assertEqual([n for n in era["loadable"] if n.startswith("Xx") and "Tab" not in n], ["XxFromTemplate", "XxHas", "XxLate", "XxNamed", "XxSet"])
 
     def test_reject_invalid_manifest(self):

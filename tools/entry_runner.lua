@@ -618,13 +618,14 @@ local function absenceTracker(rules, surface, toc, folder, H, level9, root)
         end
     end
     local tracker = {}
-    -- Once the required check passed with the global absent, the addon or the test may make it. Blizzard's own code may not: then it was only late.
+    -- Once the required check passed with the global absent, the addon or the test may make it. This holds only for a name that Blizzard's code
+    -- never makes (rule.settles): another one was only late. A check of the same label that finds the global present ends the claim.
     function tracker.sample(counts, label, passed)
         for key, rule in pairs(rules) do
-            if rawget(_G, key) ~= nil and not settled[key] then invalid[key] = true end
+            if rawget(_G, key) ~= nil and (not settled[key] or rule.check == label) then invalid[key] = true end
             if counts and counts[key] and rule.check == label then
                 observed[key] = true
-                settled[key] = settled[key] or passed and not rule.loadable
+                settled[key] = settled[key] or passed and rule.settles
             end
         end
     end

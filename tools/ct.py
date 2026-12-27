@@ -2728,8 +2728,6 @@ def absence_rules(required):
     def rule(cl, name, claim):
         claim = claim if isinstance(claim, dict) else {"check": claim}
         row = dict(check=claim["check"], build=builds[cl], client=cl)
-        if name in absent[cl]["loadable"]:
-            row["loadable"] = True
         if name in names[cl] or "provider" in claim and name in absent[cl]["loadable"]:
             row["present"] = True
         elif "provider" in claim:
@@ -2738,6 +2736,9 @@ def absence_rules(required):
             pass
         elif not any(name in group for group in names.values()) and (cl, builds[cl], name) not in legacy:
             row["provider"] = aliases.get(name, name)
+        else:
+            return row   # only the other client's inventory has the name: Blizzard's code can still build it here from pieces
+        row["settles"] = not row.get("present", False)
         return row
     return {cl: {key: {n: rule(cl, n, label) for n, label in probes.items()}
                  for key, probes in cases.items()} for cl, cases in rules.items() if cases}
