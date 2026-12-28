@@ -4496,7 +4496,7 @@ end
         self.assertIn("FAIL  forever  tests/test_a_raises.lua: the test file raised", out); self.assertIn("setup broke", out)
         self.assertIn("tests/test_b_empty.lua: the test file registers no test (ct.test)", out)
         self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError, predicts, delayedServer, scenario, savedVariablesFile, server, secrets or clientState)", out)
-        self.assertIn('checkThat is "early", "late", "missing" or { api = n }, got sometimes', out)
+        self.assertIn('checkThat is "early", "late", "missing", "installed" or { api = n }, got sometimes', out)
         self.assertIn("test: 1 passed, 4 failed", out, "the other files still ran")
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
@@ -4525,6 +4525,45 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
         code, out, _ = self.run_test(self.folder({"tests/test_bad.lua": bad}), "--client", "era", "--name", "x")
         self.assertEqual(code, 1, out)
         self.assertIn("checkThat = { api = n } takes only api, a whole number from 1", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_check_that_installed_loads_the_whole_addon(self):
+        # A pack of addons is tested with the real CheckThat beside it: its command, its window and its saved variables.
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copytree(os.path.join(ROOT, "CheckThat"), os.path.join(tmp, "CheckThat"))
+            for name, deps in (("Pack", "## OptionalDeps: CheckThat\n"), ("Alone", "")):
+                folder = Path(tmp, name); (folder / "tests").mkdir(parents=True)
+                (folder / f"{name}_Vanilla.toc").write_text(f"## Interface: 11509\n## Title: {name}\n{deps}Main.lua\n", encoding="utf-8")
+                (folder / "Main.lua").write_text("local _, ns = ...\nns.early = CheckThat\n", encoding="utf-8")
+            Path(tmp, "Pack", "tests", "test_pack.lua").write_text('''local ct = ...
+ct.test("the whole addon", { checkThat = "installed", savedVariables = { CheckThatDB = { global = { runLimit = 7 } } } }, function(ctx)
+    ctx.ok(ctx.ns.early and ctx.ns.early == CheckThat, "loaded before the addon, as OptionalDeps asks")
+    ctx.ok(CheckThat.API_VERSION, "the API"); ctx.ok(C_AddOns.IsAddOnLoaded("CheckThat"), "in the addon list")
+    ctx.ok(LibStub("LibThatThat-1.0", true), "its libraries")
+    ctx.slash("/ct"); ctx.ok(CheckThatCard:IsVisible(), "its window")
+    ctx.eq(CheckThatDB.global.runLimit, 7, "its saved variables")
+    ctx.reload(); ctx.eq(CheckThatDB.global.runLimit, 7, "after a reload")
+end)
+ct.test("ctx.run says where runs start", { checkThat = "installed" }, function(ctx) ctx.run("start") end)
+ct.test("the stand-in stays the default", function(ctx)
+    ctx.ok(ctx.ns.early, "there before the addon"); ctx.eq(CheckThatDB, nil, "only its API, not the addon")
+end)
+''', encoding="utf-8")
+            Path(tmp, "Alone", "tests", "test_alone.lua").write_text('local ct = ...\nct.test("x", { checkThat = "installed" }, function() end)\n', encoding="utf-8")
+            code, out, _ = self.run_test(os.path.join(tmp, "Pack"), "--client", "era")
+            self.assertEqual(code, 1, out)
+            self.assertIn("ok    era      tests/test_pack.lua  the whole addon", out)
+            self.assertIn("ok    era      tests/test_pack.lua  the stand-in stays the default", out)
+            self.assertRegex(out, r"FAIL  era      tests/test_pack.lua  ctx.run says where runs start: .*start a run in CheckThat itself")
+            code, out, _ = self.run_test(os.path.join(tmp, "Alone"), "--client", "era")
+            self.assertEqual(code, 1, out)
+            self.assertIn('checkThat = "installed" needs CheckThat on the Dependencies or OptionalDeps line of the TOC', out)
+            # A CheckThat that breaks while it loads fails the test, also one that guards its calls.
+            Path(tmp, "CheckThat", "Core", "Init.lua").write_text('error("broken copy")\n', encoding="utf-8")
+            Path(tmp, "Pack", "tests", "test_pack.lua").write_text('local ct = ...\nct.test("guarded", { checkThat = "installed" }, function() if CheckThat then CheckThat.Report("a", "b", 1) end end)\n', encoding="utf-8")
+            code, out, _ = self.run_test(os.path.join(tmp, "Pack"), "--client", "era")
+            self.assertEqual(code, 1, out)
+            self.assertIn("CheckThat did not start", out); self.assertIn("broken copy", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_the_level_7_options_reach_the_fake_client(self):
