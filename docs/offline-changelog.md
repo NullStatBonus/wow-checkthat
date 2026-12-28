@@ -12,7 +12,11 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-28 · [#1232](https://github.com/NullStatBonus/wow-checkthat/pull/1232)
+## 2026-12-28 · [#1233](https://github.com/NullStatBonus/wow-checkthat/pull/1233)
+
+- Fixed: **Protected frames in combat.** At level 10 and up, Blizzard's own code can change them, as in the game. Before, a test that entered combat could get a warning and LOW confidence without a fault in the addon. A call that the addon makes or causes stays refused.
+
+## 2026-12-28 · [`4f2ba5cc`](https://github.com/NullStatBonus/wow-checkthat/commit/4f2ba5cc) · [#1232](https://github.com/NullStatBonus/wow-checkthat/pull/1232)
 
 - New: **Assumed answers of the login.** At level 11 the report names the assumed answers that Blizzard's windows take during the login. They do not lower the score.
 

@@ -1363,6 +1363,14 @@ For paged aura tests, put more matching entries in `ctx.character({auras={player
 
 With Forever UI source, `CustomAuraContainerTemplate` runs Blizzard's aura group priority and frame assignment code. Supply distinct numeric `instanceID` values in `ctx.character({auras={player=...}})`. After a change, fire `UNIT_AURA` and advance a frame. A retained aura keeps its button when its priority changes. Without local UI source, the simulator assigns frames. Use a live check for placement or secret aura data.
 
+From level 10, Blizzard's own code may change a protected frame in combat, as in the game. A call is refused and reported as a blocked combat action in these cases:
+
+- The addon or the test is on the path of the call. This includes a call to Blizzard's function, a hook, a callback, and a timer or script that the addon sets, also with Blizzard's function. A `ctx` action, such as `ctx.fire`, `ctx.advance` or `ctx.click`, starts a new path.
+- A Blizzard function on that path names a game global that the addon or the test replaced, for example with `ctx.mock`.
+- The path is not clear.
+
+The fake client does not see a value that an addon wrote into Blizzard's frame or table. It does not see a replaced global that only a finished helper function read. It does not see a callback in a table that ends with `return other()`. In the game these can also block the call.
+
 At level 9, `ct verify-addon` fails on blocked combat or protected actions, retained frozen table changes and disallowed secret keys. It checks before each reload and at test completion, even with `failOnError=false`. Ordinary `ct test` keeps the assertion result, names the test in a warning and reports LOW confidence for that client. Call `ctx.assertClean()` to fail at the point of detection.
 
 When an addon uses these table restrictions, `ct test` and `ct verify-addon` warn about the limits. These calls prevent HIGH confidence. On Forever this includes a custom aura group created by addon code when the pinned UI sets the security option on its frame map. Both clients enforce the documented static hook bans offline. Dynamic calls to `setsecurehookforbidden` remain unsupported and fail `ct test --strict`.
