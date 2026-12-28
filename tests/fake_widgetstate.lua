@@ -366,8 +366,9 @@ function rectOf(self, depth, memo)
     local owner = W[self] and W[self].parent
     if owner and W[owner] and W[owner].scrollChild == self then
         local sc, view = effScale(self), not r and rectOf(owner, depth, memo) or nil
-        if view then
-            local w, h = (W[self].w or 0) * sc, (W[self].h or 0) * sc
+        local w, h = (W[self].w or 0) * sc, (W[self].h or 0) * sc
+        local points = slots(self).points
+        if view and (not level10(self) or w > 0 and h > 0 and not (points and points[1])) then -- level 10: a child without a size or with points follows the rule of any other frame
             r = { l = view.l, b = view.b + view.h - h, w = w, h = h }
         end
         if r then
@@ -388,6 +389,7 @@ end
 -- Level 10: the rule that CTSample measured (docs/contracts.md, "Random layouts"). When two points give the same line, the first of this list counts.
 local POINT_ORDER = { "TOPLEFT", "TOP", "TOPRIGHT", "LEFT", "CENTER", "RIGHT", "BOTTOMLEFT", "BOTTOM", "BOTTOMRIGHT" }
 -- One axis: its low, high and middle line and the size that was set. Answers the low line, the size and whether the lines give the size.
+local dependsOn
 local function axis(low, high, middle, size, natural)
     if low and high then return low, math.max(0, high - low), true end
     if not (low or high or middle) then return nil end
@@ -398,10 +400,11 @@ local function axis(low, high, middle, size, natural)
     end
     return low or high and high - size or middle - size / 2, size, false
 end
--- A text or a texture with a picture has a size of its own, which the simulator does not know (gap W23). It keeps its place.
+-- A text, a texture with a picture, and a widget that its content sizes have a size of their own, which the simulator does not know (gap W23). They keep their place.
+local CONTENT = { fontstring = true, editbox = true, simplehtml = true, gametooltip = true }
 local function ownSize(self)
     local kind = kindOf(self)
-    return kind == "fontstring" or kind ~= "frame" and (W[self] and W[self].texture ~= nil or slots(self).atlas ~= nil)
+    return CONTENT[kind] or kind ~= "frame" and W[self] and (W[self].texture ~= nil or slots(self).atlas ~= nil and W[self].picture ~= false)
 end
 computeRect = function(self, depth, memo)
     work.rectsComputed = work.rectsComputed + 1
@@ -430,7 +433,7 @@ computeRect = function(self, depth, memo)
     for _, p in ipairs(pts) do
         local rel = p.rel or parentOf(self) or rawget(_G, "UIParent")
         local r = rectOf(rel, depth, memo)
-        if not r and not measured then return nil end
+        if not r and (not measured or memo.cut or type(rel) == "table" and dependsOn(rel, self, {})) then return nil end -- in a circle and in a chain that is too long nothing has a place
         if r then -- level 10: a point on a region without a place does not count, and the other points do
         local rs, s = SIDES[p.relPoint] or SIDES.CENTER, SIDES[p.point] or SIDES.CENTER
         local ax = rs[1] == "L" and r.l or (rs[1] == "R" and r.l + r.w or r.l + r.w / 2)
@@ -685,7 +688,7 @@ end
 -- The texture part a button's XML made (<NormalTexture file=.../>), and the part now, if any (nil: none made, nothing is made here).
 function M.setPart(self, p, r) local t = slots(self); t.parts = t.parts or {}; t.parts[p] = r end
 function M.getPart(self, p, initial) return part(self, p, initial and "default") end
-local function dependsOn(region, target, seen)
+function dependsOn(region, target, seen)
     if region == target then return true end
     if seen[region] or not W[region] then return false end
     seen[region] = true
@@ -1747,7 +1750,7 @@ function X.GetTexCoord(self)
     local t = slots(self).texCoord or { 0, 0, 0, 1, 1, 0, 1, 1 }
     return unpack(t, 1, 8)
 end
-function X.SetAtlas(self, atlas, ...) record(self, "SetAtlas", atlas, ...); slots(self).atlas = atlas; slots(self).atlasArgs = pack(...) end
+function X.SetAtlas(self, atlas, ...) record(self, "SetAtlas", atlas, ...); slots(self).atlas = atlas; if W[self] then W[self].picture = nil end; slots(self).atlasArgs = pack(...) end
 function X.GetAtlas(self) return slots(self).atlas end
 -- A clear can affect multiple getter slots or a hand-written setter.
 local function clearSlots(method, ...)

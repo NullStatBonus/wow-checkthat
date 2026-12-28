@@ -226,6 +226,20 @@ local function sized(region)
     local w, h = region:GetSize()
     return w and h and w > 0.5 and h > 0.5
 end
+-- In a window without a size, a side between two opposite edges has no length either. Every other side must have one.
+local function stretched(region)
+    local x, y = {}, {}
+    for i = 1, region:GetNumPoints() do
+        local p = region:GetPoint(i)
+        x[p:match("LEFT") or p:match("RIGHT") or ""], y[p:match("TOP") or p:match("BOTTOM") or ""] = true, true
+    end
+    return x.LEFT and x.RIGHT, y.TOP and y.BOTTOM
+end
+local function sizedByWindow(region)
+    local w, h = region:GetSize()
+    local wide, high = stretched(region)
+    return (wide or w and w > 0.5) and (high or h and h > 0.5)
+end
 -- What is wrong with an open window: a list of texts, empty when the window is right.
 function M.look(row)
     local bad, frame = {}, find(_G, row.name)
@@ -238,7 +252,7 @@ function M.look(row)
         if type(region) ~= "table" or not region.GetObjectType then no(c.path .. " does not exist")
         elseif region:GetObjectType() ~= c.kind then no(c.path .. " is a " .. region:GetObjectType())
         elseif not region:IsVisible() then no(c.path .. " is not on the screen")
-        elseif not sized(region) and (sized(frame) or not row.nosize) then no(c.path .. " has no size") -- a side takes its length from the window, so without one it has none
+        elseif not (row.nosize and not sized(frame) and sizedByWindow or sized)(region) then no(c.path .. " has no size")
         elseif c.text and (region:GetText() or "") == "" then no(c.path .. " has no text") end
     end
     return bad
@@ -254,6 +268,10 @@ function M.plant(row, frame, no)
     for _, c in ipairs(row.controls) do
         local region = find(frame, c.path)
         fault("a hidden " .. c.path, function() region:Hide() end, function() region:Show() end)
+        if row.nosize and c.kind == "Button" and not stretched(region) and not select(2, stretched(region)) then
+            local w, h = region:GetSize()
+            fault("no size of " .. c.path, function() region:SetSize(0, 0) end, function() region:SetSize(w, h) end)
+        end
         if c.text then
             local text = region:GetText()
             fault("an empty " .. c.path, function() region:SetText("") end, function() region:SetText(text) end)
