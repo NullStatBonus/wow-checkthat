@@ -1,4 +1,4 @@
--- Usage (from the project root): luajit tests/replay_plan.lua build/<plan>.ct [hooks.lua|-] [interface number] [focus command|-] [loaded addon version] [verify]
+-- Usage (from the project root): luajit tests/replay_plan.lua build/plans/<plan>.ct [hooks.lua|-] [interface number] [focus command|-] [loaded addon version] [verify]
 -- The interface number picks the client: 16000 or more is forever-camelot (the default), below it classic-era.
 -- Plays a compiled plan in the fake client and prints each step's result, the steps the card shows twice and every
 -- problem. Exits 1 when there is a problem. See tests/replay.lua for the hooks file.

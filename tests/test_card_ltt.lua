@@ -9,7 +9,7 @@ local function setup(client, controls)
     ns.addon:OnInitialize()
     ns.addon:OnEnable()
     ns.Card.HOLD = 0
-    local file = assert(io.open("build/keepthat.ct"))
+    local file = assert(io.open("build/plans/keepthat.ct"))
     local s = file:read("*a")
     file:close()
     local plan = assert(ns.App.ImportPlan(s))

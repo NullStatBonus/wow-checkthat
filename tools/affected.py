@@ -214,8 +214,8 @@ def record(jobs):
                         hits.add(int(line))
                         continue
                     path = os.path.relpath(os.path.realpath(os.path.join(tree, line[1:])), real).replace(os.sep, "/")
-                    if path.startswith("build/") and path.endswith(".ct"):
-                        path = PLANS.get(path[6:-3], "plans/" + path[6:-3] + ".yaml")
+                    if path.startswith("build/plans/") and path.endswith(".ct"):
+                        path = PLANS.get(path[12:-3], "plans/" + path[12:-3] + ".yaml")
                     if not path.startswith(("../", ".venv/", ".git/", "build/")):
                         reads.add(path)
             shutil.rmtree(calls)
