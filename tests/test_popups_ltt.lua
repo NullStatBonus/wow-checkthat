@@ -139,7 +139,7 @@ for _, client in ipairs({ "era", "forever" }) do
     end)
 
     test(client .. " Settings reopen after another addon loads a newer library", function()
-        local ns, _, window = load(client)
+        local ns, fills, window = load(client)
         T.ok(ns.Options.Open("plans"))
         local first = window()
         first.Close()
@@ -150,7 +150,14 @@ for _, client in ipairs({ "era", "forever" }) do
             return ('NewLibrary("LibThatThat-1.0", %d)'):format(minor + 1)
         end)
         T.eq(n, 1)
+        assert(ns.App.Start("DontDoThat"))
+        ns.Card.Show()
+        local card = _G.CheckThatCard
+        T.same(fills[card], BLACK, "the open card before the newer library")
         assert(loadstring(newer, "@newer LibThatThat"))("Peer", {})
+        H.stub(C_Timer, "After", function(_, run) run() end)
+        T.ok(ns.Settings.Themes().Select("frostguard"))
+        T.ok(fills[card] and fills[card][1] > .1, "a card from the older library follows a theme picked in the newer one")
         local lib = LibStub("LibThatThat-1.0")
         local create, second = lib.NewSettingsWindow, nil
         H.stub(lib, "NewSettingsWindow", function(host) second = assert(create(host)); return second end)

@@ -78,21 +78,29 @@ function Settings.DefaultLook()
     Settings.onChange()
 end
 
--- One theme for every CheckThat window. Made again when a newer LibThatThat replaces the one that made it.
+-- One theme for every CheckThat window. The id of the own theme is saved in profiles, and must never match a theme of the library. Made again when a newer LibThatThat replaces the one that made it.
+-- A window that is already there stays with the themes that made it, so those follow each later choice.
 local themes, factory
+local older = {}
 function Settings.Themes()
     local lib = ns.LTTProvider and ns.LTTProvider(21, "NewThemes")
     local db = ns.addon and ns.addon.db
     if not (lib and db) then return nil end
     if themes and factory == lib.NewThemes then return themes end
-    themes, factory = assert(lib.NewThemes({
+    if themes then older[#older + 1] = themes end
+    local made
+    made = assert(lib.NewThemes({
         id = "CheckThat", addon = L["CheckThat"], saved = db.global,
-        themes = { { id = "black", title = L["Black"], style = { ["surface.panel.fill"] = { 0, 0, 0 } } } },
+        themes = { { id = "checkthat-black", title = L["Black"], style = { ["surface.panel.fill"] = { 0, 0, 0 } } } },
         look = function() return profile().look end,
         get = function() return profile().theme end,
         set = function(id) profile().theme = id; return true end,
-        applied = function() Settings.onChange() end,
-    })), lib.NewThemes
+        applied = function()
+            Settings.onChange()
+            if made == themes then for _, old in ipairs(older) do old.Refresh() end end
+        end,
+    }))
+    themes, factory = made, lib.NewThemes
     return themes
 end
 
@@ -114,7 +122,7 @@ function Settings.KeepLook(sv)
         local saved = type(sv.profiles[name]) == "table" and sv.profiles[name] or {}
         sv.profiles[name] = saved
         if type(saved.card) ~= "table" then saved.card = {} end
-        if saved.theme == nil then saved.theme = "black" end
+        if saved.theme == nil then saved.theme = "checkthat-black" end
         if saved.card.backgroundOpacity == nil then saved.card.backgroundOpacity = 90 end
     end
 end

@@ -130,11 +130,15 @@ end
 
 -- Scale, fill opacity (nothing drawn at zero), text opacity, theme colors and lock. Safe to call at any time.
 function Card.ApplyAppearance()
-    if not card then return end
+    if not card then -- Categories can be open without the card
+        if ns.Tracker then ns.Tracker.ApplyAppearance() end
+        if ns.Picker then ns.Picker.Appearance() end
+        return
+    end
     local c = cfg()
     card:SetScale((c.scale or 100) / 100)
     Card.PlaceSecure()
-    local bg = (c.backgroundOpacity or 90) / 100
+    local bg = (c.backgroundOpacity or 100) / 100
     card.paint.fill:SetAlpha(bg)
     card.paint.edge(bg, bg > 0)
     local ta = (c.textOpacity or 100) / 100
