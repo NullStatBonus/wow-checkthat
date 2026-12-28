@@ -40,6 +40,76 @@ for _, entry in ipairs(W.BOTH) do
         end
     end)
 end
+-- What the first session only noted (#1220). Forever's colors are the game's. Era's come from the same rule (tools/font_colors.py).
+for _, entry in ipairs(W.BOTH) do
+    local client, toc = unpack(entry)
+    test(client .. ": font colors, the edge of the screen and a missing template", function()
+        for _, level in ipairs({ 9, 10 }) do
+            if level < 10 or H.uiSourceDir(client) then W.withState(level, function()
+                local new = level == 10
+                local gold, white, black = { 255, client == "era" and 209 or 210, 0 }, { 255, 255, 255 }, { 0, 0, 0 }
+                local function color(o) local out = { o:GetTextColor() }; for i = 1, 3 do out[i] = math.floor(out[i] * 255 + 0.5) end; out[4] = nil; return out end
+                local f = CreateFrame("Frame", nil, UIParent)
+                local text = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                T.same(color(GameFontNormal), new and gold or white, "the font"); T.same(color(text), new and gold or white, "a text that uses it")
+                T.same(color(GameFontHighlight), white)
+                text:SetFontObject("QuestFont"); T.same(color(text), new and black or white, "another font")
+                local box = CreateFrame("EditBox"); box:SetFontObject(GameFontNormal); T.same(color(box), new and gold or white, "an edit box")
+                local copy = CreateFont("CTColorCopy"); copy:CopyFontObject(GameFontNormal); T.same(color(copy), new and gold or white, "a copy")
+                local before = GameFontNormal.textColor; GameFontNormal.textColor = true; T.same(color(text), new and black or white); GameFontNormal.textColor = before
+                copy:SetTextColor(0, 0, 1); text:SetFontObject(copy); T.same(color(text), new and { 0, 0, 255 } or white, "a font of the addon")
+                text:SetTextColor(0, 1, 0); T.same(color(text), { 0, 255, 0 }, "its own color")
+
+                f:SetSize(100, 100); f:SetClampedToScreen(true); f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -50, 50)
+                T.same({ f:GetLeft(), f:GetTop() - UIParent:GetTop() }, new and { 0, 0 } or { -50, 50 }, "clamped")
+                T.eq(select(4, f:GetPoint()), -50, "the anchor keeps its offset")
+                f:ClearAllPoints(); f:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", 30, -30)
+                T.same({ f:GetRight() - UIParent:GetRight(), f:GetBottom() }, new and { 0, 0 } or { 30, -30 }, "the other corner")
+                f:SetClampedToScreen(false); T.eq(f:GetBottom(), -30, "not clamped")
+
+                local ok, why = pcall(CreateFrame, "Frame", nil, UIParent, "CTNoSuchTemplate")
+                T.eq(ok, not new); if new then T.eq(why, "CreateFrame(): Couldn't find inherited node 'CTNoSuchTemplate'") end
+                for _, name in ipairs({ "UIPanelButtonTemplate", "uipanelbuttontemplate" }) do T.eq((pcall(CreateFrame, "Button", nil, UIParent, name)), true, name) end
+                if client == "forever" then T.eq((pcall(CreateFrame, "AuraContainer", nil, UIParent, "customauracontainertemplate")), true, "the census name in another case") end
+            end, toc, nil, level >= 10 and H.uiSourceDir(client) or nil) end
+        end
+    end)
+end
+for _, entry in ipairs(W.BOTH) do
+    local client = entry[1]
+    if H.uiSourceDir(client) then test(client .. ": XML colors, the label of a button, a template that loads later, and the scale of UIParent", function()
+        local dir = W.tmpTree({ ["ZZ/ZZ.toc"] = "## Interface: " .. (client == "era" and 11509 or 16001) .. "\n## Title: ZZ\nZZ.xml\n", ["ZZ/ZZ.xml"] = [[<Ui>
+<Font name="ZZBlue" inherits="GameFontNormal"><Color r="0" g="0" b="1"/></Font>
+<Frame name="ZZFrame" parent="UIParent" clampedToScreen="true"><Size x="50" y="50"/><Anchors><Anchor point="TOPLEFT" x="-50" y="0"/></Anchors>
+<Layers><Layer level="ARTWORK">
+<FontString parentKey="Red" inherits="GameFontDisable"><Color r="1" g="0" b="0"/></FontString>
+<FontString parentKey="Named" inherits="GameFontDisable"><Color color="NORMAL_FONT_COLOR"/></FontString>
+</Layer></Layers></Frame>
+<Button name="ZZButton" parent="UIParent"><ButtonText/><NormalFont style="GameFontNormal"/></Button>
+</Ui>]] })
+        W.withState(10, function()
+            local function color(o) T.ok(o, "no widget"); local r, g, b = o:GetTextColor(); return { r, math.floor(g * 100 + 0.5) / 100, b } end
+            local gold = { 1, 0.82, 0 }
+            T.same(color(ZZBlue), { 0, 0, 1 }, "the font's own color")
+            T.same(color(ZZFrame.Red), { 1, 0, 0 }, "the text's own color")
+            T.same(color(ZZFrame.Named), gold, "a color by name")
+            T.eq(ZZFrame:IsClampedToScreen(), true); T.eq(ZZFrame:GetLeft(), 0)
+            ZZButton:SetText("x"); T.same(color(ZZButton:GetFontString()), gold, "the label of an XML button")
+            local b = CreateFrame("Button", nil, UIParent, "UIPanelButtonTemplate"); b:SetText("x")
+            T.same(color(b:GetFontString()), gold, "the label of a standard button")
+            T.eq((pcall(CreateFrame, "Button", nil, UIParent, client == "era" and "TradeSkillSkillButtonTemplate" or "AuctionCategoryButtonTemplate")), true, "a template of an addon that loads on demand")
+            local f = CreateFrame("Frame"); f:SetSize(50, 50); f:SetPoint("BOTTOMLEFT", WorldFrame, "BOTTOMLEFT", 900, 700); f:SetClampedToScreen(true)
+            local before = f:GetLeft(); UIParent:SetScale(0.5); local after = f:GetLeft(); UIParent:SetScale(1)
+            T.eq(after, before, "the scale of UIParent does not shrink the screen")
+        end, dir .. "/ZZ/ZZ.toc", nil, H.uiSourceDir(client))
+    end) end
+    if H.uiSourceDir(client) then test(client .. ": a text of an addon's XML takes the color of its font", function()
+        W.withState(10, function()
+            local r, g, b = L8XmlFrame.Title:GetTextColor()
+            T.same({ r, math.floor(g * 255 + 0.5), b }, { 1, client == "era" and 209 or 210, 0 })
+        end, "tests/fixtures/Level8/L8Xml/L8Xml_" .. (client == "era" and "Vanilla" or "Camelot") .. ".toc", nil, H.uiSourceDir(client))
+    end) end
+end
 -- The first play session on WoW Forever 1.60.1.71619 (#1108) answered these. Level 9 keeps what it answered.
 for _, entry in ipairs(W.BOTH) do
     local client, toc = unpack(entry)

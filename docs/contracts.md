@@ -434,6 +434,13 @@ WoW Forever 1.60.1.71619, 2026-12-27, one run of `plans/compare-forever.yaml` ve
 - **Lines after `SetWordWrap(false)`:** read at once, the game still counted three lines and said that the text was cut. The simulator counts one. Open. Version 2 reads after a moment.
 - **`C_Timer.After(0)`:** the simulator was right. The check ran at another place in the frame than in its test. Version 2 starts it from a timer.
 
+The same run noted answers without a step (#1220). The simulator follows them from level 10 up:
+
+- **Font colors.** 441 stock fonts of Forever were compared with the colors that `tools/font_colors.py` finds in Blizzard's font XML and the measured color constants. All 441 agree. Era's 373 fonts use the same method and were not read in the game (gap W7).
+- **`SetClampedToScreen`.** A frame placed 50 past the top left corner answers a place inside the screen. Its anchor keeps the offset. The insets and a frame larger than the screen are not measured (gap W23).
+- **`CreateFrame` with an unknown template** raises "CreateFrame(): Couldn't find inherited node" with the name. The simulator raises it only for a name that is in none of Blizzard's XML files. A template of an addon that loads on demand gives a warning, loaded or not.
+- **Still open:** `GetTexture` answers a file number (134400 for the question mark icon), and Fireball has a range of 0 to 35. The simulator answers the path and 0 to 0.
+
 ## Level 9 `C_*` data collected in game (gap S9)
 
 - **The CTProbe readings for the level 9 `C_*` models are collected.** CTProbe v17 on Era 1.15.9 and v17 and v18 on Forever 1.60.1 read the item harvest (`<client>-items.json`: `C_Item.GetItemInfo` returns for the common ids), the spell flags and text (`C_Spell.GetSpellSubtext`, `GetSpellDescription`, `IsSpellUsable`, `IsSpellHarmful`, `IsSpellHelpful`, `IsSpellPassive`, `SpellHasRange`, `GetSpellCastCount`), `C_Item.GetItemSpell`, `IsUsableItem`, `GetItemSetInfo`, the idle values of `C_Map.GetAreaInfo` and `GetMapGroupID`, the area and map-group data of the map tree, the daily reset, the idle game-rule values, the `GetSchoolString` answers for several schools and the abbreviation modes of the seconds formatter. `tools/clients/measured-values.json` holds the values of both clients; the Forever file now covers 551 functions (CTProbe gap V1: the Forever run read 583 of the 665 `VALUE_NAMES` names on 1.60.1.71309 and finished with no crash) and `measured-shapes.json` holds the Forever shapes (gap V2: 131 names). Forever game rules are not in that file yet (gap M4); the Forever spec counts are measured (gap S6).
