@@ -27,7 +27,7 @@ end
 
 local function shell(v)
     local lib = assert(ns.LTTProvider(17, "NewPanel", "NewCloseButton", "NewMove", "NewStatus", "ApplySurface"))
-    local win, paint = lib.NewPanel(UIParent, {0, 0, 0})
+    local win, paint = lib.NewPanel(UIParent, nil, ns.Settings.Style(true))
     win:Hide()
     win:SetSize(WIDTH, 80)
     win:SetMovable(true); win:EnableMouse(true); win:SetClampedToScreen(true); win:RegisterForDrag("LeftButton")
@@ -35,7 +35,6 @@ local function shell(v)
     v.close = assert(lib.NewCloseButton(win, {onClose = v.owner.Hide}))
     v.title = label(win, "GameFontHighlight", WIDTH - 54)
     v.title:SetText(v.titleText)
-    v.title:SetTextColor(1, .94, .81)
     place(v.title, win, 12, 9)
     v.status = assert(lib.NewStatus(win))
     -- Nonvisual layout group. Hide the entire binding, including any partially
@@ -66,6 +65,7 @@ local function render(v)
     local bg, ink = (c.backgroundOpacity or 90) / 100, (c.textOpacity or 100) / 100
     v.frame:SetScale((c.scale or 100) / 100)
     assert(lib.ApplySurface(v.paint, bg, ink, ink))
+    ns.Ink(v.title, ns.INK)
     v.title:SetAlpha(ink); v.status.frame:SetAlpha(ink)
     v.more:SetAlpha(ink); v.caption:SetAlpha(ink)
     v.up = v.up or ns.Command(v.body, L["Previous"], 82, 24, function() v.page(-MAXROWS) end)
@@ -211,14 +211,14 @@ local function jump(id)
 end
 
 local function bind(lib)
-    v.menu = v.menu or assert(lib.NewActionMenu(v.body, {rgb = {0, 0, 0}}))
+    v.menu = v.menu or assert(lib.NewActionMenu(v.body))
     v.rows = v.rows or assert(lib.NewTracker(v.body, {
         rowHeight = ROW, search = false, fit = true, expandIcon = "plain", outline = false,
         items = function() return v.items end, selected = function() return v.selected end,
         select = jump, expand = expand, secondary = more, page = v.page,
     }))
     v.filter = v.filter or assert(lib.NewControl(v.body, {
-        kind = "dropdown", width = 120, popupRgb = {0, 0, 0}, emphasis = "quiet", align = "right",
+        kind = "dropdown", width = 120, emphasis = "quiet", align = "right",
         choices = {{id = "all", title = L["All checks"]}, {id = "open", title = L["Open"]},
             {id = "review", title = L["Needs review"]}},
         get = function() return v.filterId end,

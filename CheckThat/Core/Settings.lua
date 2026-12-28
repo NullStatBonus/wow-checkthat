@@ -24,10 +24,10 @@ Settings.order = { "card.scale", "card.background-opacity", "card.text-opacity",
 function Settings.Syntax(key)
     local k = Settings.keys[key]
     if not k then
-        return L["Unknown key. Keys: card.scale (50-200), card.background-opacity (0-100), card.text-opacity (0-100), card.locked (on or off), card.sound (on or off)."]
+        return L["Unknown setting. Type /ct get."]
     end
-    if k.kind == "bool" then return L["%s accepts on or off."]:format(key) end
-    return L["%s accepts a whole number from %d to %d."]:format(key, k.min, k.max)
+    if k.kind == "bool" then return L["Wrong value. %s accepts on or off."]:format(key) end
+    return L["Wrong value. %s accepts a whole number from %d to %d."]:format(key, k.min, k.max)
 end
 
 function Settings.Get(key)
@@ -68,6 +68,55 @@ end
 function Settings.ResetPosition()
     profile().card.pos = nil
     Settings.onChange()
+end
+
+-- The Card tab's Default look: size and opacity, not the position or the lock.
+function Settings.DefaultLook()
+    for _, field in ipairs({ "scale", "backgroundOpacity", "textOpacity" }) do
+        profile().card[field] = ns.defaults.profile.card[field]
+    end
+    Settings.onChange()
+end
+
+-- One theme for every CheckThat window. Made again when a newer LibThatThat replaces the one that made it.
+local themes, factory
+function Settings.Themes()
+    local lib = ns.LTTProvider and ns.LTTProvider(21, "NewThemes")
+    local db = ns.addon and ns.addon.db
+    if not (lib and db) then return nil end
+    if themes and factory == lib.NewThemes then return themes end
+    themes, factory = assert(lib.NewThemes({
+        id = "CheckThat", addon = L["CheckThat"], saved = db.global,
+        themes = { { id = "black", title = L["Black"], style = { ["surface.panel.fill"] = { 0, 0, 0 } } } },
+        look = function() return profile().look end,
+        get = function() return profile().theme end,
+        set = function(id) profile().theme = id; return true end,
+        applied = function() Settings.onChange() end,
+    })), lib.NewThemes
+    return themes
+end
+
+-- card = true for the card, Categories and the picker: they have their own size and opacity in the Card tab.
+function Settings.Style(card)
+    local t = Settings.Themes()
+    return t and t.Style(card and { look = false } or nil) or nil
+end
+
+-- Players from before the themes keep the black card at the opacity they saw. sv is the saved table before AceDB opens it:
+-- every profile in it is old, also one that a character uses and that saved nothing. Later profiles start with the defaults.
+function Settings.KeepLook(sv)
+    if type(sv) ~= "table" or type(sv.global) == "table" and sv.global.lookRev then return end
+    if type(sv.profiles) ~= "table" then sv.profiles = {} end
+    local names = {}
+    for name, saved in pairs(sv.profiles) do if type(saved) == "table" then names[name] = true end end
+    for _, name in pairs(type(sv.profileKeys) == "table" and sv.profileKeys or {}) do names[name] = true end
+    for name in pairs(names) do
+        local saved = type(sv.profiles[name]) == "table" and sv.profiles[name] or {}
+        sv.profiles[name] = saved
+        if type(saved.card) ~= "table" then saved.card = {} end
+        if saved.theme == nil then saved.theme = "black" end
+        if saved.card.backgroundOpacity == nil then saved.card.backgroundOpacity = 90 end
+    end
 end
 
 -- The name of the profile in use, or nil before the saved settings load.

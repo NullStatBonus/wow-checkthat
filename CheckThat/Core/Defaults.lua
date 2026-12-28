@@ -7,13 +7,16 @@ ns.defaults = {
     profile = {
         debug = false,           -- record the debug log (Debug/Log.lua)
         loginCheck = false,      -- after login, call the entries that imported plans name and say how many matched (App.SelfCheck)
+        theme = "classic",       -- the colors of every CheckThat window; profiles from before the themes keep "black" (Core/Settings.lua)
+        look = {},               -- LibThatThat writes the Theme tab's size, color and opacity here
         macroFollow = false,     -- keep the CT macro on the current step's commands (UI/Card.lua FollowMacro)
         card = {
             scale = 100,            -- percent, 50-200
-            backgroundOpacity = 90, -- percent, 0-100; the fill is pure black
+            backgroundOpacity = 100, -- percent, 0-100
             textOpacity = 100,      -- percent, 0-100
             locked = false,         -- the card cannot be dragged
             sound = true,           -- play a short sound for each result (UI/Sound.lua)
+            soundChannel = "SFX",   -- the game's volume that result sounds follow
             collapsed = false,
             pos = nil,              -- { point, relativePoint, x, y }, set when the player moves the card
         },

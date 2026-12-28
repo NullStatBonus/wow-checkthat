@@ -14,7 +14,11 @@ Sound.FILES = {
     finish = "finish.ogg",          -- the run's last result
 }
 Sound.NAMES = { "tick", "chime-up", "chime-down", "attention", "finish" }
-Sound.CHANNEL = "SFX" -- the game's sound effects volume and mute apply
+Sound.CHANNEL = "SFX" -- the start value: the game's sound effects volume and mute apply
+local CHANNELS = {
+    { id = "Master", title = ns.L["Master"] }, { id = "SFX", title = ns.L["Sound effects"] },
+    { id = "Music", title = ns.L["Music"] }, { id = "Ambience", title = ns.L["Ambience"] }, { id = "Dialog", title = ns.L["Dialog"] },
+}
 
 function Sound.Path(name)
     return ("Interface\\AddOns\\%s\\Media\\Sounds\\%s"):format(addonName or "CheckThat", Sound.FILES[name])
@@ -25,8 +29,16 @@ function Sound.Enabled()
     return not (p and p.card and p.card.sound == false)
 end
 
+-- The volume channel of the profile. An unknown saved value plays as sound effects.
+function Sound.Channel()
+    local p = ns.Settings and ns.Settings.profile and ns.Settings.profile()
+    local saved = p and p.card and p.card.soundChannel
+    for _, channel in ipairs(CHANNELS) do if channel.id == saved then return saved end end
+    return Sound.CHANNEL
+end
+
 local function play(name, stepId)
-    local ok = A.PlaySoundFile(Sound.Path(name), Sound.CHANNEL)
+    local ok = A.PlaySoundFile(Sound.Path(name), Sound.Channel())
     if ok and ns.App then ns.App.Log(("sound %s for %s"):format(name, tostring(stepId or "?"))) end
     return ok
 end
@@ -45,13 +57,13 @@ function Sound.Preview(name)
 end
 
 -- The selection belongs to the preview, not to the result-sound preference.
-function Sound.NewPicker(parent)
+function Sound.NewPicker(parent, reflow)
     local lib = ns.LTTProvider and ns.LTTProvider(14, "NewSoundPicker")
     if not lib then return nil end
     local L = ns.L
     local selected = "tick"
     return lib.NewSoundPicker(parent, {
-        channel = Sound.CHANNEL,
+        channels = CHANNELS, reflow = reflow,
         sounds = {
             { id = "tick", title = L["Player result"] },
             { id = "chime-up", title = L["Automatic Pass"] },
@@ -61,16 +73,17 @@ function Sound.NewPicker(parent)
             { id = "silent", title = L["Silent"], silent = true },
         },
         strings = {
-            sound = L["Sound cue"], play = L["Play"], silent = L["Silent"],
+            sound = L["Sound cue"], channel = L["Volume channel"], play = L["Play"], silent = L["Silent"],
             missing = L["Sound unavailable"], failed = L["Playback failed"], empty = L["No sounds available"],
         },
         scope = ns.Settings.ProfileName,
-        get = function(key) if key == "sound" then return selected end end,
+        get = function(key) if key == "sound" then return selected end return Sound.Channel() end,
         set = function(key, value)
             if key == "sound" and (Sound.FILES[value] or value == "silent") then selected = value end
+            if key == "channel" then ns.Settings.profile().card.soundChannel = value end
         end,
-        play = function(name, channel)
-            if channel == Sound.CHANNEL and Sound.Preview(name) then return true end
+        play = function(name)
+            if Sound.Preview(name) then return true end
             return false, L["Playback failed"]
         end,
     })

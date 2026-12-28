@@ -29,7 +29,7 @@ local function prompt(lib, title, content, onAccept, label, hint, opts)
     for i, plan in ipairs(opts.choices or {}) do choices[i] = { id = plan.id, title = plan.text } end
     if not choices[1] then choices[1] = { id = "empty", title = L["No recent plans"] } end
     window = window or assert(lib.NewWindow({
-        title = title, width = 520, height = 430, popupRgb = {0, 0, 0},
+        title = title, width = 520, height = 430, style = ns.Settings.Style(),
         closed = function() request = nil end,
         status = function() return request.hint end,
         render = function(body, width, _, available)
@@ -38,7 +38,7 @@ local function prompt(lib, title, content, onAccept, label, hint, opts)
                     title = L["Choose a plan"], get = function() return nil end,
                     disabled = function() if choices[1].id == "empty" then return L["No recent plans"] end end,
                     set = function(id) apply(request.choose, id) end }))
-                field = assert(lib.NewMultiline(body, { mode = "paste", rgb = {0, 0, 0}, maxBytes = ns.Codec.LIMITS.encoded,
+                field = assert(lib.NewMultiline(body, { mode = "paste", maxBytes = ns.Codec.LIMITS.encoded,
                     submitTitle = label, cancelTitle = L["Cancel"], cancel = close,
                     limitReason = L["Plan string too long."], invalidReason = L["Check the plan string."],
                     validate = function(s)
@@ -76,7 +76,7 @@ function Export.Show(title, text, note, kind)
     if lib and not request then
         if copyFactory ~= lib.NewCopyWindow then
             if copy and not copy.Close() then return false end
-            local ok, result = pcall(lib.NewCopyWindow, nil, { native = true, selectTitle = L["Select all"] })
+            local ok, result = pcall(lib.NewCopyWindow, nil, { native = true, selectTitle = L["Select all"], style = ns.Settings.Style() })
             copy = ok and result or nil
             copyFactory = copy and lib.NewCopyWindow
         end

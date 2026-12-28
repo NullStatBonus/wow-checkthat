@@ -9,11 +9,12 @@ CheckThat's code is MIT licensed (see `LICENSE`).
 
 ## LibThatThat
 
-`CheckThat/Libs/LibThatThat-1.0/` holds LibThatThat 1.0.16, MIT license
+`CheckThat/Libs/LibThatThat-1.0/` holds LibThatThat 1.0.21, MIT license
 (`LICENSE` beside it), from https://github.com/NullStatBonus/wow-libthatthat at
-commit `617f688f80f56a14695883863dc699a361852948`. The upstream embed tool
+commit `d529b3eaaad6688cdceae4caf12074b99693a6b1`. The upstream embed tool
 generated `Versions.lua` for the installed library set. The library inventory
-checker in `tools/ltt_inventory.py` comes from the same commit and license.
+checker in `tools/ltt_inventory.py` comes from commit
+`617f688f80f56a14695883863dc699a361852948` (1.0.16), under the same license.
 
 ## LibDeflate
 

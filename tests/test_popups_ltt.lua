@@ -1,6 +1,7 @@
 local _, test, T, finish, H = dofile("tests/harness.lua")()
 
--- Popups share the black of the card and tracker. Drive LTT's real controls through each entry point.
+-- Popups share the theme of the card and tracker: black for a player from before the themes. Drive LTT's real controls
+-- through each entry point.
 local BLACK = { 0, 0, 0 }
 
 local function load(client)
@@ -8,13 +9,21 @@ local function load(client)
     local st = H.stubClient({ client = client, widgets = true, gameData = true, level8 = true, level9 = true })
     local ns = {}
     H.loadToc(ns, "CheckThat/" .. (client == "era" and "CheckThat_Vanilla.toc" or "CheckThat_Camelot.toc"))
-    CheckThatDB = nil
+    CheckThatDB = { profileKeys = { ["Someone - Realm"] = "Default" } } -- what 1.8.1 saved for a player who changed nothing
     local lib = assert(LibStub("LibThatThat-1.0", true))
     local fills, view = {}, nil
     local panel, settings = lib.NewPanel, lib.NewSettingsWindow
+    local painted, owner = {}, {} -- the last color of each flat texture, and the panel that it fills
+    local methods = getmetatable(UIParent:CreateTexture()).__index
+    local paintFlat = methods.SetColorTexture
+    H.stub(methods, "SetColorTexture", function(texture, r, g, b, a)
+        painted[texture] = { r, g, b }
+        if owner[texture] then fills[owner[texture]] = painted[texture] end
+        return paintFlat(texture, r, g, b, a)
+    end)
     H.stub(lib, "NewPanel", function(parent, rgb, ...)
         local frame, paint = panel(parent, rgb, ...)
-        if frame then fills[frame] = rgb or "default" end
+        if frame then owner[paint.fill] = frame; fills[frame] = painted[paint.fill] end
         return frame, paint
     end)
     H.stub(lib, "NewSettingsWindow", function(host)

@@ -31,7 +31,7 @@ for _, client in ipairs({ "era", "forever" }) do
         end)
         H.stub(lib, "NewForm", function(parent, rows, ...)
             local form = assert(createForm(parent, rows, ...))
-            if rows[1] and rows[1].heading == "Size and opacity" then appearance = form end
+            for i, row in ipairs(rows) do if row.title == "Size" then appearance = form.rows[i] end end
             return form
         end)
         H.stub(lib, "NewFeaturePage", function() error("About descriptions must not navigate") end)
@@ -249,12 +249,14 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(profiles.input:GetText(), "")
         T.eq(view.status, nil, "the shared appearance renderer must load")
         T.eq(view.pane, nil, "custom appearance releases the Ace pane")
-        T.eq(view.tabs.buttons[1].title:GetText(), "Card")
-        T.eq(view.tabs.buttons[2].title:GetText(), "Sound")
-        view.tabs.buttons[2]:Click()
-        T.eq(view.status, nil)
-        view.tabs.buttons[1]:Click()
-        local scale = assert(appearance.rows[3])
+        T.eq(#view.tabs.buttons, 3, "Theme, Card and Sound; CheckThat shows no notices")
+        for i, name in ipairs({ "Theme", "Card", "Sound", "Card" }) do
+            local tab = view.tabs.buttons[i > 3 and 2 or i]
+            T.eq(tab.title:GetText(), name)
+            tab:Click()
+            T.eq(view.status, nil, name)
+        end
+        local scale = assert(appearance, "the Card tab has a size")
         local input = scale.inputs.value
         input:SetText("160")
         input:GetScript("OnTextChanged")(input, true)

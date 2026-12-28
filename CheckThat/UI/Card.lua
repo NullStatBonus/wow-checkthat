@@ -27,6 +27,16 @@ function ns.Command(parent, label, width, height, run, tip, options)
     return view.frame
 end
 
+-- Neutral text follows the theme. Verdict colors keep their meaning in every theme.
+local GREY, BODY = { .67, .67, .67 }, { 1, .94, .81 }
+function ns.Ink(f, color)
+    f.ctColor = color
+    local style = (color == BODY or color == GREY) and ns.Settings.Style(true)
+    local c = style and (color == BODY and style.text or color == GREY and style.muted) or color
+    f:SetTextColor(c[1], c[2], c[3])
+end
+ns.INK = BODY
+
 function ns.DisableCommand(frame, reason) frame.ctCommand.SetDisabled(reason) end
 
 local function textAction(parent, label, width, align, run, indicator)
@@ -69,7 +79,7 @@ local function copyBox(parent)
             text:SetPoint("LEFT", row, "LEFT", 17 + label:GetStringWidth(), 0)
             text:SetWidth(math.max(60, 238 - label:GetStringWidth() - copy:GetStringWidth()))
             text:SetWordWrap(true); text:SetNonSpaceWrap(true); text:SetMaxLines(0)
-            text:SetTextColor(1, .94, .81)
+            ns.Ink(text, BODY)
         end
         wrap()
         local height = math.max(38, text:GetStringHeight() + 12)
@@ -118,7 +128,7 @@ function Card.ApplyPosition()
     if pos then card:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else card:SetPoint("RIGHT", UIParent, "RIGHT", -20, 0) end
 end
 
--- Scale, fill opacity (pure black, nothing drawn at zero), text opacity and lock. Safe to call at any time.
+-- Scale, fill opacity (nothing drawn at zero), text opacity, theme colors and lock. Safe to call at any time.
 function Card.ApplyAppearance()
     if not card then return end
     local c = cfg()
@@ -129,7 +139,10 @@ function Card.ApplyAppearance()
     card.paint.edge(bg, bg > 0)
     local ta = (c.textOpacity or 100) / 100
     card.close:SetAlpha(ta)
-    for _, f in ipairs(card.texts or {}) do f:SetAlpha(ta) end
+    for _, f in ipairs(card.texts or {}) do
+        f:SetAlpha(ta)
+        if f.ctColor then ns.Ink(f, f.ctColor) end
+    end
     for _, key in ipairs({"headBtn", "catBtn", "fold", "addNote", "prevBtn", "nextBtn", "collapse",
             "pass", "partial", "fail", "skip", "undo"}) do
         card[key].ctCommand.SetOpacity(bg, ta, ta, bg)
@@ -146,7 +159,6 @@ function Card.ApplyAppearance()
 end
 
 local INNER = 356
-local GREY, BODY = { .67, .67, .67 }, { 1, .94, .81 }
 local AMBER, GREEN, RED = { 1, 0.67, 0 }, { 0.6, 1, 0.6 }, { 1, 0.4, 0.4 }
 local blindNow -- set below: does the step read the Lua error list while CheckThat cannot see errors?
 
@@ -167,7 +179,7 @@ end
 
 local function fs(font, color, width, justify)
     local f = content:CreateFontString(nil, "OVERLAY", font)
-    if color then f:SetTextColor(color[1], color[2], color[3]) end
+    if color then ns.Ink(f, color) end
     if width then f:SetWidth(width) end
     f:SetJustifyH(justify or "LEFT"); f:SetJustifyV("TOP")
     card.texts[#card.texts + 1] = f
@@ -272,7 +284,7 @@ function Card.StartPicked()
     end
     if not before or not plan then return start() end
     local ask = L["Start %s? This replaces your active run. Your history limit may remove older runs."]:format(ns.Slash.Esc(plan.plan.title))
-    if not A.Confirm(ask, start) then
+    if not A.Confirm(ask, start, nil, { confirm = L["Start run"] }) then
         ns.Slash.Print(L["The confirmation window is not available. The run stays active."])
     end
 end
@@ -280,7 +292,7 @@ end
 local function build()
     local lib = assert(ns.LTTProvider(17, "NewPanel", "NewControl", "NewForm", "NewCloseButton",
         "NewInlineActions", "NewProgress", "NewScrollArea", "NewStatus", "NewMove"))
-    local root, paint = lib.NewPanel(UIParent, {0, 0, 0})
+    local root, paint = lib.NewPanel(UIParent, nil, ns.Settings.Style(true))
     card = assert(root)
     card.paint = paint
     _G.CheckThatCard = card
@@ -522,7 +534,7 @@ function Card.ConfirmEnd()
         local ended, why = App.End(runId)
         if ended then ns.Slash.Print(L["Run ended."]) else ns.Slash.Print(why) end
         Card.Refresh()
-    end)
+    end, nil, { confirm = L["End run"] })
     if not shown then ns.Slash.Print(L["The confirmation window is not available. The run stays active."]) end
 end
 
@@ -538,7 +550,7 @@ function Card.ConfirmClear()
         if cleared then ns.Slash.Print(L["Plan cleared. The run ended."]) else ns.Slash.Print(why) end
         if ns.Options and ns.Options.Notify then ns.Options.Notify() end
         Card.Refresh()
-    end)
+    end, nil, { confirm = L["Clear plan"] })
     if not shown then ns.Slash.Print(L["The confirmation window is not available. The run stays active."]) end
 end
 
@@ -651,7 +663,7 @@ end
 
 local function setText(f, str, color)
     f:SetText(str or "")
-    if color then f:SetTextColor(color[1], color[2], color[3]) end
+    if color then ns.Ink(f, color) end
     f:Show()
 end
 
@@ -751,7 +763,7 @@ function Card.ConfirmRerun(id, n, title)
         elseif reopened == 1 then ns.Slash.Print(L["Reopened 1 step in %s."]:format(title))
         else ns.Slash.Print(L["Reopened %d steps in %s."]:format(reopened, title)) end
         Card.Refresh()
-    end)
+    end, nil, { confirm = L["Rerun"] })
     if not shown then ns.Slash.Print(L["The confirmation window is not available. The run stays as it is."]) end
 end
 
