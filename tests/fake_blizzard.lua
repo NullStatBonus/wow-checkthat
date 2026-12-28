@@ -7923,6 +7923,28 @@ return function(env)
         while #s > 3 do out = (european and "." or sep()) .. s:sub(-3) .. out; s = s:sub(1, -4) end
         return (n < 0 and "-" or "") .. s .. out
     end
+    -- Measured on both clients (CTSample strings, #1108): one decimal, rounded. The second argument gives the whole part; Era then shows the sign,
+    -- and Forever writes 1e10 as "10 billion" and 1e15 as "1000 trillion". Which other numbers get a word is not measured (gap M8): only whole
+    -- billions and trillions do here.
+    if env.level10 then
+        local before = defs.BreakUpLargeNumbers
+        defs.BreakUpLargeNumbers = function(n, natural)
+            if n == nil then return before(n) end
+            n = tonumber(n) or 0
+            if natural then n = n < 0 and ceil(n) or floor(n) end
+            if not era and natural then
+                for _, word in ipairs({ { 1e12, "%.0f trillion" }, { 1e9, "%.0f billion" } }) do
+                    if n >= word[1] and n % word[1] == 0 then return (word[2]:format(n / word[1])) end
+                end
+            end
+            if not era and math.abs(n) >= 1000 then return before(n) end
+            if era and not natural then n = math.abs(n) end
+            local s = string.format("%.1f", n):gsub("%.0$", ""):gsub("^%-0$", "0")
+            if not era and math.abs(tonumber(s)) >= 1000 then return before(tonumber(s)) end -- 999.96: assumed (gap M8)
+            local european = _G.IsEuropeanNumbers and _G.IsEuropeanNumbers()
+            return (s:gsub("%.", european and "," or _G.DECIMAL_SEPERATOR or "."))
+        end
+    end
     -- Blizzard_SharedXML/FormattingUtil.lua: every group of three gets the separator.
     defs.FormatLargeNumber = function(amount)
         amount = tostring(amount)

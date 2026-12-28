@@ -125,7 +125,7 @@ The fixed checks show single faults. They do not say how often the simulator is 
 The last step, `collect`, compares nothing. It measures the letters for each pixel size, the look of the stock fonts, and four batches of 4,100 random texts. The simulator estimates the size of texts (gap W7). The first batch (seed 72) serves to find the rules. Read a later batch only after the rules are committed, one batch at a time. The three tries share the 5% of doubt, so each needs 4,095 texts without a difference.
 
 ```sh
-.venv/bin/python tools/ctprobe/gen_sample.py --write --seed 20270109 # the simulator's answers, before anybody plays
+.venv/bin/python tools/ctprobe/gen_sample.py --write --seed 20270110 # the simulator's answers, before anybody plays
 .venv/bin/python tools/ctprobe/gen_sample.py --bound 3000 0           # what a run proves: at most 0.1% of the cases differ, with 95% confidence
 .venv/bin/python tools/ctprobe/gen_sample.py --case era layout 17     # the simulator's answer to one case
 ```

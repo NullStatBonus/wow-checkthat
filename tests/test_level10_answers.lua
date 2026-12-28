@@ -272,6 +272,76 @@ for _, entry in ipairs(W.BOTH) do
         end
     end)
 end
+-- CTSample version 4 on the same builds (#1108): 596 of 3,000 scroll frames, 5 of 3,000 sliders and 213 (Era) and 181 (Forever) of 3,000 texts differed before.
+for _, entry in ipairs(W.BOTH) do
+    local client, toc = unpack(entry)
+    test(client .. ": deep scroll frames, small slider moves and texts answer as the second random cases did", function()
+        for _, level in ipairs({ 9, 10 }) do
+            if level < 10 or H.uiSourceDir(client) then W.withState(level, function()
+                local new, era = level >= 10, client == "era"
+                local function range(placed, hidden)
+                    local s = CreateFrame("ScrollFrame", nil, UIParent); s:SetSize(100, 50)
+                    if placed then s:SetPoint("CENTER") end
+                    local child = CreateFrame("Frame", nil, s); child:SetSize(150, 80); s:SetScrollChild(child)
+                    local inner = CreateFrame("Frame", nil, child); inner:SetSize(20, 20); inner:SetPoint("TOPLEFT"); inner:SetShown(not hidden)
+                    local deep = CreateFrame("Frame", nil, inner); deep:SetSize(400, 350); deep:SetPoint("TOPLEFT")
+                    s:UpdateScrollChildRect()
+                    return ("%.0f %.0f"):format(s:GetHorizontalScrollRange(), s:GetVerticalScrollRange())
+                end
+                T.eq(range(true), new and "300 300" or "50 30", "a frame in a frame of the child counts")
+                T.eq(range(true, true), "50 30", "not in a hidden one")
+                T.eq(range(false), new and "0 0" or "50 30", "a scroll frame without a place has no range")
+                if new then
+                    local small = CreateFrame("Slider"); small:SetMinMaxValues(0, 1); small:SetValue(0); small:SetMinMaxValues(1e-7, 1e-7)
+                    T.ok(small:GetValue() > 0, "a move that tells nothing still happens")
+                    for _, shown in ipairs({ true, false }) do
+                        local s = CreateFrame("ScrollFrame", nil, UIParent); s:SetPoint("CENTER"); s:SetSize(100, 50)
+                        local child = CreateFrame("Frame", nil, s); child:SetSize(100, 50); s:SetScrollChild(child)
+                        local t = child:CreateTexture(); t:SetSize(150, 20); t:SetPoint("TOPLEFT"); t:SetShown(shown); s:UpdateScrollChildRect()
+                        T.eq(("%.0f"):format(s:GetHorizontalScrollRange()), shown and "50" or "0", "a shown picture counts")
+                    end
+                    T.ok(strcmputf8i("a\255", "a") ~= 0); local ok, why = pcall(strupper); T.ok(not ok and why:find("string expected, got no value", 1, true), why)
+                    H.stub(_G, "DECIMAL_SEPERATOR", ","); T.eq(BreakUpLargeNumbers(12.5), "12,5"); DECIMAL_SEPERATOR = "."
+                    if not era then T.eq(BreakUpLargeNumbers(999.96), "1,000"); T.eq(BreakUpLargeNumbers(3e21, true), "3000000000 trillion") end
+                    local s = CreateFrame("ScrollFrame", nil, UIParent); s:SetPoint("CENTER"); s:SetSize(10, 10)
+                    local a = CreateFrame("Frame", nil, s); a:SetSize(20, 20); local b = CreateFrame("Frame", nil, a); s:SetScrollChild(a); a:SetParent(b)
+                    s:UpdateScrollChildRect(); T.ok(s:GetVerticalScrollRange() >= 0, "parents in a circle end")
+                    -- 0.9 lands 0.00000006 away on the new step, 5 lands 0.0000005 away. Only the second one tells.
+                    for _, case in ipairs({ { 0.9, 0 }, { 5, 1 } }) do
+                        local s, calls = CreateFrame("Slider"), 0
+                        if case[1] == 5 then s:SetMinMaxValues(5, 6) else s:SetMinMaxValues(0, 0.9) end
+                        s:SetValue(case[1]); s:SetScript("OnValueChanged", function() calls = calls + 1 end)
+                        s:SetMinMaxValues(-10, 90); if case[1] ~= 5 then calls = 0; s:SetMinMaxValues(0, 0.9); s:SetValue(5); calls = 0; s:SetMinMaxValues(0, 100) end
+                        T.eq(calls, case[2], case[1])
+                    end
+                end
+                T.eq(strupper("\195\169t\195\169"), new and "\195\137T\195\137" or "\195\169T\195\169"); T.eq(("\195\183"):upper(), "\195\183", "the division sign is no letter")
+                -- The difference of the first two capital letters that differ, by code point.
+                T.same({ strcmputf8i("a", "ABC abc"), strcmputf8i("", "\195\169"), strcmputf8i("ABC", "a,b"), strcmputf8i("abc", "ABC") }, new and { -66, -201, 22, 0 } or { -1, -1, 1, 0 })
+                T.same({ bit.band(1.7, 1), bit.bor(1.7, 6), bit.bxor(1.7, 1), bit.arshift(-8, 1), bit.arshift(2 ^ 31, 31), bit.band(-1, -2) },
+                    new and { 1, 7, 0, -4, -1, 4294967294 } or { 0, 6, 3, 4294967292, 4294967295, 4294967294 })
+                T.same({ ("%x"):format(-1):sub(1, 9), ("%X"):format(-1234567):sub(-8), ("%x"):format(255) }, { new and "ffffffff" or "fffffffff", "FFED2979", "ff" })
+                local big = BreakUpLargeNumbers
+                T.same({ big(1 / 3), big(1.5, true), big(-0.5, true), big(-1, true), big(-0.5), big(1234), big(123456.789) },
+                    new and { "0.3", "1", "0", "-1", era and "0.5" or "-0.5", era and "1234" or "1,234", era and "123456.8" or "123,456" }
+                    or { "0.33", "1.5", era and "0.5" or "-0.5", era and "1" or "-1", era and "0.5" or "-0.5", era and "1234" or "1,234", era and "123456.789" or "123,456" })
+                if new then T.same({ big(1e10, true), big(1e15, true), big(1e10) }, era and { "10000000000", "1000000000000000", "10000000000" } or { "10 billion", "1000 trillion", "10,000,000,000" }) end
+            end, toc, nil, level >= 10 and H.uiSourceDir(client) or nil) end
+        end
+    end)
+end
+test("a client that starts inside another one, or ends, leaves the text and bit functions of its own level", function()
+    if not H.uiSourceDir("era") then return end
+    local toc = W.BOTH[1][1] == "era" and W.BOTH[1][2] or W.BOTH[2][2]
+    local function now() return ("%d %d %s %s"):format(bit.band(1.7, 1), bit.arshift(-8, 1) < 0 and 1 or 0, strupper and ("\195\169"):upper() == "\195\137" and "E" or "e", #("%x"):format(-1)) end
+    local first, inner
+    W.withState(9, function()
+        first = now()
+        W.withState(10, function() inner = now(); W.withState(9, function() T.eq(now(), first, "level 9 inside level 10") end, toc) end, toc, nil, H.uiSourceDir("era"))
+        T.eq(now(), first, "level 9 after level 10")
+    end, toc)
+    T.eq(first, "0 0 e 16"); T.eq(inner, "1 1 E 8")
+end)
 -- The first play sessions on WoW Forever 1.60.1.71619 and Classic Era 1.15.9.71313 (#1108) answered these. Level 9 keeps what it answered.
 for _, entry in ipairs(W.BOTH) do
     local client, toc = unpack(entry)
