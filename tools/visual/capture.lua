@@ -264,8 +264,10 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
             local buttonKind = parent and rawget(parent, "kind")
             buttonKind = buttonKind and controlKinds[buttonKind:lower()]
             local buttonHighlight = (buttonKind == "Button" or buttonKind == "CheckButton") and kind == "Texture" and highlight == f
-            local tabHighlight = part and slot(s,"DrawLayer",part.layer) == "HIGHLIGHT"
-            local highlightHidden = (buttonHighlight or tabHighlight) and visible and frames.st.hovered ~= parent
+            -- The game draws the HIGHLIGHT layer of any frame only while the mouse is over the frame, or its highlight is locked (#1218).
+            local region = kind == "Texture" or kind == "FontString" or kind == "Line"
+            local layerHighlight = region and slot(s,"DrawLayer",part and part.layer) == "HIGHLIGHT"
+            local highlightHidden = (buttonHighlight or layerHighlight) and visible and frames.st.hovered ~= parent
                 and not slot(parentState or {}, "HighlightLocked", false)
             if highlightHidden then visible = false end
             local annotated = text or w.texture or recorded.atlas or s.atlas or s["ColorTexture!"]
@@ -274,7 +276,7 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
             local hidden = highlightHidden or not rawget(f,"shown") and ids[f] > M.initial and (not parent or harness.visible(parent))
             if kind and kind ~= "Font" and (visible or hidden) and (anchored or (annotated and not harness.blizzardFrames[f])) then
                 local r = bounds(f)
-                local region = kind=="FontString" or kind=="Texture" or kind=="Line" or kind=="MaskTexture"
+                region = region or kind=="MaskTexture"
                 local owner = region and parent or f
                 local n = {id=ids[f], approx=w.visualApprox, parent=ids[parent], name=harness.widgetName(f), kind=kind,
                     shown=visible, alpha=harness.state9.X.GetEffectiveAlpha(f), level=level(owner), strata=strata(owner)}

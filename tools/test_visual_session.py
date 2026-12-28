@@ -275,6 +275,43 @@ end)
         self.assertFalse(visible("explicitly hidden"))
 
     @needs_luajit
+    def test_highlight_layer_follows_the_mouse(self):
+        self.test.write_text("""local ct = ...
+ct.test("scene", function(ctx)
+    for _, kind in ipairs({ "Frame", "Button" }) do
+        local box = CreateFrame(kind, "Layer" .. kind, UIParent)
+        box:SetSize(100, 30); box:SetPoint("CENTER"); box:EnableMouse(true)
+        local back = box:CreateTexture("LayerBack" .. kind, "BACKGROUND")
+        back:SetAllPoints(); back:SetColorTexture(0, 0, 0)
+        local glow = box:CreateTexture("LayerGlow" .. kind, "HIGHLIGHT")
+        glow:SetAllPoints(); glow:SetColorTexture(0.64, 0.85, 1, 0.21)
+        local text = box:CreateFontString("LayerText" .. kind, "HIGHLIGHT", "GameFontNormal")
+        text:SetPoint("CENTER"); text:SetText("Over")
+        ctx.capture(kind .. " idle")
+        ctx.hover(box); ctx.capture(kind .. " hovered")
+        ctx.leave(box); ctx.capture(kind .. " left")
+        glow:SetDrawLayer("OVERLAY"); ctx.capture(kind .. " moved")
+        glow:SetDrawLayer("HIGHLIGHT")
+        if box.LockHighlight then box:LockHighlight(); ctx.capture(kind .. " locked") end
+        ctx.eq(glow:IsShown(), true)
+    end
+end)
+""")
+        run = self.capture()
+        def shown(label):
+            step = next(s for s in run["steps"] if s.get("label") == label)
+            kind = label.split()[0]
+            nodes = {n.get("name"): n["shown"] for n in run["scenes"][step["scene"]]["nodes"]}
+            self.assertTrue(nodes["LayerBack" + kind])
+            return nodes["LayerGlow" + kind], nodes["LayerText" + kind]
+        for kind in ("Frame", "Button"):
+            self.assertEqual(shown(kind + " idle"), (False, False))
+            self.assertEqual(shown(kind + " hovered"), (True, True))
+            self.assertEqual(shown(kind + " left"), (False, False))
+            self.assertEqual(shown(kind + " moved"), (True, False))
+        self.assertEqual(shown("Button locked"), (True, True))
+
+    @needs_luajit
     def test_replay(self):
         run = self.capture()
         widget = next(n for n in run["scenes"][0]["nodes"] if n.get("name") == "VisualTestButton")
