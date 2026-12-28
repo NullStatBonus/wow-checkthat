@@ -3902,6 +3902,83 @@ end)
                                              **{"CT_UI_SOURCE_" + c.upper(): str(code) if c == client else "" for c in ("era", "forever")}):
                 yield str(code)
 
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_blizzard_s_own_code_may_change_protected_frames_in_combat(self):
+        lua = """
+function Accumulate() return "from the pinned code" end
+local bar = CreateFrame("Button", "StandInBar", UIParent, "SecureActionButtonTemplate")
+bar.HideBase = bar.Hide
+function bar.stockHide() bar:Hide() end
+function bar.stockAlias() bar:HideBase() end
+function bar.stockLevel() if UnitLevel("player") then bar:SetScale(1) end end
+function bar.stockCall(fn) fn() end
+function bar.stockRegister(fn) bar.callbacks = { fn } end
+function bar.stockLater() C_Timer.After(1, bar.stockAlias) end
+local events = CreateFrame("Frame")
+events:RegisterEvent("BAG_UPDATE")
+events:RegisterEvent("PLAYER_MONEY")
+events:RegisterEvent("PLAYER_XP_UPDATE")
+events:RegisterEvent("PLAYER_ALIVE")
+events:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_XP_UPDATE" then for _, callback in ipairs(bar.callbacks) do callback() end return end
+    if event == "PLAYER_ALIVE" then return bar.stockLater() end
+    if event == "BAG_UPDATE" then bar.stockHide() else bar.stockLevel() end end)
+"""
+        d = self.folder({"Core.lua": """
+local _, ns = ...
+function ns.direct() StandInBar:Hide() end
+function ns.through() StandInBar.stockHide() end
+function ns.tail() return StandInBar.stockHide() end
+function ns.tailMethod() return StandInBar:Hide() end
+function ns.timer() C_Timer.After(1, StandInBar.stockHide) end
+function ns.script() local f = CreateFrame("Frame"); f:SetScript("OnUpdate", StandInBar.stockHide) end
+function ns.hook() hooksecurefunc(StandInBar, "HideBase", function() end) end
+function ns.replace() UnitLevel = function() return 5 end end
+function ns.after(fn) C_Timer.After(1, fn) end
+function ns.onShow() local f = CreateFrame("Frame"); f:Hide(); f:SetScript("OnShow", ns.tail); f:Show() end
+""", "tests/test_combat.lua": """
+local ct = ...
+local function refused(ctx, fn, ...)
+    local ok, why = pcall(fn, ...)
+    ctx.eq(ok, false); ctx.ok(tostring(why):find("Interface action failed", 1, true), tostring(why))
+end
+local function case(name, fn)
+    ct.test(name, { failOnError = false }, function(ctx)
+        StandInBar:Show()
+        ctx.combat(true)
+        fn(ctx)
+        ctx.eq(StandInBar:IsShown(), name ~= "event" and name ~= "timer" and name ~= "hooked")
+    end)
+end
+case("event", function(ctx) ctx.fire("BAG_UPDATE", 0) end)
+case("timer", function(ctx) ctx.fire("PLAYER_ALIVE"); ctx.advance(2) end)
+case("hooked", function(ctx) ctx.ns.hook(); ctx.fire("PLAYER_ALIVE"); ctx.advance(2) end)
+case("addon timer", function(ctx) ctx.ns.timer(); refused(ctx, ctx.advance, 2) end)
+case("addon stock script", function(ctx) ctx.ns.script(); refused(ctx, ctx.advance, 0.1) end)
+case("addon direct", function(ctx) refused(ctx, ctx.ns.direct) end)
+case("addon through", function(ctx) refused(ctx, ctx.ns.through) end)
+case("addon tail", function(ctx) ctx.ns.after(ctx.ns.tail); refused(ctx, ctx.advance, 2) end)
+case("addon callback", function(ctx) refused(ctx, StandInBar.stockCall, ctx.ns.tailMethod) end)
+case("addon registered", function(ctx) StandInBar.stockRegister(ctx.ns.tail); refused(ctx, ctx.fire, "PLAYER_XP_UPDATE", "player") end)
+case("securecall", function(ctx) refused(ctx, securecallfunction, StandInBar.stockHide) end)
+ct.test("test tail", { failOnError = false }, function(ctx)
+    ctx.combat(true)
+    return StandInBar.stockHide()
+end)
+case("addon script", function(ctx) refused(ctx, ctx.ns.onShow) end)
+case("replaced global", function(ctx) ctx.ns.replace(); refused(ctx, ctx.fire, "PLAYER_MONEY") end)
+case("unreplaced global", function(ctx) ctx.fire("PLAYER_MONEY") end)
+case("test itself", function(ctx) refused(ctx, StandInBar.stockHide) end)
+"""}, bare=True)
+        for client in ("era", "forever"):
+            with self.blizzard_code(lua, client=client):
+                report = ct.addon_tests(d, client=client)
+            self.assertEqual([r["name"] for r in report["results"] if not r["ok"]], ["test tail"], report["results"])
+            blocked = {w.split(": ")[1] for w in report["warnings"][client] if "blocked combat action(s)" in w}
+            self.assertEqual(blocked, {"addon direct", "addon through", "addon tail", "addon callback", "addon registered", "addon script",
+                                       "addon timer", "addon stock script",
+                                       "replaced global", "securecall", "test itself", "test tail"}, (client, report["warnings"]))
+
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_test_that_names_no_level_runs_at_level_10_with_blizzard_s_code(self):
         d = self.folder({"tests/test_ten.lua": 'local ct = ...\n'

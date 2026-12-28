@@ -218,4 +218,20 @@ test("a handler that always asks for its item again cannot hang the test", funct
     end, W.BOTH[1][1] == "forever" and W.BOTH[1][2] or W.BOTH[2][2], nil, H.uiSourceDir("forever"))
 end)
 -- GetItemInfoInstant names the type of an item instead of a placeholder: test_the_simulator_still_gives_these_answers in tools/test_compare.py.
+for _, entry in ipairs(W.BOTH) do
+    local client, toc = unpack(entry)
+    test(client .. ": Blizzard's own layout runs in combat, and an addon's call is refused", function()
+        if not H.uiSourceDir(client) then return end
+        W.withState(10, function(ctx, st)
+            st.testPrefix = "@tests/" -- this file and what started it are the test here, not an addon
+            T.eq(MainActionBar:IsVisible(), true); MainActionBar.visibility = "Hidden"
+            ctx.combat(true); ctx.advance(4)
+            ctx.fire("PLAYER_REGEN_DISABLED") -- each action bar follows its visibility setting
+            T.same(st.blockedActions or {}, {}, "Blizzard's own calls"); T.eq(MainActionBar:IsVisible(), false, "the bar follows its setting")
+            local ok, why = pcall(function() MainActionBar:SetAttribute("ct", 1) end)
+            T.ok(not ok and tostring(why):find("Interface action failed", 1, true), tostring(why))
+            T.eq(#st.blockedActions, 1); T.eq(MainActionBar:GetAttribute("ct"), nil)
+        end, toc, nil, H.uiSourceDir(client))
+    end)
+end
 finish()

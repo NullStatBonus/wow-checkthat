@@ -815,6 +815,7 @@ function H.eventScript(f,ev,fn)
     local frames = rawget(f, "_frames8")
     local st = frames and frames.st
     if ev == "OnUpdate" and fn then H.noteUpdater(f) end
+    if st and st.noteCallback then st.noteCallback(fn) end
     if st and st.traceScript then st.traceScript(f.scripts, ev, fn) end
     local map=W[f] and W[f].intrinsicScripts
     local hook=map and map[ev]
@@ -1506,6 +1507,7 @@ local function member(frames, k)
             end
             -- Level 7: a hook on a script with no handler is the handler (wiki: "equivalent to SetScript"), and it returns true.
             local remember = frames.st and frames.st.traceScript
+            if frames.st and frames.st.noteCallback then frames.st.noteCallback(fn) end
             if frames.real and not self.scripts[ev] then
                 self.scripts[ev] = fn
                 if ev == "OnUpdate" and fn then H.noteUpdater(self) end
@@ -2011,7 +2013,7 @@ local function sharedMeta(frames, kind, census)
                 or (frames.l9 and SMF9[k] and type(self) == "table" and (tostring(rawget(self, "kind")):lower() == "scrollingmessageframe"
                     or (H.widgetName(self) or ""):match("^ChatFrame%d+$")) and smfMethod(k)) or member(frames, k)
             if type(self) == "table" and self.protected and combatRestricted(frames,k) then
-                if inCombat() then
+                if inCombat() and not (frames.st and frames.st.secureCall and frames.st.secureCall(k, self)) then
                     if frames.st then
                         frames.st.blockedActions = frames.st.blockedActions or {}
                         frames.st.blockedActions[#frames.st.blockedActions + 1] = { addon = "Addon", action = k, frame = self.name }
@@ -2472,7 +2474,7 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
         local fn = TIP[f] and ((frames.l9 and TOOLTIP9[k]) or (frames.real and TOOLTIP7 or TOOLTIP)[k]) or member(frames, k)
         if not (f.protected and combatRestricted(frames,k)) then return fn end
         return function(self, ...)
-            if inCombat() then
+            if inCombat() and not (frames.st and frames.st.secureCall and frames.st.secureCall(k, self)) then
                 if frames.st then
                     frames.st.blockedActions = frames.st.blockedActions or {}
                     frames.st.blockedActions[#frames.st.blockedActions + 1] = { addon = "Addon", action = k, frame = self.name }
@@ -2499,12 +2501,37 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
     return made
 end
 
+-- Whether the code of a function has this name, such as "GetOwnerAuctionItems" in a call of it. With a frame and the method called, another
+-- name in that code counts too when the frame keeps the method there: Blizzard's bars save Hide as HideBase.
+do
+    local constant = require("jit.util").funck
+    local named = setmetatable({}, { __mode = "k" })
+    H.hookOriginal = setmetatable({}, { __mode = "k" }) -- what a hooksecurefunc wrapper replaced
+    function H.codeNames(fn, name, frame, method)
+        local known = named[fn]
+        if not known then
+            known = {}
+            named[fn] = known
+            local i = -1
+            local value = constant(fn, i)
+            while value ~= nil do
+                if type(value) == "string" then known[value] = true end
+                i = i - 1
+                value = constant(fn, i)
+            end
+        end
+        if known[name] or known[name:match("[^.]+$")] then return true end
+        for other in pairs(frame and known or {}) do if (H.hookOriginal[rawget(frame, other)] or rawget(frame, other)) == method then return true end end
+        return false
+    end
+end
+
 -- Taint of global names (offline level 6, measured in game, docs/contracts.md): a game global that addon code replaces reads as
 -- insecure from then on, and putting the original back does not clear it. st.checkTaint() compares each game global with the value
 -- it had when the fake client was built and latches a change for good; issecurevariable and the runner call it, the runner
 -- also after every step. A replace and a restore inside one step, with no check between, is not seen. hooksecurefunc runs the hook
--- after the original and leaves the name secure. A member of a table stays secure, and a protected action does not read taint
--- yet: ADDON_ACTION_BLOCKED needs an in-game probe of a Blizzard path that reads a tainted global.
+-- after the original and leaves the name secure. A member of a table stays secure. From level
+-- 10, Blizzard's code that names a tainted global may not change a protected frame in combat (st.secureCall).
 function H.taint(st)
     st.tainted = {}
     st.taintedTables = setmetatable({}, { __mode = "k" })
@@ -2560,6 +2587,7 @@ function H.taint(st)
             end
             return unpack(r, 1, r.n)
         end
+        H.hookOriginal[wrapper] = H.hookOriginal[orig] or orig
         if st.hookWrappers then st.hookWrappers[wrapper] = true end
         if st.secretParts then st.secretParts.pass(wrapper) end
         rawset(tbl, name, wrapper)
@@ -2589,8 +2617,8 @@ function H.taint(st)
     end
     -- Code of the fake client itself, by its folder: an addon can have a file named fake_chat.lua too.
     local function ownCode(source)
-        if source == H.runnerSource then return true end
         local folder, name = source:match("^@(.*)[/\\]([^/\\]+)$")
+        if folder and H.runnerSource and folder == H.runnerSource:match("^@(.*)[/\\]") then return true end -- tools/: the runner and what starts it
         return folder == here and (name == "harness.lua" or name:find("^fake_[%w_]+%.lua$") ~= nil)
     end
     local function foreign(fn)
@@ -2602,29 +2630,92 @@ function H.taint(st)
     -- An addon's earlier change stays recorded. The nearest function that is not Blizzard's or the fake client's decides; an event, a timer or
     -- the player's input ends the search. LuaJIT drops the frame of a function that ends with "return other()", so the function that it started is asked too.
     -- Not seen: Blizzard's function as the body of a coroutine that an addon starts.
+    local registered = setmetatable({}, { __mode = "k" }) -- Blizzard's functions that an addon or a test last gave to a script or a timer
+    local function addonPath()
+        local level = 3 -- the caller of the function that asks
+        while not st.taintedExec do
+            local info = debug.getinfo(level, "f")
+            if not info then return false end
+            if info.func == st.pathCall or info.func == H.inputDispatch then
+                local above = debug.getinfo(level + 1, "f")
+                if not (above and above.func == st.secureRun) then -- securecall keeps the path of its caller
+                    local _, protect = debug.getlocal(level, 1)
+                    local _, target = debug.getlocal(level, protect == H.budgeted and -2 or -1)
+                    return foreign(target) or registered[target] or false
+                end
+            elseif foreign(info.func) then return true end
+            level = level + 1
+        end
+        return true
+    end
+    -- Level 10: a script or a timer that an addon sets runs tainted, also when its function is Blizzard's. The last one to set it counts.
+    st.noteCallback = st.level10 and function(fn)
+        local stock = st.secureValue and st.uiSource and st.uiSource.folder
+        if stock and type(fn) == "function" and debug.getinfo(fn, "S").source:sub(1, #stock + 2) == "@" .. stock .. "/" then
+            registered[fn] = addonPath() or nil
+        end
+    end or nil
     function st.clientWrite(name, value)
         local known = st.secureValue
         if known and st.secure[name] then
             if st.globalChanged(name) then st.tainted[name] = true end
-            local addon, level = st.taintedExec, 2
-            while not addon do
-                local info = debug.getinfo(level, "f")
-                if not info then break end
-                if info.func == st.pathCall or info.func == H.inputDispatch then
-                    local above = debug.getinfo(level + 1, "f")
-                    if not (above and above.func == st.secureRun) then -- securecall keeps the path of its caller
-                        local _, protect = debug.getlocal(level, 1)
-                        local _, target = debug.getlocal(level, protect == H.budgeted and -2 or -1)
-                        addon = foreign(target)
-                        break
-                    end
-                else addon = foreign(info.func) end
-                level = level + 1
-            end
-            if addon then st.tainted[name] = true else known[name] = value; st.secureNil[name] = value == nil or nil end
+            if addonPath() then st.tainted[name] = true else known[name] = value; st.secureNil[name] = value == nil or nil end
         end
         rawset(_G, name, value)
     end
+    -- Level 10: whether Blizzard's own code makes this call of a protected frame's method, with no addon or test code on its path. The game
+    -- refuses such a call in combat only from tainted code. A path that is not clear counts as an addon's, so the call stays refused.
+    -- LuaJIT drops the frame of a function that ends with "return other()". So Blizzard's nearest function must name the method, and each
+    -- function on the path that holds a function of an addon may have started it. Not seen: a value that an addon wrote into Blizzard's frame
+    -- or table, and a replaced global that only a function that is already finished has read.
+    local stockPrefix = st.level10 and st.uiSource and st.uiSource.folder and "@" .. st.uiSource.folder .. "/"
+    st.secureCall = stockPrefix and function(method, frame)
+        if st.taintedExec then return false end
+        local stock, named = {}, false
+        local entered = false -- an event, a timer or the player's input started this path: the test below it stands for the server or the player
+        local called = debug.getinfo(2, "f").func
+        local function outside(fn)
+            if type(fn) == "function" and registered[fn] then return true end
+            return foreign(fn) and not (entered and st.testPrefix and debug.getinfo(fn, "S").source:sub(1, #st.testPrefix) == st.testPrefix)
+        end
+        local level = 2
+        while true do
+            local info = debug.getinfo(level, "Sf")
+            if not info then break end
+            local source, fn = info.source, info.func
+            if outside(fn) then return false end
+            if source:sub(1, #stockPrefix) == stockPrefix then
+                if #stock == 0 and not named and not H.codeNames(fn, method, frame, called) then return false end
+                stock[#stock + 1] = fn
+                for i = 1, 60 do
+                    local name, value = debug.getupvalue(fn, i)
+                    if not name then break end
+                    if outside(value) then return false end
+                end
+            elseif #stock == 0 and source:find("fake_", 1, true) and H.codeNames(fn, method) then named = true end
+            if info.what ~= "C" and not foreign(fn) then
+                for from = 1, -1, -2 do -- the locals, then the extra arguments
+                    for i = from, from * 250, from do
+                        local name, value = debug.getlocal(level, i)
+                        if not name then break end
+                        if outside(value) then return false end
+                    end
+                end
+            end
+            if fn == st.pathCall or fn == H.inputDispatch then
+                local above = debug.getinfo(level + 1, "f")
+                if not (above and above.func == st.secureRun) then entered = true end -- securecall keeps the path of its caller
+            end
+            level = level + 1
+        end
+        if not entered or #stock == 0 then return false end
+        -- Blizzard's code that reads a global which an addon replaced is tainted from then on.
+        st.checkTaint()
+        for name in pairs(st.tainted) do
+            for _, fn in ipairs(stock) do if H.codeNames(fn, name) then return false end end
+        end
+        return true
+    end or nil
     function st.checkTaint()
         local prev = H.budgetPaused
         H.budgetPaused = true
@@ -4437,24 +4528,7 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
     end
     -- Whether Blizzard's code called the function that hear reports. "return UnitStat(unit)" leaves no frame of the Blizzard function, so the
     -- dispatchers below hold it. Levels here: 1 this function, 2 hear, 3 the stub, 4 its caller.
-    -- Whether the code of a function has this name, such as "GetOwnerAuctionItems" in a call of it.
-    local constant = require("jit.util").funck
-    local named = setmetatable({}, { __mode = "k" })
-    local function names(fn, name)
-        local known = named[fn]
-        if not known then
-            known = {}
-            named[fn] = known
-            local i = -1
-            local value = constant(fn, i)
-            while value ~= nil do
-                if type(value) == "string" then known[value] = true end
-                i = i - 1
-                value = constant(fn, i)
-            end
-        end
-        return known[name] or known[name:match("[^.]+$")] or false
-    end
+    local names = H.codeNames
     -- certain: the name of the function that was called. Then the answer is only true when nothing speaks against it. "named": the code of
     -- Blizzard's function has that name. "stock": it has not, so it called through a field, or an addon callback ended in a tail call, which
     -- leaves no frame. What the function returns goes to Blizzard's code in both cases.
@@ -5432,6 +5506,7 @@ function H.clock(st, clock)
         if type(seconds) ~= "number" or type(fn) ~= "function" then error("Usage: C_Timer(seconds, callback)", level) end
         st.seq = st.seq + 1
         local entry = { due = st.now + math.max(seconds, 0), seq = st.seq, fn = fn, handle = handle, every = seconds, frame = st.frameNo }
+        if st.noteCallback then st.noteCallback(fn) end
         if st.callbackTraceSite then entry.traceSite = st.callbackTraceSite(fn) end
         st.queue[#st.queue + 1] = entry
     end
