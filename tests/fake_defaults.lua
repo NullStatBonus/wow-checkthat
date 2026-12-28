@@ -2022,12 +2022,12 @@ return function(env)
             if a == b then return 0 end
             return a < b and -1 or 1
         end
-        -- Measured on Classic Era (CTSample strings, #1108): the answer is the difference of the first two letters that differ, both as capital
+        -- Measured on both clients (CTSample strings, #1108): the answer is the difference of the first two letters that differ, both as capital
         -- letters and by their code point ("a" and "ABC" give 0 - 66).
         if env.level10 then
             local function points(s)
                 local out = {}
-                for c in string.upper(tostring(s)):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+                for c in string.upper(tostring(s)):gmatch("[%z\1-\127\192-\255][\128-\191]*") do
                     local v = c:byte()
                     v = v < 128 and v or v < 224 and v % 32 or v < 240 and v % 16 or v % 8
                     for i = 2, #c do v = v * 64 + c:byte(i) % 64 end

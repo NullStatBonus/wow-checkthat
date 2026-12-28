@@ -7933,14 +7933,16 @@ return function(env)
             n = tonumber(n) or 0
             if natural then n = n < 0 and ceil(n) or floor(n) end
             if not era and natural then
-                for _, word in ipairs({ { 1e12, "%d trillion" }, { 1e9, "%d billion" } }) do
+                for _, word in ipairs({ { 1e12, "%.0f trillion" }, { 1e9, "%.0f billion" } }) do
                     if n >= word[1] and n % word[1] == 0 then return (word[2]:format(n / word[1])) end
                 end
             end
             if not era and math.abs(n) >= 1000 then return before(n) end
             if era and not natural then n = math.abs(n) end
             local s = string.format("%.1f", n):gsub("%.0$", ""):gsub("^%-0$", "0")
-            return _G.IsEuropeanNumbers and _G.IsEuropeanNumbers() and (s:gsub("%.", ",")) or s
+            if not era and math.abs(tonumber(s)) >= 1000 then return before(tonumber(s)) end -- 999.96: assumed (gap M8)
+            local european = _G.IsEuropeanNumbers and _G.IsEuropeanNumbers()
+            return (s:gsub("%.", european and "," or _G.DECIMAL_SEPERATOR or "."))
         end
     end
     -- Blizzard_SharedXML/FormattingUtil.lua: every group of three gets the separator.

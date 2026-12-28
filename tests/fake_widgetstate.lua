@@ -2267,12 +2267,15 @@ X.GetFontObjectForAlphabet = function(self)
     local v = slots(self).FontObject
     return v and v[1] or kindOf(self) == "font" and self or nil
 end
--- Measured on Classic Era (CTSample scroll, #1108): the shown frames count at every depth. Nothing in a hidden frame counts.
-local function deepBounds(memo, l, b, right, top, ...)
+-- Measured on both clients (CTSample scroll, #1108): frames inside the frames of the child count too, and nothing in a hidden one. Assumed (gap W23):
+-- the same for more than two levels, for a hidden scroll child and for a scroll frame inside the child.
+local deepBounds
+function deepBounds(memo, l, b, right, top, ...)
     l, b, right, top = includeBounds(memo, l, b, right, top, ...)
     for i = 1, select("#", ...) do
         local f = select(i, ...)
-        if rawget(f, "shown") ~= false then
+        if rawget(f, "shown") ~= false and not memo[deepBounds][f] then -- parents can form a circle here
+            memo[deepBounds][f] = true
             l, b, right, top = includeBounds(memo, l, b, right, top, f:GetRegions())
             l, b, right, top = deepBounds(memo, l, b, right, top, f:GetChildren())
         end
@@ -2291,7 +2294,7 @@ local function scrollRange(self, h)
         rw, rh = M.resolvedSize(child)
         cs = (h and rh or not h and rw) or cs
         -- Measured on both clients (CTSample scroll, #1108): the range covers the child with the frames in it, in the child's own units.
-        local memo = {}
+        local memo = { [deepBounds] = {} }
         if not rectOf(self, 0, memo) then return 0 end -- measured: a scroll frame without a place has no range
         local r = rectOf(child, 0, memo)
         if r then
