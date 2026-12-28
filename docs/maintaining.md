@@ -108,6 +108,26 @@ Copy the TOC, `Core.lua` and `Checks.lua` into `Interface/AddOns/CTCompare` of `
 
 `CTCompareDB` keeps the build, every answer, the text of every error and the notes of the last run, so a difference can be studied without another run.
 
+### Random cases of one area
+
+The fixed checks show single faults. They do not say how often the simulator is wrong. `tools/ctprobe/CTSample` does that for one area at a time. An area is a finite list of cases, a seed picks 3,000 of them, and one step of `plans/sample-layout.yaml` runs them all in a few seconds. The first area is `layout`: two to four frames and textures with sizes, scales and one or two points.
+
+```sh
+.venv/bin/python tools/ctprobe/gen_sample.py --write --seed 20261229 # the simulator's answers, before anybody plays
+.venv/bin/python tools/ctprobe/gen_sample.py --bound 3000 0           # what a run proves: at most 0.1% of the cases differ, with 95% confidence
+.venv/bin/python tools/ctprobe/gen_sample.py --case era 17            # the simulator's answer to one case
+```
+
+- **The goal for each area** is at most 0.1% different at 95% confidence. That takes 2,995 random cases without a difference, or 4,742 with one.
+- **The seed and one hash for each answer are committed before the run.** `CTSampleDB` keeps the build, the screen, the count, and the game's answer for up to 500 different cases.
+- **Fix the simulator, then use a new seed.** A repeat of the same seed proves nothing, because the fix was made for its cases. Raise the version in both TOC files too.
+- **The bound covers the list of cases only,** on that build and screen. It says nothing about calls or values that the area does not contain. State the area with the number.
+- **An error counts as different,** also when the simulator had the same one. The step passes only when the game compared every case.
+- **A tenth of the cases run twice** in another order. An answer that changes counts as unstable: the cases then influence each other, and the bound does not hold.
+- **Plant faults before a run.** Break the model of the area in many small ways. The sample must notice them.
+- **All cases of a seed come from one row of random numbers.** A new area must take its picks from the same row. Cases that depend on each other make the bound wrong.
+- **A case uses only frames that the addon made.** Type `/reload` after a run, because the game never frees them. It asks the client for no record by number, so it is safe on Era.
+
 ## Single-session inventory
 
 **The 485-query development scan is withdrawn (#844).** It crashed Classic Era build 71313 during a native call. Do not retry it on either client. The previous 352-query captures are sufficient for offline comparison. No new collection is requested.
