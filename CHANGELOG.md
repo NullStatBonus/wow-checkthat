@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.9.0
+
+- New: **Themes.** Choose one theme for all CheckThat windows. New profiles start with Classic. Your old profiles keep the black card.
+- New: **Result sounds.** Choose the volume channel for the sounds.
+- Changed: **Appearance.** The settings now have the tabs Theme, Card and Sound.
+- Changed: **Card size.** You can set the card size from 25 to 250 percent.
+- Changed: **Buttons.** The card and all windows use the same symbols for close, collapse, next and previous.
+- Changed: **Windows.** In old profiles, the settings, results, import and report windows are now pure black.
+- Changed: **Commands.** `/ct help` lists each command. `/ct get` without a name lists each setting.
+- Changed: **Questions.** The button of a question now names its action.
+- Changed: **Runs to keep.** Type the number of runs in a box.
+
 ## 1.8.1
 
 - Changed: **Menus and questions.** Menus, confirmations and the import box now have a black background.
