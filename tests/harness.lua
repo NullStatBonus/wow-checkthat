@@ -189,6 +189,12 @@ local function parseFormat(fmt)
     end
     return items
 end
+local rawUpper = string.upper
+-- Measured on both clients (CTSample strings, #1108): strupper, which Blizzard's Compat.lua takes from string.upper, writes "é" as "É". The other
+-- letters with accents of Latin-1 are inferred (gap M8).
+function H.gameUpper(s)
+    return (rawUpper(s):gsub("\195([\160-\190])", function(c) if c ~= "\183" then return "\195" .. string.char(c:byte() - 32) end end))
+end
 function H.gameFormat(fmt, ...)
     if type(fmt) == "number" then fmt = tostring(fmt) end
     if type(fmt) ~= "string" then error(("bad argument #1 to '?' (string expected, got %s)"):format(type(fmt) == "nil" and "no value" or type(fmt)), 2) end
@@ -217,6 +223,8 @@ function H.gameFormat(fmt, ...)
             if it.conv == "c" and v == 0 then
                 out[#out + 1] = ""
             else
+                -- Measured (CTSample strings, #1108): a negative number has 32 bits in hexadecimal.
+                if H.hex32 and (it.conv == "x" or it.conv == "X") and v <= -1 and v >= -2 ^ 31 then v = math.ceil(v) % 2 ^ 32 end
                 out[#out + 1] = rawFormat(it.spec, v)
             end
         end
@@ -2001,7 +2009,9 @@ end
 function H.moveSlider(self, value, quiet)
     local s = ws(self)
     if s.lo == nil then value = single(value) else value = onStep(self, value) end -- only a recorded slider can lack its range here
-    if value == s.value then return end
+    -- Measured on both clients (#1108): a move of 0.00000006 (0.9 on a new step) tells nothing, one of 0.0000005 (5 on a new step) does.
+    -- The limit between them is inferred: the smallest step of a single precision 1 (gap W23).
+    if value == s.value or s.value and math.abs(value - s.value) <= 2 ^ -23 then return end
     s.value = value
     if not quiet then runScript(self, "OnValueChanged", value, false) end
 end
@@ -4144,6 +4154,8 @@ end
     -- Level 9 (#389): the game patches the string library; addon code and "%1$s":format() read it too. Below it the host's own
     -- string.format stays, so "%1$s" raises as on main.
     string.format = st.level9 and H.gameFormat or rawFormat
+    H.hex32 = st.level10
+    string.upper = st.level10 and H.gameUpper or rawUpper
     colorSteps = st.level9
     _G.format = string.format
     -- M5 on both clients exposes global unpack only, even on hosts with Lua 5.2 extensions.
@@ -4156,6 +4168,18 @@ end
         for _, k in ipairs({ "band", "bor", "bxor", "bnot", "lshift", "rshift", "arshift" }) do
             local f = host[k]
             if f then game[k] = function(...) return f(...) % 4294967296 end end
+        end
+        if st.level10 then -- measured (CTSample strings, #1108): a fraction is cut, not rounded, and arshift keeps the sign
+            local function cut(v) v = tonumber(v); return v and (v < 0 and math.ceil(v) or math.floor(v)) end
+            for _, k in ipairs({ "band", "bor", "bxor" }) do
+                local f = game[k]
+                game[k] = function(...)
+                    local n, args = select("#", ...), { ... }
+                    for i = 1, n do args[i] = cut(args[i]) or args[i] end
+                    return f(unpack(args, 1, n))
+                end
+            end
+            game.arshift = host.arshift
         end
         -- Wiki Lua functions: bit.mod keeps the dividend's sign, including for negative inputs.
         game.mod = math.fmod
@@ -4178,7 +4202,7 @@ end
         st.installed = H.level8(st, { client = surface.client, st = st, state9 = H.state9, sharedMeta = sharedMeta, addons = opts.addons, events = opts.events or (st.level9 and H.eventList(surface.client) or nil), profile = opts.profile,
             cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs, st.level9 and dataBuild or nil),
             recorded = st.level9 and H.recordedData(surface.client, opts.recordingsDirs, dataBuild) or nil,
-            generateTextColorCode = COLOR.GenerateHexColor, qualityColors = surface.qualityColors, noteError = H.noteError, level9 = st.level9, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
+            generateTextColorCode = COLOR.GenerateHexColor, qualityColors = surface.qualityColors, noteError = H.noteError, level9 = st.level9, level10 = st.level10, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
             inspectUISource = opts.inspectUISource, combatLog = function() return st.combatLog end })
         -- Apply stock XML to the captured frame identities after mixins and native APIs settle.
         -- Level 10 builds the frames of the login from the whole files (tests/fake_stock.lua): each frame runs its OnLoad once.

@@ -2022,6 +2022,27 @@ return function(env)
             if a == b then return 0 end
             return a < b and -1 or 1
         end
+        -- Measured on Classic Era (CTSample strings, #1108): the answer is the difference of the first two letters that differ, both as capital
+        -- letters and by their code point ("a" and "ABC" give 0 - 66).
+        if env.level10 then
+            local function points(s)
+                local out = {}
+                for c in string.upper(tostring(s)):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+                    local v = c:byte()
+                    v = v < 128 and v or v < 224 and v % 32 or v < 240 and v % 16 or v % 8
+                    for i = 2, #c do v = v * 64 + c:byte(i) % 64 end
+                    out[#out + 1] = v
+                end
+                return out
+            end
+            d.strcmputf8i = function(a, b)
+                a, b = points(a), points(b)
+                for i = 1, math.max(#a, #b) do
+                    if a[i] ~= b[i] then return (a[i] or 0) - (b[i] or 0) end
+                end
+                return 0
+            end
+        end
         d.difftime = function(t2, t1) return (tonumber(t2) or 0) - (tonumber(t1) or 0) end
     end
 

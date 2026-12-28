@@ -469,15 +469,34 @@ The same builds, 2026-12-28, one run each of CTSample version 3 (seed 20270105):
 | `scroll` | 1,099 | 1,000 of 1,000 |
 | `values` | 1,379 | 1,000 of 1,000 |
 
-The new rules also change exactly the counted number of answers. With 95% confidence at most 0.1% of the `visible` cases differ: the order of `OnShow` and `OnHide` for four frames, up to five calls and one handler that changes another frame. The other three areas need a run with a new seed for such a number. From level 10 up the simulator follows these rules:
+The new rules also change exactly the counted number of answers. With 95% confidence at most 0.1% of the `visible` cases differ: the order of `OnShow` and `OnHide` for four frames, up to five calls and one handler that changes another frame. The second run below gives the number for the points. From level 10 up the simulator follows these rules:
 
 - **`GetPoint` lists the points row by row from the top left,** not in the order of the `SetPoint` calls.
-- **The scroll range covers the child and the frames in it,** in the child's own units. The scale of the child does not count. Pictures, hidden frames, frames deeper in the child and a scroll frame without a place are assumed, and CTSample version 4 asks for them (gap W23).
+- **The scroll range covers the child and the frames in it,** in the child's own units. The scale of the child does not count. The second run below measured the other cases.
 - **A slider always keeps its value on a step from the minimum,** and up from the middle. The maximum stays the maximum. A new step moves the value at once.
 - **A new slider has the step 0.001 in single precision.** A new range can change the last digits of the value, and then `OnValueChanged` runs with a value that looks the same.
 - **A status bar without a value answers its minimum, a slider answers 0.** Without a value, a range never runs `OnValueChanged`. The first `SetValue` after a range always does, also when the value looks the same. `SetValue` before the first range does nothing.
 - **The limits of a slider** are kept in single precision, which is assumed (gap W23). `valueStep` and `defaultValue` in XML set the step and the value without a script, which is assumed too (gap W23).
 - **The first range always runs `OnMinMaxChanged`,** also 0 to 0.
+
+**The second run.** The same day, CTSample version 4 (seed 20270109) on Era 1.15.9.71313 and Forever 1.60.1.71619: 3,000 new cases for each area, no error and no unstable answer.
+
+| Area | Different on Era | Different on Forever |
+|---|---|---|
+| `layout`, `points`, `visible`, `hooks` | 0 | 0 |
+| `values` | 5 | 5 |
+| `scroll` | 596 | 596 |
+| `strings` | 213 | 181 |
+
+With 95% confidence at most 0.1% of the cases of the first four areas differ. The rules below give all 21,000 answers of each client, and the kept answers of the first run too. `values`, `scroll` and `strings` need a run with a new seed for such a number. From level 10 up:
+
+- **Frames at every depth of the scroll child count for the range.** A picture in the child counts too. Nothing in a hidden frame counts. A scroll frame without a place has the range 0. A picture in a deeper frame is assumed to count (gap W23).
+- **A slider tells nothing when a new range moves its value by 0.00000006,** as for 0.9 on a step of 0.001. A move of 0.0000005 tells. The limit between them is assumed (gap W23).
+- **`strcmputf8i` answers the difference of the first two letters that differ,** both as capital letters and by code point: "a" and "ABC abc" give -66. It is not only -1, 0 or 1.
+- **`strupper` writes "é" as "É".** Blizzard's `Compat.lua` takes it from `string.upper`. The other letters with accents are assumed (gap M8).
+- **`BreakUpLargeNumbers` rounds to one decimal,** below 1,000 on Forever and always on Era. Its second argument gives the whole part. Era then keeps the sign. Forever then writes 1e10 as "10 billion" and 1e15 as "1000 trillion". Other large numbers are not measured (gap M8).
+- **`bit.band`, `bit.bor` and `bit.bxor` cut a fraction** and do not round it. `bit.arshift` keeps the sign: -8 by 1 gives -4.
+- **`%x` writes a negative number with 32 bits:** -1 gives "ffffffff".
 
 **Letters (gap W7).** Version 3 also measured letters on a screen 1,440 pixels high. Every width and height is a whole number of screen pixels. The size of a font rounds to whole pixels, and that number alone decides the width of a letter: 36 sizes that both clients share gave equal widths. `OUTLINE` adds 4 pixels to a text of one letter, and `THICKOUTLINE` adds 8. A letter before another one takes a different width than the last letter, and a few hundred pairs move closer together. The simulator does not use this yet.
 

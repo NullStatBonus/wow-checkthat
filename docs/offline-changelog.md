@@ -12,7 +12,13 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-28 · [#1246](https://github.com/NullStatBonus/wow-checkthat/pull/1246)
+## 2026-12-28 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+
+- Fixed: **The range of a scroll frame.** At level 10 and up, frames at every depth of the scroll child count. A scroll frame without a place has no range. Before, 596 of 3,000 random cases differed from the game.
+- Fixed: **Text and number functions.** At level 10 and up, `strcmputf8i`, `strupper`, `BreakUpLargeNumbers`, the `bit` functions and `%x` answer as in the game. Before, 213 of 3,000 random cases differed on Classic Era and 181 on Forever.
+- Fixed: **Sliders.** At level 10 and up, a new range does not run `OnValueChanged` when the value moves only by rounding.
+
+## 2026-12-28 · [`c7d1c2a3`](https://github.com/NullStatBonus/wow-checkthat/commit/c7d1c2a3) · [#1246](https://github.com/NullStatBonus/wow-checkthat/pull/1246)
 
 - Fixed: **Sliders and status bars.** At level 10 and up, a slider keeps its value on a step, also without `SetObeyStepOnDrag`. The first value after a range always runs `OnValueChanged`. A range alone does not run it while no value is set. `valueStep` and `defaultValue` in XML count. Before, 1,379 of 3,000 random cases differed from the game.
 - Fixed: **The range of a scroll frame.** At level 10 and up, it covers the frames in the scroll child, as in the game. Before, only the size of the child counted.
