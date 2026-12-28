@@ -38,7 +38,7 @@ local function both(name, server, fn, clients)
         end)
     end
 end
--- The game's order differs by client where a recording gives it (tests/fake_orders.lua). era is also the order that no recording confirms yet.
+-- The game's order differs by client (tests/fake_orders.lua). No recording gives the place of MERCHANT_UPDATE on Era: the journal does not listen to it.
 local function order(era, forever) return WOW_PROJECT_ID == WOW_PROJECT_CLASSIC and era or forever end
 local function row(ctx, n) local log = ctx.server.log(); return log[n or #log] end
 
@@ -89,7 +89,7 @@ both("repair: one payment, and nothing is left for a second", { delay = 1 }, fun
     RepairAllItems(); RepairAllItems(); ctx.settle()
     T.eq(row(ctx, 1).result, "repaired"); T.eq(row(ctx, 2).result, "nothing-to-repair"); T.eq(GetMoney(), 40)
     T.eq((GetInventoryItemDurability(1)), 10)
-    T.eq(heard(), order("PLAYER_MONEY UPDATE_INVENTORY_DURABILITY MERCHANT_UPDATE",
+    T.eq(heard(), order("PLAYER_MONEY" .. (" UPDATE_INVENTORY_DURABILITY"):rep(3) .. " MERCHANT_UPDATE",
         ("UPDATE_INVENTORY_DURABILITY "):rep(7) .. "PLAYER_MONEY MERCHANT_UPDATE" .. (" UPDATE_INVENTORY_DURABILITY"):rep(10)))
 end)
 both("repair: Era repairs what the money allows", true, function(ctx)
@@ -106,7 +106,7 @@ both("train: learned once and paid once", { delay = 1 }, function(ctx, heard, li
     ctx.character(shop(school(60))); listen()
     BuyTrainerService(1); BuyTrainerService(1); BuyTrainerService(2); ctx.settle()
     T.eq(row(ctx, 1).result, "learned"); T.eq(row(ctx, 2).result, "not-available"); T.eq(row(ctx, 3).result, "not-available")
-    T.eq(GetMoney(), 40); T.eq(heard(), order("PLAYER_MONEY TRAINER_UPDATE", "TRAINER_UPDATE TRAINER_UPDATE PLAYER_MONEY TRAINER_UPDATE"))
+    T.eq(GetMoney(), 40); T.eq(heard(), "TRAINER_UPDATE TRAINER_UPDATE PLAYER_MONEY TRAINER_UPDATE") -- on both clients
 end)
 both("train: too little money", true, function(ctx, heard, listen)
     ctx.character(shop(school(160))); listen(); BuyTrainerService(1); ctx.settle()

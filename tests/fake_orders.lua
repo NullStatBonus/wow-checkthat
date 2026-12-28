@@ -186,8 +186,29 @@ M.orders = {
             { name = "dead-twice-584ms", from = "era-70003", lines = { 8, 1315, 1325 }, events = "0 PLAYER_DEAD | 584 PLAYER_DEAD" },
             { name = "dead-twice-779ms", from = "era-70003", lines = { 10, 1504, 1514 }, events = "0 PLAYER_DEAD | 779 PLAYER_DEAD" },
         },
+        release = {
+            { name = "released", from = "era-71313", episode = 135, events = "0 PLAYER_ALIVE PLAYER_FLAGS_CHANGED*2 UNIT_HEALTH" },
+        },
+        corpse = {
+            { name = "revived", from = "era-71313", episode = 136, events = "0 PLAYER_FLAGS_CHANGED PLAYER_UNGHOST UNIT_HEALTH" },
+        },
+        cast = {
+            { name = "sent-with-result", from = "era-71313", episode = 51, events = "0 UNIT_SPELLCAST_SENT CURRENT_SPELL_CAST_CHANGED UNIT_POWER_UPDATE? UNIT_SPELLCAST_SUCCEEDED CURRENT_SPELL_CAST_CHANGED UNIT_POWER_UPDATE? ACTIONBAR_UPDATE_COOLDOWN +ACTIONBAR_UPDATE_STATE SPELL_UPDATE_COOLDOWN" },
+        },
+        buy = {
+            { name = "goods-late", from = "era-71313", episode = 115, events = "0 CHAT_MSG_LOOT | 397 PLAYER_MONEY BAG_UPDATE BAG_UPDATE? BAG_UPDATE_DELAYED" },
+            { name = "goods-234ms", from = "era-71313", episode = 119, events = "0 CHAT_MSG_LOOT | 234 PLAYER_MONEY BAG_UPDATE BAG_UPDATE? BAG_UPDATE_DELAYED" },
+        },
+        repair = {
+            { name = "money-first", from = "era-71313", episode = 121, events = "0 PLAYER_MONEY UPDATE_INVENTORY_DURABILITY*3" },
+        },
+        train = {
+            { name = "money-66ms", from = "era-71313", episode = 114, events = "0 TRAINER_UPDATE +SPELLS_CHANGED | 66 TRAINER_UPDATE PLAYER_MONEY TRAINER_UPDATE" },
+        },
         loot = {
             { name = "bag-first", from = "era-71313", episode = 9, events = "0 BAG_UPDATE BAG_UPDATE? LOOT_SLOT_CLEARED LOOT_CLOSED*2 CHAT_MSG_LOOT BAG_UPDATE_DELAYED" },
+            { name = "window-closes", from = "era-71313", episode = 62, events = "0 LOOT_SLOT_CLEARED LOOT_CLOSED*2 | 40 BAG_UPDATE BAG_UPDATE? CHAT_MSG_LOOT BAG_UPDATE_DELAYED" },
+            { name = "money-closes", from = "era-71313", episode = 63, events = "0 LOOT_SLOT_CLEARED LOOT_CLOSED*2 PLAYER_MONEY" },
         },
         sell = {
             -- The second reply of the episode: one item was locked before it. The first reply has four pairs, because it answers several sales.
@@ -198,6 +219,11 @@ M.orders = {
         },
         questreward = {
             { name = "removed-last", from = "era-71313", episode = 25, events = "0 QUEST_TURNED_IN QUEST_FINISHED CHAT_MSG_LOOT | 185 BAG_UPDATE BAG_UPDATE? QUEST_REMOVED PLAYER_XP_UPDATE BAG_UPDATE BAG_UPDATE? BAG_UPDATE_DELAYED QUEST_LOG_UPDATE" },
+            { name = "removed-before-goods", from = "era-71313", episode = 132, events = "0 QUEST_TURNED_IN QUEST_FINISHED CHAT_MSG_LOOT | 233 QUEST_REMOVED PLAYER_XP_UPDATE BAG_UPDATE BAG_UPDATE? BAG_UPDATE_DELAYED QUEST_LOG_UPDATE" },
+            { name = "finished-between", from = "era-71313", episode = 92, events = "0 QUEST_TURNED_IN | 191 QUEST_FINISHED | 366 QUEST_REMOVED PLAYER_MONEY PLAYER_XP_UPDATE QUEST_LOG_UPDATE | 382 QUEST_LOG_UPDATE" },
+        },
+        questaccept = {
+            { name = "log-late", from = "era-71313", episode = 89, asked = "QUEST_FINISHED", events = "0 QUEST_ACCEPTED QUEST_LOG_UPDATE" },
         },
     },
 }
@@ -214,7 +240,10 @@ M.places = {
         { event = "GROUP_LEFT", before = "GROUP_ROSTER_UPDATE", from = "forever-wuber-group" },
         { event = "CHANNEL_UI_UPDATE", before = "GROUP_ROSTER_UPDATE", from = "forever-wuber-group" },
     },
-    era = { { event = "PLAYER_MONEY", before = "PLAYER_XP_UPDATE", from = "inferred" } },
+    era = {
+        { event = "PLAYER_MONEY", before = "PLAYER_XP_UPDATE", from = "era-71313" }, -- episode 92
+        { event = "MERCHANT_UPDATE", after = "BAG_UPDATE_DELAYED", from = "inferred" }, -- the journal does not listen to it
+    },
 }
 
 -- "0 A B*2 | 9 +C" as { { at = 0, { event = "A", times = 1 }, { event = "B", times = 2 } }, { at = 9, { event = "C", times = 1, added = true } } }

@@ -1096,7 +1096,7 @@ The order, the waits and the repeats of the events come from recordings where th
 | Client | Flows with recorded orders |
 |---|---|
 | WoW Forever | `cast`, `caststart`, `castend`, `interrupt`, `hit`, `kill`, `death`, `release`, `corpse`, `buy`, `sell`, `buyback`, `repair`, `train`, `mailtake`, `mailsend`, `questaccept`, `questreward`, `loot`, `taxi` |
-| Classic Era | `death`, `sell`, `buyback`, `questreward`, `loot` |
+| Classic Era | `cast`, `death`, `release`, `corpse`, `buy`, `sell`, `buyback`, `repair`, `train`, `questaccept`, `questreward`, `loot` |
 
 ```lua
 for _, order in ipairs({ "experience-late", "removed-first" }) do
@@ -1107,7 +1107,7 @@ for _, order in ipairs({ "experience-late", "removed-first" }) do
 end
 ```
 
-- Events of one reply can come more than 200 ms apart. `ctx.advance(seconds)` stops between them. `ctx.settle()` delivers all of them.
+- Events of one reply can come more than 200 ms apart. After a purchase on Era, the money and the item come 0.4 s after the loot message. `ctx.advance(seconds)` stops between them. `ctx.settle()` delivers all of them.
 - **State in a callback is inferred.** Money, items, experience and the quest log change right before the first event that tells of them. In `mailtake`, `MAIL_SUCCESS` comes while the item is not in the bags yet. No recording read the game's functions between the events, so `state` is `inferred` in `ctx.server.orders`.
 - Money comes as a total. A later reply that brings money also brings the money that an earlier reply still waits for, and `PLAYER_MONEY` fires once.
 - `frames` is `recorded` when the source numbered its frames, and `inferred` when it gives times only.

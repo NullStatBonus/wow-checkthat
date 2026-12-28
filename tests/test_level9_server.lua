@@ -47,8 +47,10 @@ both("a purchase changes the client only when the reply arrives", { delay = 1 },
     T.eq(GetMoney(), 100); T.eq(C_Item.GetItemCount(42), 0); T.eq(heard(), "")
     ctx.advance(0.6)
     T.eq(row(ctx).state, "heard")
+    local era = WOW_PROJECT_ID == WOW_PROJECT_CLASSIC
+    if era then T.eq(GetMoney(), 100); T.eq(C_Item.GetItemCount(42), 0); ctx.advance(0.4) end -- the message comes 0.4 s before the item
     T.eq(GetMoney(), 90); T.eq(C_Item.GetItemCount(42), 1)
-    T.eq(heard(), WOW_PROJECT_ID == WOW_PROJECT_CLASSIC and "CHAT_MSG_LOOT PLAYER_MONEY BAG_UPDATE BAG_UPDATE BAG_UPDATE_DELAYED MERCHANT_UPDATE" -- no recording yet
+    T.eq(heard(), era and "CHAT_MSG_LOOT PLAYER_MONEY BAG_UPDATE BAG_UPDATE BAG_UPDATE_DELAYED MERCHANT_UPDATE"
         or "CHAT_MSG_LOOT BAG_UPDATE BAG_UPDATE PLAYER_MONEY MERCHANT_UPDATE BAG_UPDATE_DELAYED")
 end)
 
@@ -79,7 +81,8 @@ both("money that is on its way out is not spent twice", { delay = 1 }, function(
     ctx.settle()
     T.eq(row(ctx, 1).result, "bought"); T.eq(row(ctx, 2).result, "not-enough-money")
     T.eq(GetMoney(), 40); T.eq(C_Item.GetItemCount(43), 1)
-    T.eq(heard():match("UI_ERROR_MESSAGE:.*"), "UI_ERROR_MESSAGE:" .. ERR_NOT_ENOUGH_MONEY)
+    local _, errors = heard():gsub("UI_ERROR_MESSAGE:" .. ERR_NOT_ENOUGH_MONEY:gsub("%p", "%%%0"), "")
+    T.eq(errors, 1)
 end)
 
 both("full bags refuse the item and keep the money", true, function(ctx, heard, listen)
@@ -272,7 +275,7 @@ end, { character = { name = "Tester", realm = "Realm" } })
 both("an older reply does not show older stock", true, function(ctx)
     ctx.character(shop({ merchant = { name = "Test vendor", items = { { id = 42, price = 10, numAvailable = 3 } } } }))
     ctx.server.plan("buy", { delay = 2 })
-    BuyMerchantItem(1); ctx.advance(1.1); BuyMerchantItem(1); ctx.advance(0.2)
+    BuyMerchantItem(1); ctx.advance(1.1); BuyMerchantItem(1); ctx.advance(0.7) -- on Era the stock comes 0.4 s after the message
     T.eq(stock(), 1)
     ctx.advance(1); T.eq(stock(), 1)
 end)

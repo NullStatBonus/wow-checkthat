@@ -12,6 +12,15 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
+## 2026-12-27 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+
+The shared server now follows Classic Era recordings for seven more requests.
+
+- New: **Event orders on Classic Era.** An instant cast, a purchase, a repair, training, accepting a quest, a release and a corpse follow a recording.
+- New: **More orders to choose.** Era has two orders of a purchase, three of loot and three of a turn-in. `ctx.server.plan` picks one.
+- Changed: **Purchases on Era.** The money and the item come 0.4 seconds after the loot message. Before, all came at once.
+- Fixed: **Release and corpse on Era.** `PLAYER_FLAGS_CHANGED` fires. Before, it fired on WoW Forever only.
+
 ## 2026-12-27 · [#1222](https://github.com/NullStatBonus/wow-checkthat/pull/1222)
 
 - New: **Classic Era recordings.** Two more play sessions add 63 events and 111 player actions. A new character now has every situation on the list.
