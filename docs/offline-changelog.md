@@ -12,7 +12,7 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-28 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+## 2026-12-28 · [#1238](https://github.com/NullStatBonus/wow-checkthat/pull/1238)
 
 - New: **Compare Classic Era with the simulator.** `plans/compare-era.yaml` compares 114 answers of the game with the simulator. Before, only Forever had such a plan.
 - Fixed: **Loading an item on Classic Era.** At level 10 and up with Blizzard's code, `Item:ContinueOnItemLoad` works for every recorded item. Before, it failed for items that the test did not add.
