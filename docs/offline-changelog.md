@@ -12,7 +12,7 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-28 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+## 2026-12-28 · [#1242](https://github.com/NullStatBonus/wow-checkthat/pull/1242)
 
 - New: **Random layouts compared with the game.** `plans/sample-layout.yaml` compares 3,000 random places and sizes in one step. A run without a difference shows that at most 0.1% of such layouts differ, with 95% confidence.
 
