@@ -12,7 +12,7 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-27 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+## 2026-12-27 · [#1219](https://github.com/NullStatBonus/wow-checkthat/pull/1219)
 
 - New: **Comparison with the game.** 120 answers of the simulator are written down before a play session. One automatic plan compares them with WoW Forever.
 - Fixed: **Scroll range.** At level 10 and up, a scroll frame that gets its size from two anchors has the right range. Before, the range was too large.
