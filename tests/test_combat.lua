@@ -27,7 +27,7 @@ local cases = {}
 local function test(name, fn) cases[#cases + 1] = {name = name, run = fn} end
 local ns, st, addon, slash
 local function importKeepThat()
-    local f = io.open("build/keepthat.ct"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/keepthat.ct"); local s = f:read("*a"); f:close()
     assert(ns.App.ImportPlan(s))
 end
 -- The client leaves combat: the state driver runs, then PLAYER_REGEN_ENABLED reaches the addon.

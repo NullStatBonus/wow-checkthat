@@ -22,7 +22,7 @@ test("CheckThat reads only the nil globals that the baseline accepts", function(
     addon:OnInitialize()
     addon:OnEnable()
     -- Drive the screens a player uses: import, start, the card, its prompts, the settings window and the slash handler.
-    local f = io.open("build/keepthat.ct"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/keepthat.ct"); local s = f:read("*a"); f:close()
     ns.App.ImportPlan(s); ns.App.Start("KeepThat")
     ns.Card.Show(); ns.Card.Refresh(); ns.Card.ImportPrompt()
     pcall(ns.Options.Open)

@@ -74,7 +74,7 @@ The process rules in `AGENTS.md` that govern a change as a whole are checked by 
 
 ## Plans in this repository
 
-- **`plans/<addon>.yaml`** are short sample plans (4 to 7 steps each) compiled by `make build` into `build/*.ct`. KeepThat and ClosestVendor keep their plans of record in their own repositories (`tests/fixtures/keepthat.yaml` is a short test fixture; the Python suite also validates `../wow-keepthat/plans/` when that checkout exists).
+- **`plans/<addon>.yaml`** are short sample plans (4 to 7 steps each) compiled by `make build` into `build/plans/*.ct`. KeepThat and ClosestVendor keep their plans of record in their own repositories (`tests/fixtures/keepthat.yaml` is a short test fixture; the Python suite also validates `../wow-keepthat/plans/` when that checkout exists).
 - **`plans/selftest.yaml`** is CheckThat's own self-test plan (16 steps, 17 after `cases` expand) exercising every check type: log lines, fact operators, counts, state probes, quiet error sources, and `cases`. Run `make builtin` after editing `plans/selftest.yaml` to update the compiled string embedded in `CheckThat/Model/BuiltIn.lua` (`tools/test_ct.py` fails if they diverge).
 - **`plans/full/`** holds full conversions of sibling test plans. Tests validate them; `make build` does not compile them. Compile one manually with `.venv/bin/python tools/ct.py compile plans/full/<name>.yaml -o build/<name>-full.ct`.
 - **`plans/checkthat-0.16.yaml`** tests Remove from run and result key bindings on `forever-camelot`.
@@ -82,7 +82,7 @@ The process rules in `AGENTS.md` that govern a change as a whole are checked by 
 - **`plans/checkthat-0.21.yaml`** tests the action checklist, result pause, async start-of-run checks, class-gated steps, and run-scoped error checks (run on a non-Mage character on each client).
 - **`plans/checkthat-openrun.owner.yaml` and `plans/checkthat-openrun.viewer.yaml`** are a two-character role set verifying that another character cannot open a run owned by the first character while Export run and Delete run still work. Run the owner plan first.
 - **`plans/compare-forever.yaml`** and **`plans/compare-era.yaml`** compare the game with the simulator in 118 and 114 automatic steps (#1108). See [Compare the game with the simulator](#compare-the-game-with-the-simulator).
-- **Replay hooks.** `tests/replay/checkthat-0.17.lua` is an example hooks file for `luajit tests/replay_plan.lua build/<plan>.ct [hooks.lua]` (or `ct replay-flow --hooks`). `tests/test_replay.lua` replays it on every `make test`.
+- **Replay hooks.** `tests/replay/checkthat-0.17.lua` is an example hooks file for `luajit tests/replay_plan.lua build/plans/<plan>.ct [hooks.lua]` (or `ct replay-flow --hooks`). `tests/test_replay.lua` replays it on every `make test`.
 
 ## Compare the game with the simulator
 

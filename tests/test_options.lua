@@ -99,7 +99,7 @@ test("/ct settings profiles opens the Profiles page", function()
     T.eq(opened, "profiles")
 end)
 test("plans page lists and removes plans; runs stay", function()
-    local f = io.open("build/dontdothat.ct"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/dontdothat.ct"); local s = f:read("*a"); f:close()
     T.ok(ns.App.ImportPlan(s)); ns.App.Start("DontDoThat")
     local g = ns.Options.Plans(2)
     T.ok(g.args.list.name():find("DontDoThat"))
@@ -112,7 +112,7 @@ test("plans page lists and removes plans; runs stay", function()
     T.ok(ns.App.Current(), "run still resolves its plan from the store")
 end)
 test("removing a plan clears its Start screen, refreshes the card and logs it (#350)", function()
-    local f = io.open("build/dontdothat.ct"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/dontdothat.ct"); local s = f:read("*a"); f:close()
     T.ok(ns.App.ImportPlan(s))
     local ui = ns.App.db.ui
     ui.pendingStart = "DontDoThat"; ui.lastImport = "DontDoThat"
@@ -150,7 +150,7 @@ test("home lists past runs with open, export and delete; hidden when there are n
     local g = Options.Home(1)
     T.ok(g.args.runPick.hidden() and g.args.runOpen.hidden() and g.args.h_runs.hidden(), "nothing stored, nothing drawn")
     if ns.App.db.plans.DontDoThat == nil then
-        local f = io.open("build/dontdothat.ct"); local s = f:read("*a"); f:close(); App.ImportPlan(s)
+        local f = io.open("build/plans/dontdothat.ct"); local s = f:read("*a"); f:close(); App.ImportPlan(s)
     end
     local first = assert(App.Start("DontDoThat")); App.End()
     local second = assert(App.Start("DontDoThat")); App.End()
