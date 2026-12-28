@@ -861,6 +861,7 @@ local function getColor(self, vertex)
     local state = W[self]
     local c = state and state.color
     local alpha = vertex and state and state.alpha
+    if not c then c = H.fontColor(self) end
     if not c then return 1, 1, 1, alpha or 1 end
     return c[1], c[2], c[3], alpha or c[4] or 1
 end
@@ -2259,13 +2260,15 @@ end
 
 -- Level 8 (#391): a template name neither an addon's XML, Blizzard's templates (tools/templates_from_source.lua) nor the census
 -- (templateNames, templates) holds is kept once, in order, for the runner's warning.
-local function noteUnknownTemplate(frames, template)
+local function noteUnknownTemplate(frames, template, raise)
     local surface = frames.surface
     local game = surface and surface.game
     if not (game and game.templateNames) then return end
     for name in template:gmatch("[^,%s]+") do
         if not (frames.addonTemplates[name] or (frames.templates8 and frames.templates8[name]) or (surface.templates8 and surface.templates8[name])
                 or game.templateNames[name] or (surface.templates and surface.templates[name])) then
+            -- Forever 1.60.1.71619 raised this for CreateFrame (#1220). XML with a missing template only gets the warning: not measured (gap W12).
+            if raise and frames.st and frames.st.level10 then error("CreateFrame(): Couldn't find inherited node '" .. name .. "'", 0) end
             -- A test can use the same missing template before the addon does.
             if frames.l9 and frames.st and frames.st.onChosen then frames.st.onChosen("templates." .. name) end
             frames.unknownTemplates = frames.unknownTemplates or {}
@@ -3732,6 +3735,7 @@ function H.stubClient(opts)
                 end
             end
         end
+        if st.level10 and type(template) == "string" then noteUnknownTemplate(st.frames, template, true) end
         local f = stubFrame(st.frames, template, name, kind, parent, nil, st.frames.l9 and registerFrame, initial)
         if st.frames.l9 then ws(f).sourceLocation, ws(f).createdAs = st.sourceLocation(3), typed and type(kind) == "string" and kind or nil
         elseif name then _G[name] = f end
@@ -4045,6 +4049,7 @@ end
         if st.gameData and st.installPopupCallbacks then st.installPopupCallbacks() end
         st.frames.fonts = surface.fonts -- the measured font of each named font object (#369)
         st.frames.fontShadows = H.fontShadows
+        if st.level10 then st.frames.fontColors = surface.fontColors end
     end
     if opts.taint then H.taint(st) end
     st.secure = {}
@@ -4786,6 +4791,16 @@ decodeSurface = function(client, root)
     if lf then
         local t = jns.Json.Decode(lf:read("*a")); lf:close()
         s.frameLayout9 = t and t.clients and t.clients[client]
+    end
+    local cf = io.open(root .. "/tools/clients/font-colors.json", "r") -- text colors of the stock fonts (tools/font_colors.py)
+    if cf then
+        local t = jns.Json.Decode(cf:read("*a")); cf:close()
+        s.fontColors = {}
+        for code, names in pairs(t and t.clients and t.clients[client] and t.clients[client].colors or {}) do
+            local color = { 1, 1, 1, 1 }
+            for i = 1, 3 do color[i] = tonumber(code:sub(i * 2 - 1, i * 2), 16) / 255 end
+            for name in names:gmatch("%S+") do s.fontColors[name] = color end
+        end
     end
     local layouts = io.open(root .. "/tools/clients/slice-layouts.json", "r")
     if layouts then
