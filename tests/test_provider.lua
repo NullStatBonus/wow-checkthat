@@ -1,6 +1,6 @@
 local _, test, T, finish, H = dofile("tests/harness.lua")()
 local major = "LibThatThat-1.0"
-local embeddedMinor = 20
+local embeddedMinor = 21
 
 local function checkReport(ns, minor, status)
     local pin = ns.LibThatThatPins[1]
@@ -15,7 +15,7 @@ end
 
 for _, client in ipairs({ "era", "forever" }) do
     for _, first in ipairs({ "peer", "embedded" }) do
-        for _, peerMinor in ipairs({ 13, 14, 15, 16, 17, 18, 20, 21 }) do
+        for _, peerMinor in ipairs({ 13, 14, 15, 16, 17, 18, 20, 21, 22 }) do
             test(client .. " " .. first .. " first with peer minor " .. peerMinor, function()
                 T.finally(H.snapshot())
                 H.stubClient({ client = client, widgets = true, gameData = true, level8 = true, level9 = true })

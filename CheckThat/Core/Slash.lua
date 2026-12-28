@@ -36,7 +36,31 @@ function Slash.VerdictLine(a)
     return line .. " " .. (evidence[a.evidence] or L["Evidence: %s."]:format(tostring(a.evidence)))
 end
 
-local function pageList() return L["Pages: home, plans, appearance, advanced, about, profiles."] end
+local function pageList() return L["Unknown page. Pages: home, plans, appearance, advanced, profiles, about."] end
+
+-- The CLI tab and /ct help show the same rows. Topic help comes last.
+function Slash.Commands()
+    return {
+        { "/ct", L["Open or close the checklist."] },
+        { "/ct import", L["Paste a plan string."] },
+        { "/ct start <addon>", L["Start a run for an imported plan."] },
+        { "/ct tracker", L["Open or close Categories."] },
+        { "/ct export", L["Open the results string to copy it."] },
+        { "/ct end", L["Ask to end the current run."] },
+        { "/ct settings <page>", L["Open a settings page."] },
+        { "/ct status", L["Show the current state."] },
+        { "/ct get <key>", L["Read one setting, or list them all."] },
+        { "/ct set <key> <value>", L["Change a setting."] },
+        { "/ct debug <on/off>", L["Start or stop recording."] },
+        { "/ct log", L["Open the debug report."] },
+        { "/ct log clear", L["Ask to clear the recording."] },
+        { "/ct help", L["List the commands."] },
+    }, {
+        { "/ct help appearance", L["Card settings and valid values."] },
+        { "/ct help runs", L["Importing plans, verdicts and exports."] },
+        { "/ct help diagnostics", L["Recording, copying and clearing diagnostic reports."] },
+    }
+end
 
 -- Native dialog and fallback text escapes bars. Chat callers supply raw text to Print.
 function Slash.Esc(text) return (tostring(text):gsub("|", "||")) end
@@ -80,6 +104,7 @@ function Slash.Run(args, deps)
     elseif cmd == "get" or cmd == "set" then
         local key, value = rest:match("^(%S+)%s*(.-)$")
         key = key and key:lower()
+        if cmd == "get" and not key then return ns.Settings.Status() end
         if not key or (cmd == "get" and value ~= "") or (cmd == "set" and (value == "" or value:find("%s"))) then
             return { L["Usage: /ct get <key> or /ct set <key> <value>. Use /ct help appearance for keys."] }
         end
@@ -92,14 +117,18 @@ function Slash.Run(args, deps)
         local topic = rest:lower()
         if topic:find("%s") then return { L["Topics: appearance, diagnostics, runs."] } end
         if topic == "appearance" then return {
-            L["Keys: card.scale (50-200), card.background-opacity (0-100), card.text-opacity (0-100), card.locked (on or off), card.sound (on or off)."],
+            L["Keys: card.scale (25-250), card.background-opacity (0-100), card.text-opacity (0-100), card.locked (on or off), card.sound (on or off)."],
             L["Example: /ct set card.text-opacity 80. Open /ct settings appearance for the same options."] }
         elseif topic == "diagnostics" then return { L["Diagnostics: /ct debug on, /ct debug off, /ct log, /ct log clear (confirmation required), /ct fact (report a test fact during a run), /ct census (record the names available in this game session), /ct checkerrors (send a test error to see whether CheckThat receives Lua errors), /ct sound <name> (play one result sound)."] }
         elseif topic == "runs" then return {
             L["Runs: /ct import, /ct start <addon>, /ct end, /ct pass, /ct partial [note], /ct fail [note], /ct skip, /ct undo, /ct back, /ct next, /ct export, /ct macro, /ct macrorun <step id>, /ct reload. Categories: /ct categories, /ct tracker, /ct run <category or step id>, /ct rerun <category>, /ct rerun failed (retries the failed and unverified steps of all categories)."],
             L["Use /ct focus with the command from your verification report to run selected categories."] }
         elseif topic ~= "" then return { L["Topics: appearance, diagnostics, runs."] } end
-        return { L["Help: /ct help appearance, /ct help diagnostics, /ct help runs. Open /ct settings [page] or read /ct status [topic]."] }
+        local out = {}
+        for _, list in ipairs({ Slash.Commands() }) do
+            for _, row in ipairs(list) do out[#out + 1] = row[1] .. "  " .. row[2] end
+        end
+        return out
     elseif cmd == "status" then
         local topic = rest:lower()
         if topic ~= "" and topic ~= "run" and topic ~= "settings" then return { L["Topics: run, settings."] } end
@@ -115,7 +144,7 @@ function Slash.Run(args, deps)
         local handled, why = deps.setDebug(v == "on")
         if why then return { L["Debug recording could not be changed."] } end
         if not handled then App.Log("debug " .. v) end
-        return { v == "on" and L["Debug recording is on."] or L["Debug recording is off."] }
+        return { v == "on" and L["Debug recording is on. Type /ct log to see the report."] or L["Debug recording is off."] }
     elseif cmd == "log" then
         local sub = rest:lower()
         if sub == "" then deps.report(); return {} end
@@ -264,14 +293,15 @@ function Slash.Run(args, deps)
         return line and { line } or {}
     elseif cmd == "reload" then deps.reload(); return {}
     end
-    return { L["Unknown command. Use /ct help."] }
+    return { L["Unknown command. Type /ct help."] }
 end
 
 function Slash.ConfirmClear()
     local shown = ns.Log.ConfirmClear(function(accept, cancel)
-        return ns.Adapter.Confirm(L["Clear the debug log? Plans, runs and settings stay."], accept, cancel)
-    end, function() Slash.Print(L["Debug log cleared."]) end)
-    if not shown then Slash.Print(L["The confirmation window is not available. The debug log stays as it is."]) end
+        return ns.Adapter.Confirm(L["This removes the recorded lines. Plans, runs and settings stay."], accept, cancel,
+            { title = L["Clear the recording?"], confirm = L["Clear recording"] })
+    end, function() Slash.Print(L["Recording cleared."]) end)
+    if not shown then Slash.Print(L["The confirmation window is not available. The recording stays as it is."]) end
 end
 
 function Slash.Register(addon)

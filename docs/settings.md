@@ -18,7 +18,7 @@ You can also type `/ct settings` to open Home, jump to a page with `/ct settings
 | --- | --- |
 | **Home** | Select a past run to see its counts. Continue the current checklist, review results or export them. |
 | **Plans** | Import or select a plan, choose categories, start a run or unload the plan. |
-| **Appearance** | Size and opacity, position, Lock position, Reset position, **Play result sounds** (on by default), and sound samples. |
+| **Appearance** | On **Theme**, choose the colors and the look of the CheckThat windows. On **Card**, set the size, opacity and position of the checklist. On **Sound**, set **Play result sounds** (on by default) and hear samples. |
 | **Advanced** | On **Runs & macro**, set **Runs to keep** or enable [Keep the CT macro on the current step](features.md#macro-that-follows-the-step). On **Self-check**, enable [Run addon self-checks after login](features.md#entry-points). Both switches default to off. On **Debug**, record debug information or show the report. |
 | **Profiles** | The profile in use, with controls to switch, reset, create, copy or delete profiles. Characters can share a profile or use their own. |
 | **About** | Read the getting started guide and compare embedded and active libraries. Choose **CLI** for commands. |
@@ -39,9 +39,11 @@ Starting from Plans, the checklist or Choose categories asks before replacing an
 
 ## Appearance
 
-Use the sliders or exact number fields for scale (50–200%), background opacity, and text opacity. Press Enter to accept a typed value or Escape to discard the draft. At 0% background opacity the card and its Categories and Choose categories windows lose their black fill and borders. Action and selection cues retain their shared styling. Enable **Lock position** to prevent moving these windows.
+Under **Theme**, choose a theme for every CheckThat window. New profiles and reset profiles start with Classic. Profiles from CheckThat 1.8.1 or earlier keep the Black theme and the opacity they had. The size and opacity in this tab apply to the settings, results, import and report windows.
 
-Under **Sound**, choose a sound cue and select **Play** to hear a sample, including when **Play result sounds** is off. Choosing a cue changes the sample only. The game's sound effects volume applies.
+Under **Card**, set the look of the checklist, Categories and Choose categories. Use the sliders or exact number fields for size (25–250%), background opacity, and text opacity. Press Enter to accept a typed value or Escape to discard the draft. At 0% background opacity these windows lose their fill and borders. Action and selection cues retain their shared styling. Turn on the position lock to prevent moving these windows. **Show sample** opens the checklist, **Reset position** moves it back, and **Default look** restores size and opacity.
+
+Under **Sound**, choose a sound cue and select **Play** to hear a sample, including when **Play result sounds** is off. Choosing a cue changes the sample only. **Volume channel** sets which of the game's volume sliders applies to result sounds and samples. It starts at Sound effects.
 
 ## Profiles
 

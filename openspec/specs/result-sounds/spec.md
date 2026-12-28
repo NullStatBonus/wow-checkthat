@@ -6,7 +6,7 @@ The short sounds CheckThat plays when a step gets its result: which result plays
 ## Requirements
 
 ### Requirement: Each result has a sound
-When a step gets a result, CheckThat SHALL play one sound from its own files: `tick` for a pass, partial, fail or skip the player recorded; `chime-up` for a pass CheckThat recorded; `chime-down` for a fail CheckThat recorded; `attention` for an unverified result from either path. Sounds SHALL play on the game's SFX channel, also while the card is hidden or collapsed.
+When a step gets a result, CheckThat SHALL play one sound from its own files: `tick` for a pass, partial, fail or skip the player recorded; `chime-up` for a pass CheckThat recorded; `chime-down` for a fail CheckThat recorded; `attention` for an unverified result from either path. Sounds SHALL play on the volume channel of the profile (the game's SFX channel by default), also while the card is hidden or collapsed.
 
 #### Scenario: Automatic pass
 - **WHEN** CheckThat records a pass on an automatic step

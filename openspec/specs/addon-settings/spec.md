@@ -43,7 +43,15 @@ Settings SHALL use the shared Default profile until the player chooses another p
 - **THEN** it uses the Default profile
 
 ### Requirement: Appearance options
-Appearance SHALL offer card scale (50 to 200), background opacity (0 to 100), text opacity (0 to 100), lock position, and reset position. Persistent visuals SHALL default to a pure black background, draw nothing at zero opacity, and keep text dimmable.
+Appearance SHALL have the tabs Theme, Card and Sound. Theme SHALL set one theme for every CheckThat window. Card SHALL offer card scale (25 to 250), background opacity (0 to 100), text opacity (0 to 100), lock position, reset position and a default look. New and reset profiles SHALL start with the Classic theme at 100% opacity. A profile saved before the themes SHALL keep a pure black background and the opacity it had. Persistent visuals SHALL draw nothing at zero opacity and keep text dimmable.
+
+#### Scenario: Update from a version without themes
+- **WHEN** a player with saved settings from 1.8.1 loads a version with themes
+- **THEN** each saved profile keeps the black card at its opacity, and plans, runs and the open step stay
+
+#### Scenario: New profile
+- **WHEN** the player creates or resets a profile
+- **THEN** it uses the Classic theme at 100% opacity, also after a reload
 
 #### Scenario: Zero opacity
 - **WHEN** background opacity is 0

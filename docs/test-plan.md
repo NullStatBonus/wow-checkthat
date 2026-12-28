@@ -26,7 +26,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 2. **Game Settings entries.** Open Esc, Options, AddOns, CheckThat.
    Check: CheckThat and its five pages are listed and open.
    Log: none; on screen only.
-3. **Scale.** On Appearance, set Scale to 150, then `/ct set card.scale 100`.
+3. **Size.** On Appearance, choose **Card** and set Size to 150, then `/ct set card.scale 100`.
    Check: the card resizes with each change and the slider shows 100 afterwards.
    Log: none; on screen only.
 4. **Zero opacity.** Set Background opacity to 0.
@@ -709,7 +709,7 @@ Run this coordinated check on Classic Era and WoW Forever at 100% game UI scale.
 1. **Compact navigation.** Resize Settings to a narrow window.
    Check: the page selector remains usable. Home, Plans, Appearance, Advanced, Profiles and About stay in order. Open Advanced and switch between Runs & macro, Self-check and Debug. Only the selected tab’s controls should appear.
    Log: on-screen check.
-2. **Draft cancellation.** In Appearance's Scale number field, type a different valid value. Press Escape.
+2. **Draft cancellation.** In the Size number field on Appearance's Card tab, type a different valid value. Press Escape.
    Check: the saved value returns. Your checklist remains on the same step.
    Log: no new `setting card.scale` line.
 3. **Sound sample.** With Silent selected under Sound cue, press Play.
@@ -780,7 +780,7 @@ Run this coordinated check on Classic Era and WoW Forever at 100% game UI scale.
 24. **Command return.** Out of combat, scroll back to the first command.
     Check: Run returns beside the correct command.
     Log: no blocked action.
-25. **Black popups.** Open the card menu, the filter and a row's **More** (•••) menu in Categories, the filter in Results, the selector on Home and `/ct import`.
+25. **Popups follow the theme.** On Appearance, choose the Black theme. Open the card menu, the filter and a row's **More** (•••) menu in Categories, the filter in Results, the selector on Home and `/ct import`.
     Check: each menu and the paste box are black. The text is easy to read.
     Log: on-screen check.
 26. **Settings question.** On **Settings → Plans**, select **Unload plan**. Do not confirm yet.

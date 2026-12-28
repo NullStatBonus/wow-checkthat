@@ -201,13 +201,14 @@ test("the shared sound picker selects a preview without changing saved sound set
         end,
     }
     H.stub(ns, "LTTProvider", function(minor, method)
+        if method ~= "NewSoundPicker" then return nil end
         T.eq(minor, 14)
-        return method == "NewSoundPicker" and provider or nil
+        return provider
     end)
     local picker = ns.Sound.NewPicker(parent)
     T.eq(picker, view)
-    T.eq(options.channel, "SFX")
-    T.eq(options.channels, nil, "routing stays fixed")
+    T.eq(options.get("channel"), "SFX", "sound effects until the player chooses")
+    T.eq(#options.channels, 5)
     local before = options.get("sound")
     options.set("sound", "chime-up")
     T.eq(options.get("sound"), "chime-up")
@@ -216,6 +217,17 @@ test("the shared sound picker selects a preview without changing saved sound set
     T.ok(options.play("chime-up", "SFX"), "an intentional preview still plays while the result setting is off")
     T.same(names(), { "chime-up" })
     T.eq(played[1].channel, "SFX")
+    options.set("channel", "Master")
+    T.eq(options.get("channel"), "Master")
+    T.ok(options.play("chime-up", "Master"))
+    T.eq(played[2].channel, "Master", "the sample follows the channel")
+    ns.Settings.Set("card.sound", true)
+    ns.Sound.Cue("tick", "s1")
+    T.eq(played[3].channel, "Master", "and so does a result sound")
+    ns.Settings.profile().card.soundChannel = "Gone"
+    T.eq(options.get("channel"), "SFX", "an unknown saved channel plays as sound effects")
+    ns.Settings.Set("card.sound", false)
+    for i = #played, 2, -1 do played[i] = nil end
     T.eq(options.play("unknown", "SFX"), false)
     T.eq(options.play("silent", "SFX"), false)
     T.same(names(), { "chime-up" })

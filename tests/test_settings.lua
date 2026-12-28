@@ -12,7 +12,7 @@ test("keys validate and write only on success", function()
     end
     T.ok(ns.Settings.Set("card.locked", "on")); T.eq(ns.Settings.Value("card.locked"), "on")
     T.ok(not ns.Settings.Set("card.locked", "maybe"))
-    local ok2, msg = ns.Settings.Set("nope.key", "1"); T.ok(not ok2 and msg:find("Unknown key"))
+    local ok2, msg = ns.Settings.Set("nope.key", "1"); T.ok(not ok2 and msg:find("Unknown setting"))
 end)
 test("onChange fires on success only", function()
     local n = 0

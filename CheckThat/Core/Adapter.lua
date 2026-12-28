@@ -796,10 +796,11 @@ function Adapter.TooltipHide()
 end
 
 -- The caller keeps the operation pending only if the shared prompt opened.
-function Adapter.Confirm(text, onAccept, onCancel)
+-- names = { confirm = the action on the button, title = the question (default: CheckThat) }
+function Adapter.Confirm(text, onAccept, onCancel, names)
     if not ns.Review then return false end
     ns.Review.Cancel()
     local lib = ns.LTTProvider(18, "NewConfirmation", "NewPanel", "NewStatus")
     if not lib or Adapter.InCombat() then return false end
-    return ns.Review.Confirm(lib, text, onAccept, onCancel)
+    return ns.Review.Confirm(lib, text, onAccept, onCancel, names)
 end

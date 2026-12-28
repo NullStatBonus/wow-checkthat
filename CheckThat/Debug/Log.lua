@@ -202,6 +202,13 @@ function Log.Report()
     if db then
         out[#out + 1] = "  profile = " .. tostring(ns.Settings.ProfileName())
         settingsLines(db.profile, ns.defaults.profile, "", out)
+        local themes = ns.Settings.Themes()
+        if themes then
+            local look = themes.Look()
+            out[#out + 1] = ("  look = %s%s, opacity %s, text %s, icons %s, scale %s, own color %s"):format(themes.Selected(),
+                themes.Joined() and " (all compatible addons)" or "", tostring(look.opacity or 1), tostring(look.textOpacity or 1),
+                tostring(look.iconOpacity or 1), tostring(look.scale or 1), look.color and "yes" or "no")
+        end
         for _, key in ipairs({ "pos", "trackerPos" }) do
             local point = db.profile.card and db.profile.card[key]
             if type(point) == "table" then

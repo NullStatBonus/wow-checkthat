@@ -37,6 +37,12 @@ ci-python: build
 	  test -s "$$file" || { echo "missing or empty Lua fixture: $$file"; exit 1; }; done
 	@PYTHONDONTWRITEBYTECODE=1 $(PY) tools/run_py_tests.py --shard $(SHARD) $(if $(JOBS),-j $(JOBS))
 
+# The player addon's own tests, run like those of any other addon: CT is the ct to use, such as an older or newer release.
+.PHONY: test-ct
+CT ?= python3 tools/ct.py
+test-ct:
+	@$(CT) test CheckThat --tests tests/ct
+
 # Development requires a single explicit test file. Never fall back to discovery.
 test-fast:
 	@test -n "$(strip $(FOCUS))" && test -f "tests/$(FOCUS)" || { echo "Use make test-fast FOCUS=test_plan.lua" >&2; exit 2; }

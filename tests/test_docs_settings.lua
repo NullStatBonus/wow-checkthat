@@ -37,6 +37,8 @@ test("bold names in docs/settings.md tables are settings labels", function()
     local shared = read("CheckThat/Libs/LibThatThat-1.0/LibThatThat-1.0.lua")
     for text in shared:gmatch('row%("%w+",%s*"([^"]+)"') do labels[text] = true end
     for text in shared:gmatch('button%("([^"]+)"') do labels[text] = true end
+    -- The shared Theme tab brings its own title.
+    for text in shared:gmatch('settingsTab%(tab,"%w+","([^"]+)"') do labels[text] = true end
     local seen = 0
     for line in read("docs/settings.md"):gmatch("[^\n]+") do
         if line:sub(1, 1) == "|" then

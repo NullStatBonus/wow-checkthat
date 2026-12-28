@@ -119,7 +119,7 @@ Each login prints `Profile in use: <name>.` Switching or creating a profile prin
 
 ## Result sounds
 
-When a step gets its result, CheckThat plays one short sound of its own (`CheckThat/Media/Sounds`), so a tester who watches the game hears what happened. The sounds play on the game's sound effects channel, so its volume and mute apply, and they play while the card is hidden or collapsed too.
+When a step gets its result, CheckThat plays one short sound of its own (`CheckThat/Media/Sounds`), so a tester who watches the game hears what happened. The sounds play on the volume channel chosen under **Appearance → Sound** (Sound effects at the start), so its volume and mute apply. They play while the card is hidden or collapsed too.
 
 | Sound | When |
 | --- | --- |

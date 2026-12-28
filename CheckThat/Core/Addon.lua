@@ -5,7 +5,9 @@ local addon = LibStub("AceAddon-3.0"):NewAddon(addonName, "AceEvent-3.0", "AceCo
 ns.addon = addon
 
 function addon:OnInitialize()
+    ns.Settings.KeepLook(_G.CheckThatDB)
     self.db = LibStub("AceDB-3.0"):New("CheckThatDB", ns.defaults, true)
+    self.db.global.lookRev = 1
     -- A switch to another profile keeps the debug switch as it was, and chat names the profile in use.
     local function beforeProfileChange()
         self.debugBefore = self.db.profile.debug

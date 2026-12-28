@@ -9,12 +9,12 @@ import ltt_inventory
 
 ROOT = Path(__file__).resolve().parents[1] / "CheckThat"
 PREFIX = "Libs/LibThatThat-1.0/"
-PIN = "b24279a64ba6f6690e9a47c4b396b2594da79d22"
+PIN = "2868f3500c24a45bf3325809611cee1a9c581f17"
 CHECKSUMS = {
     "Libs/LibStub/LibStub.lua": "26401bc42c26d1d1b6f7ad9410aa464edcbe4d32d74ebadeeecd8c0110236f7d",
-    PREFIX + "LibThatThat-1.0.lua": "517cb28f823a4c9cbe41143477a0baf42ac516fd7bcdf32bcf44358af1716a6d",
+    PREFIX + "LibThatThat-1.0.lua": "dfe099cb028ce00de70d0a030cbb705d3908d2154b1603730e9826d5950b33a7",
     PREFIX + "LICENSE": "97c6dbe62f6bdf1e6ef47d2a4a62d23536352e3b8361056fe184a61510d24e36",
-    PREFIX + "Versions.lua": "4c528d10839e1aa145eab43ef2e1f2d0404b0a3c056eedaf6b6c6e3b290dc4a5",
+    PREFIX + "Versions.lua": "f415b04388e1829773ba490a506ed85bad6e56d83810d51fb91778cca819c27a",
 }
 
 
@@ -37,8 +37,8 @@ def check(root):
         lines = (line.strip() for line in toc.read_text(encoding="utf-8-sig").splitlines())
         if next((line for line in lines if line and not line.startswith("#")), None) != "embeds.xml":
             raise ValueError(f"Load embeds.xml before {client} callers")
-    if not modules or modules[0]["major"] != "LibThatThat-1.0" or modules[0]["revision"] != PIN or modules[0]["minor"] != 20:
-        raise ValueError("Missing pinned LTT 1.0.20 in the two client manifests")
+    if not modules or modules[0]["major"] != "LibThatThat-1.0" or modules[0]["revision"] != PIN or modules[0]["minor"] != 21:
+        raise ValueError("Missing pinned LTT 1.0.21 in the two client manifests")
 
 
 def verify_zip(root, archive):
@@ -78,4 +78,4 @@ if __name__ == "__main__":
             verify_zip(ROOT, archive)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
-    print("Verified LTT 1.0.20 pin, both client manifests and requested archives")
+    print("Verified LTT 1.0.21 pin, both client manifests and requested archives")

@@ -17,3 +17,6 @@ issecretvalue
 # The minimal TOC stub exercises the legacy handler. Both clients expose the display observer tested in test_errors.lua.
 ScriptErrorsFrame
 hooksecurefunc
+
+# The saved variables. They are nil until the first logout, and Settings.KeepLook accepts nil.
+CheckThatDB
