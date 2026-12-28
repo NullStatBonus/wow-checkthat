@@ -693,11 +693,22 @@ function X.SetAllPoints(self, rel)
     slots(self).points = { { point = "TOPLEFT", rel = rel, relPoint = "TOPLEFT", x = 0, y = 0 },
         { point = "BOTTOMRIGHT", rel = rel, relPoint = "BOTTOMRIGHT", x = 0, y = 0 } }
 end
-function X.GetLeft(self) local r = rectOf(self); if r then return r.l / effScale(self) end end
-function X.GetRight(self) local r = rectOf(self); if r then return (r.l + r.w) / effScale(self) end end
-function X.GetBottom(self) local r = rectOf(self); if r then return r.b / effScale(self) end end
-function X.GetTop(self) local r = rectOf(self); if r then return (r.b + r.h) / effScale(self) end end
-function X.GetCenter(self) local r = rectOf(self); if r then local s = effScale(self); return (r.l + r.w / 2) / s, (r.b + r.h / 2) / s end end
+local function level10(self)
+    local frames = type(self) == "table" and rawget(self, "_frames8")
+    return frames and frames.st and frames.st.level10
+end
+-- The rectangle that a getter answers. A frame with a point but no width and no height has none (measured on Forever 1.60.1.71619, #1108).
+-- What is anchored to such a frame keeps its place here: not measured, and no region was asked (gap W23).
+local function placeOf(self)
+    local r = rectOf(self)
+    if r and r.w == 0 and r.h == 0 and kindOf(self) == "frame" and level10(self) then return nil end
+    return r
+end
+function X.GetLeft(self) local r = placeOf(self); if r then return r.l / effScale(self) end end
+function X.GetRight(self) local r = placeOf(self); if r then return (r.l + r.w) / effScale(self) end end
+function X.GetBottom(self) local r = placeOf(self); if r then return r.b / effScale(self) end end
+function X.GetTop(self) local r = placeOf(self); if r then return (r.b + r.h) / effScale(self) end end
+function X.GetCenter(self) local r = placeOf(self); if r then local s = effScale(self); return (r.l + r.w / 2) / s, (r.b + r.h / 2) / s end end
 function X.IsRectValid(self) return rectOf(self) ~= nil end
 function X.Intersects(self, region)
     local memo = {}
@@ -1392,6 +1403,7 @@ function H.drawBoxText(boxes, visible)
     end
 end
 function X.SetText(self, v)
+    if type(v) == "number" and level10(self) then v = tostring(v) end -- GetText answers a text (measured on Forever 1.60.1.71619, #1108)
     if W[self] and W[self].buttonLabel then return W[self].buttonLabel:SetText(v) end
     local kind = kindOf(self)
     if (kind == "button" or kind == "checkbutton") and v ~= nil and v ~= "" then
@@ -1521,7 +1533,11 @@ function X.Insert(self, s)
     textChanged(self, text, true)
 end
 function X.SetNumber(self, n) record(self, "SetNumber", n); X.SetText(self, tostring(n)) end
-function X.GetNumber(self) return tonumber(rawget(self, "text")) or 0 end
+function X.GetNumber(self)
+    local text = rawget(self, "text")
+    -- The game reads the number that the text starts with: "12abc" gives 12 (measured on Forever 1.60.1.71619, #1108).
+    return tonumber(text) or level10(self) and tonumber(tostring(text or ""):match("^%s*[+-]?%d+")) or 0
+end
 -- SimpleMessageFrameAPI and UIErrorsMixin. The sixth argument identifies a message.
 function X.AddMessage(self, text, r, g, b, alpha, id)
     record(self, "AddMessage", text, r, g, b, alpha, id)

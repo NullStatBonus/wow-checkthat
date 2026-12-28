@@ -1086,7 +1086,10 @@ local TOOLTIP7 = setmetatable({
     GetItem = function(self)
         if rawget(self, "processingInfo") then return GameTooltipDataMixin.GetItem(self) end
         local it = rawget(self, "_item")
-        if not it then return nil end
+        if not it then
+            if self._frames.st and self._frames.st.level10 and self._frames.surface.client == "forever" then return end -- no value at all (measured, #1108)
+            return nil
+        end
         if it.name then return it.name, it.link end
         local name, link = itemInfo(it.id or it.link)
         if it.unavailable and not name then
@@ -2054,7 +2057,14 @@ local function sharedMeta(frames, kind, census)
             end
             if frames.l9 and key == "slider" and k == "SetValue" then
                 local before = self:GetValue()
-                real(self, H.inRange(self, tonumber((...)) or 0))
+                local wanted = H.inRange(self, tonumber((...)) or 0)
+                -- With SetObeyStepOnDrag the value moves to the nearest step, and up from the middle: 5 with a step of 2 gives 6 (measured on
+                -- Forever 1.60.1.71619, #1108).
+                if frames.st and frames.st.level10 and self:GetObeyStepOnDrag() then
+                    local lo, by = ws(self).lo or 0, self:GetValueStep() or 0
+                    if by > 0 then wanted = H.inRange(self, lo + math.floor((wanted - lo) / by + 0.5) * by) end
+                end
+                real(self, wanted)
                 local value = self:GetValue()
                 if value ~= before then runScript(self, "OnValueChanged", value, false) end
                 return
@@ -3279,8 +3289,10 @@ function H.level7(st, opts)
                 if not n then return err end
             end
             if p.load and not failed then
+                st.items.delivering = { id = p.id }
                 dispatch(p.id, true) -- Blizzard's listener gets the event before an addon frame (measured, CTProbe v11)
                 local n, err = fire("ITEM_DATA_LOAD_RESULT", p.id, true)
+                st.items.delivering = nil
                 if not n then return err end
             end
         end
@@ -3288,7 +3300,18 @@ function H.level7(st, opts)
     st.beforeAdvance = st.deliverItems
     local item = {}
     for k, v in pairs(rawget(_G, "C_Item") or {}) do item[k] = v end
-    item.RequestLoadItemDataByID = function(x) request(itemId(x), true) end
+    item.RequestLoadItemDataByID = function(x)
+        local id = itemId(x)
+        local p = request(id, true)
+        -- Asked again from a callback of the same item, the game answers inside the call (Forever 1.60.1.71619, #1108; AsyncCallbackSystem.lua says the
+        -- callback runs at once for data that is there). Once for each delivery, so a handler that always asks again cannot hang the test.
+        local now = st.items.delivering
+        if p and st.level10 and forever and now and st.items.loaded[id] and now.id == id and not now[id] then
+            now[id], p.load = true, nil
+            dispatch(id, true)
+            if st.fireEvent then st.fireEvent("ITEM_DATA_LOAD_RESULT", id, true) end
+        end
+    end
     item.IsItemDataCachedByID = function(x) local id = itemId(x); return not (id and (st.items.uncached[id] or missing(id))) end
     _G.C_Item = item
     -- The gate: wraps the item info functions the client has now (mocks included), so an uncached item answers nothing.
@@ -5484,7 +5507,7 @@ function H.clock(st, clock)
                             st.seq = st.seq + 1
                             best.due, best.seq, best.frame = st.now + math.max(best.every, 0.0001), st.seq, st.frameNo -- a 0-second ticker still moves on
                             st.queue[#st.queue + 1] = best
-                        else
+                        elseif not st.level10 then -- a timer that ran out is not cancelled (measured on Forever 1.60.1.71619, #1108)
                             h.cancelled = true
                         end
                     end
@@ -6008,7 +6031,10 @@ function H.makeAnimGroup(frames, parent)
         state.elapsed, state.pending = 0, nil
         local was = state.playing or state.paused
         state.playing, state.paused, state.done = false, false, false
-        if was then fire("OnStop"); fire("OnFinished", true) end
+        -- Stopped in the frame that started it, a group gives OnStop only (measured on Forever 1.60.1.71619, #1108). Whether OnFinished follows in a
+        -- later frame is not measured. After some frames both come (gap W9).
+        local fresh = frames.st and frames.st.level10 and clock() == state.started
+        if was then fire("OnStop"); if not fresh then fire("OnFinished", true) end end
     end)
     rawset(g, "Finish", function()
         if not state.playing or state.looping == "NONE" or timing() <= 0 then return finish() end

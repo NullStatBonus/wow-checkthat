@@ -1199,7 +1199,10 @@ return function(env)
     -- (unmeasured, chosen; matches UnitNameUnmodified gap U7): Forever returns the normalized realm for the player; Era returns nil.
     def("UnitName", function(before, u)
         local r = unitRec(u)
-        if not r then return nil end
+        if not r then
+            if client == "forever" and st.level10 then return nil, nil end -- two values (measured on 1.60.1.71619 with a word that is no unit, #1108)
+            return nil
+        end
         if lower(u) == "player" then
             if client == "forever" then return r.name, r.realm or "Realm" end
             return r.name, nil

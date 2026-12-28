@@ -416,6 +416,20 @@ On both pins, Timer.lua:161 uses a missing countdown initiator for encounter can
 - **Open events.** `tools/clients/open-event-evidence.tsv` lists declarations, sightings, traces and replayed orders in separate columns, with the publication and the build of each row.
 - **Not recorded.** No source read a game function between two events. The simulator changes money, items, experience and the quest log right before the first event that tells of them. This is inferred.
 
+## The first comparison with the game (#1108)
+
+WoW Forever 1.60.1.71619, 2026-12-27, one run of `plans/compare-forever.yaml` version 1: 118 answers compared, 107 equal, 11 different. The simulator follows the game's answers from level 10 up. Era took no part. It gets the widget and timer answers too, and keeps its own for units, tooltips and items (gap W23).
+
+- **A frame with a point and no size** has no place: `GetLeft` answers nothing. Whether a frame anchored to it has a place is not measured (gap W23). The simulator gives it one.
+- **A slider with `SetObeyStepOnDrag`** moves a set value to the nearest step, and up from the middle.
+- **`GetNumber`** reads the number that a text starts with. `SetText` with a number makes a text.
+- **A ticker that ran out** answers false to `IsCancelled`.
+- **`ContinueOnItemLoad` inside a callback of the same item** runs at once. A first request still answers after the call returns (CTProbe v11).
+- **`UnitName` of a word that is no unit** answers two nils. **`GetItem` of an empty tooltip** answers no value.
+- **An animation group stopped in the frame that started it** runs `OnStop` only. Gap W9 measured both callbacks after a group had played for some frames. Whether `OnFinished` follows later is open. Version 2 asks.
+- **Lines after `SetWordWrap(false)`:** read at once, the game still counted three lines and said that the text was cut. The simulator counts one. Open. Version 2 reads after a moment.
+- **`C_Timer.After(0)`:** the simulator was right. The check ran at another place in the frame than in its test. Version 2 starts it from a timer.
+
 ## Level 9 `C_*` data collected in game (gap S9)
 
 - **The CTProbe readings for the level 9 `C_*` models are collected.** CTProbe v17 on Era 1.15.9 and v17 and v18 on Forever 1.60.1 read the item harvest (`<client>-items.json`: `C_Item.GetItemInfo` returns for the common ids), the spell flags and text (`C_Spell.GetSpellSubtext`, `GetSpellDescription`, `IsSpellUsable`, `IsSpellHarmful`, `IsSpellHelpful`, `IsSpellPassive`, `SpellHasRange`, `GetSpellCastCount`), `C_Item.GetItemSpell`, `IsUsableItem`, `GetItemSetInfo`, the idle values of `C_Map.GetAreaInfo` and `GetMapGroupID`, the area and map-group data of the map tree, the daily reset, the idle game-rule values, the `GetSchoolString` answers for several schools and the abbreviation modes of the seconds formatter. `tools/clients/measured-values.json` holds the values of both clients; the Forever file now covers 551 functions (CTProbe gap V1: the Forever run read 583 of the 665 `VALUE_NAMES` names on 1.60.1.71309 and finished with no crash) and `measured-shapes.json` holds the Forever shapes (gap V2: 131 names). Forever game rules are not in that file yet (gap M4); the Forever spec counts are measured (gap S6).

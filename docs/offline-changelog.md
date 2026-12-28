@@ -12,7 +12,20 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-27 · [#1219](https://github.com/NullStatBonus/wow-checkthat/pull/1219)
+## 2026-12-27 · [#1221](https://github.com/NullStatBonus/wow-checkthat/pull/1221)
+
+The first comparison with WoW Forever: 107 of 118 answers were equal. These changes count at level 10 and up.
+
+- Changed: **Comparison plan.** Version 2 expects the corrected answers. Three checks no longer depend on the moment they run.
+- Fixed: **Frames without a size.** `GetLeft` and its siblings answer nothing for them. Before, they answered a place.
+- Fixed: **Sliders.** With `SetObeyStepOnDrag`, a set value moves to the nearest step. Before, it stayed between two steps.
+- Fixed: **Numbers in texts.** `GetNumber` reads "12abc" as 12, and `GetText` always answers a text. Before, they answered 0 and a number.
+- Fixed: **Tickers.** `IsCancelled` answers false for a ticker that ran out. Before, it answered true.
+- Fixed: **Animations.** A group stopped in its first frame runs only `OnStop`. Before, `OnFinished` ran too.
+- Fixed: **Item callbacks on Forever.** `ContinueOnItemLoad` inside a callback of the same item runs at once. Before, it ran later.
+- Fixed: **Empty answers on Forever.** `UnitName` without a unit answers two nils. `GetItem` of an empty tooltip answers no value.
+
+## 2026-12-27 · [`e44220dc`](https://github.com/NullStatBonus/wow-checkthat/commit/e44220dc) · [#1219](https://github.com/NullStatBonus/wow-checkthat/pull/1219)
 
 - New: **Comparison with the game.** 118 answers of the simulator are written down before a play session. One automatic plan compares them with WoW Forever.
 - Fixed: **Scroll range.** At level 10 and up, a scroll frame that gets its size from two anchors has the right range. Before, the range was too large. A scroll child that anchors size counts too.
