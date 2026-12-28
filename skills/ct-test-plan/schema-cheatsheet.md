@@ -13,6 +13,7 @@ title: Short plan title
 preamble: |-            # native color codes only; no Markdown
   Play any character, out of combat.
 handoff: "Type |cff99ccff/reload|r so the game saves the run."   # optional
+resultPause: 0          # optional, 0 to 3 seconds after an automatic result; use 0 for many auto steps
 commands: [/my]         # slash prefixes for addons not built into CheckThat
 categories:
   - id: core

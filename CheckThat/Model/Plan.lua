@@ -54,7 +54,16 @@ Plan.CAPTURE_MAX = 32 -- the longest name a capture may give (#225)
 -- within PATTERN_MAX with every value at 2 * CAPTURE_LEN: the filled pattern is then always one the matcher runs.
 Plan.CAPTURE_LEN = 80
 
+Plan.PAUSE = 3 -- seconds the card keeps a result on screen, and the most that a plan's resultPause may ask for
+
 local function isStr(v) return type(v) == "string" and v ~= "" end
+
+-- Seconds the card shows a result that CheckThat recorded: the plan's resultPause (0 to 3), or nil. An older CheckThat does not know the
+-- key and pauses as always, which changes no result. So the key needs no plan revision.
+function Plan.ResultPause(plan)
+    local v = type(plan) == "table" and plan.resultPause
+    return type(v) == "number" and v >= 0 and v <= Plan.PAUSE and v or nil
+end
 
 -- Why one command prefix cannot be added for addon, or nil when it can.
 function Plan.CommandProblem(cmd, addon)
@@ -559,6 +568,7 @@ function Plan.Validate(plan, addonCommands)
     -- The card and the evidence code index these and call text methods on them, so a wrong type is refused here, not met on every refresh.
     textField(errs, "plan", "preamble", plan.preamble); textField(errs, "plan", "handoff", plan.handoff)
     listField(errs, "plan", "macros", plan.macros)
+    if plan.resultPause ~= nil and not Plan.ResultPause(plan) then errs[#errs + 1] = ("resultPause must be a number from 0 to %d"):format(Plan.PAUSE) end
     if plan.requirements ~= nil and type(plan.requirements) ~= "table" then errs[#errs + 1] = "requirements must be a table" end
     if plan.logs ~= nil and type(plan.logs) ~= "table" then errs[#errs + 1] = "logs must be a table" end
     if type(plan.requirements) == "table" then

@@ -15,6 +15,7 @@ All commands below use `ct` ([Set up the tools](setup.md)). For `offline:` block
 | **Fact check** | `kind: fact`, `source: facts`, `addon`, `key`, `op`, `value`, `tolerance`, `which: last \| any \| all`, `count` | Operators: `eq`, `ne`, `gt`, `ge`, `lt`, `le`, `between`, `approx`, `in`, `matches`, `contains`, `type`, `exists`, `missing`. |
 | **Game state probe** | `kind: state`, `probe`, `op`, `value` | Probes: `addon-loaded`, `global-value`, `frame-shown`, `money`, `bag-free-slots`, `item-count`, `frame-text`, `bind-location`, `in-combat`. |
 | **Entry call** | `call: { addon, entry, args }` | Works on `auto` and player-judged steps; records `[addon] entry.<name>=<result>`. |
+| **Quick automatic steps** | `resultPause: 0` at the top of the plan | Seconds (0 to 3) the card shows a result that CheckThat recorded. With 0 the next step opens at once. Below 0.5 CheckThat also looks at automatic steps ten times a second and plays no sound for each pass. Your own results keep the 3 seconds, so a double press never judges the next step. CheckThat 1.8.1 and older ignore the key. |
 | **Visual checks** | `ct: 2`, `visual: { target, at, checks }` or `visual: { exclude }` | Every expanded step needs a declaration. See [Declare rendered checks](#declare-rendered-checks). |
 
 ## Minimal plan

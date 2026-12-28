@@ -114,7 +114,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
    Log: `[ct] step ct2100.checklist action 1 ticked`, then `action 2 ticked` and `action 2 cleared`.
 20. **The card pauses on each result.** Press Pass on "Tick each action". On "The card pauses on an automatic result", click Run.
    Check: each time the card keeps the step title, shows "Passed" in large green letters with "Recorded by you" the first time and "Recorded by CheckThat" the second, fades for about 3 seconds, then shows the next step at full brightness.
-   Log: `[ct] card holds ct2100.checklist for 3 s` and `[ct] card holds ct2100.pause for 3 s`.
+   Log: `[ct] card holds ct2100.checklist for 3 s` and `[ct] card holds ct2100.pause for 3 s`. A plan with `resultPause: 0` logs no `card holds` line for a result that CheckThat recorded.
 21. **A result key during the pause.** Bind a key to Pass. Press the back arrow, press Redo on "The card pauses on an automatic result", click Run, and press the key while the card fades.
    Check: chat says "The card now shows the next step. That press recorded no result." The next step has no result.
    Log: `[ct] result pass ignored: the card was showing a result`.

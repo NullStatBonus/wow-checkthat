@@ -1063,6 +1063,43 @@ test("each result word has its own color, and an automatic result plays its own 
     T.same(cues, { "chime-up" })
 end)
 
+local function autoStep(id, text)
+    return { id = id, title = "Step " .. id, auto = true, action = { kind = "wait-event", text = "Go." }, expect = "e", verify = { "assertions" },
+        assertions = { { kind = "log", source = "debug", contains = text } } }
+end
+test("a plan's resultPause shortens the pause after an automatic result, and the player's press keeps the full one", function()
+    pausing()
+    local cues, waits = {}, {}
+    H.stub(ns.Sound, "Cue", function(name) cues[#cues + 1] = name end)
+    local after = ns.Adapter.After
+    H.stub(ns.Adapter, "After", function(sec, fn) waits[#waits + 1] = sec; return after(sec, fn) end)
+    local steps = function() return { autoStep("a", "went"), manual("b"), manual("c") } end
+    local _, card = runPlan(steps(), { resultPause = 0 })
+    kt("went"); T.ok(ns.Card.AutoSettle())
+    T.eq(card.title.text, "Step b", "the next step shows at once"); T.ok(not card.result.shown)
+    T.same(cues, {}, "no chime for each quick pass")
+    ns.Card.Verdict("pass")
+    T.eq(card.title.text, "Step b", "the player's own result stays on screen"); T.same(cues, { "tick" })
+    ns.Card.Verdict("pass"); T.eq(select(3, ns.App.Current()).id, "c", "a double press still judges nothing")
+    _, card = runPlan(steps(), { resultPause = 1 })
+    waits = {}; kt("went"); T.ok(ns.Card.AutoSettle())
+    T.eq(card.result.text, "Passed"); T.eq(waits[1], 1); T.same(cues, { "tick", "chime-up" })
+    _, card = runPlan(steps())
+    waits = {}; kt("went"); T.ok(ns.Card.AutoSettle()); T.eq(waits[1], 3, "without the key the pause stays")
+end)
+test("a plan with a short pause looks at its auto steps more often", function()
+    pausing()
+    local waits = {}
+    H.stub(ns.Adapter, "After", function(sec) waits[#waits + 1] = sec; return true end)
+    local function rate(steps, extra)
+        local _, card = runPlan(steps, extra)
+        waits = {}; card.ticking = false; ns.Card.Refresh(); return waits[#waits]
+    end
+    T.eq(rate({ autoStep("a", "went"), manual("b") }, { resultPause = 0 }), 0.1)
+    T.eq(rate({ autoStep("a", "went"), manual("b") }), 0.5)
+    T.eq(rate({ autoStep("a", "went"), manual("b") }, { resultPause = 2 }), 0.5)
+end)
+
 test("the last step pauses on its result, then shows Run complete; an unverified press does not pause", function()
     pausing()
     local run, card = runPlan({ manual("a"), manual("b", { verify = { "player", "assertions" }, assertions = { { kind = "log", source = "debug", contains = "never" } } }) })

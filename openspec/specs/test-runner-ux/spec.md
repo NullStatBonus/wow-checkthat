@@ -563,7 +563,15 @@ When a step lists its actions, the card SHALL show one standard checkbox for eac
 - **THEN** the step is judged as today
 
 ### Requirement: The card pauses on every result
-When a result is recorded, by the player or by CheckThat, and the run moves on while the card is shown and expanded, the card SHALL keep the recorded step on screen for 3 seconds and fade to the next step. An unverified result SHALL NOT pause the card. A result press during the pause SHALL be ignored with a chat line.
+When a result is recorded, by the player or by CheckThat, and the run moves on while the card is shown and expanded, the card SHALL keep the recorded step on screen for 3 seconds and fade to the next step. An unverified result SHALL NOT pause the card. A result press during the pause SHALL be ignored with a chat line. A plan's `resultPause` SHALL set the pause after a result that CheckThat recorded, from 0 to 3 seconds. With 0 the next step SHALL open at once. A result the player recorded SHALL keep the 3 seconds. Below half a second, CheckThat SHALL look at automatic steps every 0.1 seconds and SHALL play no sound for an automatic pass.
+
+#### Scenario: A plan of many automatic steps
+- **WHEN** a plan has `resultPause: 0` and CheckThat records a pass
+- **THEN** the next step opens at once, without a pass sound
+
+#### Scenario: The player's press in a quick plan
+- **WHEN** a plan has `resultPause: 0` and the player presses Pass twice in quick succession
+- **THEN** the second press records no result
 
 #### Scenario: Double press
 - **WHEN** the player presses Pass twice in quick succession

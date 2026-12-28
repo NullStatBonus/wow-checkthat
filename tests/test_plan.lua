@@ -511,6 +511,14 @@ test("Validate refuses a log, sequence or matches pattern that Lua cannot read, 
         { kind = "state", probe = "global-value", name = "G", op = "matches", value = "%a+%s*%a*" } }
     T.eq(#ns.Plan.Validate(p), 0, table.concat(ns.Plan.Validate(p), ";"))
 end)
+test("resultPause is a number from 0 to 3", function()
+    for _, v in ipairs({ 0, 0.5, 3 }) do local p = good(); p.resultPause = v; T.eq(#ns.Plan.Validate(p), 0); T.eq(ns.Plan.ResultPause(p), v) end
+    for _, v in ipairs({ -1, 3.5, "0", true, {} }) do
+        local p = good(); p.resultPause = v
+        T.ok(table.concat(ns.Plan.Validate(p), ";"):find("resultPause must be a number from 0 to 3", 1, true), tostring(v)); T.eq(ns.Plan.ResultPause(p), nil)
+    end
+    T.eq(ns.Plan.ResultPause(good()), nil)
+end)
 test("every pattern in the repository's plans is accepted", function()
     local list = io.popen("ls build/*.ct 2>/dev/null")
     local found, seen = 0, {}
