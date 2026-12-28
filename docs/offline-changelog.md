@@ -14,7 +14,7 @@ A level sets how closely the fake client follows the game. An entry marked "Chan
 
 ## 2026-12-28 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
 
-- Fixed: **Places and sizes of frames.** At level 10 and up, a frame without a width or a height has no place, as in the game. Crossed sides give the size 0. Before, 2,428 of 3,000 random layouts differed from the game.
+- Fixed: **Places and sizes of frames.** At level 10 and up, a frame without a width or a height has no place, as in the game. Crossed sides give the size 0. Before, 2,428 of 3,000 random layouts differed from the game. After the fix, 3,000 new ones were all equal on both clients.
 
 ## 2026-12-28 · [#1244](https://github.com/NullStatBonus/wow-checkthat/pull/1244)
 
