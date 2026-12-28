@@ -67,7 +67,7 @@ local function start(area, done)
                 if err then out.errors = out.errors + 1 end
                 if hash ~= want.hashes:sub(i * 6 - 5, i * 6) then
                     out.count = out.count + 1
-                    if out.count <= 500 then out.different[i] = got or err end
+                    if out.count <= 1000 then out.different[i] = got or err end
                 end
             end
         end
@@ -78,6 +78,9 @@ CheckThat.Entry(addon, "sample", function(area)
     assert(ns.areas[area] and ns.expected[area], "no such area")
     if not CheckThat.ActiveRun(addon) then return end -- CheckThat's own check at login calls entries too
     start(area, function(answer) CheckThat.Report(addon, area, answer) end)
+end)
+CheckThat.Entry(addon, "collect", function()
+    if CheckThat.ActiveRun(addon) then ns.collect(function(answer) CheckThat.Report(addon, "collect", answer) end) end
 end)
 CheckThat.Entry(addon, "version", function()
     if CheckThat.ActiveRun(addon) then CheckThat.Report(addon, "version", ("(%s)"):format(tostring(C_AddOns.GetAddOnMetadata(addon, "Version")))) end

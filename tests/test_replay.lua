@@ -98,12 +98,12 @@ test("the compare-era plan passes on equal answers, on Classic Era only (#1108)"
     T.eq(#out.trace, 114)
     T.eq(#Replay.run(ns, s, { hooks = hooks, interface = 16001 }).trace, 0, "no step on Forever")
 end)
-test("the sample-layout plan passes on equal answers on both clients, and fails when one case differs (#1108)", function()
-    local f = io.open("build/plans/sample-layout.ct", "rb"); local s = f:read("*a"); f:close()
+test("the sample plan passes on equal answers on both clients, and fails when one case differs (#1108)", function()
+    local f = io.open("build/plans/sample.ct", "rb"); local s = f:read("*a"); f:close()
     local hooks = dofile("tests/replay/compare-forever.lua")
     for _, interface in ipairs({ 11509, 16001 }) do
         local out = Replay.run(ns, s, { hooks = hooks, interface = interface })
-        T.eq(#out.problems, 0, table.concat(out.problems, "; ")); T.eq(#out.trace, 2)
+        T.eq(#out.problems, 0, table.concat(out.problems, "; ")); T.eq(#out.trace, 7)
     end
     hooks.wrong = { layout = "(3000 compared 1 different 0 errors 0 unstable)" }
     hooks.late = 40

@@ -446,7 +446,7 @@ The same run noted answers without a step (#1220). The simulator follows them fr
 
 ### Random layouts
 
-Classic Era 1.15.9.71313 and WoW Forever 1.60.1.71619, 2026-12-28, one run each of `plans/sample-layout.yaml` version 1 (seed 20261229): 3,000 random layouts, 572 equal and 2,428 different on both clients, no error and no unstable answer. The runs took 0.28 and 0.35 seconds. The layouts are harder than those of a normal window: most have a side without a size or two points that contradict each other. From level 10 up the simulator follows these rules. They give all 500 answers that each run kept, and they change exactly 2,428 answers.
+Classic Era 1.15.9.71313 and WoW Forever 1.60.1.71619, 2026-12-28, one run each of the `layout` area of CTSample version 1 (seed 20261229, now a step of `plans/sample.yaml`): 3,000 random layouts, 572 equal and 2,428 different on both clients, no error and no unstable answer. The runs took 0.28 and 0.35 seconds. The layouts are harder than those of a normal window: most have a side without a size or two points that contradict each other. From level 10 up the simulator follows these rules. They give all 500 answers that each run kept, and they change exactly 2,428 answers.
 
 - **A region has a place only when both its width and its height are known.** A side without a size and with one point has none. `GetLeft` answers nothing, and `GetWidth` and `GetHeight` answer what was set.
 - **A point on a region without a place does not count.** The other points of the region still do.

@@ -30,8 +30,8 @@ class Sample(unittest.TestCase):
         self.assertEqual(*[re.sub(r"(?m)^## Interface: .*$", "", t) for t in tocs])
         version = re.search(r"(?m)^## Version: (\S+)", tocs[0]).group(1)
         self.assertEqual(gen.PLAN.read_text(encoding="utf-8"), gen.plan_text(version))
-        value = yaml.safe_load(gen.PLAN.read_text(encoding="utf-8"))["sections"][0]["steps"][1]["assertions"][0]["value"]
-        self.assertEqual(value, gen.SAME)
+        steps = yaml.safe_load(gen.PLAN.read_text(encoding="utf-8"))["sections"][0]["steps"][1:]
+        self.assertEqual({s["id"]: s["assertions"][0]["value"] for s in steps}, dict.fromkeys(gen.AREAS, gen.SAME))
 
     def test_the_cases_are_independent(self):
         # The bound counts independent cases. A row of its own for each case tied them together: some rare layouts were missing from half of all seeds.
@@ -57,9 +57,10 @@ class Sample(unittest.TestCase):
 
     def test_a_case_uses_only_frames_of_the_addon(self):
         # Classic Era can crash on a wrong index, and pcall does not catch that (docs/contracts.md, Client crash evidence).
-        code = (gen.ADDON / "Layout.lua").read_text(encoding="utf-8")
-        self.assertEqual(set(re.findall(r"(?<![\w.:])([A-Z]\w+)\(", code)), {"CreateFrame"})
-        self.assertEqual(set(re.findall(r"\bC_\w+", code)), set())
+        for name, calls in (("Layout", set()), ("Areas", set()), ("Text", {"GetBuildInfo", "GetPhysicalScreenSize"})):
+            code = (gen.ADDON / (name + ".lua")).read_text(encoding="utf-8")
+            self.assertEqual(set(re.findall(r"(?<![\w.:\"])([A-Z]\w+)\(", code)), {"CreateFrame"} | calls, name)
+            self.assertEqual(set(re.findall(r"\bC_\w+", code)), set())
 
     def test_the_simulator_still_gives_these_answers(self):
         seed = int(re.search(r"seed = (\d+)", gen.EXPECTED.read_text(encoding="utf-8")).group(1))
@@ -67,9 +68,9 @@ class Sample(unittest.TestCase):
             with self.subTest(client):
                 if not os.environ.get("CT_UI_SOURCE_" + client.upper()):
                     self.skipTest("needs Blizzard's code for " + client)
-                got = gen.ask(client, seed).replace(" ", "")
-                part = gen.EXPECTED.read_text(encoding="utf-8").split("if not era")[client == "forever"]
-                self.assertEqual(got, "".join(re.findall(r'"([0-9a-f]+)"', part)))
+                for area in gen.AREAS:
+                    part = re.search(r"%s era then ns\.expected\.%s = (.*?)\) \} end" % ("if" if client == "era" else "if not", area), gen.EXPECTED.read_text(encoding="utf-8"), re.S).group(1)
+                    self.assertEqual(gen.ask(client, area, seed).replace(" ", ""), "".join(re.findall(r'"([0-9a-f]+)"', part)), area)
 
 if __name__ == "__main__":
     unittest.main()

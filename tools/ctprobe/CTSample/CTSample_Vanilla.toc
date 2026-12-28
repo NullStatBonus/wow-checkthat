@@ -1,8 +1,10 @@
 ## Interface: 11509
 ## Title: CTSample
-## Version: 2
+## Version: 3
 ## Dependencies: CheckThat
 ## SavedVariables: CTSampleDB
 Core.lua
 Layout.lua
+Areas.lua
+Text.lua
 Expected.lua

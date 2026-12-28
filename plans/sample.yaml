@@ -1,0 +1,98 @@
+# Written by tools/ctprobe/gen_sample.py --write. Do not edit.
+ct: 1
+kind: plan
+addon: CTSample
+title: Compare random cases with the simulator
+purpose: feature
+preamble: Turn off all other addons first. Stand still in a safe place, out of combat. Press Start. CheckThat does every step by itself.
+handoff: Type |cff99ccff/reload|r so the game saves the results and frees the frames.
+logs:
+  facts:
+    global: CheckThatDB
+    path: global.facts
+    format: strings
+    cap: 300
+requirements:
+  loaded:
+    text: CTSample is loaded
+    probe: addon-loaded
+    name: CTSample
+sections:
+- id: s1
+  title: Random cases
+  requires: [loaded]
+  steps:
+  - id: version
+    title: "The version of this addon"
+    action: { kind: manual, text: Wait until the step moves on by itself. }
+    expect: The plan and the addon belong together.
+    verify: [assertions]
+    auto: true
+    timeout: 5
+    call: { addon: CTSample, entry: version }
+    assertions:
+    - { kind: fact, source: facts, addon: CTSample, key: version, op: eq, value: "(3)", label: Same answer }
+  - id: layout
+    title: "Random places and sizes"
+    action: { kind: manual, text: Wait until the step moves on by itself. }
+    expect: The game gives the same answers as the simulator.
+    verify: [assertions]
+    auto: true
+    timeout: 30
+    call: { addon: CTSample, entry: sample, args: [layout] }
+    assertions:
+    - { kind: fact, source: facts, addon: CTSample, key: layout, op: eq, value: "(3000 compared 0 different 0 errors 0 unstable)", label: Same answer }
+  - id: points
+    title: "Frames with many points"
+    action: { kind: manual, text: Wait until the step moves on by itself. }
+    expect: The game gives the same answers as the simulator.
+    verify: [assertions]
+    auto: true
+    timeout: 30
+    call: { addon: CTSample, entry: sample, args: [points] }
+    assertions:
+    - { kind: fact, source: facts, addon: CTSample, key: points, op: eq, value: "(3000 compared 0 different 0 errors 0 unstable)", label: Same answer }
+  - id: scroll
+    title: "Scroll frames"
+    action: { kind: manual, text: Wait until the step moves on by itself. }
+    expect: The game gives the same answers as the simulator.
+    verify: [assertions]
+    auto: true
+    timeout: 30
+    call: { addon: CTSample, entry: sample, args: [scroll] }
+    assertions:
+    - { kind: fact, source: facts, addon: CTSample, key: scroll, op: eq, value: "(3000 compared 0 different 0 errors 0 unstable)", label: Same answer }
+  - id: visible
+    title: "Order of showing and hiding"
+    action: { kind: manual, text: Wait until the step moves on by itself. }
+    expect: The game gives the same answers as the simulator.
+    verify: [assertions]
+    auto: true
+    timeout: 30
+    call: { addon: CTSample, entry: sample, args: [visible] }
+    assertions:
+    - { kind: fact, source: facts, addon: CTSample, key: visible, op: eq, value: "(3000 compared 0 different 0 errors 0 unstable)", label: Same answer }
+  - id: values
+    title: "Sliders and status bars"
+    action: { kind: manual, text: Wait until the step moves on by itself. }
+    expect: The game gives the same answers as the simulator.
+    verify: [assertions]
+    auto: true
+    timeout: 30
+    call: { addon: CTSample, entry: sample, args: [values] }
+    assertions:
+    - { kind: fact, source: facts, addon: CTSample, key: values, op: eq, value: "(3000 compared 0 different 0 errors 0 unstable)", label: Same answer }
+- id: s2
+  title: Collect
+  requires: [loaded]
+  steps:
+  - id: collect
+    title: "The size of texts"
+    action: { kind: manual, text: Wait until the step moves on by itself. }
+    expect: CTSample measured all texts.
+    verify: [assertions]
+    auto: true
+    timeout: 120
+    call: { addon: CTSample, entry: collect }
+    assertions:
+    - { kind: fact, source: facts, addon: CTSample, key: collect, op: matches, value: "^%(%d+ jobs 0 errors%)$", label: Collected }
