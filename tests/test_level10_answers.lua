@@ -178,7 +178,7 @@ for _, entry in ipairs(W.BOTH) do
         for level, want in pairs({
             [9] = { place = true, slider = 5, free = 5, number = 0, text = "number", ticker = true, stop = "stop,end", late = "stop,end", name = 1, item = 1, again = "first,after,again" },
             [10] = { place = false, slider = 6, free = 5, number = 12, text = "string", ticker = false, stop = "stop", late = "stop,end",
-                name = client == "forever" and 2 or 1, item = client == "forever" and 0 or 1, again = client == "forever" and "first,again,after" or "first,after,again" },
+                name = client == "forever" and 2 or 1, item = 0, again = client == "forever" and "first,again,after" or "first,after,again" },
         }) do
             if level < 10 or H.uiSourceDir(client) then W.withState(level, function(ctx)
                 local got = {}
@@ -262,6 +262,7 @@ for _, entry in ipairs(W.BOTH) do
             item:ContinueOnItemLoad(function() name = item:GetItemName() end); ctx.advance(0.5)
             T.eq(name, "Linen Cloth")
         end, toc, nil, H.uiSourceDir(client))
+        W.withState(9, function() T.eq(C_Item.DoesItemExistByID(2589), false, "level 9 keeps its answer") end, toc, nil, H.uiSourceDir(client))
     end) end
 end
 finish()

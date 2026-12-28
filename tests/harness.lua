@@ -1089,7 +1089,7 @@ local TOOLTIP7 = setmetatable({
         if rawget(self, "processingInfo") then return GameTooltipDataMixin.GetItem(self) end
         local it = rawget(self, "_item")
         if not it then
-            if self._frames.st and self._frames.st.level10 and self._frames.surface.client == "forever" then return end -- no value at all (measured, #1108)
+            if self._frames.st and self._frames.st.level10 then return end -- no value at all (measured on both clients: gap T2 on Era, #1108 on Forever)
             return nil
         end
         if it.name then return it.name, it.link end

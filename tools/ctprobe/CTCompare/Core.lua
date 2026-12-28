@@ -42,8 +42,9 @@ local turn = 0 -- a late answer of an earlier check is dropped
 local finish
 -- The callbacks of a check go through guard: an error in one becomes the answer "(error)", with the text in CTCompareDB.
 function ns.guard(fn)
-    local mine = finish
+    local mine, now = finish, turn
     return function(...)
+        if now ~= turn then return end -- the check is over: a late callback must not touch a widget
         local ok, why = pcall(fn, ...)
         if not ok then mine(nil, why) end
     end

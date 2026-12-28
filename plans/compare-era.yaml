@@ -1266,7 +1266,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["tip.clear"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: tip.clear, op: eq, value: "(0 nil)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: tip.clear, op: eq, value: "(0)", label: Same answer }
   - id: tip.item
     title: "The tooltip of an item"
     action: { kind: manual, text: Wait until the step moves on by itself. }

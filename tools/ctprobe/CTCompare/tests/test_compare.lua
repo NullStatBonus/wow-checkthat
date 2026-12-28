@@ -227,7 +227,7 @@ WANT.era = {
     { "unit.class", "(0.25 0.78 0.92 ff40c7eb !cff40c7ebx!r)" },
     { "bag.agrees", "(true true)" },
     { "tip.lines", "(3 Title Second Right true)" },
-    { "tip.clear", "(0 nil)" },
+    { "tip.clear", "(0)" },
     { "tip.item", "(Linen Cloth 2589 Linen Cloth)" },
     { "tip.owner", "(true nil false)" },
     { "color.object", "(1 0.5 0 ffff8000 !cffff8000x!r)" },
