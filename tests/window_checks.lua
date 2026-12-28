@@ -238,7 +238,7 @@ function M.look(row)
         if type(region) ~= "table" or not region.GetObjectType then no(c.path .. " does not exist")
         elseif region:GetObjectType() ~= c.kind then no(c.path .. " is a " .. region:GetObjectType())
         elseif not region:IsVisible() then no(c.path .. " is not on the screen")
-        elseif not sized(region) then no(c.path .. " has no size")
+        elseif not sized(region) and (sized(frame) or not row.nosize) then no(c.path .. " has no size") -- a side takes its length from the window, so without one it has none
         elseif c.text and (region:GetText() or "") == "" then no(c.path .. " has no text") end
     end
     return bad

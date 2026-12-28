@@ -171,6 +171,35 @@ for _, entry in ipairs(W.BOTH) do
         end
     end) end
 end
+-- 3,000 random layouts, the same answers on WoW Forever 1.60.1.71619 and Classic Era 1.15.9.71313 (docs/contracts.md, Random layouts).
+for _, entry in ipairs(W.BOTH) do
+    local client, toc = unpack(entry)
+    if H.uiSourceDir(client) then test(client .. ": the layout rules that the random comparison found", function()
+        W.withState(10, function()
+            local box = CreateFrame("Frame", nil, UIParent); box:SetSize(400, 300); box:SetPoint("BOTTOMLEFT", 100, 100)
+            local function place(w, h, ...)
+                local f = CreateFrame("Frame", nil, box)
+                if w > 0 then f:SetWidth(w) end
+                if h > 0 then f:SetHeight(h) end
+                for _, p in ipairs({ ... }) do f:SetPoint(p[1], p[2] or box, p[3], p[4], p[5]) end
+                return f
+            end
+            local function at(f)
+                if not f:GetLeft() then return ("none %g %g"):format(f:GetWidth(), f:GetHeight()) end
+                return ("%g %g %g %g"):format(f:GetLeft() - 100, f:GetBottom() - 100, f:GetWidth(), f:GetHeight())
+            end
+            local lost = place(10, 0, { "CENTER", nil, "CENTER", 0, 0 })
+            T.eq(at(lost), "none 10 0", "no height, so no place")
+            T.eq(at(place(10, 10, { "TOP", lost, "TOP", 0, 0 })), "none 10 10", "its only point hangs on a frame without a place")
+            T.eq(at(place(10, 10, { "TOP", lost, "TOP", 0, 0 }, { "LEFT", nil, "LEFT", 5, 0 })), "5 145 10 10", "that point does not count, and the other one does")
+            T.eq(at(place(40, 40, { "BOTTOMLEFT", nil, "TOPRIGHT", -30, 0 }, { "TOPRIGHT", nil, "BOTTOMLEFT", 12, -7 })), "370 300 0 0", "crossed sides give 0, and the left and bottom side stay")
+            T.eq(at(place(0, 100, { "CENTER", nil, "TOPRIGHT", -7, 0 }, { "LEFT", nil, "BOTTOMLEFT", -30, 0 })), "-30 -50 846 100", "a side and the middle give the width; LEFT comes before CENTER")
+            T.eq(at(place(50, 10, { "LEFT", nil, "LEFT", 0, 0 }, { "CENTER", nil, "CENTER", 0, 0 })), "0 145 50 10", "a width that was set stays")
+            T.eq(at(place(0, 10, { "RIGHT", nil, "RIGHT", 0, 0 }, { "TOP", nil, "TOP", 0, 0 })), "0 290 400 10", "the middle and the right side; TOP comes before RIGHT")
+            T.eq(at(place(25, 10, { "TOPLEFT", nil, "LEFT", 0, 12 }, { "TOP", nil, "TOP", 5, -7 })), "0 152 25 10", "TOPLEFT comes before TOP, whatever was set last")
+        end, toc, nil, H.uiSourceDir(client))
+    end) end
+end
 -- The first play sessions on WoW Forever 1.60.1.71619 and Classic Era 1.15.9.71313 (#1108) answered these. Level 9 keeps what it answered.
 for _, entry in ipairs(W.BOTH) do
     local client, toc = unpack(entry)
@@ -183,7 +212,7 @@ for _, entry in ipairs(W.BOTH) do
             if level < 10 or H.uiSourceDir(client) then W.withState(level, function(ctx)
                 local got = {}
                 local f = CreateFrame("Frame", nil, UIParent); f:SetPoint("CENTER"); got.place = f:GetLeft() ~= nil
-                f:SetWidth(4); T.ok(f:GetLeft() ~= nil, "one side is enough")
+                f:SetWidth(4); T.eq(f:GetLeft() ~= nil, level < 10, "one side is not enough (#1108)")
                 local s = CreateFrame("Slider"); s:SetMinMaxValues(0, 10); s:SetValueStep(2); s:SetValue(5); got.free = s:GetValue()
                 s:SetValue(0); s:SetObeyStepOnDrag(true); s:SetValue(5); got.slider = s:GetValue()
                 local e = CreateFrame("EditBox"); e:SetFontObject(GameFontNormal); e:SetText("12abc"); got.number = e:GetNumber()

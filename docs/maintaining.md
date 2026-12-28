@@ -113,7 +113,7 @@ Copy the TOC, `Core.lua` and `Checks.lua` into `Interface/AddOns/CTCompare` of `
 The fixed checks show single faults. They do not say how often the simulator is wrong. `tools/ctprobe/CTSample` does that for one area at a time. An area is a finite list of cases, a seed picks 3,000 of them, and one step of `plans/sample-layout.yaml` runs them all in a few seconds. The first area is `layout`: two to four frames and textures with sizes, scales and one or two points.
 
 ```sh
-.venv/bin/python tools/ctprobe/gen_sample.py --write --seed 20261229 # the simulator's answers, before anybody plays
+.venv/bin/python tools/ctprobe/gen_sample.py --write --seed 20270104 # the simulator's answers, before anybody plays
 .venv/bin/python tools/ctprobe/gen_sample.py --bound 3000 0           # what a run proves: at most 0.1% of the cases differ, with 95% confidence
 .venv/bin/python tools/ctprobe/gen_sample.py --case era 17            # the simulator's answer to one case
 ```

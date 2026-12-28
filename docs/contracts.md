@@ -426,7 +426,7 @@ WoW Forever 1.60.1.71619, 2026-12-27, one run of `plans/compare-forever.yaml` ve
 
 Classic Era 1.15.9.71313, 2026-12-28, one run of `plans/compare-era.yaml` with CTCompare version 4: 114 answers compared, 110 equal, 4 different (3.5%). In three of them Era answers as Forever does: the count of lines after `SetWordWrap(false)`, `ContinueOnItemLoad` inside a callback of the same item, and `UnitName` of a word that is no unit. The simulator follows them from level 10 up. The fourth is a fault of the check: `GetRect` and `GetLeft` differ in their last digits on some screens, and the check asked for equal numbers. Version 5 allows 0.01. The second run, with version 5 on the same build and day, agreed in all 114 answers. It repeats the same checks after the fixes, so the first run is the measure of an untested area.
 
-- **A frame with a point and no size** has no place: `GetLeft` answers nothing. Whether a frame anchored to it has a place is not measured (gap W23). The simulator gives it one.
+- **A frame with a point and no size** has no place: `GetLeft` answers nothing. The random layouts below measured what hangs on such a frame.
 - **A slider with `SetObeyStepOnDrag`** moves a set value to the nearest step, and up from the middle.
 - **`GetNumber`** reads the number that a text starts with. `SetText` with a number makes a text.
 - **A ticker that ran out** answers false to `IsCancelled`.
@@ -443,6 +443,18 @@ The same run noted answers without a step (#1220). The simulator follows them fr
 - **`CreateFrame` with an unknown template** raises "CreateFrame(): Couldn't find inherited node" with the name. The simulator raises it only for a name that is in none of Blizzard's XML files. A template of an addon that loads on demand gives a warning, loaded or not.
 - **Spell range.** Fireball has a range of 0 to 35, which equals the published tables `SpellMisc` and `SpellRange`. The simulator takes the range and the cast time of every recorded spell from these tables (`tools/published_spells.py`). The game's readings of `SpellHasRange` agree with these tables for 21,052 of 21,059 spells on Era and 23,010 of 23,017 on Forever. The seven others have "Self Only" in the table. The numbers of only one spell, Fireball, were read in the game. Talents and haste do not change the simulator's cast time. About 1,030 Era spells, mostly recipes, have a cast time that falls with the level in the table. The simulator answers their base, and no reading shows what the game does. A spell of combat range answers 0 to 0: the table says 5 yards, and no reading decides it.
 - **Still open:** `GetTexture` answers a file number (134400 for the question mark icon). The simulator answers the path.
+
+### Random layouts
+
+Classic Era 1.15.9.71313 and WoW Forever 1.60.1.71619, 2026-12-28, one run each of `plans/sample-layout.yaml` version 1 (seed 20261229): 3,000 random layouts, 572 equal and 2,428 different on both clients, no error and no unstable answer. The runs took 0.28 and 0.35 seconds. The layouts are harder than those of a normal window: most have a side without a size or two points that contradict each other. From level 10 up the simulator follows these rules. They give all 500 answers that each run kept, and they change exactly 2,428 answers.
+
+- **A region has a place only when both its width and its height are known.** A side without a size and with one point has none. `GetLeft` answers nothing, and `GetWidth` and `GetHeight` answer what was set.
+- **A point on a region without a place does not count.** The other points of the region still do.
+- **Two opposite sides give the size,** also when a size was set. When they cross, the size is 0, and the left or bottom side stays.
+- **A side and the middle give the size** when none was set. A size that was set stays.
+- **When two points give the same line, a fixed order decides,** not the order of the calls: TOPLEFT, TOP, TOPRIGHT, LEFT, CENTER, RIGHT, BOTTOMLEFT, BOTTOM, BOTTOMRIGHT.
+
+The run did not contain texts, textures with a picture, more than two points or a scroll frame. A text and a texture with a picture have a size of their own. The simulator does not know it and gives them a place (gap W23). A run with a new seed is needed before anybody states how much of this area can still differ.
 
 ## Level 9 `C_*` data collected in game (gap S9)
 
