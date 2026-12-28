@@ -427,7 +427,7 @@ WoW Forever 1.60.1.71619, 2026-12-27, one run of `plans/compare-forever.yaml` ve
 Classic Era 1.15.9.71313, 2026-12-28, one run of `plans/compare-era.yaml` with CTCompare version 4: 114 answers compared, 110 equal, 4 different (3.5%). In three of them Era answers as Forever does: the count of lines after `SetWordWrap(false)`, `ContinueOnItemLoad` inside a callback of the same item, and `UnitName` of a word that is no unit. The simulator follows them from level 10 up. The fourth is a fault of the check: `GetRect` and `GetLeft` differ in their last digits on some screens, and the check asked for equal numbers. Version 5 allows 0.01. The second run, with version 5 on the same build and day, agreed in all 114 answers. It repeats the same checks after the fixes, so the first run is the measure of an untested area.
 
 - **A frame with a point and no size** has no place: `GetLeft` answers nothing. The random layouts below measured what hangs on such a frame.
-- **A slider with `SetObeyStepOnDrag`** moves a set value to the nearest step, and up from the middle.
+- **A slider with `SetObeyStepOnDrag`** moves a set value to the nearest step, and up from the middle. The random cases below showed the same without it.
 - **`GetNumber`** reads the number that a text starts with. `SetText` with a number makes a text.
 - **A ticker that ran out** answers false to `IsCancelled`.
 - **`ContinueOnItemLoad` inside a callback of the same item** runs at once. A first request still answers after the call returns (CTProbe v11).
@@ -446,7 +446,7 @@ The same run noted answers without a step (#1220). The simulator follows them fr
 
 ### Random layouts
 
-Classic Era 1.15.9.71313 and WoW Forever 1.60.1.71619, 2026-12-28, one run each of `plans/sample-layout.yaml` version 1 (seed 20261229): 3,000 random layouts, 572 equal and 2,428 different on both clients, no error and no unstable answer. The runs took 0.28 and 0.35 seconds. The layouts are harder than those of a normal window: most have a side without a size or two points that contradict each other. From level 10 up the simulator follows these rules. They give all 500 answers that each run kept, and they change exactly 2,428 answers.
+Classic Era 1.15.9.71313 and WoW Forever 1.60.1.71619, 2026-12-28, one run each of the `layout` area of CTSample version 1 (seed 20261229, now a step of `plans/sample.yaml`): 3,000 random layouts, 572 equal and 2,428 different on both clients, no error and no unstable answer. The runs took 0.28 and 0.35 seconds. The layouts are harder than those of a normal window: most have a side without a size or two points that contradict each other. From level 10 up the simulator follows these rules. They give all 500 answers that each run kept, and they change exactly 2,428 answers.
 
 - **A region has a place only when both its width and its height are known.** A side without a size and with one point has none. `GetLeft` answers nothing, and `GetWidth` and `GetHeight` answer what was set.
 - **A point on a region without a place does not count.** The other points of the region still do.
@@ -457,6 +457,29 @@ Classic Era 1.15.9.71313 and WoW Forever 1.60.1.71619, 2026-12-28, one run each 
 The run contained only plain frames and textures without a picture. It did not contain other widgets, scroll frames, clamped frames or more than two points. Texts, textures with a picture, edit boxes, `SimpleHTML` and tooltips can have a size of their own. The simulator does not know it and keeps their place (gap W23). For all other widgets it assumes the rules of a frame, which is not measured (gap W23).
 
 **Result after the fix.** Version 2 (seed 20270104, committed as `18a9431e` before the runs) ran once on each client on the same builds, with the interface scales 0.90 and 0.99: 3,000 of 3,000 layouts equal on both, no error and no unstable answer. So with 95% confidence at most 0.1% of the layouts of this area differ on each client. The answers are compared in steps of 0.1, so a smaller difference does not show. The number covers only the list of `Layout.lua`: two to four frames or textures without a picture, five sizes, four scales, one or two points, and the offsets of the list.
+
+### Random points, scroll frames, showing and values
+
+The same builds, 2026-12-28, one run each of CTSample version 3 (seed 20270105): 3,000 cases for each area, no error and no unstable answer. Both clients gave the same answers.
+
+| Area | Different before the fix | Kept answers that the new rules give |
+|---|---|---|
+| `visible` | 0 | none needed |
+| `points` | 2,927 | 1,000 of 1,000 |
+| `scroll` | 1,099 | 1,000 of 1,000 |
+| `values` | 1,379 | 1,000 of 1,000 |
+
+The new rules also change exactly the counted number of answers. With 95% confidence at most 0.1% of the `visible` cases differ: the order of `OnShow` and `OnHide` for four frames, up to five calls and one handler that changes another frame. The other three areas need a run with a new seed for such a number. From level 10 up the simulator follows these rules:
+
+- **`GetPoint` lists the points row by row from the top left,** not in the order of the `SetPoint` calls.
+- **The scroll range covers the child and the frames in it,** in the child's own units. The scale of the child does not count. Pictures, hidden frames, frames deeper in the child and a scroll frame without a place are assumed, and CTSample version 4 asks for them (gap W23).
+- **A slider always keeps its value on a step from the minimum,** and up from the middle. The maximum stays the maximum. A new step moves the value at once.
+- **A new slider has the step 0.001 in single precision.** A new range can change the last digits of the value, and then `OnValueChanged` runs with a value that looks the same.
+- **A status bar without a value answers its minimum, a slider answers 0.** Without a value, a range never runs `OnValueChanged`. The first `SetValue` after a range always does, also when the value looks the same. `SetValue` before the first range does nothing.
+- **The limits of a slider** are kept in single precision, which is assumed (gap W23). `valueStep` and `defaultValue` in XML set the step and the value without a script, which is assumed too (gap W23).
+- **The first range always runs `OnMinMaxChanged`,** also 0 to 0.
+
+**Letters (gap W7).** Version 3 also measured letters on a screen 1,440 pixels high. Every width and height is a whole number of screen pixels. The size of a font rounds to whole pixels, and that number alone decides the width of a letter: 36 sizes that both clients share gave equal widths. `OUTLINE` adds 4 pixels to a text of one letter, and `THICKOUTLINE` adds 8. A letter before another one takes a different width than the last letter, and a few hundred pairs move closer together. The simulator does not use this yet.
 
 ## Level 9 `C_*` data collected in game (gap S9)
 

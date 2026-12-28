@@ -225,13 +225,60 @@ for _, entry in ipairs(W.BOTH) do
         end, toc, nil, H.uiSourceDir(client))
     end) end
 end
+-- Random cases of CTSample version 3 on the same builds (#1108): 2,927 of 3,000 for the points, 1,099 for scroll frames and 1,379 for sliders and bars differed before.
+for _, entry in ipairs(W.BOTH) do
+    local client, toc = unpack(entry)
+    test(client .. ": points, scroll ranges and values answer as the random cases did in the game", function()
+        for _, level in ipairs({ 9, 10 }) do
+            if level < 10 or H.uiSourceDir(client) then W.withState(level, function()
+                local new = level >= 10
+                local f = CreateFrame("Frame", nil, UIParent); f:SetSize(10, 10)
+                f:SetPoint("BOTTOM", UIParent, "RIGHT", 0, 15); f:SetPoint("LEFT", 1, 0); f:SetPoint("TOPRIGHT", 2, 0)
+                local names = {}
+                for i = 1, f:GetNumPoints() do names[i] = (f:GetPoint(i)) end
+                T.eq(table.concat(names, " "), new and "TOPRIGHT LEFT BOTTOM" or "BOTTOM LEFT TOPRIGHT")
+                T.eq((select(5, f:GetPointByName("BOTTOM"))), 15); T.eq(f:GetPoint(4), nil)
+                -- The range covers the shown frames in the child, in the child's own units.
+                local s = CreateFrame("ScrollFrame", nil, UIParent); s:SetSize(100, 50); s:SetPoint("CENTER")
+                local child = CreateFrame("Frame", nil, s); child:SetSize(100, 50); child:SetScale(0.5); s:SetScrollChild(child)
+                local inner = CreateFrame("Frame", nil, child); inner:SetSize(120, 300); inner:SetPoint("TOPLEFT", -30, 0)
+                s:UpdateScrollChildRect()
+                T.eq(math.floor(s:GetVerticalScrollRange() + 0.5), new and 250 or 0); T.eq(math.floor(s:GetHorizontalScrollRange() + 0.5), new and 30 or 0)
+                local function run(kind, ...)
+                    local w, log = CreateFrame(kind), {}
+                    w:SetScript("OnValueChanged", function(_, v) log[#log + 1] = ("v%.1f"):format(v) end)
+                    w:SetScript("OnMinMaxChanged", function(_, a, b) log[#log + 1] = ("m%d/%d"):format(a, b) end)
+                    for _, op in ipairs({ ... }) do w[op[1]](w, op[2], op[3]); log[#log + 1] = ("=%.1f"):format(w:GetValue()) end
+                    return table.concat(log, " ")
+                end
+                local range, value, by = "SetMinMaxValues", "SetValue", "SetValueStep"
+                -- A bar without a value answers its minimum. The first value always tells.
+                T.eq(run("StatusBar", { range, 5, 105 }, { value, 1 }, { value, 3 }), new and "m5/105 =5.0 v5.0 =5.0 =5.0" or "m5/105 v5.0 =5.0 =5.0 =5.0")
+                -- A slider without a value stays at 0, and the first range tells also when it is 0 to 0.
+                T.eq(run("Slider", { range, 0, 0 }, { range, 5, 15 }, { value, -20 }), new and "m0/0 =0.0 m5/15 =0.0 v5.0 =5.0" or "=0.0 m5/15 v5.0 =5.0 =5.0")
+                -- The step counts from the minimum, without SetObeyStepOnDrag too. A new step moves the value at once. The maximum stays.
+                T.eq(run("Slider", { by, 4 }, { range, 5, 15 }, { value, 9.9 }, { by, 2.5 }, { value, 50 }, { by, 4 }), new and "=0.0 m5/15 =0.0 v9.0 =9.0 v10.0 =10.0 v15.0 =15.0 =15.0"
+                    or "=0.0 m5/15 v5.0 =5.0 v9.9 =9.9 =9.9 v15.0 =15.0 =15.0")
+                T.eq(run("Slider", { by, 0.4 }, { range, 0, 0.9 }, { value, 5 }), new and "=0.0 m0/0 =0.0 v0.9 =0.9" or "=0.0 m0/0 =0.0 v0.9 =0.9")
+                -- An addon that replaces SetValue is called for its own calls only.
+                local own = CreateFrame("Slider"); own:SetMinMaxValues(0, 10); own:SetValue(5)
+                local set, calls = own.SetValue, 0
+                own.SetValue = function(w, v) calls = calls + 1; w:SetValueStep(2); return set(w, v) end
+                own:SetValue(3); T.eq(calls, 1); T.eq(own:GetValue(), new and 4 or 3)
+                local bar = CreateFrame("StatusBar"); bar:SetMinMaxValues(5, 105); T.eq(bar:GetInterpolatedValue(), bar:GetValue())
+                -- The default step is 0.001 in single precision, so the same value can come back with other last digits, and that tells.
+                T.eq(run("Slider", { range, 5, 6 }, { value, 50 }, { range, 0, 100 }), new and "m5/6 =0.0 v6.0 =6.0 m0/100 v6.0 =6.0" or "m5/6 v5.0 =5.0 v6.0 =6.0 m0/100 =6.0")
+            end, toc, nil, level >= 10 and H.uiSourceDir(client) or nil) end
+        end
+    end)
+end
 -- The first play sessions on WoW Forever 1.60.1.71619 and Classic Era 1.15.9.71313 (#1108) answered these. Level 9 keeps what it answered.
 for _, entry in ipairs(W.BOTH) do
     local client, toc = unpack(entry)
     test(client .. ": the answers that the first comparison with the game corrected", function()
         for level, want in pairs({
             [9] = { place = true, slider = 5, free = 5, number = 0, text = "number", ticker = true, stop = "stop,end", late = "stop,end", name = 1, item = 1, again = "first,after,again" },
-            [10] = { place = false, slider = 6, free = 5, number = 12, text = "string", ticker = false, stop = "stop", late = "stop,end",
+            [10] = { place = false, slider = 6, free = 6, number = 12, text = "string", ticker = false, stop = "stop", late = "stop,end",
                 name = 2, item = 0, again = "first,again,after" },
         }) do
             if level < 10 or H.uiSourceDir(client) then W.withState(level, function(ctx)
