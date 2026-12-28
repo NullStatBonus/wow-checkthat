@@ -2462,7 +2462,7 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
                         guessedKeys=as_list(res.get("guessedKeys")), handledErrors=as_list(res.get("handledErrors")))
         if (block.get("level") or 1) >= 11:
             info["chosenDefaults"] = sorted(res.get("chosenDefaults") or {})
-        info["windowAnswers"] = sorted(set(res.get("windowAnswers") or {}).difference(info.get("chosenDefaults") or ()))
+        info["windowAnswers"] = window_names(res.get("windowAnswers") or {}, info.get("chosenDefaults") or ())
         if "uiSourceProviders" in res:
             info["uiSourceProviders"] = res["uiSourceProviders"]
         info["interface"] = res.get("interface")
@@ -3036,7 +3036,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             "unverifiedAbsences": {cl: sorted(group) for cl, group in unresolved.items() if group},
             "emptyCalls": empty, "warnings": warned, "uiSourceProviders": providers, "withoutUiSource": sorted(without_code & providers.keys()), "uiSourceNotLoaded": {cl: sorted(v) for cl, v in not_loaded.items() if v}, "needsLevel10": {cl: sorted(names) for cl, names in needs.items() if names}, "uiSourcePins": pins, "builds": builds, "handledErrors": handled, "sharedLevel": shared,
             "chosenDefaults": {cl: sorted(v) for cl, v in chosen.items()},
-            "windowAnswers": {cl: sorted(v - chosen[cl]) for cl, v in windows.items() if v - chosen[cl]},
+            "windowAnswers": {cl: names for cl, v in windows.items() if (names := window_names(v, chosen[cl]))},
             "guessedKeys": {cl: sorted(v) for cl, v in guessed_by_client.items()}}
     if KEPT is not None and not name:
         KEPT.append((folder, got))
@@ -3163,6 +3163,11 @@ def assumption_lines(chosen):
     found = [(text, [n[len(prefix):] for n in chosen if n.startswith(prefix)]) for prefix, text in texts]
     return [text + ", ".join(names) for text, names in found if names]
 
+def window_names(windows, chosen):
+    """The windowAnswers without those that already count: as they are, or for an answer of the login (login.<name>) under its later name."""
+    chosen = set(chosen)
+    return sorted(n for n in windows if n not in chosen and not (n.startswith("login.") and {n[6:], "blizzard." + n[6:]} & chosen))
+
 def window_lines(names):
     """The assumed replies that only Blizzard's own window asked for, while the addon and the test used none of the data (#1202), and the assumed
     answers that Blizzard's windows took during the login (#1186)."""
@@ -3171,9 +3176,8 @@ def window_lines(names):
     lines = ["only Blizzard's own window asked for these assumed replies. They do not lower the score. Do not rely on what that window shows: "
              + ", ".join(replies)] if replies else []
     if login:
-        more = f" and {len(login) - 8} more (--format json lists all)" if len(login) > 8 else ""
-        lines.append(f"Blizzard's windows took {len(login)} assumed answers during the login. They do not lower the score. Set a value in the test "
-                     "before you check a window that shows it: " + ", ".join(login[:8]) + more)
+        lines.append(f"Blizzard's windows took {len(login)} assumed answers during the login. They do not lower the score. Before you check a "
+                     "window that shows one, set it with the clientState option of the test: " + ", ".join(login))
     return lines
 
 def claim_levels(level, touched, mocks, chosen=()):

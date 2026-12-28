@@ -4491,7 +4491,8 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
         -- The windows also ask during the login. The report names those answers and keeps the score (#1186).
         if (st.countStock or st.onLoginAnswer) and chosen and stockPrefix and (type(defaulted) == "boolean" or defaulted == "chosen") and not name:find("Mixin.", 1, true)
             and not (st.stockEmpty and st.stockEmpty[name]) and not (type(defaulted) == "boolean" and returnsNothing(name)) and stockCaller() then
-            if st.countStock then chosen["blizzard." .. name] = true else st.onLoginAnswer(name) end
+            if st.countStock then chosen["blizzard." .. name] = true
+            elseif stockCaller(name) == "named" then st.onLoginAnswer(name) end -- not an addon's hook that ends in a tail call
         end
         local trace = st.traceGap and (type(defaulted) == "boolean" or defaulted == "chosen" or defaulted == "mock")
         local mock = trace and defaulted == "mock" and (...) or nil

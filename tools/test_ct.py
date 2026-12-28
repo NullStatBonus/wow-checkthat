@@ -1905,19 +1905,29 @@ ct.test("old", { level = 10 }, function(ctx) ctx.eq(1, 1) end)
         call = "C_AdventureJournal.CanBeShown"
         with self.blizzard_code(code, client="forever"):
             for name, level, chosen, windows in (("quiet", "HIGH", [], ["login." + call]), ("old", "HIGH", [], []),
-                                                 ("later", "PARTIAL", ["blizzard." + call], ["login." + call])):
+                                                 ("later", "PARTIAL", ["blizzard." + call], [])):
                 with self.subTest(name=name):
                     got = ct.addon_tests(folder, client="forever", name=name)
                     row = ct.confidence_report(got)["forever"]
                     self.assertEqual((row["level"], row.get("chosenDefaults", []), row.get("windowAnswers", [])), (level, chosen, windows))
 
-    def test_the_report_keeps_login_answers_apart_and_short(self):
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_a_callback_of_the_addon_is_no_window_of_the_login(self):
+        # The callback ends in a tail call, so its frame is gone.
+        folder = self.folder({"Core.lua": 'Accumulate(function() return UnitStat("player", 1) end)\n',
+                              "tests/test_callback.lua": 'local ct = ...\nct.test("quiet", { level = 11 }, function(ctx) ctx.eq(1, 1) end)\n'}, bare=True)
+        with self.blizzard_code("function Accumulate(callback) local n = callback(); return n end\n"):
+            got = ct.addon_tests(folder, client="era")
+        self.assertEqual([row["ok"] for row in got["results"]], [True], got["results"])
+        self.assertEqual(got["windowAnswers"], {})
+
+    def test_the_report_keeps_login_answers_apart(self):
         self.assertEqual(ct.window_lines([]), [])
         login = ["login.C_Test.Name%d" % n for n in range(10)]
         reply, taken = ct.window_lines(login + ["serverRules.auctionquery"])
         self.assertTrue(reply.endswith(": auctionquery"), reply)
         self.assertIn("took 10 assumed answers during the login", taken)
-        self.assertTrue(taken.endswith("C_Test.Name7 and 2 more (--format json lists all)"), taken)
+        self.assertTrue(taken.endswith("C_Test.Name8, C_Test.Name9"), taken)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_level_11_names_a_game_answer_without_a_recording(self):
