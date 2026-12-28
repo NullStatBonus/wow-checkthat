@@ -271,10 +271,10 @@ return function(st, data)
                     if not rec and st.level11 then
                         -- Level 11 (#1212): no recording and no value of the test, so the report names the answer as assumed. The recorded value of
                         -- a rule also serves GetGameRuleAsFloat(rule, decimalPlaces): 0 stays 0, and another value is divided, which is assumed.
-                        local own = (function(...) return { n = select("#", ...), ... } end)(before(a, ...)) -- it raises on a bad argument
-                        local rules = area == "gameRules"
-                        local id = rules and type(a) == "string" and (_G.Enum.GameRule[a] or tonumber(a)) or a
-                        if id ~= a and type(set) == "table" and set[id] ~= nil then return unpack(own, 1, own.n) end
+                        local id = area == "gameRules" and type(a) == "string" and (_G.Enum.GameRule[a] or tonumber(a)) or a
+                        local own = (function(...) return { n = select("#", ...), ... } end)(before(id, ...)) -- it raises on a bad argument
+                        -- A rule read by name or text can be declared by its number. A cooldown list of the test is the whole list.
+                        if type(set) == "table" and (set[id] ~= nil or area == "cooldownViewer" and next(set)) then return unpack(own, 1, own.n) end
                         local places = tonumber((...)) or 0
                         local base = path == "C_GameRules.GetGameRuleAsFloat" and prepared[tostring(id)]
                         local value = base and type(base.vals[1]) == "number" and base.vals[1]

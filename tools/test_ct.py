@@ -1898,6 +1898,10 @@ function ns.area(id)
     local name = C_Map.GetAreaInfo(id)
     return name
 end
+function ns.cooldown(id)
+    local info = C_CooldownViewer.GetCooldownViewerCooldownInfo(id)
+    return info
+end
 """,
             "tests/test_rules.lua": """
 local ct = ...
@@ -1916,7 +1920,11 @@ ct.test("known", { level = 11 }, function(ctx)
     ctx.state({ gameRules = { [93] = 150 }, areas = { [999999] = "Test Hill" } })
     ctx.eq(ctx.ns.float(93, 2), 1.5)
     ctx.eq(ctx.ns.float("PremadeGroupFinderStyle", 2), 1.5)
+    ctx.eq(ctx.ns.float("93", 2), 1.5)
     ctx.eq(ctx.ns.area(999999), "Test Hill")
+    ctx.state({ areas = { [999999] = false }, cooldownViewer = { [5] = { spellID = 1, category = 0 } } })
+    ctx.eq(ctx.ns.area(999999), nil)
+    ctx.eq(ctx.ns.cooldown(777), nil)
 end)
 ct.test("released", { level = 10 }, function(ctx)
     ctx.eq(ctx.ns.float(93, 2), 0)
