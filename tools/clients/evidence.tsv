@@ -214,7 +214,7 @@ era	api	GetActionTexture	4	ours	read	journal	1.15.9.71313	spells	review	-
 era	api	GetActiveTalentGroup	7	ours	match	journal shapes values	1.15.9.71313 unknown	talents	alone	-
 era	api	GetActiveTitle	6	ours	idle	journal shapes values	1.15.9.71313 unknown	character	alone	-
 era	api	GetAddOnCPUUsage	2	ours	none	-	-	login	review	-
-era	api	GetAddOnMemoryUsage	2	ours	none	-	-	login	review	-
+era	api	GetAddOnMemoryUsage	2	ours	idle	journal	1.15.9.71313	login	review	-
 era	api	GetAppropriateTooltip	5	blizzard	blizzard	-	-	probe	review	-
 era	api	GetArenaOpponentSpec	5	ours	idle	journal shapes values	1.15.9.71313 unknown	battleground	alone	-
 era	api	GetArmorPenetration	6	ours	idle	journal shapes values	1.15.9.71313 unknown	character	alone	-
@@ -244,7 +244,7 @@ era	api	GetCVarBool	17	blizzard	blizzard-open	values	1.15.9.71313	probe	alone	C_
 era	api	GetCVarDefault	3	blizzard	blizzard	values	1.15.9.71313	probe	alone	C_CVar.GetCVarDefault
 era	api	GetCameraZoom	2	ours	idle	journal	1.15.9.71313	input	review	-
 era	api	GetChannelList	6	ours	idle	journal shapes	1.15.9.71313 unknown	chat	alone	-
-era	api	GetChannelName	7	ours	old	shapes	unknown	chat	alone	-
+era	api	GetChannelName	7	ours	idle	journal shapes	1.15.9.71313 unknown	chat	alone	-
 era	api	GetClassAtlas	4	ours	none	-	-	probe	review	-
 era	api	GetClassColor	7	ours	none	-	-	probe	review	-
 era	api	GetClassInfo	9	ours	match	journal shapes values	1.15.9.71313 unknown	probe	alone	-
@@ -318,7 +318,7 @@ era	api	GetItemIcon	5	ours	match	journal values	1.15.9.71313	bags	alone	-
 era	api	GetItemInfo	11	data	read	journal recording	1.15.9.70576 1.15.9.71313	bags	review	-
 era	api	GetItemInfoInstant	4	data	read	journal shapes values	1.15.9.71313 unknown	bags	alone	-
 era	api	GetItemQualityColor	3	ours	read	journal values	1.15.9.71313	bags	alone	-
-era	api	GetItemSpell	2	data	idle	journal	1.15.9.71313	spells	review	-
+era	api	GetItemSpell	2	data	read	journal	1.15.9.71313	spells	review	-
 era	api	GetItemStats	3	data	read	journal values	1.15.9.71313	bags	alone	-
 era	api	GetKeyRingSize	2	ours	read	journal	1.15.9.71313	bags	review	-
 era	api	GetLFGProposal	2	ours	idle	journal	1.15.9.71313	finder	review	-
@@ -331,7 +331,7 @@ era	api	GetLootRollItemLink	2	ours	idle	journal shapes values	1.15.9.71313 unkno
 era	api	GetLootRollTimeLeft	2	ours	idle	journal shapes values	1.15.9.71313 unknown	group	alone	-
 era	api	GetLootSlotInfo	4	ours	read	journal shapes values	1.15.9.71313 unknown	loot	alone	-
 era	api	GetLootSlotLink	11	ours	idle	journal shapes values	1.15.9.71313 unknown	loot	alone	-
-era	api	GetLootSlotType	3	ours	idle	journal shapes values	1.15.9.71313 unknown	loot	alone	-
+era	api	GetLootSlotType	3	ours	read	journal shapes values	1.15.9.71313 unknown	loot	alone	-
 era	api	GetLootSpecialization	2	ours	idle	journal values	1.15.9.71313	talents	alone	-
 era	api	GetMacroIcons	2	ours	none	-	-	spells	alone	-
 era	api	GetMacroIndexByName	2	ours	none	-	-	spells	review	-
@@ -545,10 +545,10 @@ era	api	InboxFrame_Update	2	blizzard	blizzard-open	-	-	mail	player	?GetPortrait 
 era	api	InitiateRolePoll	2	ours	none	-	-	group	player	-
 era	api	IsActionInRange	6	ours	idle	journal	1.15.9.71313	spells	review	-
 era	api	IsActiveBattlefieldArena	3	ours	idle	journal shapes values	1.15.9.71313 unknown	battleground	alone	-
-era	api	IsAltKeyDown	26	ours	idle	journal	1.15.9.71313	input	review	-
+era	api	IsAltKeyDown	26	ours	read	journal	1.15.9.71313	input	review	-
 era	api	IsArenaSkirmish	3	ours	idle	journal values	1.15.9.71313	battleground	alone	-
 era	api	IsBagOpen	2	blizzard	blizzard-open	-	-	bags	review	Frame.GetID Frame.IsShown
-era	api	IsControlKeyDown	30	ours	idle	journal	1.15.9.71313	input	review	-
+era	api	IsControlKeyDown	30	ours	read	journal	1.15.9.71313	input	review	-
 era	api	IsCurrentSpell	3	ours	idle	journal values	1.15.9.71313	spells	alone	-
 era	api	IsEncounterInProgress	5	ours	idle	journal	1.15.9.71313	instance	review	-
 era	api	IsEveryoneAssistant	3	ours	idle	journal values	1.15.9.71313	group	alone	-
@@ -565,13 +565,13 @@ era	api	IsInRaid	24	ours	idle	M15 journal values	1.15.9.71313	group	alone	-
 era	api	IsItemInRange	5	data	idle	journal shapes values	1.15.9.71313 unknown	bags	alone	-
 era	api	IsKeyDown	2	ours	none	-	-	input	review	-
 era	api	IsLeftAltKeyDown	3	ours	idle	journal	1.15.9.71313	input	review	-
-era	api	IsLeftControlKeyDown	2	ours	idle	journal	1.15.9.71313	input	review	-
-era	api	IsLeftShiftKeyDown	2	ours	idle	journal	1.15.9.71313	input	review	-
+era	api	IsLeftControlKeyDown	2	ours	read	journal	1.15.9.71313	input	review	-
+era	api	IsLeftShiftKeyDown	2	ours	read	journal	1.15.9.71313	input	review	-
 era	api	IsLoggedIn	15	ours	read	journal recording	1.15.9.70576 1.15.9.71313	login	review	-
 era	api	IsMacClient	8	ours	idle	journal values	1.15.9.71313	probe	alone	-
 era	api	IsMetaKeyDown	6	ours	idle	journal shapes values	1.15.9.71313 unknown	input	alone	-
 era	api	IsModifiedClick	13	ours	idle	journal values	1.15.9.71313	input	alone	-
-era	api	IsModifierKeyDown	7	ours	idle	journal	1.15.9.71313	input	review	-
+era	api	IsModifierKeyDown	7	ours	read	journal	1.15.9.71313	input	review	-
 era	api	IsMounted	5	ours	idle	M15 journal shapes values	1.15.9.71313 unknown	vehicle	alone	-
 era	api	IsMouseButtonDown	13	ours	read	journal values	1.15.9.71313	input	alone	-
 era	api	IsPartyLFG	2	ours	idle	journal	1.15.9.71313	finder	review	-
@@ -1037,10 +1037,10 @@ era	cApi	C_ActionBar.IsUsableAction	2	ours	read	journal	1.15.9.71313	spells	revi
 era	cApi	C_AddOns.DisableAddOn	10	ours	none	-	-	login	player	-
 era	cApi	C_AddOns.DoesAddOnExist	4	ours	read	journal values	1.15.9.71313	login	alone	-
 era	cApi	C_AddOns.EnableAddOn	11	ours	none	-	-	login	player	-
-era	cApi	C_AddOns.GetAddOnDependencies	2	ours	none	-	-	login	review	-
+era	cApi	C_AddOns.GetAddOnDependencies	2	ours	idle	journal	1.15.9.71313	login	review	-
 era	cApi	C_AddOns.GetAddOnEnableState	9	ours	read	journal values	1.15.9.71313	login	alone	-
 era	cApi	C_AddOns.GetAddOnInfo	14	ours	read	journal values	1.15.9.71313	login	alone	-
-era	cApi	C_AddOns.GetAddOnMetadata	33	ours	none	-	-	login	review	-
+era	cApi	C_AddOns.GetAddOnMetadata	33	ours	idle	journal	1.15.9.71313	login	review	-
 era	cApi	C_AddOns.GetNumAddOns	9	ours	read	journal values	1.15.9.71313	login	alone	-
 era	cApi	C_AddOns.IsAddOnLoadOnDemand	3	ours	idle	journal values	1.15.9.71313	login	alone	-
 era	cApi	C_AddOns.IsAddOnLoaded	30	ours	idle	journal	1.15.9.71313	login	review	-
@@ -1058,7 +1058,7 @@ era	cApi	C_BattleNet.GetAccountInfoByID	4	ours	none	-	-	friends	review	-
 era	cApi	C_BattleNet.GetFriendAccountInfo	5	ours	none	-	-	friends	review	-
 era	cApi	C_BattleNet.GetFriendGameAccountInfo	5	ours	none	-	-	friends	review	-
 era	cApi	C_BattleNet.GetFriendNumGameAccounts	5	ours	none	-	-	friends	review	-
-era	cApi	C_BattleNet.GetGameAccountInfoByGUID	3	ours	none	-	-	friends	review	-
+era	cApi	C_BattleNet.GetGameAccountInfoByGUID	3	ours	idle	journal	1.15.9.71313	friends	review	-
 era	cApi	C_BattleNet.GetGameAccountInfoByID	4	ours	none	-	-	friends	review	-
 era	cApi	C_BattleNet.InviteFriend	2	ours	none	-	-	friends	player	-
 era	cApi	C_BattleNet.SendGameData	6	ours	none	-	-	friends	player	-
@@ -1079,7 +1079,7 @@ era	cApi	C_ChatBubbles.GetAllChatBubbles	4	ours	none	-	-	chat	review	-
 era	cApi	C_ChatInfo.GetChannelShortcutForChannelID	3	ours	read	journal values	1.15.9.71313	chat	alone	-
 era	cApi	C_ChatInfo.InChatMessagingLockdown	4	ours	idle	journal	1.15.9.71313	chat	review	-
 era	cApi	C_ChatInfo.IsAddonMessagePrefixRegistered	2	ours	none	-	-	chat	review	-
-era	cApi	C_ChatInfo.IsTimerunningPlayer	2	ours	none	-	-	empty	review	-
+era	cApi	C_ChatInfo.IsTimerunningPlayer	2	ours	idle	journal	1.15.9.71313	empty	review	-
 era	cApi	C_ChatInfo.RegisterAddonMessagePrefix	13	ours	none	-	-	chat	player	-
 era	cApi	C_ChatInfo.SendAddonMessage	7	ours	none	-	-	chat	player	-
 era	cApi	C_ChatInfo.SendAddonMessageLogged	6	ours	none	-	-	chat	player	-
@@ -1391,7 +1391,7 @@ era	events	ADDON_ACTION_BLOCKED	3	event	none	-	-	login	player	-
 era	events	ADDON_ACTION_FORBIDDEN	6	event	none	-	-	login	player	-
 era	events	ADDON_LOADED	39	event	read	journal	1.15.9.71313	login	player	-
 era	events	ADDON_RESTRICTION_STATE_CHANGED	6	event	read	journal	1.15.9.71313	login	player	-
-era	events	ARENA_OPPONENT_UPDATE	6	event	none	-	-	battleground	player	-
+era	events	ARENA_OPPONENT_UPDATE	6	event	read	journal	1.15.9.71313	battleground	player	-
 era	events	ARENA_PREP_OPPONENT_SPECIALIZATIONS	3	event	none	-	-	talents	player	-
 era	events	AUCTION_HOUSE_CLOSED	4	event	none	-	-	auction	player	-
 era	events	AUCTION_HOUSE_SHOW	3	event	none	-	-	auction	player	-
@@ -1422,22 +1422,22 @@ era	events	CHAT_MSG_BG_SYSTEM_NEUTRAL	6	event	none	-	-	battleground	player	-
 era	events	CHAT_MSG_BN_INLINE_TOAST_BROADCAST	2	event	none	-	-	chat	player	-
 era	events	CHAT_MSG_BN_WHISPER	9	event	none	-	-	chat	player	-
 era	events	CHAT_MSG_BN_WHISPER_INFORM	7	event	none	-	-	chat	player	-
-era	events	CHAT_MSG_CHANNEL	11	event	none	-	-	chat	player	-
+era	events	CHAT_MSG_CHANNEL	11	event	read	journal	1.15.9.71313	chat	player	-
 era	events	CHAT_MSG_CHANNEL_NOTICE	2	event	none	-	-	chat	player	-
 era	events	CHAT_MSG_COMBAT_FACTION_CHANGE	2	event	read	journal	1.15.9.71313	chat	player	-
 era	events	CHAT_MSG_COMBAT_HONOR_GAIN	3	event	none	-	-	battleground	player	-
 era	events	CHAT_MSG_COMBAT_XP_GAIN	2	event	read	journal	1.15.9.71313	chat	player	-
 era	events	CHAT_MSG_COMMUNITIES_CHANNEL	2	event	none	-	-	guild	player	-
 era	events	CHAT_MSG_CURRENCY	5	event	none	-	-	loot	player	-
-era	events	CHAT_MSG_EMOTE	5	event	none	-	-	chat	player	-
+era	events	CHAT_MSG_EMOTE	5	event	read	journal	1.15.9.71313	chat	player	-
 era	events	CHAT_MSG_GUILD	9	event	none	-	-	guild	player	-
 era	events	CHAT_MSG_INSTANCE_CHAT	9	event	none	-	-	chat	player	-
 era	events	CHAT_MSG_INSTANCE_CHAT_LEADER	9	event	none	-	-	chat	player	-
 era	events	CHAT_MSG_LOOT	7	event	read	journal	1.15.9.71313	loot	player	-
-era	events	CHAT_MSG_MONEY	3	event	none	-	-	loot	player	-
+era	events	CHAT_MSG_MONEY	3	event	read	journal	1.15.9.71313	loot	player	-
 era	events	CHAT_MSG_MONSTER_EMOTE	4	event	none	-	-	chat	player	-
 era	events	CHAT_MSG_MONSTER_PARTY	2	event	none	-	-	chat	player	-
-era	events	CHAT_MSG_MONSTER_SAY	6	event	none	-	-	chat	player	-
+era	events	CHAT_MSG_MONSTER_SAY	6	event	read	journal	1.15.9.71313	chat	player	-
 era	events	CHAT_MSG_MONSTER_WHISPER	3	event	none	-	-	chat	player	-
 era	events	CHAT_MSG_MONSTER_YELL	7	event	none	-	-	chat	player	-
 era	events	CHAT_MSG_OFFICER	8	event	none	-	-	guild	player	-
@@ -1449,11 +1449,11 @@ era	events	CHAT_MSG_RAID_BOSS_WHISPER	3	event	none	-	-	chat	player	-
 era	events	CHAT_MSG_RAID_LEADER	8	event	none	-	-	chat	player	-
 era	events	CHAT_MSG_RAID_WARNING	6	event	none	-	-	chat	player	-
 era	events	CHAT_MSG_SAY	9	event	none	-	-	chat	player	-
-era	events	CHAT_MSG_SKILL	4	event	none	-	-	craft	player	-
+era	events	CHAT_MSG_SKILL	4	event	read	journal	1.15.9.71313	craft	player	-
 era	events	CHAT_MSG_SYSTEM	13	event	read	journal	1.15.9.71313	chat	player	-
 era	events	CHAT_MSG_TEXT_EMOTE	4	event	none	-	-	chat	player	-
-era	events	CHAT_MSG_WHISPER	10	event	none	-	-	chat	player	-
-era	events	CHAT_MSG_WHISPER_INFORM	8	event	none	-	-	chat	player	-
+era	events	CHAT_MSG_WHISPER	10	event	read	journal	1.15.9.71313	chat	player	-
+era	events	CHAT_MSG_WHISPER_INFORM	8	event	read	journal	1.15.9.71313	chat	player	-
 era	events	CHAT_MSG_YELL	9	event	none	-	-	chat	player	-
 era	events	CINEMATIC_START	5	event	none	-	-	sound	player	-
 era	events	CINEMATIC_STOP	4	event	none	-	-	sound	player	-
@@ -1473,7 +1473,7 @@ era	events	CURSOR_CHANGED	2	event	read	journal	1.15.9.71313	bags	player	-
 era	events	CVAR_UPDATE	16	event	read	journal	1.15.9.71313	probe	player	-
 era	events	DAMAGE_METER_COMBAT_SESSION_UPDATED	2	event	none	-	-	instance	player	-
 era	events	DAMAGE_METER_CURRENT_SESSION_UPDATED	2	event	none	-	-	instance	player	-
-era	events	DAMAGE_METER_RESET	2	event	none	-	-	instance	player	-
+era	events	DAMAGE_METER_RESET	2	event	read	journal	1.15.9.71313	instance	player	-
 era	events	DISABLE_XP_GAIN	2	event	none	-	-	character	player	-
 era	events	DISPLAY_EVENT_TOASTS	2	event	none	-	-	login	player	-
 era	events	DISPLAY_SIZE_CHANGED	6	event	read	journal	1.15.9.71313	probe	player	-
@@ -1489,16 +1489,16 @@ era	events	EQUIPMENT_SETS_CHANGED	5	event	none	-	-	character	player	-
 era	events	EQUIPMENT_SWAP_FINISHED	3	event	none	-	-	character	player	-
 era	events	FIRST_FRAME_RENDERED	2	event	read	journal	1.15.9.71313	login	player	-
 era	events	FORBIDDEN_NAME_PLATE_UNIT_ADDED	2	event	none	-	-	units	player	-
-era	events	FRIENDLIST_UPDATE	2	event	none	-	-	friends	player	-
+era	events	FRIENDLIST_UPDATE	2	event	read	journal	1.15.9.71313	friends	player	-
 era	events	GAME_PAD_ACTIVE_CHANGED	3	event	none	-	-	input	player	-
-era	events	GET_ITEM_INFO_RECEIVED	11	event	none	-	-	bags	player	-
+era	events	GET_ITEM_INFO_RECEIVED	11	event	read	journal	1.15.9.71313	bags	player	-
 era	events	GLOBAL_MOUSE_DOWN	10	event	read	journal	1.15.9.71313	input	player	-
 era	events	GLOBAL_MOUSE_UP	5	event	read	journal	1.15.9.71313	input	player	-
 era	events	GLYPH_ADDED	5	event	none	-	-	empty	player	-
 era	events	GLYPH_REMOVED	5	event	none	-	-	empty	player	-
 era	events	GLYPH_UPDATED	5	event	none	-	-	empty	player	-
-era	events	GOSSIP_CLOSED	4	event	none	-	-	gossip	player	-
-era	events	GOSSIP_SHOW	7	event	none	-	-	gossip	player	-
+era	events	GOSSIP_CLOSED	4	event	read	journal	1.15.9.71313	gossip	player	-
+era	events	GOSSIP_SHOW	7	event	read	journal	1.15.9.71313	gossip	player	-
 era	events	GROUP_FORMED	3	event	none	-	-	group	player	-
 era	events	GROUP_JOINED	7	event	none	-	-	group	player	-
 era	events	GROUP_LEFT	7	event	none	-	-	group	player	-
@@ -1508,13 +1508,13 @@ era	events	GUILDBANKFRAME_CLOSED	2	event	none	-	-	guild	player	-
 era	events	GUILD_CHALLENGE_COMPLETED	2	event	none	-	-	guild	player	-
 era	events	GUILD_MOTD	2	event	none	-	-	guild	player	-
 era	events	GUILD_ROSTER_UPDATE	4	event	none	-	-	guild	player	-
-era	events	HEARTHSTONE_BOUND	3	event	none	-	-	gossip	player	-
+era	events	HEARTHSTONE_BOUND	3	event	read	journal	1.15.9.71313	gossip	player	-
 era	events	HONOR_LEVEL_UPDATE	2	event	none	-	-	battleground	player	-
 era	events	HONOR_XP_UPDATE	3	event	none	-	-	battleground	player	-
 era	events	HOUSE_EDITOR_MODE_CHANGED	3	event	none	-	-	empty	player	-
 era	events	INCOMING_RESURRECT_CHANGED	3	event	none	-	-	group	player	-
 era	events	INCOMING_SUMMON_CHANGED	3	event	none	-	-	group	player	-
-era	events	INSPECT_READY	8	event	none	-	-	units	player	-
+era	events	INSPECT_READY	8	event	read	journal	1.15.9.71313	units	player	-
 era	events	INSTANCE_ENCOUNTER_ENGAGE_UNIT	10	event	none	-	-	instance	player	-
 era	events	INSTANCE_GROUP_SIZE_CHANGED	3	event	none	-	-	group	player	-
 era	events	INVENTORY_SEARCH_UPDATE	2	event	none	-	-	bags	player	-
@@ -1524,7 +1524,7 @@ era	events	ITEM_LOCK_CHANGED	2	event	read	journal	1.15.9.71313	bags	player	-
 era	events	ITEM_TEXT_BEGIN	2	event	none	-	-	gossip	player	-
 era	events	ITEM_TEXT_READY	2	event	none	-	-	gossip	player	-
 era	events	ITEM_UNLOCKED	2	event	read	journal	1.15.9.71313	bags	player	-
-era	events	LEARNED_SPELL_IN_SKILL_LINE	12	event	none	-	-	craft	player	-
+era	events	LEARNED_SPELL_IN_SKILL_LINE	12	event	read	journal	1.15.9.71313	craft	player	-
 era	events	LFG_PROPOSAL_DONE	2	event	none	-	-	finder	player	-
 era	events	LFG_PROPOSAL_FAILED	5	event	none	-	-	finder	player	-
 era	events	LFG_PROPOSAL_SHOW	7	event	none	-	-	finder	player	-
@@ -1543,7 +1543,7 @@ era	events	LOSS_OF_CONTROL_ADDED	7	event	none	-	-	auras	player	-
 era	events	LOSS_OF_CONTROL_UPDATE	7	event	none	-	-	auras	player	-
 era	events	MAIL_CLOSED	2	event	none	-	-	mail	player	-
 era	events	MAIL_SHOW	2	event	none	-	-	mail	player	-
-era	events	MAP_EXPLORATION_UPDATED	3	event	none	-	-	map	player	-
+era	events	MAP_EXPLORATION_UPDATED	3	event	read	journal	1.15.9.71313	map	player	-
 era	events	MASTERY_UPDATE	3	event	none	-	-	talents	player	-
 era	events	MERCHANT_CLOSED	6	event	read	journal	1.15.9.71313	vendor	player	-
 era	events	MERCHANT_SHOW	6	event	read	journal	1.15.9.71313	vendor	player	-
@@ -1551,10 +1551,10 @@ era	events	MINIMAP_UPDATE_TRACKING	3	event	none	-	-	map	player	-
 era	events	MINIMAP_UPDATE_ZOOM	7	event	read	journal	1.15.9.71313	map	player	-
 era	events	MIRROR_TIMER_PAUSE	4	event	none	-	-	combat	player	-
 era	events	MIRROR_TIMER_START	6	event	none	-	-	combat	player	-
-era	events	MIRROR_TIMER_STOP	6	event	none	-	-	combat	player	-
+era	events	MIRROR_TIMER_STOP	6	event	read	journal	1.15.9.71313	combat	player	-
 era	events	MODIFIER_STATE_CHANGED	17	event	read	journal	1.15.9.71313	input	player	-
-era	events	NAME_PLATE_UNIT_ADDED	15	event	none	-	-	units	player	-
-era	events	NAME_PLATE_UNIT_REMOVED	13	event	none	-	-	units	player	-
+era	events	NAME_PLATE_UNIT_ADDED	15	event	read	journal	1.15.9.71313	units	player	-
+era	events	NAME_PLATE_UNIT_REMOVED	13	event	read	journal	1.15.9.71313	units	player	-
 era	events	NEUTRAL_FACTION_SELECT_RESULT	2	event	none	-	-	empty	player	-
 era	events	NEW_RECIPE_LEARNED	3	event	none	-	-	trainer	player	-
 era	events	NEW_WMO_CHUNK	5	event	read	journal	1.15.9.71313	map	player	-
@@ -1577,29 +1577,29 @@ era	events	PET_STABLE_SHOW	3	event	none	-	-	pet	player	-
 era	events	PET_STABLE_UPDATE	3	event	none	-	-	pet	player	-
 era	events	PET_UI_UPDATE	3	event	none	-	-	pet	player	-
 era	events	PLAYERBANKSLOTS_CHANGED	3	event	none	-	-	bank	player	-
-era	events	PLAYER_ALIVE	11	event	none	-	-	death	player	-
+era	events	PLAYER_ALIVE	11	event	read	journal	1.15.9.71313	death	player	-
 era	events	PLAYER_AVG_ITEM_LEVEL_UPDATE	2	event	read	journal	1.15.9.71313	character	player	-
 era	events	PLAYER_CAN_GLIDE_CHANGED	2	event	none	-	-	empty	player	-
 era	events	PLAYER_CONTROL_GAINED	5	event	none	-	-	map	player	-
 era	events	PLAYER_CONTROL_LOST	6	event	none	-	-	map	player	-
-era	events	PLAYER_DAMAGE_DONE_MODS	8	event	none	-	-	character	player	-
-era	events	PLAYER_DEAD	9	event	none	-	-	death	player	-
+era	events	PLAYER_DAMAGE_DONE_MODS	8	event	read	journal	1.15.9.71313	character	player	-
+era	events	PLAYER_DEAD	9	event	read	journal	1.15.9.71313	death	player	-
 era	events	PLAYER_DIFFICULTY_CHANGED	6	event	none	-	-	instance	player	-
 era	events	PLAYER_ENTERING_BATTLEGROUND	2	event	none	-	-	battleground	player	-
 era	events	PLAYER_ENTERING_WORLD	40	event	read	journal	1.15.9.71313	login	player	-
 era	events	PLAYER_ENTER_COMBAT	6	event	read	journal	1.15.9.71313	combat	player	-
 era	events	PLAYER_EQUIPMENT_CHANGED	17	event	read	journal	1.15.9.71313	character	player	-
 era	events	PLAYER_FARSIGHT_FOCUS_CHANGED	3	event	none	-	-	units	player	-
-era	events	PLAYER_FLAGS_CHANGED	7	event	none	-	-	map	player	-
+era	events	PLAYER_FLAGS_CHANGED	7	event	read	journal	1.15.9.71313	map	player	-
 era	events	PLAYER_FOCUS_CHANGED	12	event	none	-	-	units	player	-
-era	events	PLAYER_GUILD_UPDATE	4	event	none	-	-	guild	player	-
+era	events	PLAYER_GUILD_UPDATE	4	event	read	journal	1.15.9.71313	guild	player	-
 era	events	PLAYER_INTERACTION_MANAGER_FRAME_HIDE	6	event	read	journal	1.15.9.71313	gossip	player	-
 era	events	PLAYER_INTERACTION_MANAGER_FRAME_SHOW	3	event	read	journal	1.15.9.71313	gossip	player	-
 era	events	PLAYER_IS_GLIDING_CHANGED	2	event	none	-	-	empty	player	-
 era	events	PLAYER_LEAVE_COMBAT	6	event	read	journal	1.15.9.71313	combat	player	-
 era	events	PLAYER_LEAVING_WORLD	12	event	read	journal	1.15.9.71313	login	player	-
-era	events	PLAYER_LEVEL_CHANGED	4	event	none	-	-	character	player	-
-era	events	PLAYER_LEVEL_UP	17	event	none	-	-	character	player	-
+era	events	PLAYER_LEVEL_CHANGED	4	event	read	journal	1.15.9.71313	character	player	-
+era	events	PLAYER_LEVEL_UP	17	event	read	journal	1.15.9.71313	character	player	-
 era	events	PLAYER_LOGIN	36	event	read	journal	1.15.9.71313	login	player	-
 era	events	PLAYER_LOGOUT	23	event	read	journal	1.15.9.71313	login	player	-
 era	events	PLAYER_LOOT_SPEC_UPDATED	2	event	none	-	-	talents	player	-
@@ -1615,16 +1615,16 @@ era	events	PLAYER_STOPPED_MOVING	3	event	read	journal	1.15.9.71313	map	player	-
 era	events	PLAYER_TALENT_UPDATE	16	event	read	journal	1.15.9.71313	talents	player	-
 era	events	PLAYER_TARGET_CHANGED	23	event	read	journal	1.15.9.71313	units	player	-
 era	events	PLAYER_TOTEM_UPDATE	4	event	none	-	-	spells	player	-
-era	events	PLAYER_UNGHOST	10	event	none	-	-	death	player	-
-era	events	PLAYER_UPDATE_RESTING	6	event	none	-	-	map	player	-
+era	events	PLAYER_UNGHOST	10	event	read	journal	1.15.9.71313	death	player	-
+era	events	PLAYER_UPDATE_RESTING	6	event	read	journal	1.15.9.71313	map	player	-
 era	events	PLAYER_XP_UPDATE	10	event	read	journal	1.15.9.71313	character	player	-
 era	events	PLAY_MOVIE	3	event	none	-	-	sound	player	-
 era	events	PORTRAITS_UPDATED	4	event	read	journal	1.15.9.71313	units	player	-
-era	events	QUEST_ACCEPTED	8	event	none	-	-	quest	player	-
+era	events	QUEST_ACCEPTED	8	event	read	journal	1.15.9.71313	quest	player	-
 era	events	QUEST_ACCEPT_CONFIRM	3	event	none	-	-	quest	player	-
 era	events	QUEST_AUTOCOMPLETE	2	event	none	-	-	quest	player	-
 era	events	QUEST_COMPLETE	9	event	read	journal	1.15.9.71313	quest	player	-
-era	events	QUEST_DETAIL	6	event	none	-	-	quest	player	-
+era	events	QUEST_DETAIL	6	event	read	journal	1.15.9.71313	quest	player	-
 era	events	QUEST_FINISHED	4	event	read	journal	1.15.9.71313	quest	player	-
 era	events	QUEST_GREETING	6	event	none	-	-	quest	player	-
 era	events	QUEST_LOG_UPDATE	13	event	read	journal	1.15.9.71313	quest	player	-
@@ -1636,7 +1636,7 @@ era	events	QUEST_WATCH_UPDATE	3	event	read	journal	1.15.9.71313	quest	player	-
 era	events	RAID_BOSS_EMOTE	5	event	none	-	-	group	player	-
 era	events	RAID_BOSS_WHISPER	6	event	none	-	-	group	player	-
 era	events	RAID_ROSTER_UPDATE	2	event	none	-	-	group	player	-
-era	events	RAID_TARGET_UPDATE	8	event	none	-	-	group	player	-
+era	events	RAID_TARGET_UPDATE	8	event	read	journal	1.15.9.71313	group	player	-
 era	events	READY_CHECK	5	event	none	-	-	group	player	-
 era	events	READY_CHECK_CONFIRM	2	event	none	-	-	group	player	-
 era	events	READY_CHECK_FINISHED	3	event	none	-	-	group	player	-
@@ -1658,7 +1658,7 @@ era	events	SPELL_DATA_LOAD_RESULT	3	event	read	journal	1.15.9.71313	spells	playe
 era	events	SPELL_POWER_CHANGED	5	event	none	-	-	spells	player	-
 era	events	SPELL_RANGE_CHECK_UPDATE	2	event	none	-	-	spells	player	-
 era	events	SPELL_TEXT_UPDATE	3	event	read	journal	1.15.9.71313	spells	player	-
-era	events	SPELL_UPDATE_CHARGES	6	event	none	-	-	spells	player	-
+era	events	SPELL_UPDATE_CHARGES	6	event	read	journal	1.15.9.71313	spells	player	-
 era	events	SPELL_UPDATE_COOLDOWN	12	event	read	journal	1.15.9.71313	spells	player	-
 era	events	SPELL_UPDATE_ICON	4	event	none	-	-	spells	player	-
 era	events	SPELL_UPDATE_USABLE	8	event	read	journal	1.15.9.71313	spells	player	-
@@ -1679,42 +1679,42 @@ era	events	TRADE_SHOW	2	event	none	-	-	trade	player	-
 era	events	TRADE_SKILL_CLOSE	3	event	read	journal	1.15.9.71313	craft	player	-
 era	events	TRADE_SKILL_SHOW	4	event	none	-	-	craft	player	-
 era	events	TRADE_SKILL_UPDATE	2	event	none	-	-	craft	player	-
-era	events	TRAINER_CLOSED	3	event	none	-	-	trainer	player	-
-era	events	TRAINER_SERVICE_INFO_NAME_UPDATE	2	event	none	-	-	trainer	player	-
-era	events	TRAINER_SHOW	3	event	none	-	-	trainer	player	-
-era	events	TRAINER_UPDATE	4	event	none	-	-	trainer	player	-
+era	events	TRAINER_CLOSED	3	event	read	journal	1.15.9.71313	trainer	player	-
+era	events	TRAINER_SERVICE_INFO_NAME_UPDATE	2	event	read	journal	1.15.9.71313	trainer	player	-
+era	events	TRAINER_SHOW	3	event	read	journal	1.15.9.71313	trainer	player	-
+era	events	TRAINER_UPDATE	4	event	read	journal	1.15.9.71313	trainer	player	-
 era	events	TRAIT_CONFIG_LIST_UPDATED	3	event	none	-	-	talents	player	-
 era	events	TRAIT_CONFIG_UPDATED	10	event	none	-	-	talents	player	-
 era	events	UI_ERROR_MESSAGE	10	event	read	journal	1.15.9.71313	spells	player	-
 era	events	UI_INFO_MESSAGE	6	event	read	journal	1.15.9.71313	probe	player	-
 era	events	UI_SCALE_CHANGED	10	event	read	journal	1.15.9.71313	probe	player	-
 era	events	UNIT_ABSORB_AMOUNT_CHANGED	9	event	none	-	-	combat	player	-
-era	events	UNIT_ATTACK	6	event	none	-	-	combat	player	-
-era	events	UNIT_ATTACK_POWER	7	event	none	-	-	combat	player	-
+era	events	UNIT_ATTACK	6	event	read	journal	1.15.9.71313	combat	player	-
+era	events	UNIT_ATTACK_POWER	7	event	read	journal	1.15.9.71313	combat	player	-
 era	events	UNIT_ATTACK_SPEED	9	event	none	-	-	combat	player	-
 era	events	UNIT_AURA	20	event	read	journal	1.15.9.71313	auras	player	-
 era	events	UNIT_CLASSIFICATION_CHANGED	5	event	none	-	-	units	player	-
 era	events	UNIT_CONNECTION	7	event	none	-	-	units	player	-
-era	events	UNIT_DAMAGE	4	event	none	-	-	character	player	-
-era	events	UNIT_DEFENSE	2	event	none	-	-	character	player	-
+era	events	UNIT_DAMAGE	4	event	read	journal	1.15.9.71313	character	player	-
+era	events	UNIT_DEFENSE	2	event	read	journal	1.15.9.71313	character	player	-
 era	events	UNIT_DIED	9	event	read	journal	1.15.9.71313	combat	player	-
 era	events	UNIT_DISPLAYPOWER	11	event	none	-	-	combat	player	-
 era	events	UNIT_ENTERED_VEHICLE	13	event	none	-	-	vehicle	player	-
 era	events	UNIT_ENTERING_VEHICLE	2	event	none	-	-	vehicle	player	-
 era	events	UNIT_EXITED_VEHICLE	14	event	none	-	-	vehicle	player	-
 era	events	UNIT_EXITING_VEHICLE	3	event	none	-	-	vehicle	player	-
-era	events	UNIT_FACTION	7	event	none	-	-	character	player	-
+era	events	UNIT_FACTION	7	event	read	journal	1.15.9.71313	character	player	-
 era	events	UNIT_FLAGS	12	event	read	journal	1.15.9.71313	units	player	-
 era	events	UNIT_HAPPINESS	2	event	read	journal	1.15.9.71313	pet	player	-
 era	events	UNIT_HEALTH	13	event	read	journal	1.15.9.71313	combat	player	-
 era	events	UNIT_HEALTH_FREQUENT	5	event	read	journal	1.15.9.71313	combat	player	-
 era	events	UNIT_HEAL_ABSORB_AMOUNT_CHANGED	7	event	none	-	-	combat	player	-
-era	events	UNIT_HEAL_PREDICTION	6	event	none	-	-	combat	player	-
+era	events	UNIT_HEAL_PREDICTION	6	event	read	journal	1.15.9.71313	combat	player	-
 era	events	UNIT_INVENTORY_CHANGED	16	event	read	journal	1.15.9.71313	character	player	-
 era	events	UNIT_IN_RANGE_UPDATE	3	event	none	-	-	units	player	-
-era	events	UNIT_LEVEL	7	event	none	-	-	character	player	-
+era	events	UNIT_LEVEL	7	event	read	journal	1.15.9.71313	character	player	-
 era	events	UNIT_MAXHEALTH	9	event	read	journal	1.15.9.71313	combat	player	-
-era	events	UNIT_MAXPOWER	11	event	none	-	-	combat	player	-
+era	events	UNIT_MAXPOWER	11	event	read	journal	1.15.9.71313	combat	player	-
 era	events	UNIT_MODEL_CHANGED	7	event	read	journal	1.15.9.71313	units	player	-
 era	events	UNIT_NAME_UPDATE	10	event	none	-	-	units	player	-
 era	events	UNIT_PET	20	event	none	-	-	pet	player	-
@@ -1727,7 +1727,7 @@ era	events	UNIT_POWER_FREQUENT	10	event	read	journal	1.15.9.71313	combat	player	
 era	events	UNIT_POWER_UPDATE	9	event	read	P9 journal	1.15.9.71313	combat	player	-
 era	events	UNIT_QUEST_LOG_CHANGED	5	event	read	journal	1.15.9.71313	quest	player	-
 era	events	UNIT_RANGEDDAMAGE	5	event	none	-	-	character	player	-
-era	events	UNIT_RANGED_ATTACK_POWER	7	event	none	-	-	character	player	-
+era	events	UNIT_RANGED_ATTACK_POWER	7	event	read	journal	1.15.9.71313	character	player	-
 era	events	UNIT_RESISTANCES	5	event	read	journal	1.15.9.71313	character	player	-
 era	events	UNIT_SPELLCAST_CHANNEL_START	18	event	none	-	-	spells	player	-
 era	events	UNIT_SPELLCAST_CHANNEL_STOP	19	event	none	-	-	spells	player	-
@@ -1738,28 +1738,28 @@ era	events	UNIT_SPELLCAST_EMPOWER_STOP	13	event	none	-	-	empty	player	-
 era	events	UNIT_SPELLCAST_EMPOWER_UPDATE	11	event	none	-	-	empty	player	-
 era	events	UNIT_SPELLCAST_FAILED	16	event	none	-	-	spells	player	-
 era	events	UNIT_SPELLCAST_FAILED_QUIET	8	event	read	journal	1.15.9.71313	spells	player	-
-era	events	UNIT_SPELLCAST_INTERRUPTED	20	event	none	-	-	spells	player	-
+era	events	UNIT_SPELLCAST_INTERRUPTED	20	event	read	journal	1.15.9.71313	spells	player	-
 era	events	UNIT_SPELLCAST_INTERRUPTIBLE	9	event	none	-	-	spells	player	-
 era	events	UNIT_SPELLCAST_NOT_INTERRUPTIBLE	9	event	none	-	-	spells	player	-
 era	events	UNIT_SPELLCAST_RETICLE_CLEAR	5	event	none	-	-	spells	player	-
 era	events	UNIT_SPELLCAST_RETICLE_TARGET	5	event	none	-	-	spells	player	-
 era	events	UNIT_SPELLCAST_SENT	10	event	read	journal	1.15.9.71313	spells	player	-
-era	events	UNIT_SPELLCAST_START	18	event	none	-	-	spells	player	-
-era	events	UNIT_SPELLCAST_STOP	18	event	none	-	-	spells	player	-
+era	events	UNIT_SPELLCAST_START	18	event	read	journal	1.15.9.71313	spells	player	-
+era	events	UNIT_SPELLCAST_STOP	18	event	read	journal	1.15.9.71313	spells	player	-
 era	events	UNIT_SPELLCAST_SUCCEEDED	21	event	read	journal	1.15.9.71313	spells	player	-
 era	events	UNIT_SPELL_HASTE	5	event	none	-	-	spells	player	-
-era	events	UNIT_STATS	9	event	none	-	-	character	player	-
+era	events	UNIT_STATS	9	event	read	journal	1.15.9.71313	character	player	-
 era	events	UNIT_TARGET	12	event	read	journal	1.15.9.71313	units	player	-
 era	events	UNIT_TARGETABLE_CHANGED	5	event	none	-	-	units	player	-
 era	events	UNIT_THREAT_LIST_UPDATE	9	event	read	journal	1.15.9.71313	combat	player	-
 era	events	UNIT_THREAT_SITUATION_UPDATE	6	event	read	journal	1.15.9.71313	combat	player	-
-era	events	UPDATE_ALL_UI_WIDGETS	2	event	none	-	-	map	player	-
+era	events	UPDATE_ALL_UI_WIDGETS	2	event	read	journal	1.15.9.71313	map	player	-
 era	events	UPDATE_BATTLEFIELD_SCORE	3	event	none	-	-	battleground	player	-
 era	events	UPDATE_BATTLEFIELD_STATUS	4	event	none	-	-	battleground	player	-
 era	events	UPDATE_BINDINGS	9	event	read	journal	1.15.9.71313	input	player	-
 era	events	UPDATE_BONUS_ACTIONBAR	6	event	none	-	-	spells	player	-
 era	events	UPDATE_CHAT_WINDOWS	2	event	read	journal	1.15.9.71313	chat	player	-
-era	events	UPDATE_EXHAUSTION	5	event	none	-	-	character	player	-
+era	events	UPDATE_EXHAUSTION	5	event	read	journal	1.15.9.71313	character	player	-
 era	events	UPDATE_EXPANSION_LEVEL	2	event	none	-	-	login	player	-
 era	events	UPDATE_EXTRA_ACTIONBAR	2	event	read	journal	1.15.9.71313	empty	player	-
 era	events	UPDATE_FACTION	8	event	read	journal	1.15.9.71313	character	player	-
@@ -1773,20 +1773,20 @@ era	events	UPDATE_MULTI_CAST_ACTIONBAR	3	event	none	-	-	empty	player	-
 era	events	UPDATE_OVERRIDE_ACTIONBAR	8	event	read	journal	1.15.9.71313	spells	player	-
 era	events	UPDATE_PENDING_MAIL	3	event	read	journal	1.15.9.71313	mail	player	-
 era	events	UPDATE_POSSESS_BAR	4	event	none	-	-	spells	player	-
-era	events	UPDATE_SHAPESHIFT_COOLDOWN	6	event	none	-	-	auras	player	-
+era	events	UPDATE_SHAPESHIFT_COOLDOWN	6	event	read	journal	1.15.9.71313	auras	player	-
 era	events	UPDATE_SHAPESHIFT_FORM	14	event	read	journal	1.15.9.71313	auras	player	-
-era	events	UPDATE_SHAPESHIFT_FORMS	8	event	none	-	-	auras	player	-
-era	events	UPDATE_SHAPESHIFT_USABLE	5	event	none	-	-	auras	player	-
+era	events	UPDATE_SHAPESHIFT_FORMS	8	event	read	journal	1.15.9.71313	auras	player	-
+era	events	UPDATE_SHAPESHIFT_USABLE	5	event	read	journal	1.15.9.71313	auras	player	-
 era	events	UPDATE_STEALTH	3	event	none	-	-	auras	player	-
 era	events	UPDATE_UI_WIDGET	4	event	none	-	-	map	player	-
 era	events	UPDATE_VEHICLE_ACTIONBAR	7	event	none	-	-	spells	player	-
 era	events	VARIABLES_LOADED	5	event	read	journal	1.15.9.71313	login	player	-
-era	events	VEHICLE_UPDATE	7	event	none	-	-	vehicle	player	-
+era	events	VEHICLE_UPDATE	7	event	read	journal	1.15.9.71313	vehicle	player	-
 era	events	WEAPON_ENCHANT_CHANGED	4	event	none	-	-	auras	player	-
 era	events	WEAPON_SLOT_CHANGED	2	event	none	-	-	character	player	-
 era	events	ZONE_CHANGED	15	event	read	journal	1.15.9.71313	map	player	-
 era	events	ZONE_CHANGED_INDOORS	15	event	read	journal	1.15.9.71313	map	player	-
-era	events	ZONE_CHANGED_NEW_AREA	21	event	none	-	-	map	player	-
+era	events	ZONE_CHANGED_NEW_AREA	21	event	read	journal	1.15.9.71313	map	player	-
 era	frames	AchievementMicroButton	2	window	blizzard-open	W13	1.15.9.71313	empty	player	-
 era	frames	ActionBarActionEventsFrame	4	window	blizzard-open	W13	1.15.9.71313	spells	player	-
 era	frames	ActionBarButtonEventsFrame	3	window	blizzard-open	W13	1.15.9.71313	spells	player	-
