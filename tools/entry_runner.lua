@@ -1600,6 +1600,10 @@ local function run(spec, opts)
                         local n, ferr = fire("ADDON_LOADED", d.name, false)
                         if not n then return false, ("ADDON_LOADED handler threw %s"):format(ferr) end
                     end
+                    -- The test asked for the whole addon. One that did not start must not pass a test that guards its calls.
+                    if opts.checkThat == "installed" and d.name:lower() == "checkthat" and (not dok or rawget(_G, "CheckThat") == nil) then
+                        return false, ("checkThat = \"installed\": CheckThat did not start: %s"):format(tostring(derr or "it set no global CheckThat"))
+                    end
                 end
                 if l9 then curList[1].namespace = ns end
                 return true

@@ -4546,7 +4546,7 @@ ct.test("the whole addon", { checkThat = "installed", savedVariables = { CheckTh
 end)
 ct.test("ctx.run says where runs start", { checkThat = "installed" }, function(ctx) ctx.run("start") end)
 ct.test("the stand-in stays the default", function(ctx)
-    ctx.ok(ctx.ns.early, "there before the addon"); ctx.eq(CheckThatCard, nil, "no window")
+    ctx.ok(ctx.ns.early, "there before the addon"); ctx.eq(CheckThatDB, nil, "only its API, not the addon")
 end)
 ''', encoding="utf-8")
             Path(tmp, "Alone", "tests", "test_alone.lua").write_text('local ct = ...\nct.test("x", { checkThat = "installed" }, function() end)\n', encoding="utf-8")
@@ -4558,6 +4558,12 @@ end)
             code, out, _ = self.run_test(os.path.join(tmp, "Alone"), "--client", "era")
             self.assertEqual(code, 1, out)
             self.assertIn('checkThat = "installed" needs CheckThat on the Dependencies or OptionalDeps line of the TOC', out)
+            # A CheckThat that breaks while it loads fails the test, also one that guards its calls.
+            Path(tmp, "CheckThat", "Core", "Init.lua").write_text('error("broken copy")\n', encoding="utf-8")
+            Path(tmp, "Pack", "tests", "test_pack.lua").write_text('local ct = ...\nct.test("guarded", { checkThat = "installed" }, function() if CheckThat then CheckThat.Report("a", "b", 1) end end)\n', encoding="utf-8")
+            code, out, _ = self.run_test(os.path.join(tmp, "Pack"), "--client", "era")
+            self.assertEqual(code, 1, out)
+            self.assertIn("CheckThat did not start", out); self.assertIn("broken copy", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_the_level_7_options_reach_the_fake_client(self):
