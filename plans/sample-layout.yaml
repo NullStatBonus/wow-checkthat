@@ -31,7 +31,7 @@ sections:
     timeout: 5
     call: { addon: CTSample, entry: version }
     assertions:
-    - { kind: fact, source: facts, addon: CTSample, key: version, op: eq, value: "(1)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTSample, key: version, op: eq, value: "(2)", label: Same answer }
   - id: layout
     title: "Random places and sizes"
     action: { kind: manual, text: Wait until the step moves on by itself. }

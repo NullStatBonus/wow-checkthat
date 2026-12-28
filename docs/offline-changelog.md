@@ -12,6 +12,10 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
+## 2026-12-28 · [#1245](https://github.com/NullStatBonus/wow-checkthat/pull/1245)
+
+- Fixed: **Places and sizes of frames.** At level 10 and up, a plain frame or an empty texture without a width or a height has no place, as in the game. Crossed sides give the size 0. Before, 2,428 of 3,000 random layouts differed from the game. After the fix, 3,000 new ones were all equal on both clients.
+
 ## 2026-12-28 · [#1244](https://github.com/NullStatBonus/wow-checkthat/pull/1244)
 
 - Changed: **`ct test` runs level 11 by default.** The server replies later, as in the game. An addon that reads money or bags right after a request fails. `CT_TEST_LEVEL=10` gives the old default.
