@@ -2300,7 +2300,7 @@ end
 -- One set of glyphs for the small buttons of every addon. The points lie on a grid of 24 by 24 from the
 -- top left. A slash starts a new stroke, and a stroke of one point is a dot. Names are permanent.
 gallery.glyphs={
-    settings="18.8 10.1 21.9 10.3 21.9 13.7 18.8 13.9 18.1 15.4 20.2 17.8 17.8 20.2 15.4 18.1 13.9 18.8 13.7 21.9 10.3 21.9 10.1 18.8 8.6 18.1 6.2 20.2 3.8 17.8 5.9 15.4 5.3 13.9 2.1 13.7 2.1 10.3 5.3 10.1 5.9 8.6 3.8 6.2 6.2 3.8 8.6 5.9 10.1 5.3 10.3 2.1 13.7 2.1 13.9 5.3 15.4 5.9 17.8 3.8 20.2 6.2 18.1 8.6 18.8 10.1/15 13.2 13.2 14.9 10.8 15 9.1 13.2 9 10.8 10.8 9.1 13.2 9 14.9 10.8 15 13.2",
+    settings="", -- the gear of the game, because thin lines do not make a gear at 16 by 16
     close="6 6 18 18/18 6 6 18",
     more="5 12/12 12/19 12",
     search="16.7 10.5 15.9 13.6 13.6 15.9 10.5 16.7 7.4 15.9 5.1 13.6 4.3 10.5 5.1 7.4 7.4 5.1 10.5 4.3 13.6 5.1 15.9 7.4 16.7 10.5/15 15 20.5 20.5",
@@ -2324,7 +2324,7 @@ function lib.NewGlyph(parent,name,size)
     local f=CreateFrame("Frame",nil,parent)
     f:SetSize(size,size)
     local v={frame=f}
-    local lines,dots,own={},{},nil
+    local lines,dots,pics,own={},{},{},nil
     local function ink(t)
         if not own and parent.buttonStyle then
             -- On a button face the glyph has the color of a label.
@@ -2333,17 +2333,29 @@ function lib.NewGlyph(parent,name,size)
                 or emphasis=="secondary" and skin.command(t,skin.recessed,"secondary")
                 or skin.command(t,skin.palettes[name],skin.commands[name])
             skin.marks[t]=nil
-            t:SetColorTexture(p.ink[1],p.ink[2],p.ink[3],1)
+            return p.ink[1],p.ink[2],p.ink[3],1
         elseif own then
             skin.marks[t]=nil
-            t:SetColorTexture(own[1],own[2],own[3],own[4] or 1)
-        else t:SetColorTexture(skin.tone(t,"icon","glyph.any.line",1,.95,.84,1)) end
+            return own[1],own[2],own[3],own[4] or 1
+        end
+        return skin.tone(t,"icon","glyph.any.line",1,.95,.84,1)
     end
     local function paint()
-        for _,t in ipairs(lines) do ink(t) end
-        for _,t in ipairs(dots) do ink(t) end
+        for _,t in ipairs(lines) do t:SetColorTexture(ink(t)) end
+        for _,t in ipairs(dots) do t:SetColorTexture(ink(t)) end
+        for i,t in ipairs(pics) do
+            local r,g,b,a=ink(t)
+            -- With a mark, the next theme would paint a plain square over the picture.
+            skin.marks[t]=nil
+            local path=skin.media(t,"icon","glyph.media.settings","Interface\\WorldMap\\GEAR_64GREY")
+            local gear=path=="Interface\\WorldMap\\GEAR_64GREY"
+            t:SetTexture(path)
+            -- The gear has an empty edge. It is gray, so two more layers of light give it the color of the other glyphs.
+            if gear then t:SetTexCoord(6/64,58/64,6/64,58/64) else t:SetTexCoord(0,1,0,1) end
+            t:SetVertexColor(r,g,b,a*(i==1 and 1 or not gear and 0 or i==2 and 1 or .5))
+        end
     end
-    if parent.buttonStyle then skin.redo[f]=paint end
+    skin.redo[f]=paint
     -- A color of the host stays. Without one, the glyph follows the theme.
     function v.SetColor(c)
         if c~=nil and not rgb(c) then return nil,"color" end
@@ -2356,6 +2368,13 @@ function lib.NewGlyph(parent,name,size)
         if not strokes then return nil,"glyph" end
         v.name=new
         local unit,wide,nl,nd=size/24,math.max(1.5,size/12),0,0
+        local picture=strokes==""
+        for i=1,picture and 3 or 0 do
+            local t=pics[i] or f:CreateTexture(nil,"ARTWORK",nil,i)
+            pics[i]=t
+            t:SetAllPoints()
+            t:SetBlendMode(i==1 and "BLEND" or "ADD")
+        end
         for stroke in strokes:gmatch("[^/]+") do
             local p={}
             for n in stroke:gmatch("%S+") do p[#p+1]=tonumber(n)*unit end
@@ -2395,6 +2414,7 @@ function lib.NewGlyph(parent,name,size)
         paint()
         for i,t in ipairs(lines) do t:SetShown(i<=nl) end
         for i,t in ipairs(dots) do t:SetShown(i<=nd) end
+        for _,t in ipairs(pics) do t:SetShown(picture) end
         return true
     end
     v.Set(name)
