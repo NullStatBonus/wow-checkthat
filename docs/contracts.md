@@ -171,7 +171,7 @@ Level 9 uses exact current samples for an absent atlas after fixture lookup, num
 
 ### Missing query fields (#937)
 
-Era 71313 and Forever 71427 CTProbe values show one nil for an absent focus with `UnitGUID`, `UnitSex`, `UnitPhaseReason`, `UnitGetIncomingHeals`, `UnitThreatSituation`, `UnitThreatPercentageOfLead` and `UnitPvpClassification`. A failed `UnitTokenFromGUID` lookup also has one result.
+Era 71313 and Forever 71427 CTProbe values show one nil for an absent focus with `UnitGUID`, `UnitSex`, `UnitPhaseReason`, `UnitGetIncomingHeals`, `UnitThreatSituation`, `UnitThreatPercentageOfLead` and `UnitPvpClassification`. A failed `UnitTokenFromGUID` lookup also has one result. `UnitPowerType` and `GetUnitPowerBarInfo` give no result for an absent `target`, `focus`, `mouseover` and `party1` on both clients. At level 10 the simulator answers the same for every absent unit, such as `arenapet1`.
 
 Both builds recorded one nil for missing `C_UnitAuras` lookups by spell name, player spell ID and unit spell ID. Unknown item and spell ranges have one nil. An explicit out-of-range fixture returns false. With no simulated item request pending, missing `C_Item.GetItemNameByID`, `C_Item.GetItemQualityByID`, `C_Map.GetPlayerMapPosition`, `FindSpellBookSlotBySpellID` and `GetShapeshiftFormID` results also have one field. Forever recorded the same for `C_QuestLog.GetQuestWatchType`. A missing `GetQuestLogLeaderBoard` objective returns three nils on both clients.
 

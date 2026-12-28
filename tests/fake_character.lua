@@ -826,6 +826,12 @@ return function(env)
             local r = unitRec(u)
             if r then return fn(r, u, ...) end
             if absent ~= nil then return absent end
+            -- Level 10: read on both clients for absent units (target, focus, mouseover, party1). UnitThreatSituation gives one nil, and the
+            -- other two give nothing.
+            if st.level10 and type(u) == "string" then
+                if path == "UnitThreatSituation" then return nil end
+                if path == "UnitPowerType" or path == "GetUnitPowerBarInfo" then return end
+            end
             if single then
                 if before then return (before(u, ...)) end
                 return nil
