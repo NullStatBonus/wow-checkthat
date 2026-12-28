@@ -12,7 +12,7 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-28 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+## 2026-12-28 · [#1237](https://github.com/NullStatBonus/wow-checkthat/pull/1237)
 
 - Fixed: **Line count of a text that no longer wraps.** On Forever at level 10 and up, `GetNumLines` keeps its count after `SetWordWrap(false)`, as in the game. Before, it answered 1.
 - Changed: **`checkThat = "installed"` without CheckThat.** The error also names the level and the options that keep CheckThat from loading.
