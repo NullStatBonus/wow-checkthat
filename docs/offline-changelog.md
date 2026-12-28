@@ -12,7 +12,15 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-27 · [#1224](https://github.com/NullStatBonus/wow-checkthat/pull/1224)
+## 2026-12-28 · [#1227](https://github.com/NullStatBonus/wow-checkthat/pull/1227)
+
+Level 11 finds an addon that breaks on hidden units in a dungeon. An addon error seen in the game led to this.
+
+- New: **Hidden units on WoW Forever.** In a dungeon or raid, `UnitGUID` and `UnitName` give an addon a secret value for units outside the group. This counts at level 11.
+- Changed: **Checks of secret values.** They are on at level 11 for WoW Forever. Before, a test had to set `secrets = true`.
+- Fixed: **A test that replaces `type`.** Such a test runs. Before, it ended in a stack overflow.
+
+## 2026-12-27 · [`dafbdb1b`](https://github.com/NullStatBonus/wow-checkthat/commit/dafbdb1b) · [#1224](https://github.com/NullStatBonus/wow-checkthat/pull/1224)
 
 More answers from the first comparison with WoW Forever. These changes count at level 10 and up.
 

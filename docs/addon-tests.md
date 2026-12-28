@@ -892,7 +892,7 @@ For a turn-in, give `questgiver.active` the same ID as the logged quest. The act
 
 ### Secret values
 
-On Forever a frame can answer an addon with a secret value, such as a button of Blizzard's in a frame of another addon. An addon that tests or compares it gets an error. Set `secrets = true` to find this offline (`ct.API` 11, level 9 or newer).
+On Forever a frame can answer an addon with a secret value, such as a button of Blizzard's in a frame of another addon. An addon that tests or compares it gets an error. Set `secrets = true` to find this offline (`ct.API` 11, level 9 or newer). At level 11 it is on for Forever.
 
 ```lua
 ct.test("the walk skips a protected frame", { secrets = true }, function(ctx)
@@ -905,14 +905,16 @@ end)
 - **`ctx.secretAnswers(frame, ...)`** names the methods that answer the addon and the test with a secret value from now on. Without a name it takes all that can. `false` ends it. The simulator and Blizzard's own code still read the plain answer.
 - **Methods.** `IsShown`, `IsVisible`, `GetFrameLevel`, `GetFrameStrata`, `GetParent`, `GetChildren`, `GetNumChildren`, `GetRegions`, `GetNumRegions`, `GetAlpha`, `GetEffectiveAlpha`, `GetScale`, `GetEffectiveScale`, `GetID`, `IsToplevel`, `GetAttribute`, `GetName`, `GetObjectType`, `IsObjectType`, `HasScript`, `IsForbidden`, `IsProtected`, `CanChangeProtectedState` and `IsAnchoringRestricted`.
 - **What fails.** A boolean test on a secret boolean (`if`, `elseif`, `while`, `until`, `not`, `and`, `or`), a comparison (`==` and `~=` too), arithmetic, `#`, an index, a call and the use as the key of a stored table field. A secret number, text or table counts as true in a boolean test, and a secret nil as false. `type` gives the real type. Joining a secret text or number with `..`, `string.format`, `string.join` or `strjoin` is allowed and gives a secret. This also applies to the secrets of `ctx.character({ secrets = ... })`.
+- **Units.** `ctx.character({ secrets = { identity = true } })` hides the identity of the same units anywhere, also at levels 9 and 10. `identity = false` keeps it readable in a dungeon. A function that has no answer still gives `nil`. In a chain such as `targettarget`, one hidden unit hides the answer. Blizzard's documentation of the unit functions gives the rule. Only `UnitGUID` and `UnitName` of a nameplate in a dungeon were seen in the game. Raids follow the documentation. Battlegrounds stay readable, because no source says otherwise. `UnitClass` hides only the localized name. `UnitTokenFromGUID` and `UnitNameFromGUID` take the secret GUID and answer with a secret. The simulator still shows the plain name in tooltips, the combat log, `UNIT_DIED` and `PARTY_KILL`.
 - **Era** has no secret answers of frames. `ctx.secretAnswers` changes nothing there and returns `false`.
 - **Limits.** The check goes into the addon's Lua files, XML scripts and `loadstring` text, not into the test file: use `issecretvalue` in a test. A setter such as `SetAlpha` or `SetShown` does not follow the game's rules for a secret argument (#1178). A function that ends in `return frame:IsVisible()` takes the answer of its own caller. Only the text of the boolean error is the game's own.
 
 ### Level 11
 
-Level 11 is level 10 with two changes. Ask for it in a test (`{ level = 11 }`), for all tests that name no level (`CT_TEST_LEVEL=11`), or in the offline block of a plan (`level: 11`).
+Level 11 is level 10 with three changes. Ask for it in a test (`{ level = 11 }`), for all tests that name no level (`CT_TEST_LEVEL=11`), or in the offline block of a plan (`level: 11`).
 
 - **The server replies later.** Each test has `server = true`. A request such as `BuyMerchantItem` changes nothing until its reply comes, 0.1 seconds later. An addon that reads the money or the bags right after the request fails. Let it wait for the event. Set the `server` option for another delay, and use `ctx.server.plan` for a failure or a lost reply.
+- **A dungeon hides who a unit is (Forever).** With `instance = { type = "party" }` or `"raid"` in `ctx.character`, `UnitGUID`, `UnitName` and the other identity functions give the addon a secret value for a unit that no player controls and that is not in the group: a nameplate, the target, the mouseover. The operations of [Secret values](#secret-values) fail without the option. `secrets = false` in the options of a test turns this off.
 - **More assumed answers count.** After the login, an assumed answer that Blizzard's code asks for goes into `chosenDefaults` as `blizzard.<name>`, and the client gets PARTIAL at most. An example is the character window that reads `UnitStat`. At level 10 only the calls of your addon count. Values that Blizzard's windows read during the login do not count, because every test would then get PARTIAL. So a check of what a window shows since the login, such as the power bar of `PlayerFrame`, can rest on an assumed answer without a note. Set that value in your test with `ctx.character`.
 
 A reply that follows a server rule goes into `chosenDefaults` as `serverRules.<request>`. The report says that the rules come from documents and emulators, not from a reading of the game. So a test that uses the server gets PARTIAL at most. A function without a stored reading is not an assumed answer by itself: the [evidence list](../tools/clients/evidence.tsv) names those.

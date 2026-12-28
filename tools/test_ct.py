@@ -1192,6 +1192,36 @@ end)
         self.assertIn("test_missing.lua:4: attempt to call method 'NoSuchMethod' (a nil value)", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_a_hidden_unit_stays_hidden_through_a_helper_of_the_addon(self):
+        folder = self.folder({"Extra.lua": "function ZZUnit(u) return UnitGUID(u) end\n",
+                              "tests/test_hidden.lua": """local ct = ...
+ct.test("hidden", { level = 9, secrets = true, clients = { "forever" } }, function(ctx)
+    ctx.character({ secrets = { identity = true }, target = { name = "Trogg", guid = "Creature-0-1" } })
+    ctx.ok(issecretvalue(ZZUnit("target")), "a helper that ends in a call")
+    local fine, guid = pcall(UnitGUID, "target")
+    ctx.ok(fine and issecretvalue(guid), "pcall")
+end)
+"""}, bare=True)
+        for toc in os.listdir(folder):
+            if toc.endswith(".toc"):
+                with open(os.path.join(folder, toc), "a") as f: f.write("\nExtra.lua\n")
+        code, out, _ = self.run_test(folder)
+        self.assertEqual(code, 0, out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_a_test_can_replace_a_global_that_the_runner_uses(self):
+        folder = self.folder({"tests/test_type.lua": """local ct = ...
+ct.test("type", { level = 9 }, function(ctx)
+    local real, seen = type, 0
+    type = function(v) seen = seen + 1; return real(v) end
+    local ok, why = pcall(ctx.fire, "PLAYER_TARGET_CHANGED"); type = real
+    ctx.ok(ok, tostring(why)); ctx.ok(seen > 0)
+end)
+"""}, bare=True)
+        code, out, _ = self.run_test(folder)
+        self.assertEqual(code, 0, out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_a_player_scrolls_in_a_later_frame_than_the_code_before(self):
         folder = self.folder({"tests/test_scroll.lua": """local ct = ...
 ct.test("scroll", function(ctx)

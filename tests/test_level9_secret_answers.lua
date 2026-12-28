@@ -81,12 +81,103 @@ end)
 forever("secrets of the character, a stored key, and texts that hold a secret", function(ctx, ops)
     ctx.character({ secrets = { health = true } })
     local h = UnitHealth("player")
-    T.raises(function() ops.index(h) end, "attempt to index a secret value"); T.raises(function() ops.call(h) end, "attempt to call a secret value")
+    T.raises(function() ops.index(h) end, "attempt to index a secret number value"); T.raises(function() ops.call(h) end, "attempt to call a secret number value")
     T.raises(function() ops.store({}, h) end, "Secret.lua:28: attempt to store a table key"); T.raises(function() ops.field(h) end, "Secret.lua:29: attempt to store a table key")
     T.eq(ops.store({}, "k"), 1); T.eq(ops.field("k"), 1)
     for _, text in ipairs({ ops.join(h), string.format("%d", h), ("%d"):format(h), strjoin("-", h, "x") }) do T.eq(issecretvalue(text), true); T.eq(ops.kind(text), "string") end
     local f = CreateFrame("Frame", nil, UIParent); ctx.secretAnswers(f, "IsVisible")
     T.raises(function() ops.join(f:IsVisible()) end, "attempt to concatenate a secret boolean value")
+end)
+-- #1225: who a unit is, in a dungeon. A nameplate in a WoW Forever dungeon gave an addon secret texts.
+local MOB = { name = "Trogg", guid = "Creature-0-1" }
+local function units(level, client, fn, spec)
+    local ok, err
+    local s = { toc = "tests/fixtures/MockAddon/Secret.toc", level = level, steps = { { hook = "t" } } }
+    for k, v in pairs(spec or {}) do s[k] = v end
+    local r = Runner.run(s, { interface = client == "era" and 11509 or 16001, uiSource = level > 9 and H.uiSourceDir(client) or nil,
+        hooks = { t = function(ctx) ok, err = pcall(fn, ctx, SecretOps); return true end } })
+    if ok == nil then error("the test did not run: " .. tostring(r.steps[#r.steps] and r.steps[#r.steps].detail or r.error), 0) end
+    if not ok then error(err, 0) end
+end
+local function world(ctx, extra)
+    local c = { nameplates = { MOB }, target = MOB, mouseover = { name = "Trogg", guid = "Creature-0-1", class = "WARRIOR" }, targettarget = { name = "Me", player = true },
+        pet = { name = "Cat", guid = "Pet-0-1" }, focus = { name = "Stranger", guid = "Player-1-9", player = true },
+        group = { type = "party", members = { { name = "Friend", guid = "Player-1-2", class = "MAGE" } } } }
+    for k, v in pairs(extra or {}) do c[k] = v end
+    ctx.character(c)
+end
+local function secret(name, unit) return issecretvalue((_G[name](unit))) end
+if H.uiSourceDir("forever") then
+    test("secret units: level 11, a Forever dungeon", function()
+        units(11, "forever", function(ctx, ops)
+            world(ctx)
+            T.eq(secret("UnitGUID", "nameplate1"), false, "outside")
+            for _, kind in ipairs({ "party", "raid" }) do
+                world(ctx, { instance = { name = "Cave", type = kind } })
+                for _, unit in ipairs({ "nameplate1", "target", "mouseover", "targettarget" }) do
+                    for _, name in ipairs({ "UnitGUID", "UnitName", "UnitNameUnmodified", "GetUnitName" }) do T.eq(secret(name, unit), true, kind .. " " .. name .. " " .. unit) end
+                    T.eq(C_Secrets.ShouldUnitIdentityBeSecret(unit), true, unit)
+                end
+                for _, unit in ipairs({ "player", "party1", "pet", "focus" }) do
+                    for _, name in ipairs({ "UnitGUID", "UnitName", "UnitClass" }) do T.eq(secret(name, unit), false, kind .. " " .. name .. " " .. unit) end
+                    T.eq(C_Secrets.ShouldUnitIdentityBeSecret(unit), false, unit)
+                end
+                T.eq(UnitGUID("nameplate9"), nil)
+            end
+            local guid = UnitGUID("nameplate1")
+            T.eq(ops.kind(guid), "string")
+            T.raises(function() ops.method(guid) end, "Secret.lua:19: attempt to index a secret string value")
+            T.raises(function() ops.store({}, guid) end, "Secret.lua:28: attempt to store a table key that is a secret string value")
+            T.raises(function() ops["=="](guid, "x") end, "Secret.lua:11: attempt to compare a secret string value")
+            T.eq(ops["if"](guid), 1)
+            world(ctx, { instance = { name = "Field", type = "pvp" } })
+            T.eq(secret("UnitGUID", "nameplate1"), false, "a battleground is not measured")
+        end)
+    end)
+    test("secret units: off by option, on level 10 and on Era", function()
+        local function plain(ctx, ops)
+            world(ctx, { instance = { name = "Cave", type = "party" } })
+            for _, name in ipairs({ "UnitGUID", "UnitName" }) do T.eq(secret(name, "nameplate1"), false, name) end
+            T.eq(ops.method({ GetName = function() return UnitGUID("nameplate1") end }), MOB.guid)
+        end
+        units(11, "forever", plain, { secrets = false })
+        units(10, "forever", plain); units(10, "forever", plain, { secrets = true })
+        units(11, "era", plain); units(11, "era", plain, { secrets = true })
+    end)
+end
+forever("the checks do not count as work of the addon", function(ctx, ops)
+    local compare = ops["=="]
+    local prev = H.budgetFakeFree
+    H.budgetFakeFree = true -- as the runner sets it for level 9
+    local ok, err = H.budgeted(2400000, function() for i = 1, 50000 do compare(i, 0) end end)
+    H.budgetFakeFree = prev
+    T.ok(ok, tostring(err))
+end)
+forever("identity by hand hides the same units", function(ctx)
+    world(ctx, { secrets = { identity = true } })
+    T.eq(secret("UnitGUID", "target"), true); T.eq(secret("UnitGUID", "party1"), false)
+    T.eq(secret("GetInspectSpecialization", "target"), secret("UnitGUID", "target") and GetInspectSpecialization("target") ~= nil)
+    for _, readable in ipairs({ { guid = "Player-1-9" }, { guid = "Pet-0-1" }, { guid = "Pet-0-3" }, { guid = "Creature-0-7", controller = "player" } }) do
+        readable.name = "Other"
+        world(ctx, { secrets = { identity = true }, target = readable })
+        T.eq(secret("UnitGUID", "target"), false, readable.guid)
+    end
+    world(ctx, { secrets = { identity = true } })
+    world(ctx, { secrets = { identity = true }, target = { name = "Trogg", guid = "Creature-0-1", class = "WARRIOR" } })
+    local class, token, id = UnitClass("target")
+    T.eq(issecretvalue(class), true); T.eq(token, "WARRIOR"); T.eq(id, 1)
+    local guid = UnitGUID("target")
+    T.eq(issecretvalue(UnitTokenFromGUID(guid)), true, "a lookup takes the secret"); T.eq(issecretvalue((UnitNameFromGUID(guid))), true)
+    local fs = UIParent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    fs:SetFormattedText("%s!", (UnitName("target")))
+    T.eq(issecretvalue(fs:GetText()), true, "a text made from a secret"); T.ok(tostring(fs.text) ~= "%s!")
+    world(ctx, { secrets = { identity = true } })
+    local calls = 0
+    hooksecurefunc("UnitGUID", function() calls = calls + 1 end)
+    T.eq(secret("UnitGUID", "target"), true, "after a hook"); T.eq(calls, 1)
+    T.eq(issecretvalue(select(2, pcall(UnitGUID, "target"))), true, "through pcall")
+    world(ctx, { secrets = { identity = false } })
+    T.eq(secret("UnitGUID", "target"), false)
 end)
 forever("a walk over the children of UIParent, the case of the report", function(ctx, ops)
     local other = CreateFrame("Frame", nil, UIParent)
