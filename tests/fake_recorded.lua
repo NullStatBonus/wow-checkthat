@@ -180,6 +180,10 @@ return function(st, rec, ctx)
             each(paths, function(before)
                 return function(...)
                     local x, book = ...
+                    if field == "hasRange" and st.level10 and book == nil then -- a range that the test gave the spell
+                        local _, row, own = st.lookupSpell(x)
+                        if own and (row.hasRange ~= nil or row.maxRange ~= nil) then return st.spellReaches(row) end
+                    end
                     local e = book == nil and flags[flagID(x)] -- IsPassiveSpell(index, bookType) names a spell book slot
                     if e and e[field] ~= nil then return e[field] end
                     return before(...) -- a synthetic nil would change the measured lookup key
