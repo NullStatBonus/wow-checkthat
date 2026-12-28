@@ -8681,7 +8681,7 @@ return function(env)
             end,
             events = function()
                 fire("PLAYER_ALIVE")
-                if client == "forever" then fire("PLAYER_FLAGS_CHANGED", "player") end
+                fire("PLAYER_FLAGS_CHANGED", "player")
                 fire("UNIT_HEALTH", "player")
                 if client == "era" then fire("UNIT_HEALTH_FREQUENT", "player") end
             end,
@@ -8716,7 +8716,7 @@ return function(env)
             local ghost = p.ghost
             if p.near then fire("AREA_SPIRIT_HEALER_OUT_OF_RANGE") end
             fire("UNIT_POWER_UPDATE", "player", p.token)
-            if ghost and client == "forever" then fire("PLAYER_FLAGS_CHANGED", "player") end
+            if ghost then fire("PLAYER_FLAGS_CHANGED", "player") end
             fire(ghost and "PLAYER_UNGHOST" or "PLAYER_ALIVE")
             fire("UNIT_HEALTH", "player")
             if client == "era" then fire("UNIT_HEALTH_FREQUENT", "player") end

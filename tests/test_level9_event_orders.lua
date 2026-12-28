@@ -117,7 +117,8 @@ local FLOWS = {
         function() TakeTaxiNode(2) end, function() return GetMoney() == 40 and UnitOnTaxi("player") end },
 }
 -- A window with one thing left closes, with two it stays open. Money has no item message.
-local SHELF = { ["slot-first"] = { { id = 50, name = "Shell", count = 1 }, { id = 51, name = "Claw", count = 1 } }, money = { { money = 7 }, { id = 51, name = "Claw", count = 1 } } }
+local SHELF = { ["slot-first"] = { { id = 50, name = "Shell", count = 1 }, { id = 51, name = "Claw", count = 1 } }, money = { { money = 7 }, { id = 51, name = "Claw", count = 1 } },
+    ["money-closes"] = { { money = 7 } } }
 
 for _, client in ipairs({ "era", "forever" }) do
     for kind, list in pairs(orders.orders[client]) do
@@ -162,7 +163,7 @@ for _, client in ipairs({ "era", "forever" }) do
                 flow[2](ctx)
                 for _ = 1, flow.waits and 5000 or 2000 do ctx.advance(0.001) end
                 T.eq(table.concat(got, ", "), table.concat(want, ", "))
-                T.eq(o.name == "money" and GetMoney() == 107 or flow[3](), true, "the end state")
+                T.eq(kind == "loot" and o.name:find("^money") and GetMoney() == 107 or flow[3](), true, "the end state")
                 local row
                 for _, x in ipairs(ctx.server.log()) do if x.kind == kind then row = x end end
                 T.eq(row.order, o.name)
@@ -552,7 +553,7 @@ for _, client in ipairs({ "era", "forever" }) do
 end
 run("era", "a kill tells the experience first, and the level before its change", function(ctx)
     ctx.character(hunter({ xpMax = 100 })); local got = {}; on("UNIT_DIED CHAT_MSG_COMBAT_XP_GAIN PLAYER_LEVEL_UP PLAYER_LEVEL_CHANGED UNIT_LEVEL PLAYER_XP_UPDATE", function(event) got[#got + 1] = event end)
-    ctx.server.happen("kill", { name = "Wolf", level = 20 }); ctx.settle(); T.eq(table.concat(got, " "), "CHAT_MSG_COMBAT_XP_GAIN UNIT_DIED PLAYER_LEVEL_UP PLAYER_LEVEL_CHANGED UNIT_LEVEL PLAYER_XP_UPDATE")
+    ctx.server.happen("kill", { name = "Wolf", level = 20 }); ctx.settle(); T.eq(table.concat(got, " "), "CHAT_MSG_COMBAT_XP_GAIN PLAYER_LEVEL_UP UNIT_DIED PLAYER_LEVEL_CHANGED UNIT_LEVEL PLAYER_XP_UPDATE")
 end)
 
 -- Death. Two of the three recorded deaths on Era had a second PLAYER_DEAD, 584 and 779 ms after the first one.
@@ -605,7 +606,7 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(table.concat(got, " "), "PLAYER_DEAD PLAYER_ALIVE PLAYER_UNGHOST")
         -- A second death soon after the first one makes the wait longer.
         ctx.server.happen("death"); ctx.settle(); RepopMe(); ctx.settle(); T.eq(math.floor(GetCorpseRecoveryDelay() + 0.5), 60)
-        for _, kind in ipairs({ "death", "release", "corpse" }) do T.eq(#ctx.server.orders(kind) > 0, client == "forever" or kind == "death", kind) end
+        for _, kind in ipairs({ "death", "release", "corpse" }) do T.eq(#ctx.server.orders(kind) > 0, true, kind) end
     end)
     run(client, "death stops a cast, closes the loot window and drops a resurrection offer", function(ctx)
         ctx.character(graveyard()); ctx.character({ loot = { { id = 50, name = "Shell", count = 1 } }, casting = { player = { name = "Bolt", spellID = 9, startTime = GetTime(), duration = 5 } } })
