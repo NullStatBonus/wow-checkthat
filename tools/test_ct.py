@@ -1885,6 +1885,50 @@ end)
             self.assertEqual(got["gapTrace"][client][0]["name"], "GetBattlegroundPoints")
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_level_11_names_a_game_answer_without_a_recording(self):
+        # Rule 93 is recorded as 2 and rule 1 as 0 on both clients, each without decimal places (#1212).
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.float(rule, places)
+    local value = C_GameRules.GetGameRuleAsFloat(rule, places)
+    return value
+end
+function ns.area(id)
+    local name = C_Map.GetAreaInfo(id)
+    return name
+end
+""",
+            "tests/test_rules.lua": """
+local ct = ...
+ct.test("assumed", { level = 11 }, function(ctx)
+    ctx.eq(ctx.ns.float(93, 2), 0.02)
+    ctx.eq(ctx.ns.area(999999), nil)
+end)
+ct.test("known", { level = 11 }, function(ctx)
+    ctx.eq(ctx.ns.float(1, 2), 0)
+    ctx.eq(ctx.ns.float(93), 2)
+    ctx.ok(ctx.ns.area(12))
+    ctx.state({ gameRules = { [93] = 150 }, areas = { [999999] = "Test Hill" } })
+    ctx.eq(ctx.ns.float(93, 2), 1.5)
+    ctx.eq(ctx.ns.area(999999), "Test Hill")
+end)
+ct.test("released", { level = 10 }, function(ctx)
+    ctx.eq(ctx.ns.float(93, 2), 0)
+    ctx.eq(ctx.ns.area(999999), nil)
+end)
+"""}, bare=True)
+        assumed = ["C_GameRules.GetGameRuleAsFloat", "C_Map.GetAreaInfo"]
+        for client in ("era", "forever"):
+            for name, chosen, derived in (("assumed", assumed, 0), ("known", [], 1), ("released", [], 0)):
+                with self.subTest(client=client, name=name), self.blizzard_code(client=client):
+                    got = ct.addon_tests(folder, client=client, name=name, track_measurements=True)
+                    self.assertEqual([row["ok"] for row in got["results"]], [True], got["results"])
+                    self.assertEqual(sorted(got.get("chosenDefaults", {}).get(client, [])), chosen)
+                    counts = got.get("measuredCalls", {}).get(client, {}).get("C_GameRules.GetGameRuleAsFloat", {})
+                    self.assertEqual(counts.get("derived", 0), derived, got.get("measuredCalls"))
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_reviewed_inferences_are_attributed_to_real_addon_calls(self):
         # The addon owns the calls. Supplying fixtures from a test must never earn native agreement.
         folder = self.folder({

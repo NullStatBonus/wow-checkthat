@@ -268,6 +268,19 @@ return function(st, data)
                     if type(set) == "table" and set[a] ~= nil then return before(a, ...) end
                     local parts = keyParts(a, ...)
                     local rec = prepared[table.concat(parts, ",")]
+                    if not rec and st.level11 then
+                        -- Level 11 (#1212): no recording and no value of the test, so the report names the answer as assumed. The recorded value of
+                        -- a rule also serves GetGameRuleAsFloat(rule, decimalPlaces): 0 stays 0, and another value is divided, which is assumed.
+                        local places = ...
+                        local base = path == "C_GameRules.GetGameRuleAsFloat" and (places == nil or type(places) == "number") and prepared[parts[1]]
+                        base = base and type(base.vals[1]) == "number" and base
+                        if base and (base.vals[1] == 0 or places == nil) then
+                            if st.onMeasured then st.onMeasured(path, places and "derived" or "exact", base.build, false) end
+                            return base.vals[1]
+                        end
+                        if st.onChosen then st.onChosen(path) end
+                        if base then return base.vals[1] / 10 ^ places end
+                    end
                     if not rec then return before(a, ...) end
                     if st.onMeasured then st.onMeasured(path, parts.approximate and "nearest" or "exact", rec.build, redacted(rec)) end
                     local out = {}

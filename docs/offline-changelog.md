@@ -12,7 +12,12 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-28 · [#1229](https://github.com/NullStatBonus/wow-checkthat/pull/1229)
+## 2026-12-28 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+
+- Changed: **Answers that no recording holds.** At level 11 the report names a game rule, an area or a cooldown viewer entry that was never read in the game. Before, the test could score HIGH on such a value.
+- Fixed: **`GetGameRuleAsFloat` with decimal places.** At level 11 it uses the recorded value of the rule. Before, it answered 0.
+
+## 2026-12-28 · [`L1229`](https://github.com/NullStatBonus/wow-checkthat/commit/L1229) · [#1229](https://github.com/NullStatBonus/wow-checkthat/pull/1229)
 
 - Fixed: **Highlights in pictures.** `ct test --render` draws the `HIGHLIGHT` layer only while the mouse is over the frame or its highlight is locked. Before, buttons and boxes could look too pale.
 
