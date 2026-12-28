@@ -2832,6 +2832,7 @@ local function run(spec, opts)
             for _, d in ipairs(deps) do there = there or d.name:lower() == "checkthat" end
             if not there then
                 loadErr = 'checkThat = "installed" needs CheckThat on the Dependencies or OptionalDeps line of the TOC, and its folder next to the addon\'s'
+                    .. ' (level 8 or higher, without optionalDeps = false or --no-optional-deps)'
             end
         end
         -- Level 8 (#377): a dependency's TOC-declared SavedVariables may also be seeded in savedVariables.

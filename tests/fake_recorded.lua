@@ -803,6 +803,15 @@ return function(st, rec, ctx)
                 end
             end
             reader("GetStringWidth", "width"); reader("GetStringHeight", "height"); reader("GetNumLines", "lines")
+            -- Forever keeps the count of a wrapped text after SetWordWrap(false), at once and 0.1 s later (measured, build 1.60.1.71619, #1234).
+            -- Not measured (gap W7): when it counts again. Here a new text, font size or width does it.
+            local function drawn(self) local _, size = self:GetFont(); return table.concat({ tostring(rawget(self, "text")), tostring(size), tostring(ctx.width(self)) }, "\1") end
+            local count = M.GetNumLines
+            M.GetNumLines = function(self)
+                local kept = isFontString(self) and state(self).keptLines
+                if kept and kept.of == drawn(self) then return kept.lines end
+                return count(self)
+            end
             reader("GetUnboundedStringWidth", "unbounded"); reader("GetNumLetters", "letters")
             M.IsTruncated = function(self)
                 if not isFontString(self) then return NO end
@@ -811,7 +820,15 @@ return function(st, rec, ctx)
                 if m.inferred and st.onChosen then st.onChosen("widgetMethods.IsTruncated", "inferred") end
                 return m.truncated == true
             end
-            M.SetWordWrap = function(self, v) if not isFontString(self) then return NO end state(self).wordWrap = v ~= false and v ~= nil end
+            M.SetWordWrap = function(self, v)
+                if not isFontString(self) then return NO end
+                local on = v ~= false and v ~= nil
+                local keeps = st.level10 and st.surface and st.surface.client == "forever"
+                local lines = keeps and not on and state(self).wordWrap ~= false and count(self)
+                if on then state(self).keptLines = nil
+                elseif type(lines) == "number" and lines > 1 then state(self).keptLines = { lines = lines, of = drawn(self) } end
+                state(self).wordWrap = on
+            end
             M.CanWordWrap = function(self) if not isFontString(self) then return NO end local v = state(self).wordWrap; if v == nil then return true end return v end
         end
         -- PlayerModel getters keep what SetDisplayInfo, SetModel and ClearModel set.
