@@ -147,6 +147,26 @@ end
 for name in ("GameFontBlack GameTooltipText GameTooltipHeaderText NumberFontNormal NumberFontNormalSmall QuestFont SystemFont_Small"):gmatch("%S+") do
     H.fontShadows[name] = none
 end
+-- Level 10 (#1220): the text color that a widget takes from its font object, or nil. A color of its own wins (chosen, gap W7).
+function H.fontColor(self, depth)
+    local frames = type(self) == "table" and rawget(self, "_frames8")
+    local colors = frames and frames.fontColors
+    if not colors or (depth or 0) > 20 then return end
+    local object = slots(self).FontObject
+    object = object and object[1]
+    if not object and kindOf(self) == "fontstring" then object = rawget(self, "template") end -- <FontString inherits="GameFontNormal">
+    if not object then -- the label of a button takes the button's font
+        local owner = W[self] and W[self].parent
+        local font = owner and W[owner] and W[owner].buttonLabel == self and slots(owner).NormalFontObject
+        object = font and font[1]
+    end
+    if type(object) == "string" then object = rawget(_G, object) or object end
+    if type(object) == "table" then
+        if not rawget(object, "_frames8") then local own = rawget(object, "textColor"); return type(own) == "table" and own or nil end -- CreateFont
+        return W[object] and W[object].color or H.fontColor(object, (depth or 0) + 1)
+    end
+    return colors[object or kindOf(self) == "font" and H.widgetName(self) or ""]
+end
 local function fontShadow(self) return kindOf(self) == "font" and H.fontShadows[H.widgetName(self) or ""] end
 local otherShadowColor = byKind({ fontstring = { 0, 0, 0, 1 } }, { 0, 0, 0, 0 })
 DEFAULT9.GetShadowColor = function(self)
@@ -217,6 +237,8 @@ local function setter(frames, k, role, slot, defaults)
                         font:SetFont(unpack(measured))
                         local shadow = H.fontShadows[name]
                         if shadow then font:SetShadowOffset(shadow[1], shadow[2]); font:SetShadowColor(unpack(shadow, 3, 6)) end
+                        local color = frames.fontColors and frames.fontColors[name]
+                        if color then font:SetTextColor(unpack(color)) end
                     end
                     v[1] = font or name
                 end
@@ -313,8 +335,24 @@ end
 -- beside or below the text. The getters keep the size a font string reads back (gap W23).
 -- A chain may be long (each row of a list hangs on the row before it). A frame met again while its own rectangle is being found has none.
 local MAX_ANCHOR_DEPTH = 500 -- keeps clear of LuaJIT's stack limit
-local computeRect, textHeight, unbounded
-local function rectOf(self, depth, memo)
+local computeRect, textHeight, unbounded, rectOf
+local function level10(self)
+    local frames = type(self) == "table" and rawget(self, "_frames8")
+    return frames and frames.st and frames.st.level10
+end
+-- Moves the rectangle of a frame with SetClampedToScreen into the screen (measured on Forever 1.60.1.71619, #1220). Its anchors keep their offsets.
+-- The insets, and which side of a frame larger than the screen stays in view (left and top), are not measured (gap W23).
+local function clamp(self, r)
+    local t = slots(self)
+    local ui = rawget(_G, "UIParent")
+    if not (t.ClampedToScreen and t.ClampedToScreen[1]) or self == ui then return end
+    local area, sc, inset = screen(), effScale(self), t.ClampRectInsets or {} -- the screen, whatever the scale of UIParent
+    local left, right = r.l + (tonumber(inset[1]) or 0) * sc, r.l + r.w + (tonumber(inset[2]) or 0) * sc
+    local top, bottom = r.b + r.h + (tonumber(inset[3]) or 0) * sc, r.b + (tonumber(inset[4]) or 0) * sc
+    r.l = r.l + math.max(-left, math.min(0, area.w - right))
+    r.b = r.b + math.min(area.h - top, math.max(0, -bottom))
+end
+function rectOf(self, depth, memo)
     depth = (depth or 0) + 1
     if depth > MAX_ANCHOR_DEPTH or type(self) ~= "table" then return nil end
     memo = memo or {}
@@ -338,6 +376,7 @@ local function rectOf(self, depth, memo)
             r.b = r.b + (s.VerticalScroll and tonumber(s.VerticalScroll[1]) or 0) * sc
         end
     end
+    if r and level10(self) then clamp(self, r) end
     memo[self] = r or false
     if memo.cut then
         -- Too deep from here is not too deep from there: a question that starts nearer to the end of the chain finds the place.
@@ -692,10 +731,6 @@ function X.SetAllPoints(self, rel)
     if type(rel) ~= "table" then rel = parentOf(self) end
     slots(self).points = { { point = "TOPLEFT", rel = rel, relPoint = "TOPLEFT", x = 0, y = 0 },
         { point = "BOTTOMRIGHT", rel = rel, relPoint = "BOTTOMRIGHT", x = 0, y = 0 } }
-end
-local function level10(self)
-    local frames = type(self) == "table" and rawget(self, "_frames8")
-    return frames and frames.st and frames.st.level10
 end
 -- The rectangle that a getter answers. A frame with a point but no width and no height has none (measured on Forever 1.60.1.71619, #1108).
 -- What is anchored to such a frame keeps its place here: not measured, and no region was asked (gap W23).
