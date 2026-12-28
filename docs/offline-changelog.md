@@ -12,7 +12,7 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-28 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+## 2026-12-28 · [#1235](https://github.com/NullStatBonus/wow-checkthat/pull/1235)
 
 - New: **The real CheckThat next to your addon.** `checkThat = "installed"` loads the whole addon from the folder beside yours, with its commands, windows and saved variables. Before, a test of several addons could only use a stand-in.
 
