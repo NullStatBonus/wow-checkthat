@@ -54,6 +54,7 @@ A tester's CheckThat must be at least this version for a plan to import, and the
 | ctx 8 (explicit spellcast results in `ctx.character`, `ctx.namedTextColors` and Forever `ctx.itemTextColors`) | 1.5.0 (toolkit) |
 | plan major 2, revision 6 (rendered requirements) and ctx 9 (optional checkpoint bindings) | 1.6.0 |
 | ctx 10 (`savedVariablesFile`, `ctx.quit`, `ctx.crash`, `ctx.savedText`) | the toolkit after 1.7.4 |
+| plan key `resultPause` (older versions ignore it and pause for 3 seconds) | 1.9.0 |
 | offline level 10 (Blizzard's own UI code on every load), `ct setup --ui-source` and `CT_TEST_LEVEL` | 1.9.0 |
 | offline level 11 (level 10 with a server that replies later, and secret unit identities in a Forever dungeon) | 1.9.0 |
 | ctx 11 (`ct.test` options `server`, `secrets` and `clientState`, `ctx.server`, `ctx.secretAnswers`) | 1.9.0 |
