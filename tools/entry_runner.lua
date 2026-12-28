@@ -1414,25 +1414,32 @@ local function run(spec, opts)
                         if st.traceGap then st.traceGap(ev, "registration-refused", tailTarget) end
                         return
                     end
+                    local had = self.events[ev]
                     self.events[ev] = true
                     if st.traceGap then st.traceGap(ev, "registration") end
-                    return ev
+                    return ev, not had
                 end
+                -- Level 10: true, or false for an event the frame has already (wiki: API Frame RegisterEvent, #1108).
+                local function registered(new) if st.level10 then return new end end
                 rawset(f, "RegisterEvent", function(self, ev)
-                    ev = register(self, ev)
+                    local new
+                    ev, new = register(self, ev)
                     if not ev then return end
                     local u = rawget(self, "units"); if u then u[ev] = nil end
                     if unitOrder[self] then unitOrder[self][ev] = nil end
+                    return registered(new)
                 end)
                 -- A unit event reaches the frame only for its units: the first value of the event names the unit.
                 rawset(f, "RegisterUnitEvent", function(self, ev, ...)
-                    ev = register(self, ev, true)
+                    local new
+                    ev, new = register(self, ev, true)
                     if not ev then return end
                     local units, order = {}, {}
                     for i = 1, select("#", ...) do local u = select(i, ...); if u and not units[u] then units[u] = true; order[#order + 1] = u end end
                     if next(units) then local u = rawget(self, "units") or {}; rawset(self, "units", u); u[ev] = units end
                     unitOrder[self] = unitOrder[self] or {}
                     unitOrder[self][ev] = order[1] and order or nil
+                    return registered(new)
                 end)
             end
             if real then -- level 7: the rest of the game's event registration (wiki: Frame:UnregisterAllEvents, RegisterAllEvents, IsEventRegistered)
