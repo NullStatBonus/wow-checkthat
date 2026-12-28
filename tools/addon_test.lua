@@ -27,7 +27,7 @@ package.loaded["checkthat.bundledSnapshot"] = job.bundledSnapshot
 local OPTIONS = { mocks = true, savedVariables = true, checkThat = true, clients = true, uncachedItems = true, character = true, perCharacter = true,
     level = true, state = true, failOnError = true, predicts = true, delayedServer = true, scenario = true, optionalDeps = true, savedVariablesFile = true, server = true, secrets = true, clientState = true }
 local CLIENTS = { era = true, forever = true }
-local LOAD_ORDER = { early = true, late = true, missing = true } -- when CheckThat's global is there (docs/addon-tests.md)
+local LOAD_ORDER = { early = true, late = true, missing = true, installed = true } -- when CheckThat's global is there (docs/addon-tests.md)
 local tests = {}
 -- savedVariablesFile: each file is read once, so tests that name it agree even when it changes during the run.
 local SavedFile = dofile(here .. "/tools/saved_file.lua")
@@ -78,7 +78,7 @@ function ct.test(name, options, fn)
             error(("ct.test %q: checkThat = { api = n } takes only api, a whole number from 1"):format(name), 2)
         end
     elseif order ~= nil and not LOAD_ORDER[order] then
-        error(("ct.test %q: checkThat is \"early\", \"late\", \"missing\" or { api = n }, got %s"):format(name, tostring(order)), 2)
+        error(("ct.test %q: checkThat is \"early\", \"late\", \"missing\", \"installed\" or { api = n }, got %s"):format(name, tostring(order)), 2)
     end
     local lvl = (options or {}).level -- the offline level of this test, when it is not the default
     if lvl ~= nil and (type(lvl) ~= "number" or lvl % 1 ~= 0 or lvl < 7 or lvl > Runner.LEVEL) then
