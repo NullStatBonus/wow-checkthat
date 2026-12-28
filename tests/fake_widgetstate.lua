@@ -2147,6 +2147,10 @@ local function scrollRange(self, h)
     local frames, t = rawget(self, "_frames8"), slots(self)
     if t.rangeTick and frames and t.rangeTick == (frames.tick9 or 0) then return 0 end -- measured: 0 until the next frame (gap W23)
     local cs, ss = (W[child] and (h and W[child].h or W[child].w)) or 0, (W[self] and (h and W[self].h or W[self].w)) or 0
+    if frames and frames.st and frames.st.level10 then -- the size that two anchors give, as GetWidth and GetHeight answer it (#1108)
+        local rw, rh = M.resolvedSize(self)
+        ss = (h and rh or not h and rw) or ss
+    end
     return math.max(0, cs - ss)
 end
 function X.GetVerticalScrollRange(self) return scrollRange(self, true) end

@@ -76,6 +76,20 @@ for _, c in ipairs({
     end)
 end
 
+-- The comparison with the simulator (#1108): a different answer is a fail, never unverified, because ct drift leaves unverified steps out.
+test("the compare-forever plan passes on equal answers and fails on a different one (#1108)", function()
+    local f = io.open("build/compare-forever.ct", "rb"); local s = f:read("*a"); f:close()
+    local hooks = dofile("tests/replay/compare-forever.lua")
+    local out = Replay.run(ns, s, { hooks = hooks, interface = 16001 })
+    T.eq(#out.problems, 0, table.concat(out.problems, "; "))
+    T.eq(#out.trace, 120)
+    hooks.wrong = { ["scroll.range"] = "(200 100 50 true)" }
+    local other = Replay.run(ns, s, { hooks = hooks, interface = 16001 })
+    T.eq(hooks.verdict, "fail")
+    T.eq(#other.trace, 120, "the plan goes on after a different answer")
+    T.eq(#Replay.run(ns, s, { hooks = hooks, interface = 11509 }).trace, 0, "no step on Classic Era")
+end)
+
 -- The tours of the lasting probe (#1134): each card settles when the journal has noted its situation, and passes at the start when it was noted before.
 for _, c in ipairs({ { "journal-new", 16 }, { "journal-low", 24 }, { "journal-high", 25 }, { "journal-together", 9 } }) do
     test("the " .. c[1] .. " tour replays on both clients with no problem (#1134)", function()

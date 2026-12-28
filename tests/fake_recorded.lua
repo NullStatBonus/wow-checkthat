@@ -556,6 +556,23 @@ return function(st, rec, ctx)
                 return before(x, ...)
             end
         end)
+        -- Level 10: a type name that the recording hides comes from the functions that name item types, whichever part answered (#1108).
+        local function named(id, class, sub, equipLoc, icon, classID, subClassID, ...)
+            if classID and type(class) == "string" and class:find("^x+$") then class = _G.C_Item.GetItemClassInfo(classID) or class end
+            if subClassID and type(sub) == "string" and sub:find("^x+$") then sub = _G.C_Item.GetItemSubClassInfo(classID, subClassID) or sub end
+            return id, class, sub, equipLoc, icon, classID, subClassID, ...
+        end
+        for _, path in ipairs(st.level10 and { "GetItemInfoInstant", "C_Item.GetItemInfoInstant" } or {}) do
+            local holder, key = lookup(path)
+            local answer = holder and rawget(holder, key)
+            if type(answer) == "function" then
+                rawset(holder, key, function(...)
+                    local got = pack(answer(...))
+                    if got.n < 7 then return unpack(got, 1, got.n) end -- no item
+                    return named(unpack(got, 1, got.n))
+                end)
+            end
+        end
     end
 
     ---------------------------------------------------------------- maps: C_Map.GetMapGroupID and GetMapGroupMembersInfo have one model,
