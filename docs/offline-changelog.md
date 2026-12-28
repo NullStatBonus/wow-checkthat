@@ -12,7 +12,11 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-28 · [#1228](https://github.com/NullStatBonus/wow-checkthat/pull/1228)
+## 2026-12-28 · [#1229](https://github.com/NullStatBonus/wow-checkthat/pull/1229)
+
+- Fixed: **Highlights in pictures.** `ct test --render` draws the `HIGHLIGHT` layer only while the mouse is over the frame or its highlight is locked. Before, buttons and boxes could look too pale.
+
+## 2026-12-28 · [`7cada180`](https://github.com/NullStatBonus/wow-checkthat/commit/7cada180) · [#1228](https://github.com/NullStatBonus/wow-checkthat/pull/1228)
 
 - Fixed: **Cast time and range of spells.** `GetSpellInfo` answers them at level 10 and up, from published game tables. Before, both were 0.
 - Changed: **Casts take the published cast time.** At level 10 and up, this applies to a spell without `castTime` in the test. Before, such a cast was instant.
