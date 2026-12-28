@@ -162,9 +162,9 @@ for _, entry in ipairs(W.BOTH) do
                 if level == 10 then
                     ctx.character({ group = { type = "party", members = { { name = "Mate", class = "HUNTER" } } } })
                     asked = {}; UnitPowerType("party2"); UnitPowerType("party1target"); T.same(asked, {})
-                    UnitPowerType("partypet1"); T.eq(#asked, 1, "the pet of a member is not modeled")
+                    asked = {}; UnitPowerType("partypet1"); T.eq(#asked, 1, "the pet of a member is not modeled")
                     ctx.character({ group = { type = "raid", members = { { name = "Mate", class = "HUNTER", subgroup = 1 } } } })
-                    UnitPowerType("party1"); T.eq(#asked, 2, "the subgroup of a raid is not modeled")
+                    asked = {}; UnitPowerType("party1"); T.eq(#asked, 1, "the subgroup of a raid is not modeled")
                 end
                 T.ok(UnitPowerType("target") ~= nil, "a unit that is there")
             end, entry[2], nil, level == 10 and code or nil)
