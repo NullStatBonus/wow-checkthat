@@ -717,11 +717,11 @@ At level 8, where the client has a function and level 7 left a stub that answers
 - **THEN** `UnitLevel("player")` is 12
 
 ### Requirement: ct test runs the default level and a test may name another one
-`ct test` SHALL run each test at the default level (`Runner.DEFAULT`, 10) unless its options hold `level` (a whole number from 7 to the newest, 11). For the tests whose options hold no `level`, the environment variable `CT_TEST_LEVEL` SHALL set the level, and the run SHALL name a level other than the default in a note and in the JSON output (`sharedLevel`). `verify-addon` SHALL ignore the variable. `ct.API` SHALL be 3. At level 8 and above `ctx.addonSent()` SHALL return the addon messages sent so far, each `{ prefix, message, chatType, target }`. At level 9 the option `state` SHALL set the starting character state, in the shape `ctx.character` takes, and the runner SHALL apply it again at each reload.
+`ct test` SHALL run each test at the default level (`Runner.DEFAULT`, 11) unless its options hold `level` (a whole number from 7 to the newest, 11). For the tests whose options hold no `level`, the environment variable `CT_TEST_LEVEL` SHALL set the level, and the run SHALL name a level other than the default in a note and in the JSON output (`sharedLevel`). `verify-addon` SHALL ignore the variable. `ct.API` SHALL be 3. At level 8 and above `ctx.addonSent()` SHALL return the addon messages sent so far, each `{ prefix, message, chatType, target }`. At level 9 the option `state` SHALL set the starting character state, in the shape `ctx.character` takes, and the runner SHALL apply it again at each reload.
 
 #### Scenario: A test keeps level 7
 - **WHEN** a test file has a test with `{ level = 7 }`, one with `{ level = 8 }`, one without, and one with `{ level = 12 }`
-- **THEN** the first runs at level 7, the second at level 8, the third at level 10, and the file fails with "level is a whole number from 7 to 11"
+- **THEN** the first runs at level 7, the second at level 8, the third at level 11, and the file fails with "level is a whole number from 7 to 11"
 
 #### Scenario: CT_TEST_LEVEL keeps the other tests at an older level
 - **WHEN** `CT_TEST_LEVEL` is 8 and a test file has a test with `{ level = 9 }` and one without
@@ -794,7 +794,7 @@ Level 10 SHALL run the pinned Blizzard UI code of the client on the first load a
 - **THEN** the tests run and pass as before
 
 ### Requirement: Level 11 waits for the server and counts more assumed answers
-Level 11 SHALL be level 10 with the shared server on for each test and each plan block, also when the test names no `server` option. A test MAY set the `server` option for another delay. After the login, an assumed answer of a client function that Blizzard's code asks for SHALL go into `chosenDefaults` as `blizzard.<name>` and SHALL cap the confidence at PARTIAL. The report SHALL say which replies follow server rules from documents and emulators. Levels 1 to 10 SHALL keep their results.
+Level 11 SHALL be level 10 with the shared server on for each test and each plan block, also when the test names no `server` option. A test MAY set the `server` option for another delay. After the login, an assumed answer of a client function that Blizzard's code asks for SHALL go into `chosenDefaults` as `blizzard.<name>` and SHALL cap the confidence at PARTIAL when the addon or the test called that code. When a script, an event or a timer of a Blizzard window ran it, the answer SHALL go into `windowAnswers` and SHALL keep the score. The report SHALL say which replies follow server rules from documents and emulators. Levels 1 to 10 SHALL keep their results.
 
 #### Scenario: An addon that does not wait for the reply
 - **WHEN** an addon reads its money right after `BuyMerchantItem`, in the same test at level 10 and at level 11
@@ -803,6 +803,10 @@ Level 11 SHALL be level 10 with the shared server on for each test and each plan
 #### Scenario: Blizzard's code asks for an assumed answer
 - **WHEN** a test calls a function of Blizzard's code that reads `UnitStat`
 - **THEN** the client can score HIGH at level 10, and scores PARTIAL at level 11 with `blizzard.UnitStat` in `chosenDefaults`
+
+#### Scenario: A Blizzard window asks by itself
+- **WHEN** an event makes a frame of Blizzard's code read `UnitStat`
+- **THEN** the client can score HIGH at level 11, with `blizzard.UnitStat` in `windowAnswers`
 
 ### Requirement: Level 10 builds the login screen from Blizzard's files
 At level 10 the fake client SHALL build every frame of the addons that load at login from Blizzard's XML and Lua, in load order. Each global function, table and frame SHALL exist once, so a hook or a change of an addon reaches the calls that Blizzard's code makes. A recorded child that the login builds again SHALL leave its parent. A key that nothing set on a frame of the login SHALL read nil when the methods of its widget type are recorded. A guess that Blizzard's own code makes SHALL NOT count against the addon. A window that the login could not finish SHALL be a warning that names the place. Values that a logged-in client always has and nobody measured SHALL go to Blizzard's own code only. Levels 1 to 9 SHALL keep their frames.

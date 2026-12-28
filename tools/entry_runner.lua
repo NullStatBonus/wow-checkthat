@@ -33,8 +33,8 @@ local nativePcall, nativeXpcall = pcall, xpcall
 
 -- The newest offline level. A plan without a level runs at level 1, so its results do not change.
 Runner.LEVEL = 11
--- What ct test runs when a test names no level. Level 11 is opt-in: which level is the default is the owner's decision (#1142).
-Runner.DEFAULT = 10
+-- What ct test runs when a test names no level. Level 11 since the owner's decision of 2026-12-28: six addons passed the same tests at 10 and 11 (#1142).
+Runner.DEFAULT = 11
 -- Level 10 is level 9 with Blizzard's own UI code on every load (#1129). Without the code it stops: it never uses the packaged copies alone.
 function Runner.needsSource(client, level)
     return ("offline level %d runs Blizzard's own UI code, and the code for %s is not set up. Run once: ct setup --ui-source %s. To run without the code, name level 9"):format(level or 10, client, client)
@@ -1570,7 +1570,10 @@ local function run(spec, opts)
         cur.ns = ns -- a hook's ctx.ns: the namespace of this load
         if l9 and opts.gapTrace then traceGaps(cur.st, opts.gapTrace, sourcePrefix, deps, H.foldPath, events) end
         cur.stopEmpty = H.recordEmptyCalls(cur.st, { sourcePrefix }, testSkip, opts.measuredCalls, opts.chosenDefaults, ns, opts.mockAnswers)
-        if level >= 11 and opts.windowAnswers then cur.st.onLoginAnswer = function(name) opts.windowAnswers["login." .. name] = true end end
+        if level >= 11 and opts.windowAnswers then
+            cur.st.onLoginAnswer = function(name) opts.windowAnswers["login." .. name] = true end
+            cur.st.onStockAnswer = function(name) opts.windowAnswers["blizzard." .. name] = true end
+        end
         local ok, err
         local lok, lerr = xpcall(function()
             -- Level 8 (#368, #377): each dependency loads first, as the game loads addons in order: its files, then its ADDON_LOADED.

@@ -4552,6 +4552,23 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
         end
         return false
     end
+    -- Whether the addon or the test called the Blizzard function that asked, so it can use the answer: a frame of theirs comes before the script, the
+    -- event or the timer that the simulator ran.
+    local function calledByForeign()
+        for level = 3, 250 do
+            local info = debug.getinfo(level, "Sf")
+            if not info then return false end
+            local file, fn = info.source, info.func
+            if fn == testDispatch or st.runningHook and st.runningHook[fn] and foreign(st.runningHook[fn]) then return true end
+            if fn == runScript then
+                local _, target = debug.getlocal(level, 3)
+                return type(target) == "function" and foreign(target)
+            end
+            if file:match("/tools/entry_runner%.lua$") or file:match("/tools/addon_test%.lua$") then return false end
+            if foreign(fn) then return true end
+        end
+        return true
+    end
     st.askedByStock = stockPrefix and function(name) local by = stockCaller(name); return by end or nil
     -- A frame method that Blizzard's documentation lists without a return value, such as Minimap:UpdateBlips. A window cannot show its answer.
     local function returnsNothing(name)
@@ -4562,11 +4579,15 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
     hear = function(name, defaulted, ...)
         -- Level 11: Blizzard's code asked, and the answer is assumed. A result that such a window shows rests on it too (#1142).
         -- A mixin method is Blizzard's own Lua, often an empty hook, and so are the names of stockEmpty. They are no answers of the client or the server.
-        -- The windows also ask during the login. The report names those answers and keeps the score (#1186).
+        -- The windows also ask during the login (#1186).
         if (st.countStock or st.onLoginAnswer) and chosen and stockPrefix and (type(defaulted) == "boolean" or defaulted == "chosen") and not name:find("Mixin.", 1, true)
             and not (st.stockEmpty and st.stockEmpty[name]) and not (type(defaulted) == "boolean" and returnsNothing(name)) and stockCaller() then
-            if st.countStock then chosen["blizzard." .. name] = true
-            elseif stockCaller(name) == "named" then st.onLoginAnswer(name) end -- not an addon's hook that ends in a tail call
+            -- Certain that a window asked, not an addon's hook that ends in a tail call: the report names the answer and keeps the score. The addon cannot
+            -- help a value that nobody recorded (#1142). Its own calls count below, and so does a Blizzard function that the addon or the test called.
+            local certain = stockCaller(name) == "named" and not (st.countStock and calledByForeign())
+            if not st.countStock then if certain then st.onLoginAnswer(name) end
+            elseif certain and st.onStockAnswer then st.onStockAnswer(name)
+            else chosen["blizzard." .. name] = true end
         end
         local trace = st.traceGap and (type(defaulted) == "boolean" or defaulted == "chosen" or defaulted == "mock")
         local mock = trace and defaulted == "mock" and (...) or nil
