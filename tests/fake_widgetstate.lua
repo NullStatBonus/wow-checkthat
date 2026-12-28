@@ -1543,7 +1543,20 @@ function X.GetLineHeight(self)
 end
 function X.GetStringHeight(self) return lineCount(self) * fontSize(self) end
 function X.GetNumLetters(self) return letters(textOf(self)) end
-function X.GetNumLines(self) return lineCount(self) end
+-- Forever keeps the count of a wrapped text after SetWordWrap(false) (#1234; fake_recorded.lua has the same rule for recorded sizes).
+-- Not measured (gap W7): when it counts again. Here a new text, font size or width does it.
+local function drawn(self) return table.concat({ tostring(rawText(self)), fontSize(self), W[self] and W[self].w or 0 }, "\1") end
+function X.SetWordWrap(self, v)
+    record(self, "SetWordWrap", v)
+    local on, t, frames = v ~= false and v ~= nil, slots(self), rawget(self, "_frames8")
+    local lines = not on and wraps(self) and level10(self) and frames.surface and frames.surface.client == "forever" and lineCount(self) or 0
+    if on then t.keptLines = nil elseif lines > 1 then t.keptLines = { lines = lines, of = drawn(self) } end
+    t.WordWrap = { on }
+end
+function X.GetNumLines(self)
+    local kept = slots(self).keptLines
+    return kept and kept.of == drawn(self) and kept.lines or lineCount(self)
+end
 function X.IsTruncated(self)
     local width = W[self] and W[self].w or 0
     return width > 0 and not wraps(self) and unbounded(self) > width

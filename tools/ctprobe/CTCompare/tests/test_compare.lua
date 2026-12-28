@@ -1,7 +1,7 @@
 -- Written by tools/ctprobe/gen_compare.py --write. Do not edit. The test names every plan step, so ct drift compares each step (#1108).
 local ct = ...
 local WANT = {
-    { "addon.info", "(enUS CTCompare CTCompare true 2 false false)" },
+    { "addon.info", "(enUS CTCompare CTCompare true 3 false false)" },
     { "layout.inset", "(10 -5 170 80)" },
     { "layout.sides", "(5 -40 190 20)" },
     { "layout.nosize", "(0 0 false)" },
@@ -54,7 +54,7 @@ local WANT = {
     { "text.number", "(12.5 string 3 of x)" },
     { "text.nofont", "(false nil)" },
     { "text.color", "(true true)" },
-    { "text.wrap", "(true 1 true)" },
+    { "text.wrap", "(true 3 true)" },
     { "text.lines", "(2 true)" },
     { "text.font", "(string 12  true)" },
     { "text.justify", "(CENTER MIDDLE OVERLAY 0)" },

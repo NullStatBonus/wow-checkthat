@@ -234,4 +234,22 @@ for _, entry in ipairs(W.BOTH) do
         end, toc, nil, H.uiSourceDir(client))
     end)
 end
+for _, entry in ipairs(W.BOTH) do
+    local client, toc = unpack(entry)
+    test(client .. ": a wrapped text keeps its line count after SetWordWrap(false) (#1234)", function()
+        for level = 9, 10 do
+            if level < 10 or H.uiSourceDir(client) then W.withState(level, function(ctx)
+                local t = CreateFrame("Frame", nil, UIParent):CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                t:SetPoint("TOPLEFT"); t:SetWidth(60); t:SetText("one two three four five six")
+                local wrapped = t:GetNumLines(); T.ok(wrapped > 1, "it wraps")
+                t:SetWordWrap(false)
+                local want = level == 10 and client == "forever" and wrapped or 1
+                T.eq(t:GetNumLines(), want, "at once, level " .. level); T.eq(t:IsTruncated(), true)
+                ctx.advance(0.1); T.eq(t:GetNumLines(), want, "after 0.1 s, level " .. level)
+                t:SetText("one two three four five six seven"); T.eq(t:GetNumLines(), 1, "a new text counts again")
+                t:SetWordWrap(true); T.ok(t:GetNumLines() > 1, "wrapped again")
+            end, toc, nil, level >= 10 and H.uiSourceDir(client) or nil) end
+        end
+    end)
+end
 finish()

@@ -101,7 +101,7 @@ The addon `tools/ctprobe/CTCompare` holds 118 small checks in `Checks.lua`. Each
 Copy the TOC, `Core.lua` and `Checks.lua` into `_forever_/Interface/AddOns/CTCompare`. After the run, collect the saved variables and compare:
 
 ```sh
-.venv/bin/python tools/ct.py drift plans/compare-forever.yaml --tests tools/ctprobe/CTCompare --dest evidence --expect-version 2 --format json > build/drift-compare.json
+.venv/bin/python tools/ct.py drift plans/compare-forever.yaml --tests tools/ctprobe/CTCompare --dest evidence --expect-version 3 --format json > build/drift-compare.json
 .venv/bin/python tools/ct.py drift-total build/drift-compare.json
 ```
 

@@ -431,7 +431,7 @@ WoW Forever 1.60.1.71619, 2026-12-27, one run of `plans/compare-forever.yaml` ve
 - **`ContinueOnItemLoad` inside a callback of the same item** runs at once. A first request still answers after the call returns (CTProbe v11).
 - **`UnitName` of a word that is no unit** answers two nils. **`GetItem` of an empty tooltip** answers no value.
 - **An animation group stopped in the frame that started it** runs `OnStop` only. Gap W9 measured both callbacks after a group had played for some frames. Whether `OnFinished` follows later is open. Version 2 asks.
-- **Lines after `SetWordWrap(false)`:** read at once, the game still counted three lines and said that the text was cut. The simulator counts one. Open. Version 2 reads after a moment.
+- **Lines after `SetWordWrap(false)`:** read at once, the game still counted three lines and said that the text was cut. Version 2 read the same 0.1 s later (build 1.60.1.71619, 2026-12-28). From level 10 up the simulator keeps the count on Forever until the text, the font size or the width changes. What makes the game count again, and what Era does, is not measured (gap W7).
 - **`C_Timer.After(0)`:** the simulator was right. The check ran at another place in the frame than in its test. Version 2 starts it from a timer.
 
 The same run noted answers without a step (#1220). The simulator follows them from level 10 up:
