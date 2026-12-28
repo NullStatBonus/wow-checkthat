@@ -103,7 +103,7 @@ test("the sample plan passes on equal answers on both clients, and fails when on
     local hooks = dofile("tests/replay/compare-forever.lua")
     for _, interface in ipairs({ 11509, 16001 }) do
         local out = Replay.run(ns, s, { hooks = hooks, interface = interface })
-        T.eq(#out.problems, 0, table.concat(out.problems, "; ")); T.eq(#out.trace, 7)
+        T.eq(#out.problems, 0, table.concat(out.problems, "; ")); T.eq(#out.trace, 9)
     end
     hooks.wrong = { layout = "(3000 compared 1 different 0 errors 0 unstable)" }
     hooks.late = 40

@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: CTSample
-## Version: 3
+## Version: 4
 ## Dependencies: CheckThat
 ## SavedVariables: CTSampleDB
 Core.lua

@@ -1,20 +1,37 @@
--- Collects the size of texts: the simulator only estimates it (gap W7), so there is no answer to compare yet. Nothing here judges the game.
--- The widths of single letters come first, then pairs (does the game move letters together?), then random texts with a width, lines and a scale.
+-- Collects what the simulator needs for the size of texts (gap W7). Nothing here judges the game.
+-- Every width is a whole number of screen pixels, so the letters are measured for each pixel size: alone, before another letter, and in the pairs that move closer together.
+-- Then come random texts with a width, lines and a scale, in batches of their own seeds. The first batch is for finding the rules. The others stay unread until the rules are committed.
 local _, ns = ...
 local FONTS = { "FRIZQT__", "ARIALN", "MORPHEUS", "SKURRI" }
 local SIZES = { 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 26, 32 }
 local WORDS = { "a", "I", "to", "the", "of", "Sword", "level", "Requires", "Will", "ToFu", "AVATAR", "10", "2,500", "gold.", "(rare)", "item-level", "supercalifragilistic", "\195\169t\195\169", "|cff00ff00green|r", "two  spaces", "new\nline" }
 local FLAGS = { "", "", "", "OUTLINE", "THICKOUTLINE" }
 local BATCH = 300
+local FIRST, LAST = 6, 64 -- pixel sizes
+ns.textSeeds, ns.textCount = { 72, 73, 74, 75 }, 3000
+-- The pairs that version 3 found closer together at 54 and 59 pixels, two letters each.
+local CLOSER = {
+    FRIZQT__ = [[,1-T-V-W-Y.101071,1.10111213141516171819212731374147515761677,7.71727374757677787:8187919497ACAGAOAQATAUAVAWAYAcAdAeAgAoAqAtAuAvAwAyBABVBWBYCODADVDWDXDYF,F.FAFOFaFeFoFrFuGTGVGWGYK-KCKGKOKeKoKuKyLGLOLTLULVLWLYLyOAOVOWOXOYP,P-P.PAPJPaPePoR-RCRGRORURVRWRYReRoSAT,T-T.T:T;TATCTGTOTaTcTeTgToTrTsTuTvTwTyV,V-V.V:V;VAVCVGVOVaVeVgVoVrVuW,W.W:W;WAWCWGWOWaWeWgWoWrWuX-XCXOXQXeXoXuXyY,Y-Y.Y:Y;YAYCYGYOYSYaYeYgYoYpYuYvZvZyavawaybvbwbyeteveweyfagagehyk-kekgkomvmwmynTnvnwnyoTovowoxoypyr,r-r.rav,v.vavcvevgvow,w.wawcwgxcxexoxqy,y.yaycyeygyo]],
+    ARIALN = [[11ATAVAWAYF,F.FALTLVLWLYLyP,P.PAT,T-T.T:T;TATaTcTeTiToTrTsTuTwTyV,V-V.V:V;VAVaVeVoVrVuVyW,W.WAWaY,Y-Y.Y:Y;YAYaYeYiYoYpYqYuYvr,r.v,v.w,w.y,y.]],
+    MORPHEUS = [[AVAWAvAwOUOVOWOYRA]],
+}
 local function path(name) return "Fonts\\" .. name .. ".TTF" end
 local function short(v) return v and (("%.4f"):format(v):gsub("0+$", ""):gsub("%.$", "")) or "-" end
+local function shown(text) return (text:gsub("|", "||")) end
 
 function ns.texts(seed, n)
     local pick, out = ns.random(seed), {}
     local function one(list) return list[pick(#list)] end
     for i = 1, n do
         local words = {}
-        for k = 1, pick(9) do words[k] = one(WORDS) end
+        for k = 1, pick(9) do
+            words[k] = one(WORDS)
+            if pick(3) == 1 then
+                local letters = {}
+                for j = 1, pick(8) do letters[j] = string.char(32 + pick(94)) end
+                words[k] = shown(table.concat(letters))
+            end
+        end
         out[i] = { font = one(FONTS), size = one(SIZES), flags = one(FLAGS), scale = one({ 1, 1, 1, 0.5, 0.8, 1.5 }), text = table.concat(words, " "),
             width = one({ 0, 0, 40, 75, 120, 300 }), wrap = pick(4) > 1, lines = one({ 0, 0, 1, 2 }), spacing = one({ 0, 0, 0, 3 }), height = one({ 0, 0, 0, 20 }) }
     end
@@ -24,56 +41,64 @@ end
 function ns.collect(done)
     local f = CreateFrame("Frame", nil, UIParent)
     f:SetPoint("TOPLEFT"); f:SetSize(10, 10); f:SetAlpha(0)
-    local jobs, out = {}, { build = (select(2, GetBuildInfo())), client = (select(4, GetBuildInfo())), scale = f:GetEffectiveScale(), seed = 71, letters = {}, heights = {}, pairs = {}, texts = {} }
-    if GetPhysicalScreenSize then out.physical = { GetPhysicalScreenSize() } end
+    local jobs, high = {}, select(2, GetPhysicalScreenSize())
+    local out = { build = (select(2, GetBuildInfo())), client = (select(4, GetBuildInfo())), scale = f:GetEffectiveScale(), physical = { GetPhysicalScreenSize() }, alone = {}, before = {}, closer = {}, spaces = {}, texts = {}, fonts = {} }
     CTSampleDB = CTSampleDB or {}
     CTSampleDB.text = out
-    local fs = f:CreateFontString(nil, "OVERLAY")
-    -- Two passes: the second shows whether the first use of a font answers too early.
-    for pass = 1, 2 do
-        for _, name in ipairs(FONTS) do
-            for _, flags in ipairs({ "", "OUTLINE", "THICKOUTLINE" }) do
-                for _, size in ipairs(flags == "" and SIZES or { 10, 12, 16 }) do
-                    jobs[#jobs + 1] = function()
-                        fs:SetFont(path(name), size, flags)
-                        local key, widths = name .. " " .. size .. " " .. flags, {}
-                        for b = 32, 126 do
-                            fs:SetText(b == 124 and "||" or string.char(b)); widths[#widths + 1] = short(fs:GetStringWidth())
-                        end
-                        widths = table.concat(widths, " ")
-                        fs:SetText("Ag"); local height = short(fs:GetStringHeight()) .. " " .. short(fs.GetLineHeight and fs:GetLineHeight())
-                        if pass == 1 then out.letters[key], out.heights[key] = widths, height
-                        elseif out.letters[key] ~= widths or out.heights[key] ~= height then out.letters[key .. " again"], out.heights[key .. " again"] = widths, height end
-                    end
-                end
-            end
-        end
-    end
+    local g = CreateFrame("Frame", nil, f)
+    g:SetPoint("TOPLEFT"); g:SetSize(10, 10); g:SetScale(768 / high / f:GetEffectiveScale()) -- one unit is one pixel
+    local fs = g:CreateFontString(nil, "OVERLAY")
+    local function width(text) fs:SetText(shown(text)); return ("%.0f"):format(fs:GetStringWidth()) end
     for _, name in ipairs(FONTS) do
-        for a = 33, 126 do
+        for size = FIRST, LAST do
             jobs[#jobs + 1] = function()
-                fs:SetFont(path(name), 32, "")
-                local row = {}
-                for b = 33, 126 do
-                    fs:SetText((a == 124 and "||" or string.char(a)) .. (b == 124 and "||" or string.char(b))); row[#row + 1] = short(fs:GetStringWidth())
-                end
-                out.pairs[name .. " " .. a] = table.concat(row, " ")
+                fs:SetFont(path(name), size, "")
+                local alone, before, closer, key = {}, {}, {}, name .. " " .. size
+                for b = 32, 126 do alone[#alone + 1] = width(string.char(b)); before[#before + 1] = width(string.char(b) .. "!") end
+                alone[#alone + 1] = width("\195\169"); before[#before + 1] = width("\195\169!")
+                for pair in (CLOSER[name] or ""):gmatch("..") do closer[#closer + 1] = width(pair) end
+                out.alone[key], out.before[key], out.closer[key] = table.concat(alone, " "), table.concat(before, " "), table.concat(closer, " ")
+                fs:SetText("Ag"); out.alone[key .. " height"] = short(fs:GetStringHeight())
             end
         end
+        jobs[#jobs + 1] = function() -- does a space move closer to a letter, and does a space at the end count?
+            fs:SetFont(path(name), 54, "")
+            local row = {}
+            for b = 33, 126 do row[#row + 1] = width("!" .. string.char(b)) .. "/" .. width(" " .. string.char(b)) .. "/" .. width(string.char(b) .. " ") .. "/" .. width(string.char(b) .. " !") end
+            out.spaces[name] = table.concat(row, " ")
+        end
     end
-    for i, t in ipairs(ns.texts(out.seed, 2000)) do
+    -- The look of each stock font. Reading it changes nothing.
+    for _, name in ipairs(GetFonts and GetFonts() or {}) do
         jobs[#jobs + 1] = function()
-            f:SetScale(t.scale)
-            local s = f:CreateFontString(nil, "OVERLAY")
-            s:SetPoint("TOPLEFT"); s:SetFont(path(t.font), t.size, t.flags)
-            s:SetSpacing(t.spacing); s:SetWordWrap(t.wrap); s:SetMaxLines(t.lines)
-            if t.width > 0 then s:SetWidth(t.width) end
-            if t.height > 0 then s:SetHeight(t.height) end
-            s:SetText(t.text)
-            out.texts[i] = table.concat({ short(s:GetStringWidth()), short(s:GetUnboundedStringWidth()), short(s:GetWrappedWidth()), short(s:GetStringHeight()), short(s:GetWidth()), short(s:GetHeight()),
-                s:GetNumLines(), tostring(s:IsTruncated()), short(s:GetLeft() and s:GetRight() - s:GetLeft()), short(s:GetTop() and s:GetTop() - s:GetBottom()) }, " ")
-            s:Hide()
-            f:SetScale(1)
+            local font = type(name) == "string" and _G[name]
+            if type(font) ~= "table" or not font.GetFont then return end
+            local row = {}
+            for _, method in ipairs({ "GetFont", "GetTextColor", "GetShadowColor", "GetShadowOffset", "GetSpacing", "GetJustifyH", "GetJustifyV" }) do
+                local got = { font[method](font) }
+                for i = 1, #got do got[i] = type(got[i]) == "number" and short(got[i]) or tostring(got[i]) end
+                row[#row + 1] = table.concat(got, ",")
+            end
+            out.fonts[name] = table.concat(row, ";")
+        end
+    end
+    for _, seed in ipairs(ns.textSeeds) do
+        local kept = {}
+        out.texts[seed] = kept
+        for i, t in ipairs(ns.texts(seed, ns.textCount)) do
+            jobs[#jobs + 1] = function()
+                f:SetScale(t.scale)
+                local s = f:CreateFontString(nil, "OVERLAY")
+                s:SetPoint("TOPLEFT"); s:SetFont(path(t.font), t.size, t.flags)
+                s:SetSpacing(t.spacing); s:SetWordWrap(t.wrap); s:SetMaxLines(t.lines)
+                if t.width > 0 then s:SetWidth(t.width) end
+                if t.height > 0 then s:SetHeight(t.height) end
+                s:SetText(t.text)
+                kept[i] = table.concat({ short(s:GetStringWidth()), short(s:GetUnboundedStringWidth()), short(s:GetWrappedWidth()), short(s:GetStringHeight()), short(s:GetWidth()), short(s:GetHeight()),
+                    s:GetNumLines(), tostring(s:IsTruncated()), short(s:GetLeft() and s:GetRight() - s:GetLeft()), short(s:GetTop() and s:GetTop() - s:GetBottom()) }, " ")
+                s:Hide()
+                f:SetScale(1)
+            end
         end
     end
     local at, errors = 0, 0

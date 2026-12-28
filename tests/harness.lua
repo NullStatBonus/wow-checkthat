@@ -1979,6 +1979,23 @@ function H.inRange(self, value)
     if not s or not s.lo or not s.hi or type(value) ~= "number" then return value end
     return math.min(math.max(value, s.lo), s.hi)
 end
+-- The nearest single precision number: the client keeps a slider's value and step as one.
+local function single(v)
+    if v == 0 or v ~= v or v == math.huge or v == -math.huge then return v end
+    local m, e = math.frexp(v)
+    m = m * 2 ^ 24
+    local whole = math.floor(m)
+    if m - whole > 0.5 or (m - whole == 0.5 and whole % 2 == 1) then whole = whole + 1 end -- a tie goes to the even number
+    return math.ldexp(whole, e - 24)
+end
+-- Measured on both clients (CTSample values, #1108): a slider always keeps its value on a step from the minimum, also without SetObeyStepOnDrag,
+-- and up from the middle. The maximum stays the maximum. The step of a new slider is 0.001, so a value can come back a little different.
+local function onStep(self, value)
+    local s, by = W[self], single(self:GetValueStep() or 0)
+    value = single(value)
+    if not s or not s.lo or by <= 0 or value >= s.hi then return value end
+    return math.min(s.hi, single(s.lo + single(math.floor(single(single(value - s.lo) / by) + 0.5) * by)))
+end
 local NUMBER_SUFFIX9
 local function decoration(k)
     return k:find("Inset") or k:find("NineSlice") or k:find("Border") or k:find("Background") or k:find("Overlay") or k:find("Portrait") or k == "Bg" or k == "BG"
@@ -2038,13 +2055,23 @@ local function sharedMeta(frames, kind, census)
             if frames.l9 and k == "SetValue" and (key == "slider" or key == "statusbar") and ws(self).lo == nil then return end
             if frames.l9 and k == "SetValue" and kind and kind:lower() == "statusbar" then
                 local before = self:GetValue()
+                if frames.st and frames.st.level10 then before = ws(self).value end -- the first value always tells (#1108)
                 H.state9.setStatusValue(self, ...)
                 local value = self:GetValue()
                 if value ~= before then runScript(self, "OnValueChanged", value) end
                 return
             end
+            local ten = frames.l9 and frames.st and frames.st.level10 and type(self) == "table"
+            -- Measured on both clients (CTSample values, #1108): a status bar that has no value yet answers its minimum.
+            if ten and k == "GetValue" and kind and kind:lower() == "statusbar" and W[self] and W[self].value == nil then return W[self].lo or 0 end
+            if ten and k == "SetValueStep" and key == "slider" then
+                real(self, ...)
+                if W[self] and W[self].value ~= nil then self:SetValue(W[self].value) end
+                return
+            end
             if frames.l9 and k == "SetMinMaxValues" and kind and (kind:lower() == "statusbar" or key == "slider") then
                 local lo, hi = self:GetMinMaxValues()
+                if ten and ws(self).lo == nil then lo = nil end -- the first range always tells, also 0 to 0
                 local from, to = tonumber((...)) or 0, tonumber((select(2, ...))) or 0
                 -- Measured (CTProbeWidgets, gap W23): a reversed range is an error on a Slider, and the upper value twice on a StatusBar.
                 if from > to then
@@ -2054,19 +2081,17 @@ local function sharedMeta(frames, kind, census)
                 real(self, from, to, select(3, ...))
                 local newLo, newHi = self:GetMinMaxValues()
                 if newLo ~= lo or newHi ~= hi then runScript(self, "OnMinMaxChanged", newLo, newHi) end
-                -- A narrower range moves the value into it.
+                -- A narrower range moves the value into it. A value that nobody set does not move and tells nothing (#1108).
+                if ten and ws(self).value == nil then return end
+                if ten and key == "slider" and (newLo ~= lo or newHi ~= hi) then self:SetValue(ws(self).value); return end
                 if H.inRange(self, self:GetValue()) ~= self:GetValue() then self:SetValue(self:GetValue()) end
                 return
             end
             if frames.l9 and key == "slider" and k == "SetValue" then
                 local before = self:GetValue()
+                if ten then before = ws(self).value end -- the first value always tells
                 local wanted = H.inRange(self, tonumber((...)) or 0)
-                -- With SetObeyStepOnDrag the value moves to the nearest step, and up from the middle: 5 with a step of 2 gives 6 (measured on
-                -- Forever 1.60.1.71619, #1108).
-                if frames.st and frames.st.level10 and self:GetObeyStepOnDrag() then
-                    local lo, by = ws(self).lo or 0, self:GetValueStep() or 0
-                    if by > 0 then wanted = H.inRange(self, lo + math.floor((wanted - lo) / by + 0.5) * by) end
-                end
+                if ten then wanted = onStep(self, wanted) end
                 real(self, wanted)
                 local value = self:GetValue()
                 if value ~= before then runScript(self, "OnValueChanged", value, false) end

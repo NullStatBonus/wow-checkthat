@@ -735,13 +735,27 @@ function X.SetPoint(self, point, a, b, c, d)
     for i, p in ipairs(pts) do if p.point == point then pts[i] = entry; return end end
     pts[#pts + 1] = entry
 end
+-- Measured on both clients (CTSample points, #1108): the points come row by row from the top left, not in the order of the SetPoint calls.
+local READING = { "TOPLEFT", "TOP", "TOPRIGHT", "LEFT", "CENTER", "RIGHT", "BOTTOMLEFT", "BOTTOM", "BOTTOMRIGHT" }
+local function pointAt(self, i)
+    local points, frames = pointsOf(self), rawget(self, "_frames8")
+    if #points < 2 or not (frames and frames.st and frames.st.level10) then return points[i] end
+    for _, side in ipairs(READING) do
+        for _, p in ipairs(points) do
+            if p.point == side then
+                i = i - 1
+                if i == 0 then return p end
+            end
+        end
+    end
+end
 function X.GetPoint(self, i)
-    local p = pointsOf(self)[tonumber(i) or 1]
+    local p = pointAt(self, tonumber(i) or 1)
     if p then return p.point, p.rel, p.relPoint, p.x, p.y end
 end
 function X.GetPointByName(self, point)
-    for i, p in ipairs(pointsOf(self)) do
-        if p.point == point then return X.GetPoint(self, i) end
+    for _, p in ipairs(pointsOf(self)) do
+        if p.point == point then return p.point, p.rel, p.relPoint, p.x, p.y end
     end
 end
 function X.ClearPoint(self, point)
@@ -2262,6 +2276,9 @@ local function scrollRange(self, h)
         ss = (h and rh or not h and rw) or ss
         rw, rh = M.resolvedSize(child)
         cs = (h and rh or not h and rw) or cs
+        -- Measured on both clients (CTSample scroll, #1108): the range covers the child with the frames in it, in the child's own units.
+        local _, _, bw, bh = X.GetBoundsRect(child)
+        cs = math.max(cs, h and bh or bw)
     end
     return math.max(0, cs - ss)
 end

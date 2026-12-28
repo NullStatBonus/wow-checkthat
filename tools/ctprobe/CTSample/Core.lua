@@ -67,7 +67,7 @@ local function start(area, done)
                 if err then out.errors = out.errors + 1 end
                 if hash ~= want.hashes:sub(i * 6 - 5, i * 6) then
                     out.count = out.count + 1
-                    if out.count <= 1000 then out.different[i] = got or err end
+                    out.different[i] = got or err
                 end
             end
         end

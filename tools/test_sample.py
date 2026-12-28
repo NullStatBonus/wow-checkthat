@@ -57,7 +57,7 @@ class Sample(unittest.TestCase):
 
     def test_a_case_uses_only_frames_of_the_addon(self):
         # Classic Era can crash on a wrong index, and pcall does not catch that (docs/contracts.md, Client crash evidence).
-        for name, calls in (("Layout", set()), ("Areas", set()), ("Text", {"GetBuildInfo", "GetPhysicalScreenSize"})):
+        for name, calls in (("Layout", set()), ("Areas", set()), ("Text", {"GetBuildInfo", "GetFonts", "GetPhysicalScreenSize"})):
             code = (gen.ADDON / (name + ".lua")).read_text(encoding="utf-8")
             self.assertEqual(set(re.findall(r"(?<![\w.:\"])([A-Z]\w+)\(", code)), {"CreateFrame"} | calls, name)
             self.assertEqual(set(re.findall(r"\bC_\w+", code)), set())

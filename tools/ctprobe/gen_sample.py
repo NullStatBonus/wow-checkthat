@@ -20,7 +20,7 @@ ADDON = ROOT / "tools/ctprobe/CTSample"
 EXPECTED, PLAN = ADDON / "Expected.lua", ROOT / "plans/sample.yaml"
 CLIENTS, CASES = ("era", "forever"), 3000
 AREAS = {"layout": "Random places and sizes", "points": "Frames with many points", "scroll": "Scroll frames", "visible": "Order of showing and hiding",
-         "values": "Sliders and status bars"}
+         "values": "Sliders and status bars", "hooks": "Scripts and hooks", "strings": "Texts and numbers"}
 SAME = "(%d compared 0 different 0 errors 0 unstable)" % CASES
 ASK = r"""local ct = ...
 ct.test("answers", { level = 10 }, function(ctx)

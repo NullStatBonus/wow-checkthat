@@ -45,7 +45,8 @@ ns.areas.points = {
 ns.areas.scroll = {
     make = function(one, pick)
         return { w = one({ 50, 100, 200 }), h = one({ 50, 100, 200 }), cw = one({ 10, 50, 100, 250 }), ch = one({ 10, 50, 100, 250 }), scale = one({ 1, 1, 0.5, 2 }),
-            point = pick(3) == 1 and { one(POINTS), one({ -10, 0, 20 }), one({ -10, 0, 20 }) }, inner = pick(2) == 1 and { one({ 20, 120 }), one({ 20, 300 }), one({ -30, 0, 40 }) },
+            point = pick(3) == 1 and { one(POINTS), one({ -10, 0, 20 }), one({ -10, 0, 20 }) }, inner = pick(2) == 1 and { one({ 20, 120 }), one({ 20, 300 }), one({ -30, 0, 40 }), pick(4) == 1 },
+            picture = pick(3) == 1 and { one({ 20, 150 }), one({ 20, 280 }), one({ -15, 0, 25 }), pick(4) == 1 }, deep = pick(2) == 1 and { one({ 30, 400 }), one({ 30, 350 }) },
             v = one({ 0, 15, 60, 500 }), x = one({ 0, 15, 60 }), late = pick(2) == 1 }
     end,
     run = function(c)
@@ -56,7 +57,9 @@ ns.areas.scroll = {
         if c.point then child:SetPoint(c.point[1], c.point[2], c.point[3]) end
         s:SetScrollChild(child)
         local i
-        if c.inner then i = CreateFrame("Frame", nil, child); i:SetSize(c.inner[1], c.inner[2]); i:SetPoint("TOPLEFT", c.inner[3], 0) end
+        if c.inner then i = CreateFrame("Frame", nil, child); i:SetSize(c.inner[1], c.inner[2]); i:SetPoint("TOPLEFT", c.inner[3], 0); i:SetShown(not c.inner[4]) end
+        if c.picture then local t = child:CreateTexture(); t:SetSize(c.picture[1], c.picture[2]); t:SetPoint("TOPLEFT", c.picture[3], 0); t:SetShown(not c.picture[4]) end
+        if i and c.deep then local d = CreateFrame("Frame", nil, i); d:SetSize(c.deep[1], c.deep[2]); d:SetPoint("TOPLEFT") end
         if not c.late then s:UpdateScrollChildRect() end
         s:SetVerticalScroll(c.v); s:SetHorizontalScroll(c.x)
         if c.late then s:UpdateScrollChildRect() end
@@ -126,5 +129,61 @@ ns.areas.values = {
         local a, b = f:GetMinMaxValues()
         f:Hide()
         return table.concat(log, " ") .. ";" .. (a and short(a) or "nil") .. "," .. (b and short(b) or "nil")
+    end,
+}
+
+-- "hooks": what runs, and in which order, when scripts are set, hooked, replaced and removed, and when a method has a secure hook.
+ns.areas.hooks = {
+    make = function(one, pick)
+        local case = {}
+        for k = 1, pick(6) + 3 do
+            case[k] = one({ { "SetScript", one({ "OnShow", "OnHide", "OnSizeChanged" }), pick(4) > 1 }, { "HookScript", one({ "OnShow", "OnHide", "OnSizeChanged" }) }, { "HookScript", one({ "OnShow", "OnHide" }) },
+                { "Show" }, { "Hide" }, { "SetWidth", one({ 10, 20, 30 }) }, { "secure" }, { "replace" }, { "Ping", pick(3) } })
+        end
+        return case
+    end,
+    run = function(case)
+        local f, log = CreateFrame("Frame", nil, box()), {}
+        f:SetSize(10, 10); f:SetPoint("CENTER")
+        function f:Ping(n) log[#log + 1] = "p" .. n; return n end
+        for k, op in ipairs(case) do
+            local function note(_, w) log[#log + 1] = k .. (type(w) == "number" and ":" .. num(w) or "") end
+            if op[1] == "SetScript" then f:SetScript(op[2], op[3] and note or nil)
+            elseif op[1] == "HookScript" then f:HookScript(op[2], note)
+            elseif op[1] == "secure" then hooksecurefunc(f, "Ping", note)
+            elseif op[1] == "replace" then local old = f.Ping; f.Ping = function(self, n) note(self); return old(self, n + 10) end
+            elseif op[1] == "Ping" then log[#log + 1] = "=" .. tostring(f:Ping(op[2]))
+            else f[op[1]](f, op[2]) end
+            log[#log + 1] = "/"
+        end
+        for _, script in ipairs({ "OnShow", "OnHide", "OnSizeChanged" }) do log[#log + 1] = f:GetScript(script) and "1" or "0"; f:SetScript(script, nil) end
+        f:Hide()
+        return table.concat(log, " ")
+    end,
+}
+
+-- "strings": the client's own functions for texts and numbers. They read nothing but their arguments.
+local NUMBERS = { 0, 1, -1, 1.5, 2.5, -0.5, 0.1, 7, 255, 1234, 99999, 123456.789, -1234567, 1e10, 1e15, 1e20, 1 / 3 }
+local TEXTS = { "", " ", "a", "a,b,,c", " two  words ", "-x-", "\195\169t\195\169", "ABC abc", "10", "0x1F", "1e3", " 12 ", "12abc", "5%", "a.b" }
+ns.areas.strings = {
+    make = function(one, pick)
+        local n, m, s, t = one(NUMBERS), one(NUMBERS), one(TEXTS), one(TEXTS)
+        return one({
+            { "format", one({ "%d", "%5d", "%03d", "%x", "%X", "%.1f", "%5.2f", "%.0f", "%g", "%.3g", "%s", "%i", "%e", "%+d" }), n },
+            { "format", one({ "%2$s %1$s", "%1$s %1$s", "%2$d/%1$d", "%s %s", "%1$.1f %2$s", "%-6s|" }), n, m },
+            { "format", one({ "%q", "%10s", "%.2s", "%s%%" }), s }, { "tostring", n }, { "tostring", n * m }, { "tonumber", s }, { "tonumber", s, one({ 2, 8, 10, 16, 36 }) },
+            { "strsplit", one({ ",", " ", ",.", "-" }), s, one({ 1, 2, 3 }) }, { "strsplit", one({ ",", " ", "b" }), s }, { "strtrim", s }, { "strtrim", s, one({ "-", " a", "x-" }) },
+            { "strjoin", one({ ",", "", "--" }), s, t, "z" }, { "strconcat", s, t, n }, { "strlenutf8", s }, { "strcmputf8i", s, t }, { "strlower", s }, { "strupper", s }, { "strrev", s },
+            { "BreakUpLargeNumbers", n }, { "BreakUpLargeNumbers", n, pick(2) == 1 }, { "strfind", s, one({ "%a+", "%s", "b", "%d+", "[^,]+", "%p" }) }, { "strsub", s, one({ 1, 2, -2, 0 }), one({ -1, 1, 3 }) },
+            { "strrep", s, one({ 0, 1, 3 }) }, { "strbyte", s, one({ 1, 2, -1 }) },
+            { one({ "band", "bor", "bxor" }), one({ 0, 1, -1, 255, 4294967295, 2 ^ 33 + 5, 1.7 }), one({ 1, 6, 255, -2, 2 ^ 31 }) }, { one({ "lshift", "rshift", "arshift" }), one({ 1, 255, -8, 2 ^ 31 }), one({ 0, 1, 31, 32, 33 }) },
+        })
+    end,
+    run = function(c)
+        local call = _G[c[1]] or bit[c[1]]
+        local got = { pcall(call, unpack(c, 2)) }
+        if not got[1] then return "error" end
+        for i = 1, #got do got[i] = type(got[i]) == "string" and "'" .. got[i] .. "'" or tostring(got[i]) end
+        return table.concat(got, " ")
     end,
 }

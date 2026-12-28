@@ -1,6 +1,6 @@
 -- The game's run, offline: every case gets the answer that Expected.lua holds, also when it runs a second time (#1108).
 local ct = ...
-local AREAS = { "layout", "points", "scroll", "visible", "values" }
+local AREAS = { "layout", "points", "scroll", "visible", "values", "hooks", "strings" }
 local function report(ctx, key)
     local got
     for _, line in ipairs(ctx.reports()) do got = line:match("^%[CTSample%] " .. key .. "=(.*)") or got end
@@ -43,6 +43,9 @@ ct.test("the collection measures every text and ends without an error", { level 
     local out = CTSampleDB.text
     ctx.eq(out.error, nil)
     ctx.ok((report(ctx, "collect") or "no answer"):find("^%(%d+ jobs 0 errors%)$"), report(ctx, "collect") or "no answer")
-    ctx.eq(#out.texts, 2000)
-    ctx.ok(out.letters["FRIZQT__ 12 "] and out.pairs["SKURRI 126"], "letters and pairs")
+    for _, seed in ipairs(ctx.ns.textSeeds) do ctx.eq(#out.texts[seed], ctx.ns.textCount) end
+    local _, count = out.alone["SKURRI 64"]:gsub("%S+", "")
+    ctx.eq(count, 96) -- 95 letters and an accented one
+    ctx.ok(out.before["FRIZQT__ 6"] and out.closer["ARIALN 12"]:find("%d") and out.spaces.MORPHEUS, "letters, pairs and spaces")
+    ctx.ok(next(out.fonts), "the look of fonts")
 end)

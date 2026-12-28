@@ -31,7 +31,7 @@ sections:
     timeout: 5
     call: { addon: CTSample, entry: version }
     assertions:
-    - { kind: fact, source: facts, addon: CTSample, key: version, op: eq, value: "(3)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTSample, key: version, op: eq, value: "(4)", label: Same answer }
   - id: layout
     title: "Random places and sizes"
     action: { kind: manual, text: Wait until the step moves on by itself. }
@@ -82,6 +82,26 @@ sections:
     call: { addon: CTSample, entry: sample, args: [values] }
     assertions:
     - { kind: fact, source: facts, addon: CTSample, key: values, op: eq, value: "(3000 compared 0 different 0 errors 0 unstable)", label: Same answer }
+  - id: hooks
+    title: "Scripts and hooks"
+    action: { kind: manual, text: Wait until the step moves on by itself. }
+    expect: The game gives the same answers as the simulator.
+    verify: [assertions]
+    auto: true
+    timeout: 30
+    call: { addon: CTSample, entry: sample, args: [hooks] }
+    assertions:
+    - { kind: fact, source: facts, addon: CTSample, key: hooks, op: eq, value: "(3000 compared 0 different 0 errors 0 unstable)", label: Same answer }
+  - id: strings
+    title: "Texts and numbers"
+    action: { kind: manual, text: Wait until the step moves on by itself. }
+    expect: The game gives the same answers as the simulator.
+    verify: [assertions]
+    auto: true
+    timeout: 30
+    call: { addon: CTSample, entry: sample, args: [strings] }
+    assertions:
+    - { kind: fact, source: facts, addon: CTSample, key: strings, op: eq, value: "(3000 compared 0 different 0 errors 0 unstable)", label: Same answer }
 - id: s2
   title: Collect
   requires: [loaded]
