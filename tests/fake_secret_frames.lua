@@ -48,15 +48,49 @@ return function(st, client, root, SECRET_VALUES, makeSecret)
             if hostType(answer) == "function" then rawset(methods, name, wrap(name, answer)) end
         end
     end
-    -- The option secrets of a test is on: called once, before the addon loads.
-    function st.startSecrets()
+    -- The functions that Forever's UnitDocumentation gives SecretWhenUnitIdentityRestricted or SecretWhenUnitNameIdentityRestricted.
+    -- GetUnitName is Blizzard's Lua around UnitName, so its answer is as secret.
+    local UNIT_ANSWERS = [[UnitClass UnitClassBase UnitCreatureFamily UnitCreatureID UnitCreatureType UnitFullName UnitGUID UnitGroupRolesAssigned
+        UnitGroupRolesAssignedEnum UnitHasEffectivelyTankAura UnitHonorLevel UnitInRaid UnitIsGroupAssistant UnitIsGroupLeader UnitIsPVP
+        UnitIsRaidOfficer UnitLeadsAnyGroup UnitName UnitNameUnmodified UnitOwnerGUID UnitPVPName UnitPhaseReason UnitRace UnitResistance UnitSex
+        UnitSexBase UnitGetAvailableRoles GetUnitName UnitIsOwnerOrControllerOfUnit UnitNameFromGUID UnitTokenFromGUID
+        C_ScenarioInfo.GetUnitCriteriaProgressValues C_SpecializationInfo.GetInspectSpecialization]]
+    local function hideUnits(auto)
+        local tokenOf = _G.UnitTokenFromGUID
+        local function hidden(name, a, b)
+            if name:find("FromGUID", 1, true) then a = tokenOf and tokenOf(a) end
+            return st.identityHidden(a, auto) or name == "UnitIsOwnerOrControllerOfUnit" and st.identityHidden(b, auto)
+        end
+        local function hideSome(...) -- nil stays nil
+            local values, n = { ... }, select("#", ...)
+            for i = 1, n do if values[i] ~= nil then values[i] = makeSecret(values[i]) end end
+            return unpack(values, 1, n)
+        end
+        for path in UNIT_ANSWERS:gmatch("%S+") do
+            local space, name = path:match("^(.-)%.?([^.]+)$")
+            local t = space == "" and _G or rawget(_G, space)
+            local answer = hostType(t) == "table" and rawget(t, name)
+            if hostType(answer) == "function" then
+                rawset(t, name, function(...)
+                    if trusted(2) or not hidden(name, ...) then return answer(...) end
+                    return hideSome(answer(...))
+                end)
+            end
+        end
+        if _G.C_Secrets then _G.C_Secrets.ShouldUnitIdentityBeSecret = function(unit) return st.identityHidden(unit, auto) end end
+    end
+    -- The option secrets of a test is on: called once, before the addon loads. auto: a dungeon hides the units by itself (level 11).
+    function st.startSecrets(auto)
         if on then return end
         on = true
+        if client == "forever" and st.identityHidden then hideUnits(auto) end
         for _, methods in ipairs(st.frames.methodTables or {}) do wrapAll(methods) end
         st.frames.newMethods = wrapAll
         -- An addon can neither index nor call a secret. The models look into the boxes, so they still can. A text joined with a secret is a secret.
         local mt = debug.getmetatable(makeSecret(0))
-        local function fails(what) return function() if not trusted(2) then error("attempt to " .. what .. " a secret value", 2) end end end
+        local function fails(what)
+            return function(v) if not trusted(2) then error(("attempt to %s a secret %s value"):format(what, hostType(SECRET_VALUES[v].value)), 2) end end
+        end
         mt.__index, mt.__newindex, mt.__call = fails("index"), fails("index"), fails("call")
         mt.__concat = function(a, b)
             local x, y = SECRET_VALUES[a], SECRET_VALUES[b]

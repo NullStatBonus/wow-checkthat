@@ -18846,6 +18846,27 @@ return function(env)
         return s.all == true or (flag ~= nil and s[flag] == true)
     end
     for name, flag in pairs(SECRET_FLAG) do def("C_Secrets." .. name, function() return restricted(flag) end) end
+    -- Unit identity (SecretPredicatesDocumentation, SecretWhenUnitIdentityRestricted): secret when the unit is not player-controlled and not in
+    -- the group. In a chain such as targettarget each unit counts. Seen in a Forever dungeon for a nameplate (#1225).
+    function st.hiddenUnit(u)
+        local r, key = unitRec(u)
+        if not r then return false end
+        local base = lower(u):match("^(.+)target$")
+        if base and st.hiddenUnit(base) then return true end
+        -- A record with a class counts as a player, but the GUID of a creature says more.
+        if key == "player" or r.player and not tostring(r.guid):find("^Creature%-") or r == S.pet then return false end
+        for _, e in ipairs(groupRoster()) do if e.rec == r or r.guid ~= nil and e.rec.guid == r.guid then return false end end
+        return true
+    end
+    -- auto: a dungeon or raid restricts by itself. A secrets area that names identity decides instead.
+    function st.identityHidden(u, auto)
+        if client ~= "forever" then return false end
+        local s, i = S.secrets, S.instance
+        local on
+        if type(s) == "table" then on = s.all or s.identity end
+        if on == nil and auto and i then on = (i.type or "party") == "party" or i.type == "raid" end
+        return on == true and st.hiddenUnit(u)
+    end
     def("C_Secrets.HasSecretRestrictions", function()
         if client == "forever" and st.loggedIn == false then return true end -- H12, before PLAYER_LOGIN
         return client == "forever" -- always, also when none of the predicates restricts anything (measured)

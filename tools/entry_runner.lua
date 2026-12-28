@@ -699,6 +699,8 @@ local function run(spec, opts)
     -- Level 11 (#1142): the shared server answers with a delay, also when the test names no server option, and an assumed answer that Blizzard's code
     -- asks for counts, as one that the addon asks for does.
     if level >= 11 and spec.server == nil then spec = setmetatable({ server = true }, { __index = spec }) end
+    -- #1225: a dungeon on Forever hides who a unit is, so the operations on a secret are checked without the option.
+    if level >= 11 and spec.secrets == nil then spec = setmetatable({ secrets = tocIface() >= 16000 }, { __index = spec }) end
     local hidden = hiddenNames(strict)
     local groups = spec.groups or { { steps = spec.steps } }
     local grouped = spec.groups ~= nil
@@ -1547,7 +1549,7 @@ local function run(spec, opts)
         if opts.visual then opts.visual.source(folder:match("[^/\\]+$"), testSkip) end
         if l9 and rawget(_G, "loadstring") then _G.loadstring = Lua51.loadstring end
         if l9 and spec.secrets then
-            cur.st.startSecrets()
+            cur.st.startSecrets(level >= 11)
             SecretGuard.install(cur.st.secretParts)
             if rawget(_G, "loadstring") then
                 _G.loadstring = function(text, name, mode)
