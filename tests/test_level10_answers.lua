@@ -197,6 +197,31 @@ for _, entry in ipairs(W.BOTH) do
             T.eq(at(place(50, 10, { "LEFT", nil, "LEFT", 0, 0 }, { "CENTER", nil, "CENTER", 0, 0 })), "0 145 50 10", "a width that was set stays")
             T.eq(at(place(0, 10, { "RIGHT", nil, "RIGHT", 0, 0 }, { "TOP", nil, "TOP", 0, 0 })), "0 290 400 10", "the middle and the right side; TOP comes before RIGHT")
             T.eq(at(place(25, 10, { "TOPLEFT", nil, "LEFT", 0, 12 }, { "TOP", nil, "TOP", 5, -7 })), "0 152 25 10", "TOPLEFT comes before TOP, whatever was set last")
+            -- Not part of the sample: what follows from the rules.
+            local scroll = CreateFrame("ScrollFrame", nil, box); scroll:SetSize(100, 100); scroll:SetPoint("CENTER")
+            local child = CreateFrame("Frame", nil, scroll); scroll:SetScrollChild(child)
+            T.eq(child:GetLeft(), nil, "a scroll child without a size has no place")
+            child:SetSize(10, 10); T.ok(child:GetLeft(), "and with a size it has one")
+            local a, b = place(10, 10, { "LEFT", nil, "LEFT", 0, 0 }), CreateFrame("Frame", nil, box)
+            a:SetPoint("RIGHT", b, "RIGHT"); b:SetAllPoints(a)
+            T.eq(a:Intersects(b), b:Intersects(a), "a circle gives one answer from both sides")
+            T.eq(b:GetLeft(), nil, "and no place")
+            local picture = box:CreateTexture(); picture:SetPoint("CENTER"); picture:SetAtlas("common-icon-checkmark")
+            T.ok(picture:GetLeft(), "a picture has a size of its own")
+            picture:SetTexture(nil); T.eq(picture:GetLeft(), nil, "without the picture it has none")
+            child:ClearAllPoints(); child:SetPoint("TOPLEFT", scroll, "TOPLEFT", 20, -10); child:SetHeight(0)
+            T.eq(child:GetLeft(), nil, "a scroll child with a point does not fall back to the corner")
+            local tip = CreateFrame("GameTooltip", nil, box, "GameTooltipTemplate"); tip:SetOwner(box, "ANCHOR_NONE"); tip:SetPoint("TOPLEFT", box, "TOPRIGHT"); tip:SetText("Hello"); tip:Show()
+            T.eq(tip:GetLeft(), 500, "a tooltip gets its size from its lines")
+            local edit = CreateFrame("EditBox", nil, box); edit:SetMultiLine(true); edit:SetPoint("TOPLEFT", 10, -10); edit:SetPoint("TOPRIGHT", -10, -10)
+            T.eq(("%g %g"):format(edit:GetLeft(), edit:GetWidth()), "110 380", "an edit box gets its height from its text")
+            local row
+            for _ = 1, 620 do
+                local f = CreateFrame("Frame", nil, box); f:SetHeight(1)
+                f:SetPoint("TOPLEFT", row or box, row and "BOTTOMLEFT" or "TOPLEFT"); f:SetPoint("RIGHT", box); row = f
+            end
+            local long = CreateFrame("Frame", nil, box); long:SetPoint("TOPLEFT"); long:SetPoint("RIGHT"); long:SetPoint("BOTTOMRIGHT", row)
+            T.ok(not long:GetLeft() or ("%g"):format(long:GetHeight()) == "620", "a long chain gives no wrong place")
         end, toc, nil, H.uiSourceDir(client))
     end) end
 end

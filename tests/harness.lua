@@ -1888,7 +1888,7 @@ local REAL8 = {
     GetSize = readDimensions,
     SetMinMaxValues = function(self, lo, hi) local s = ws(self); s.lo, s.hi = tonumber(lo) or 0, tonumber(hi) or 0 end,
     GetMinMaxValues = function(self) return W[self] and W[self].lo or 0, W[self] and W[self].hi or 0 end,
-    SetTexture = function(self, tex) ws(self).texture = tex; return true end,
+    SetTexture = function(self, tex) local s = ws(self); s.texture = tex; if tex == nil then s.picture = false end; return true end, -- picture: an atlas set before is gone too
     GetTexture = function(self) return W[self] and W[self].texture end,
     SetScrollChild = function(self, c)
         ws(self).scrollChild = c

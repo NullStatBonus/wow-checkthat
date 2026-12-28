@@ -454,9 +454,9 @@ Classic Era 1.15.9.71313 and WoW Forever 1.60.1.71619, 2026-12-28, one run each 
 - **A side and the middle give the size** when none was set. A size that was set stays.
 - **When two points give the same line, a fixed order decides,** not the order of the calls: TOPLEFT, TOP, TOPRIGHT, LEFT, CENTER, RIGHT, BOTTOMLEFT, BOTTOM, BOTTOMRIGHT.
 
-The run did not contain texts, textures with a picture, more than two points or a scroll frame. A text and a texture with a picture have a size of their own. The simulator does not know it and gives them a place (gap W23).
+The run contained only plain frames and textures without a picture. It did not contain other widgets, scroll frames, clamped frames or more than two points. Texts, textures with a picture, edit boxes, `SimpleHTML` and tooltips can have a size of their own. The simulator does not know it and keeps their place (gap W23). For all other widgets it assumes the rules of a frame, which is not measured (gap W23).
 
-**Result after the fix.** Version 2 (seed 20270104, committed as `18a9431e` before the runs) ran once on each client on the same builds, with the interface scales 0.90 and 0.99: 3,000 of 3,000 layouts equal on both, no error and no unstable answer. So with 95% confidence at most 0.1% of the layouts of this area differ on each client. The number covers only the list of `Layout.lua`: two to four frames or textures without a picture, five sizes, four scales, one or two points, and the offsets of the list.
+**Result after the fix.** Version 2 (seed 20270104, committed as `18a9431e` before the runs) ran once on each client on the same builds, with the interface scales 0.90 and 0.99: 3,000 of 3,000 layouts equal on both, no error and no unstable answer. So with 95% confidence at most 0.1% of the layouts of this area differ on each client. The answers are compared in steps of 0.1, so a smaller difference does not show. The number covers only the list of `Layout.lua`: two to four frames or textures without a picture, five sizes, four scales, one or two points, and the offsets of the list.
 
 ## Level 9 `C_*` data collected in game (gap S9)
 
