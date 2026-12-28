@@ -243,6 +243,16 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
             end
         end
     end
+    -- The frame under the mouse: the one of ctx.hover while the cursor is on it, else the one that the cursor points at.
+    local pointed = frames.st.hovered
+    if harness.state9.cursorPixels() and not (pointed and harness.state9.X.IsMouseOver(pointed)) then pointed = harness.state9.mouseFoci()[1] end
+    -- A frame that passes the mouse motion on puts the mouse over its parent too.
+    local under = {}
+    while pointed and not under[pointed] do
+        under[pointed] = true
+        local w = W[pointed]
+        pointed = w and slot(w.s9 or {}, "PropagateMouseMotion", false) and w.parent
+    end
     local controlKinds = {button="Button", checkbutton="CheckButton", editbox="EditBox", slider="Slider"}
     for _, f in ipairs(frames) do
         local w = W[f]
@@ -267,8 +277,9 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
             -- The game draws the HIGHLIGHT layer of any frame only while the mouse is over the frame, or its highlight is locked (#1218).
             local region = kind == "Texture" or kind == "FontString" or kind == "Line"
             local layerHighlight = region and slot(s,"DrawLayer",part and part.layer) == "HIGHLIGHT"
-            local highlightHidden = (buttonHighlight or layerHighlight) and visible and frames.st.hovered ~= parent
-                and not slot(parentState or {}, "HighlightLocked", false)
+            -- EnableDrawLayer("HIGHLIGHT") shows it without the mouse. DisableDrawLayer gives it back to the mouse (key binding rows do both).
+            local highlightHidden = (buttonHighlight or layerHighlight) and visible and not (parent and under[parent])
+                and not slot(parentState or {}, "HighlightLocked", false) and not (parentState and parentState["layer:HIGHLIGHT"])
             if highlightHidden then visible = false end
             local annotated = text or w.texture or recorded.atlas or s.atlas or s["ColorTexture!"]
             -- Hidden census trees and recycled children have no pixels. Keep the explicit

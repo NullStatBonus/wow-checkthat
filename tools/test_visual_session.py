@@ -292,6 +292,17 @@ ct.test("scene", function(ctx)
         ctx.leave(box); ctx.capture(kind .. " left")
         glow:SetDrawLayer("OVERLAY"); ctx.capture(kind .. " moved")
         glow:SetDrawLayer("HIGHLIGHT")
+        ctx.moveCursor(box); ctx.capture(kind .. " cursor")
+        ctx.moveCursor(nil, 1, 1); ctx.capture(kind .. " cursor away")
+        ctx.hover(box); ctx.moveCursor(nil, 1, 1); ctx.capture(kind .. " cursor after hover")
+        ctx.leave(box)
+        local child = CreateFrame("Button", nil, box)
+        child:SetAllPoints(); child:EnableMouse(true)
+        ctx.hover(child); ctx.capture(kind .. " child")
+        child:SetPropagateMouseMotion(true); ctx.capture(kind .. " child passes")
+        ctx.leave(child); child:Hide()
+        box:EnableDrawLayer("HIGHLIGHT"); ctx.capture(kind .. " layer on")
+        box:DisableDrawLayer("HIGHLIGHT"); ctx.capture(kind .. " layer off")
         if box.LockHighlight then box:LockHighlight(); ctx.capture(kind .. " locked") end
         ctx.eq(glow:IsShown(), true)
     end
@@ -309,6 +320,10 @@ end)
             self.assertEqual(shown(kind + " hovered"), (True, True))
             self.assertEqual(shown(kind + " left"), (False, False))
             self.assertEqual(shown(kind + " moved"), (True, False))
+            for label, want in (("cursor", True), ("cursor away", False), ("cursor after hover", False),
+                                ("child", False), ("child passes", True),
+                                ("layer on", True), ("layer off", False)):
+                self.assertEqual(shown(f"{kind} {label}"), (want, want), label)
         self.assertEqual(shown("Button locked"), (True, True))
 
     @needs_luajit
