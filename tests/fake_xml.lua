@@ -161,6 +161,17 @@ local function readScripts(def, node)
             inherit = s.attrs.inherit, intrinsicOrder = s.attrs.intrinsicOrder }
     end
 end
+-- The text color of a font or a text: its own <Color>, or in a family the one of its first member that has one. { r, g, b, a } or { name = constant }.
+function M.colorOf(el)
+    for _, c in ipairs(el.children) do
+        if c.tag == "Color" then
+            local v = c.attrs
+            return v.color and { name = v.color } or { tonumber(v.r) or 0, tonumber(v.g) or 0, tonumber(v.b) or 0, tonumber(v.a) or 1 }
+        end
+        local found = (c.tag == "Member" or c.tag == "Font") and M.colorOf(c)
+        if found then return found end
+    end
+end
 local function widget(el, anim)
     local a = el.attrs
     local d = { type = el.tag, name = a.name, parentKey = a.parentKey, parentArray = a.parentArray, inherits = a.inherits,
@@ -187,6 +198,10 @@ local function widget(el, anim)
     if anim and el.tag == "ThumbTexture" then d.drawLayer = "OVERLAY" end
     if runtime and PARTS_ON and el.tag == "FontString" then d.buttonText = false end
     for _, m in ipairs(d.secureMixin) do d.mixin[#d.mixin + 1] = m end
+    if runtime then -- read for level 10 (H.xmlLook)
+        d.clampedToScreen = a.clampedToScreen ~= nil and bool(a.clampedToScreen) or nil
+        if el.tag == "Font" or el.tag == "FontFamily" or el.tag == "FontString" then d.color = M.colorOf(el) end
+    end
     if el.tag == "Font" or el.tag == "FontString" then d.font = { font = a.font, height = a.height, outline = a.outline } end
     for _, c in ipairs(el.children) do
         if anim and (c.tag == "Size" or c.tag == "PushedTextOffset") then
@@ -266,6 +281,7 @@ local function widget(el, anim)
         elseif visual and (c.tag == "NormalFont" or c.tag == "DisabledFont" or c.tag == "HighlightFont") then
             d[c.tag] = c.attrs.style
         elseif c.tag == "ButtonText" or c.tag == "NormalFont" then
+            if runtime and c.tag == "NormalFont" then d.normalFont10 = c.attrs.style end
             local r = widget(c, anim); r.type = "FontString"; r.parentKey = r.parentKey or (c.tag == "ButtonText" and "Text" or nil)
             if c.tag == "ButtonText" then
                 if runtime and PARTS_ON then r.buttonText = true end

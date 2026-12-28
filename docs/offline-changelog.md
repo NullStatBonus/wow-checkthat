@@ -18,7 +18,8 @@ More answers from the first comparison with WoW Forever. These changes count at 
 
 - Fixed: **Font colors.** `GetTextColor` answers the color of the stock font. Before, every font was white. All 441 fonts that WoW Forever answered agree.
 - Fixed: **Frames at the edge of the screen.** `SetClampedToScreen` keeps the frame inside. Before, the frame's place ignored it.
-- Fixed: **Unknown templates.** `CreateFrame` raises the error of the game. Before, it only gave a warning.
+- Fixed: **Unknown templates.** `CreateFrame` raises the error of the game. Before, it only gave a warning. A template of a Blizzard addon that loads on demand still only warns.
+- Fixed: **Colors and clamping in XML.** A `<Color>`, the `<NormalFont>` of a button and `clampedToScreen` in an XML file count.
 
 ## 2026-12-27 · [`cdaf865b`](https://github.com/NullStatBonus/wow-checkthat/commit/cdaf865b) · [#1223](https://github.com/NullStatBonus/wow-checkthat/pull/1223)
 

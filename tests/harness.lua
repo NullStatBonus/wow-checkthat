@@ -2260,12 +2260,13 @@ end
 
 -- Level 8 (#391): a template name neither an addon's XML, Blizzard's templates (tools/templates_from_source.lua) nor the census
 -- (templateNames, templates) holds is kept once, in order, for the runner's warning.
--- The game finds a template without regard to case (#157).
+-- The game finds a template without regard to case (#157). sourceTemplates: names of Blizzard's XML that the census lacks, because their addon
+-- loads on demand. The game knows them only after that. Here they never raise.
 function H.foldedTemplate(surface, name)
     local lower = surface.templatesFolded
     if not lower then
         lower = {}
-        for _, names in ipairs({ surface.game.templateNames, surface.templates or {} }) do
+        for _, names in ipairs({ surface.game.templateNames, surface.templates or {}, surface.sourceTemplates or {} }) do
             for known in pairs(names) do if type(known) == "string" then lower[known:lower()] = true end end
         end
         surface.templatesFolded = lower
@@ -4807,7 +4808,8 @@ decodeSurface = function(client, root)
     local cf = io.open(root .. "/tools/clients/font-colors.json", "r") -- text colors of the stock fonts (tools/font_colors.py)
     if cf then
         local t = jns.Json.Decode(cf:read("*a")); cf:close()
-        s.fontColors = {}
+        s.fontColors, s.sourceTemplates = {}, {}
+        for name in (t and t.clients and t.clients[client] and t.clients[client].templates or ""):gmatch("%S+") do s.sourceTemplates[name] = true end
         for code, names in pairs(t and t.clients and t.clients[client] and t.clients[client].colors or {}) do
             local color = { 1, 1, 1, 1 }
             for i = 1, 3 do color[i] = tonumber(code:sub(i * 2 - 1, i * 2), 16) / 255 end
@@ -5705,6 +5707,18 @@ function H.xmlSize(f, def)
     end
 end
 
+-- Level 10: the color of a text, the font of a button's label and clampedToScreen, as the XML writes them.
+function H.xmlLook(frames, f, def)
+    if not (frames.st and frames.st.level10) then return end
+    local c = def.color
+    if c and c.name then
+        local known = rawget(_G, c.name)
+        c = type(known) == "table" and known.GetRGBA and { known:GetRGBA() } or nil
+    end
+    if c and type(f.SetTextColor) == "function" then f:SetTextColor(c[1], c[2], c[3], c[4]) end
+    if def.normalFont10 and type(f.SetNormalFontObject) == "function" and rawget(_G, def.normalFont10) then f:SetNormalFontObject(def.normalFont10) end
+    if def.clampedToScreen ~= nil and type(f.SetClampedToScreen) == "function" then f:SetClampedToScreen(def.clampedToScreen) end
+end
 function H.applyTemplates(frames, f, templates, onLoads)
     local top = onLoads == nil
     onLoads = onLoads or newOnLoads()
@@ -5751,6 +5765,7 @@ function H.applyTemplates(frames, f, templates, onLoads)
         for name in tostring(def.inherits or ""):gmatch("[^,%s]+") do applyName(name, depth + 1) end
         -- Lua-created roots and XML instances both inherit sizes before OnLoad.
         if frames.l9 then H.xmlSize(f, def) end
+        H.xmlLook(frames, f, def)
         if def.visualApprox then ws(f).visualApprox = def.visualApprox end
         if def == frames.customAuraTemplate then
             H.customAura = H.customAura or assert(loadfile(here .. "/fake_aura_container.lua"))()
@@ -6217,6 +6232,7 @@ function H.xmlChild(frames, parent, c, onLoads)
     H.applyTemplates(frames, child, "\0inline", onLoads)
     frames.addonTemplates["\0inline"] = nil
     if frames.l9 then H.xmlLayout(frames, child, c, parent) end
+    H.xmlLook(frames, child, c)
     if frames.l9 and c.drawLayer then child:SetDrawLayer(c.drawLayer) end
     if c.art then
         if c.art.file then child:SetTexture(c.art.file) end
@@ -6305,6 +6321,7 @@ function H.xmlWidget(def, existing, onError)
             local font = mk(def.name)
             local from = def.inherits and rawget(_G, def.inherits)
             if type(font) == "table" and type(from) == "table" and font.CopyFontObject then pcall(font.CopyFontObject, font, from) end
+            if type(font) == "table" then H.xmlLook(frames, font, def) end
         end
         return
     end
@@ -6324,6 +6341,7 @@ function H.xmlWidget(def, existing, onError)
         id = def.id, historyLines = def.historyLines, editBoxFont = def.editBoxFont, text = def.text }
     H.applyTemplates(frames, f, "\0inline", onLoads)
     frames.addonTemplates["\0inline"] = nil
+    H.xmlLook(frames, f, def)
     if frames.l9 then
         H.xmlLayout(frames, f, def, parent)
         -- #405: the template's attributes too (its parentKey and parentArray name a key of the parent frame; the frame's own win)

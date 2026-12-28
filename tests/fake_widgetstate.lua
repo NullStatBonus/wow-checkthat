@@ -155,6 +155,11 @@ function H.fontColor(self, depth)
     local object = slots(self).FontObject
     object = object and object[1]
     if not object and kindOf(self) == "fontstring" then object = rawget(self, "template") end -- <FontString inherits="GameFontNormal">
+    if not object then -- the label of a button takes the button's font
+        local owner = W[self] and W[self].parent
+        local font = owner and W[owner] and W[owner].buttonLabel == self and slots(owner).NormalFontObject
+        object = font and font[1]
+    end
     if type(object) == "string" then object = rawget(_G, object) or object end
     if type(object) == "table" then
         if not rawget(object, "_frames8") then local own = rawget(object, "textColor"); return type(own) == "table" and own or nil end -- CreateFont
@@ -337,12 +342,11 @@ local function level10(self)
 end
 -- Moves the rectangle of a frame with SetClampedToScreen into the screen (measured on Forever 1.60.1.71619, #1220). Its anchors keep their offsets.
 -- The insets, and which side of a frame larger than the screen stays in view (left and top), are not measured (gap W23).
-local function clamp(self, r, depth, memo)
+local function clamp(self, r)
     local t = slots(self)
     local ui = rawget(_G, "UIParent")
     if not (t.ClampedToScreen and t.ClampedToScreen[1]) or self == ui then return end
-    local area, sc, inset = rectOf(ui, depth, memo), effScale(self), t.ClampRectInsets or {}
-    if not area then return end
+    local area, sc, inset = screen(), effScale(self), t.ClampRectInsets or {} -- the screen, whatever the scale of UIParent
     local left, right = r.l + (tonumber(inset[1]) or 0) * sc, r.l + r.w + (tonumber(inset[2]) or 0) * sc
     local top, bottom = r.b + r.h + (tonumber(inset[3]) or 0) * sc, r.b + (tonumber(inset[4]) or 0) * sc
     r.l = r.l + math.max(-left, math.min(0, area.w - right))
@@ -372,7 +376,7 @@ function rectOf(self, depth, memo)
             r.b = r.b + (s.VerticalScroll and tonumber(s.VerticalScroll[1]) or 0) * sc
         end
     end
-    if r and level10(self) then clamp(self, r, depth, memo) end
+    if r and level10(self) then clamp(self, r) end
     memo[self] = r or false
     if memo.cut then
         -- Too deep from here is not too deep from there: a question that starts nearer to the end of the chain finds the place.

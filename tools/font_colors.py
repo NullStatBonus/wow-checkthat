@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The text color of each stock font, for tools/clients/font-colors.json (#1220).
+"""The text color of each stock font and the templates that the census lacks, for tools/clients/font-colors.json (#1220).
 
     CT_UI_SOURCE_ERA=<dir> CT_UI_SOURCE_FOREVER=<dir> python3 tools/font_colors.py [--write] [--measured CTCompare.lua]
 
@@ -66,6 +66,19 @@ def resolve(client, source):
     return {name: color_of(name, fonts, constants) or WHITE for name in census["fonts"]}
 
 
+def late_templates(client, source):
+    """Names of the templates in Blizzard's XML that the census lacks: most come with an addon that loads on demand."""
+    census = json.loads((ROOT / f"tools/clients/{client}.json").read_text(encoding="utf-8"))
+    packaged = json.loads((ROOT / "tools/clients/templates.json").read_text(encoding="utf-8"))["clients"][client]
+    known, names = {name.lower() for name in (*census["templateNames"], *packaged)}, set()
+    for path in Path(source).rglob("*.xml"):
+        for element in re.findall(r"<\w+\s[^>]*>", path.read_text(encoding="utf-8-sig", errors="replace")):
+            name = re.search(r'\sname="(\w+)"', element)
+            if name and re.search(r'\svirtual="true"', element, re.I):
+                names.add(name.group(1))
+    return sorted(name for name in names if name.lower() not in known)
+
+
 def measured(path):
     """{name: (red, green, blue)} that CTCompare noted in the game."""
     rows = re.findall(r'^\["(\w+)"\] = "([\d.]+) ([\d.]+) ([\d.]+) [\d.]+"', Path(path).read_text(encoding="utf-8"), re.M)
@@ -89,7 +102,8 @@ def main(argv=None):
     data = json.loads(TARGET.read_text(encoding="utf-8")) if TARGET.exists() else {"format": 1, "clients": {}}
     changed = False
     for client in ("era", "forever"):
-        colors = resolve(client, os.environ[f"CT_UI_SOURCE_{client.upper()}"])
+        source = os.environ[f"CT_UI_SOURCE_{client.upper()}"]
+        colors, templates = resolve(client, source), " ".join(late_templates(client, source))
         if client == "forever" and args.measured:
             game = measured(args.measured)
             wrong = [name for name in sorted(colors) if game.get(name) != colors[name]]
@@ -99,7 +113,9 @@ def main(argv=None):
         entry = data["clients"].setdefault(client, {})
         if entry.get("colors") != grouped(colors):
             entry["colors"], changed = grouped(colors), True
-        print(f"{client}: {len(colors)} fonts, {sum(c != WHITE for c in colors.values())} not white")
+        if entry.get("templates") != templates:
+            entry["templates"], changed = templates, True
+        print(f"{client}: {len(templates.split())} templates outside the census, {len(colors)} fonts, {sum(c != WHITE for c in colors.values())} not white")
     if args.write:
         TARGET.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
     elif changed:

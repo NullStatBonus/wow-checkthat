@@ -77,6 +77,32 @@ for _, entry in ipairs(W.BOTH) do
 end
 for _, entry in ipairs(W.BOTH) do
     local client = entry[1]
+    if H.uiSourceDir(client) then test(client .. ": XML colors, the label of a button, a template that loads later, and the scale of UIParent", function()
+        local dir = W.tmpTree({ ["ZZ/ZZ.toc"] = "## Interface: " .. (client == "era" and 11509 or 16001) .. "\n## Title: ZZ\nZZ.xml\n", ["ZZ/ZZ.xml"] = [[<Ui>
+<Font name="ZZBlue" inherits="GameFontNormal"><Color r="0" g="0" b="1"/></Font>
+<Frame name="ZZFrame" parent="UIParent" clampedToScreen="true"><Size x="50" y="50"/><Anchors><Anchor point="TOPLEFT" x="-50" y="0"/></Anchors>
+<Layers><Layer level="ARTWORK">
+<FontString parentKey="Red" inherits="GameFontDisable"><Color r="1" g="0" b="0"/></FontString>
+<FontString parentKey="Named" inherits="GameFontDisable"><Color color="NORMAL_FONT_COLOR"/></FontString>
+</Layer></Layers></Frame>
+<Button name="ZZButton" parent="UIParent"><ButtonText/><NormalFont style="GameFontNormal"/></Button>
+</Ui>]] })
+        W.withState(10, function()
+            local function color(o) T.ok(o, "no widget"); local r, g, b = o:GetTextColor(); return { r, math.floor(g * 100 + 0.5) / 100, b } end
+            local gold = { 1, 0.82, 0 }
+            T.same(color(ZZBlue), { 0, 0, 1 }, "the font's own color")
+            T.same(color(ZZFrame.Red), { 1, 0, 0 }, "the text's own color")
+            T.same(color(ZZFrame.Named), gold, "a color by name")
+            T.eq(ZZFrame:IsClampedToScreen(), true); T.eq(ZZFrame:GetLeft(), 0)
+            ZZButton:SetText("x"); T.same(color(ZZButton:GetFontString()), gold, "the label of an XML button")
+            local b = CreateFrame("Button", nil, UIParent, "UIPanelButtonTemplate"); b:SetText("x")
+            T.same(color(b:GetFontString()), gold, "the label of a standard button")
+            T.eq((pcall(CreateFrame, "Button", nil, UIParent, client == "era" and "TradeSkillSkillButtonTemplate" or "AuctionCategoryButtonTemplate")), true, "a template of an addon that loads on demand")
+            local f = CreateFrame("Frame"); f:SetSize(50, 50); f:SetPoint("BOTTOMLEFT", WorldFrame, "BOTTOMLEFT", 900, 700); f:SetClampedToScreen(true)
+            local before = f:GetLeft(); UIParent:SetScale(0.5); local after = f:GetLeft(); UIParent:SetScale(1)
+            T.eq(after, before, "the scale of UIParent does not shrink the screen")
+        end, dir .. "/ZZ/ZZ.toc", nil, H.uiSourceDir(client))
+    end) end
     if H.uiSourceDir(client) then test(client .. ": a text of an addon's XML takes the color of its font", function()
         W.withState(10, function()
             local r, g, b = L8XmlFrame.Title:GetTextColor()
