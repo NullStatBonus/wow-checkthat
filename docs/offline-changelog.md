@@ -12,7 +12,7 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-28 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+## 2026-12-28 · [#1244](https://github.com/NullStatBonus/wow-checkthat/pull/1244)
 
 - Changed: **`ct test` runs level 11 by default.** The server replies later, as in the game. An addon that reads money or bags right after a request fails. `CT_TEST_LEVEL=10` gives the old default.
 - Changed: **Assumed answers that only Blizzard's windows read.** The report names them, and the score stays at level 11. Before, they lowered the score to PARTIAL without a fault in the addon.
