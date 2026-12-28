@@ -12,7 +12,7 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-28 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+## 2026-12-28 · [#1246](https://github.com/NullStatBonus/wow-checkthat/pull/1246)
 
 - Fixed: **Sliders and status bars.** At level 10 and up, a slider keeps its value on a step, also without `SetObeyStepOnDrag`. The first value always runs `OnValueChanged`, and a range alone does not. Before, 1,379 of 3,000 random cases differed from the game.
 - Fixed: **The range of a scroll frame.** At level 10 and up, it covers the frames in the scroll child, as in the game. Before, only the size of the child counted.
