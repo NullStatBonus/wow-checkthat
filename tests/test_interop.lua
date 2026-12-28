@@ -4,8 +4,8 @@ H.plain(ns)
 local names = { "keepthat", "dontdothat", "selftest" }
 for _, n in ipairs(names) do
     test("interop: python-compiled " .. n .. " decodes and validates in Lua", function()
-        local f = io.open("build/" .. n .. ".ct")
-        T.ok(f, "build/" .. n .. ".ct missing (run make build)")
+        local f = io.open("build/plans/" .. n .. ".ct")
+        T.ok(f, "build/plans/" .. n .. ".ct missing (run make build)")
         local s = f:read("*a"); f:close()
         local plan, err = ns.Codec.Decode(s)
         T.ok(plan, err)

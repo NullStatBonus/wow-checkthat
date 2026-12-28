@@ -27,6 +27,9 @@ function ns.Command(parent, label, width, height, run, tip, options)
     return view.frame
 end
 
+-- The shared window look of LibThatThat 1.0.21. An older library that another addon loaded has neither the glyphs nor this style.
+function ns.CloseStyle(lib) return lib.NewGlyphButton and "glyph" or nil end
+
 -- Neutral text follows the theme. Verdict colors keep their meaning in every theme.
 local GREY, BODY = { .67, .67, .67 }, { 1, .94, .81 }
 function ns.Ink(f, color)
@@ -43,8 +46,25 @@ local function textAction(parent, label, width, align, run, indicator)
     return ns.Command(parent, label, width, 22, run, nil, { emphasis = "quiet", align = align, indicator = indicator })
 end
 
-local function headerAction(label, run, tip)
-    return ns.Command(card, label, 24, 22, run, tip, { emphasis = "quiet" })
+-- A small button in the card's header: a shared glyph, or its letter with an older library.
+local function headerAction(glyph, letter, run, tip)
+    local lib = ns.LTTProvider(17, "NewControl")
+    if not lib.NewGlyphButton then
+        local button = ns.Command(card, letter, 24, 22, run, tip, { emphasis = "quiet" })
+        button.SetSymbol = function(_, sign) button.ctCommand.SetText(sign) end
+        return button
+    end
+    local blocked
+    local button = assert(lib.NewGlyphButton(card, { glyph = glyph, title = tip, quiet = true, run = function(self)
+        if self:IsVisible() and not blocked then run(self) end
+    end }))
+    local function paint() button.SetGlyph(glyph, blocked or tip) end
+    button.ctCommand = { buttons = { button },
+        SetDisabled = function(reason) blocked = reason; button.glyph.frame:SetAlpha(reason and .4 or 1); paint() end,
+        SetOpacity = function(_, ink) button:SetAlpha(ink) end,
+    }
+    function button:SetSymbol(_, name, title) glyph, tip = name, title; paint() end
+    return button
 end
 
 local function accent(frame, side)
@@ -312,13 +332,14 @@ local function build()
     -- Header: where we are, and the controls that always stay in the same place.
     card.head = fs("GameFontHighlightSmall", GREY, 120); card.head:SetPoint("TOPLEFT", 12, -9)
     card.headBtn = textAction(card, L["Menu"], 68, "left", Card.RunMenu, true)
-    card.close = assert(lib.NewCloseButton(card, {onClose = Card.Hide, inset = 2}))
-    card.collapse = headerAction("-", function() cfg().collapsed = not cfg().collapsed; Card.Refresh() end)
-    card.collapse:SetPoint("RIGHT", card.close, "LEFT", -2, 0)
-    card.nextBtn = headerAction(">", function() Card.Go(1) end, L["Next"])
-    card.nextBtn:SetPoint("RIGHT", card.collapse, "LEFT", -2, 0)
-    card.prevBtn = headerAction("<", function() Card.Go(-1) end, L["Previous"])
-    card.prevBtn:SetPoint("RIGHT", card.nextBtn, "LEFT", -1, 0)
+    card.close = assert(lib.NewCloseButton(card, {onClose = Card.Hide, inset = lib.NewGlyphButton and 4 or 2, closeStyle = ns.CloseStyle(lib)}))
+    card.collapse = headerAction("minus", "-", function() cfg().collapsed = not cfg().collapsed; Card.Refresh() end, lib.NewGlyphButton and L["Collapse"])
+    local apart = lib.NewGlyphButton and -4 or -2
+    card.collapse:SetPoint("RIGHT", card.close, "LEFT", apart, 0)
+    card.nextBtn = headerAction("chevron-right", ">", function() Card.Go(1) end, L["Next"])
+    card.nextBtn:SetPoint("RIGHT", card.collapse, "LEFT", apart, 0)
+    card.prevBtn = headerAction("chevron-left", "<", function() Card.Go(-1) end, L["Previous"])
+    card.prevBtn:SetPoint("RIGHT", card.nextBtn, "LEFT", lib.NewGlyphButton and -4 or -1, 0)
 
     card.progress = assert(lib.NewProgress(card))
     card.progress.frame:SetPoint("TOPLEFT", 12, -26)
@@ -953,8 +974,7 @@ function refreshCard()
     local inner = mini and 256 or INNER
     card.title:SetWidth(inner)
     fit(card.title, mini and 1 or 2)
-    local symbol = collapsed and "+" or "-"
-    card.collapse.ctCommand.SetText(symbol)
+    card.collapse:SetSymbol(collapsed and "+" or "-", collapsed and "plus" or "minus", collapsed and L["Expand"] or L["Collapse"])
     card.head:SetText(L["CheckThat"])
     if run and not run.endedAt and not starting then
         card.headBtn:ClearAllPoints()

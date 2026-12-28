@@ -49,7 +49,7 @@ See [Reporting a problem](faq.md#reporting-a-problem) for step-by-step bug-repor
 
 | Key | Valid values | Default |
 | --- | --- | --- |
-| `card.scale` | Whole numbers `50`–`200` | `100` |
+| `card.scale` | Whole numbers `25`–`250` | `100` |
 | `card.background-opacity` | Whole numbers `0`–`100` | `100` |
 | `card.text-opacity` | Whole numbers `0`–`100` | `100` |
 | `card.locked` | `on` or `off` | `off` |

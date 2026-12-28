@@ -28,9 +28,9 @@ If setup fails, report the affected client and reason. For packaged checks set i
 
 A plan's `offline:` block calls the addon's `CheckThat.Entry` functions in the fake client (`$PY $CT/tools/ct.py offline <plan> --addons <folder above the addon>`) and is cheaper than a player step. Draft offline steps first, then ask for player steps only for what a fake game cannot prove.
 
-- **Level 10 for new blocks.** Set `level: 10` on a new `offline:` block, and mock only functions the TOC's client has.
-  - Level 11: level 10 with a server that replies later. Set it when a step depends on a purchase, a turn-in or another request. The addon must wait for the event. The result is PARTIAL at most, because the replies follow rules, not a reading of the game.
-  - Level 10: level 9 with Blizzard's own UI code on every load. If the run says that the code is not set up, ask the author before you run `ct setup --ui-source` (about 50 MB for each client). If they do not want it, set `level: 9` and say so in the report.
+- **Level 11 for new blocks.** Set `level: 11` on a new `offline:` block, and mock only functions the TOC's client has.
+  - Level 11: level 10 with a server that replies later. After a purchase, a turn-in or another request the addon must wait for the event. A test of such a request gets PARTIAL at most, because the replies follow rules, not a reading of the game.
+  - Level 10: level 9 with Blizzard's own UI code on every load. Level 11 needs it too. If the run says that the code is not set up, ask the author before you run `ct setup --ui-source` (about 50 MB for each client). If they do not want it, set `level: 9` and say so in the report.
   - Level 9: documented game functions that nothing models return a typed default (marked `(typed default)` in the answered-nothing list; mock or record when a step depends on the answer).
   - Level 8: TOC dependencies load first from sibling folders, XML frames are created, and the client supplies default answers (character, place, CVars, Settings, addon messages); mock only what a step checks.
   - Level 7: frames answer as in game (`GetName`, `GetAttribute`, `IsEventRegistered`, `OnUpdate` on the clock), and `ctx.combat` fires `PLAYER_REGEN_DISABLED` and `PLAYER_REGEN_ENABLED`.

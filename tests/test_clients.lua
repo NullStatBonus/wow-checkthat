@@ -5,7 +5,7 @@ local restore = H.snapshot()
 local dofile = dofile -- read once: a strict client removes it, as the game has none
 
 local function planText()
-    local f = assert(io.open("build/keepthat.ct")); local s = f:read("*a"); f:close()
+    local f = assert(io.open("build/plans/keepthat.ct")); local s = f:read("*a"); f:close()
     return s
 end
 

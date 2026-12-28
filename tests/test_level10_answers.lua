@@ -171,19 +171,190 @@ for _, entry in ipairs(W.BOTH) do
         end
     end) end
 end
--- The first play session on WoW Forever 1.60.1.71619 (#1108) answered these. Level 9 keeps what it answered.
+-- 3,000 random layouts, the same answers on WoW Forever 1.60.1.71619 and Classic Era 1.15.9.71313 (docs/contracts.md, Random layouts).
+for _, entry in ipairs(W.BOTH) do
+    local client, toc = unpack(entry)
+    if H.uiSourceDir(client) then test(client .. ": the layout rules that the random comparison found", function()
+        W.withState(10, function()
+            local box = CreateFrame("Frame", nil, UIParent); box:SetSize(400, 300); box:SetPoint("BOTTOMLEFT", 100, 100)
+            local function place(w, h, ...)
+                local f = CreateFrame("Frame", nil, box)
+                if w > 0 then f:SetWidth(w) end
+                if h > 0 then f:SetHeight(h) end
+                for _, p in ipairs({ ... }) do f:SetPoint(p[1], p[2] or box, p[3], p[4], p[5]) end
+                return f
+            end
+            local function at(f)
+                if not f:GetLeft() then return ("none %g %g"):format(f:GetWidth(), f:GetHeight()) end
+                return ("%g %g %g %g"):format(f:GetLeft() - 100, f:GetBottom() - 100, f:GetWidth(), f:GetHeight())
+            end
+            local lost = place(10, 0, { "CENTER", nil, "CENTER", 0, 0 })
+            T.eq(at(lost), "none 10 0", "no height, so no place")
+            T.eq(at(place(10, 10, { "TOP", lost, "TOP", 0, 0 })), "none 10 10", "its only point hangs on a frame without a place")
+            T.eq(at(place(10, 10, { "TOP", lost, "TOP", 0, 0 }, { "LEFT", nil, "LEFT", 5, 0 })), "5 145 10 10", "that point does not count, and the other one does")
+            T.eq(at(place(40, 40, { "BOTTOMLEFT", nil, "TOPRIGHT", -30, 0 }, { "TOPRIGHT", nil, "BOTTOMLEFT", 12, -7 })), "370 300 0 0", "crossed sides give 0, and the left and bottom side stay")
+            T.eq(at(place(0, 100, { "CENTER", nil, "TOPRIGHT", -7, 0 }, { "LEFT", nil, "BOTTOMLEFT", -30, 0 })), "-30 -50 846 100", "a side and the middle give the width; LEFT comes before CENTER")
+            T.eq(at(place(50, 10, { "LEFT", nil, "LEFT", 0, 0 }, { "CENTER", nil, "CENTER", 0, 0 })), "0 145 50 10", "a width that was set stays")
+            T.eq(at(place(0, 10, { "RIGHT", nil, "RIGHT", 0, 0 }, { "TOP", nil, "TOP", 0, 0 })), "0 290 400 10", "the middle and the right side; TOP comes before RIGHT")
+            T.eq(at(place(25, 10, { "TOPLEFT", nil, "LEFT", 0, 12 }, { "TOP", nil, "TOP", 5, -7 })), "0 152 25 10", "TOPLEFT comes before TOP, whatever was set last")
+            -- Not part of the sample: what follows from the rules.
+            local scroll = CreateFrame("ScrollFrame", nil, box); scroll:SetSize(100, 100); scroll:SetPoint("CENTER")
+            local child = CreateFrame("Frame", nil, scroll); scroll:SetScrollChild(child)
+            T.eq(child:GetLeft(), nil, "a scroll child without a size has no place")
+            child:SetSize(10, 10); T.ok(child:GetLeft(), "and with a size it has one")
+            local a, b = place(10, 10, { "LEFT", nil, "LEFT", 0, 0 }), CreateFrame("Frame", nil, box)
+            a:SetPoint("RIGHT", b, "RIGHT"); b:SetAllPoints(a)
+            T.eq(a:Intersects(b), b:Intersects(a), "a circle gives one answer from both sides")
+            T.eq(b:GetLeft(), nil, "and no place")
+            local picture = box:CreateTexture(); picture:SetPoint("CENTER"); picture:SetAtlas("common-icon-checkmark")
+            T.ok(picture:GetLeft(), "a picture has a size of its own")
+            picture:SetTexture(nil); T.eq(picture:GetLeft(), nil, "without the picture it has none")
+            child:ClearAllPoints(); child:SetPoint("TOPLEFT", scroll, "TOPLEFT", 20, -10); child:SetHeight(0)
+            T.eq(child:GetLeft(), nil, "a scroll child with a point does not fall back to the corner")
+            local tip = CreateFrame("GameTooltip", nil, box, "GameTooltipTemplate"); tip:SetOwner(box, "ANCHOR_NONE"); tip:SetPoint("TOPLEFT", box, "TOPRIGHT"); tip:SetText("Hello"); tip:Show()
+            T.eq(tip:GetLeft(), 500, "a tooltip gets its size from its lines")
+            local edit = CreateFrame("EditBox", nil, box); edit:SetMultiLine(true); edit:SetPoint("TOPLEFT", 10, -10); edit:SetPoint("TOPRIGHT", -10, -10)
+            T.eq(("%g %g"):format(edit:GetLeft(), edit:GetWidth()), "110 380", "an edit box gets its height from its text")
+            local row
+            for _ = 1, 620 do
+                local f = CreateFrame("Frame", nil, box); f:SetHeight(1)
+                f:SetPoint("TOPLEFT", row or box, row and "BOTTOMLEFT" or "TOPLEFT"); f:SetPoint("RIGHT", box); row = f
+            end
+            local long = CreateFrame("Frame", nil, box); long:SetPoint("TOPLEFT"); long:SetPoint("RIGHT"); long:SetPoint("BOTTOMRIGHT", row)
+            T.ok(not long:GetLeft() or ("%g"):format(long:GetHeight()) == "620", "a long chain gives no wrong place")
+        end, toc, nil, H.uiSourceDir(client))
+    end) end
+end
+-- Random cases of CTSample version 3 on the same builds (#1108): 2,927 of 3,000 for the points, 1,099 for scroll frames and 1,379 for sliders and bars differed before.
+for _, entry in ipairs(W.BOTH) do
+    local client, toc = unpack(entry)
+    test(client .. ": points, scroll ranges and values answer as the random cases did in the game", function()
+        for _, level in ipairs({ 9, 10 }) do
+            if level < 10 or H.uiSourceDir(client) then W.withState(level, function()
+                local new = level >= 10
+                local f = CreateFrame("Frame", nil, UIParent); f:SetSize(10, 10)
+                f:SetPoint("BOTTOM", UIParent, "RIGHT", 0, 15); f:SetPoint("LEFT", 1, 0); f:SetPoint("TOPRIGHT", 2, 0)
+                local names = {}
+                for i = 1, f:GetNumPoints() do names[i] = (f:GetPoint(i)) end
+                T.eq(table.concat(names, " "), new and "TOPRIGHT LEFT BOTTOM" or "BOTTOM LEFT TOPRIGHT")
+                T.eq((select(5, f:GetPointByName("BOTTOM"))), 15); T.eq(f:GetPoint(4), nil)
+                -- The range covers the shown frames in the child, in the child's own units.
+                local s = CreateFrame("ScrollFrame", nil, UIParent); s:SetSize(100, 50); s:SetPoint("CENTER")
+                local child = CreateFrame("Frame", nil, s); child:SetSize(100, 50); child:SetScale(0.5); s:SetScrollChild(child)
+                local inner = CreateFrame("Frame", nil, child); inner:SetSize(120, 300); inner:SetPoint("TOPLEFT", -30, 0)
+                s:UpdateScrollChildRect()
+                T.eq(math.floor(s:GetVerticalScrollRange() + 0.5), new and 250 or 0); T.eq(math.floor(s:GetHorizontalScrollRange() + 0.5), new and 30 or 0)
+                local function run(kind, ...)
+                    local w, log = CreateFrame(kind), {}
+                    w:SetScript("OnValueChanged", function(_, v) log[#log + 1] = ("v%.1f"):format(v) end)
+                    w:SetScript("OnMinMaxChanged", function(_, a, b) log[#log + 1] = ("m%d/%d"):format(a, b) end)
+                    for _, op in ipairs({ ... }) do w[op[1]](w, op[2], op[3]); log[#log + 1] = ("=%.1f"):format(w:GetValue()) end
+                    return table.concat(log, " ")
+                end
+                local range, value, by = "SetMinMaxValues", "SetValue", "SetValueStep"
+                -- A bar without a value answers its minimum. The first value always tells.
+                T.eq(run("StatusBar", { range, 5, 105 }, { value, 1 }, { value, 3 }), new and "m5/105 =5.0 v5.0 =5.0 =5.0" or "m5/105 v5.0 =5.0 =5.0 =5.0")
+                -- A slider without a value stays at 0, and the first range tells also when it is 0 to 0.
+                T.eq(run("Slider", { range, 0, 0 }, { range, 5, 15 }, { value, -20 }), new and "m0/0 =0.0 m5/15 =0.0 v5.0 =5.0" or "=0.0 m5/15 v5.0 =5.0 =5.0")
+                -- The step counts from the minimum, without SetObeyStepOnDrag too. A new step moves the value at once. The maximum stays.
+                T.eq(run("Slider", { by, 4 }, { range, 5, 15 }, { value, 9.9 }, { by, 2.5 }, { value, 50 }, { by, 4 }), new and "=0.0 m5/15 =0.0 v9.0 =9.0 v10.0 =10.0 v15.0 =15.0 =15.0"
+                    or "=0.0 m5/15 v5.0 =5.0 v9.9 =9.9 =9.9 v15.0 =15.0 =15.0")
+                T.eq(run("Slider", { by, 0.4 }, { range, 0, 0.9 }, { value, 5 }), new and "=0.0 m0/0 =0.0 v0.9 =0.9" or "=0.0 m0/0 =0.0 v0.9 =0.9")
+                -- An addon that replaces SetValue is called for its own calls only.
+                local own = CreateFrame("Slider"); own:SetMinMaxValues(0, 10); own:SetValue(5)
+                local set, calls = own.SetValue, 0
+                own.SetValue = function(w, v) calls = calls + 1; w:SetValueStep(2); return set(w, v) end
+                own:SetValue(3); T.eq(calls, 1); T.eq(own:GetValue(), new and 4 or 3)
+                local bar = CreateFrame("StatusBar"); bar:SetMinMaxValues(5, 105); T.eq(bar:GetInterpolatedValue(), bar:GetValue())
+                -- The default step is 0.001 in single precision, so the same value can come back with other last digits, and that tells.
+                T.eq(run("Slider", { range, 5, 6 }, { value, 50 }, { range, 0, 100 }), new and "m5/6 =0.0 v6.0 =6.0 m0/100 v6.0 =6.0" or "m5/6 v5.0 =5.0 v6.0 =6.0 m0/100 =6.0")
+            end, toc, nil, level >= 10 and H.uiSourceDir(client) or nil) end
+        end
+    end)
+end
+-- CTSample version 4 on the same builds (#1108): 596 of 3,000 scroll frames, 5 of 3,000 sliders and 213 (Era) and 181 (Forever) of 3,000 texts differed before.
+for _, entry in ipairs(W.BOTH) do
+    local client, toc = unpack(entry)
+    test(client .. ": deep scroll frames, small slider moves and texts answer as the second random cases did", function()
+        for _, level in ipairs({ 9, 10 }) do
+            if level < 10 or H.uiSourceDir(client) then W.withState(level, function()
+                local new, era = level >= 10, client == "era"
+                local function range(placed, hidden)
+                    local s = CreateFrame("ScrollFrame", nil, UIParent); s:SetSize(100, 50)
+                    if placed then s:SetPoint("CENTER") end
+                    local child = CreateFrame("Frame", nil, s); child:SetSize(150, 80); s:SetScrollChild(child)
+                    local inner = CreateFrame("Frame", nil, child); inner:SetSize(20, 20); inner:SetPoint("TOPLEFT"); inner:SetShown(not hidden)
+                    local deep = CreateFrame("Frame", nil, inner); deep:SetSize(400, 350); deep:SetPoint("TOPLEFT")
+                    s:UpdateScrollChildRect()
+                    return ("%.0f %.0f"):format(s:GetHorizontalScrollRange(), s:GetVerticalScrollRange())
+                end
+                T.eq(range(true), new and "300 300" or "50 30", "a frame in a frame of the child counts")
+                T.eq(range(true, true), "50 30", "not in a hidden one")
+                T.eq(range(false), new and "0 0" or "50 30", "a scroll frame without a place has no range")
+                if new then
+                    local small = CreateFrame("Slider"); small:SetMinMaxValues(0, 1); small:SetValue(0); small:SetMinMaxValues(1e-7, 1e-7)
+                    T.ok(small:GetValue() > 0, "a move that tells nothing still happens")
+                    for _, shown in ipairs({ true, false }) do
+                        local s = CreateFrame("ScrollFrame", nil, UIParent); s:SetPoint("CENTER"); s:SetSize(100, 50)
+                        local child = CreateFrame("Frame", nil, s); child:SetSize(100, 50); s:SetScrollChild(child)
+                        local t = child:CreateTexture(); t:SetSize(150, 20); t:SetPoint("TOPLEFT"); t:SetShown(shown); s:UpdateScrollChildRect()
+                        T.eq(("%.0f"):format(s:GetHorizontalScrollRange()), shown and "50" or "0", "a shown picture counts")
+                    end
+                    T.ok(strcmputf8i("a\255", "a") ~= 0); local ok, why = pcall(strupper); T.ok(not ok and why:find("string expected, got no value", 1, true), why)
+                    H.stub(_G, "DECIMAL_SEPERATOR", ","); T.eq(BreakUpLargeNumbers(12.5), "12,5"); DECIMAL_SEPERATOR = "."
+                    if not era then T.eq(BreakUpLargeNumbers(999.96), "1,000"); T.eq(BreakUpLargeNumbers(3e21, true), "3000000000 trillion") end
+                    local s = CreateFrame("ScrollFrame", nil, UIParent); s:SetPoint("CENTER"); s:SetSize(10, 10)
+                    local a = CreateFrame("Frame", nil, s); a:SetSize(20, 20); local b = CreateFrame("Frame", nil, a); s:SetScrollChild(a); a:SetParent(b)
+                    s:UpdateScrollChildRect(); T.ok(s:GetVerticalScrollRange() >= 0, "parents in a circle end")
+                    -- 0.9 lands 0.00000006 away on the new step, 5 lands 0.0000005 away. Only the second one tells.
+                    for _, case in ipairs({ { 0.9, 0 }, { 5, 1 } }) do
+                        local s, calls = CreateFrame("Slider"), 0
+                        if case[1] == 5 then s:SetMinMaxValues(5, 6) else s:SetMinMaxValues(0, 0.9) end
+                        s:SetValue(case[1]); s:SetScript("OnValueChanged", function() calls = calls + 1 end)
+                        s:SetMinMaxValues(-10, 90); if case[1] ~= 5 then calls = 0; s:SetMinMaxValues(0, 0.9); s:SetValue(5); calls = 0; s:SetMinMaxValues(0, 100) end
+                        T.eq(calls, case[2], case[1])
+                    end
+                end
+                T.eq(strupper("\195\169t\195\169"), new and "\195\137T\195\137" or "\195\169T\195\169"); T.eq(("\195\183"):upper(), "\195\183", "the division sign is no letter")
+                -- The difference of the first two capital letters that differ, by code point.
+                T.same({ strcmputf8i("a", "ABC abc"), strcmputf8i("", "\195\169"), strcmputf8i("ABC", "a,b"), strcmputf8i("abc", "ABC") }, new and { -66, -201, 22, 0 } or { -1, -1, 1, 0 })
+                T.same({ bit.band(1.7, 1), bit.bor(1.7, 6), bit.bxor(1.7, 1), bit.arshift(-8, 1), bit.arshift(2 ^ 31, 31), bit.band(-1, -2) },
+                    new and { 1, 7, 0, -4, -1, 4294967294 } or { 0, 6, 3, 4294967292, 4294967295, 4294967294 })
+                T.same({ ("%x"):format(-1):sub(1, 9), ("%X"):format(-1234567):sub(-8), ("%x"):format(255) }, { new and "ffffffff" or "fffffffff", "FFED2979", "ff" })
+                local big = BreakUpLargeNumbers
+                T.same({ big(1 / 3), big(1.5, true), big(-0.5, true), big(-1, true), big(-0.5), big(1234), big(123456.789) },
+                    new and { "0.3", "1", "0", "-1", era and "0.5" or "-0.5", era and "1234" or "1,234", era and "123456.8" or "123,456" }
+                    or { "0.33", "1.5", era and "0.5" or "-0.5", era and "1" or "-1", era and "0.5" or "-0.5", era and "1234" or "1,234", era and "123456.789" or "123,456" })
+                if new then T.same({ big(1e10, true), big(1e15, true), big(1e10) }, era and { "10000000000", "1000000000000000", "10000000000" } or { "10 billion", "1000 trillion", "10,000,000,000" }) end
+            end, toc, nil, level >= 10 and H.uiSourceDir(client) or nil) end
+        end
+    end)
+end
+test("a client that starts inside another one, or ends, leaves the text and bit functions of its own level", function()
+    if not H.uiSourceDir("era") then return end
+    local toc = W.BOTH[1][1] == "era" and W.BOTH[1][2] or W.BOTH[2][2]
+    local function now() return ("%d %d %s %s"):format(bit.band(1.7, 1), bit.arshift(-8, 1) < 0 and 1 or 0, strupper and ("\195\169"):upper() == "\195\137" and "E" or "e", #("%x"):format(-1)) end
+    local first, inner
+    W.withState(9, function()
+        first = now()
+        W.withState(10, function() inner = now(); W.withState(9, function() T.eq(now(), first, "level 9 inside level 10") end, toc) end, toc, nil, H.uiSourceDir("era"))
+        T.eq(now(), first, "level 9 after level 10")
+    end, toc)
+    T.eq(first, "0 0 e 16"); T.eq(inner, "1 1 E 8")
+end)
+-- The first play sessions on WoW Forever 1.60.1.71619 and Classic Era 1.15.9.71313 (#1108) answered these. Level 9 keeps what it answered.
 for _, entry in ipairs(W.BOTH) do
     local client, toc = unpack(entry)
     test(client .. ": the answers that the first comparison with the game corrected", function()
         for level, want in pairs({
             [9] = { place = true, slider = 5, free = 5, number = 0, text = "number", ticker = true, stop = "stop,end", late = "stop,end", name = 1, item = 1, again = "first,after,again" },
-            [10] = { place = false, slider = 6, free = 5, number = 12, text = "string", ticker = false, stop = "stop", late = "stop,end",
-                name = client == "forever" and 2 or 1, item = client == "forever" and 0 or 1, again = client == "forever" and "first,again,after" or "first,after,again" },
+            [10] = { place = false, slider = 6, free = 6, number = 12, text = "string", ticker = false, stop = "stop", late = "stop,end",
+                name = 2, item = 0, again = "first,again,after" },
         }) do
             if level < 10 or H.uiSourceDir(client) then W.withState(level, function(ctx)
                 local got = {}
                 local f = CreateFrame("Frame", nil, UIParent); f:SetPoint("CENTER"); got.place = f:GetLeft() ~= nil
-                f:SetWidth(4); T.ok(f:GetLeft() ~= nil, "one side is enough")
+                f:SetWidth(4); T.eq(f:GetLeft() ~= nil, level < 10, "one side is not enough (#1108)")
                 local s = CreateFrame("Slider"); s:SetMinMaxValues(0, 10); s:SetValueStep(2); s:SetValue(5); got.free = s:GetValue()
                 s:SetValue(0); s:SetObeyStepOnDrag(true); s:SetValue(5); got.slider = s:GetValue()
                 local e = CreateFrame("EditBox"); e:SetFontObject(GameFontNormal); e:SetText("12abc"); got.number = e:GetNumber()
@@ -233,5 +404,36 @@ for _, entry in ipairs(W.BOTH) do
             T.eq(#st.blockedActions, 1); T.eq(MainActionBar:GetAttribute("ct"), nil)
         end, toc, nil, H.uiSourceDir(client))
     end)
+end
+for _, entry in ipairs(W.BOTH) do
+    local client, toc = unpack(entry)
+    test(client .. ": a wrapped text keeps its line count after SetWordWrap(false) (#1234)", function()
+        for level = 9, 10 do
+            if level < 10 or H.uiSourceDir(client) then W.withState(level, function(ctx)
+                local t = CreateFrame("Frame", nil, UIParent):CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                t:SetPoint("TOPLEFT"); t:SetWidth(60); t:SetText("one two three four five six")
+                local wrapped = t:GetNumLines(); T.ok(wrapped > 1, "it wraps")
+                t:SetWordWrap(false)
+                local want = level == 10 and wrapped or 1
+                T.eq(t:GetNumLines(), want, "at once, level " .. level); T.eq(t:IsTruncated(), true)
+                ctx.advance(0.1); T.eq(t:GetNumLines(), want, "after 0.1 s, level " .. level)
+                t:SetText("one two three four five six seven"); T.eq(t:GetNumLines(), 1, "a new text counts again")
+                t:SetWordWrap(true); T.ok(t:GetNumLines() > 1, "wrapped again")
+            end, toc, nil, level >= 10 and H.uiSourceDir(client) or nil) end
+        end
+    end)
+end
+-- Era's Item.lua asks DoesItemExistByID first, so ContinueOnItemLoad failed there for every item that only the recorded tables hold (#1108).
+for _, entry in ipairs(W.BOTH) do
+    local client, toc = unpack(entry)
+    if H.uiSourceDir(client) then test(client .. ": an item of the recorded tables exists, and ContinueOnItemLoad calls back", function()
+        W.withState(10, function(ctx)
+            T.same({ C_Item.DoesItemExistByID(2589), C_Item.DoesItemExistByID(999999999) }, { true, false })
+            local name; local item = Item:CreateFromItemID(2589)
+            item:ContinueOnItemLoad(function() name = item:GetItemName() end); ctx.advance(0.5)
+            T.eq(name, "Linen Cloth")
+        end, toc, nil, H.uiSourceDir(client))
+        W.withState(9, function() T.eq(C_Item.DoesItemExistByID(2589), false, "level 9 keeps its answer") end, toc, nil, H.uiSourceDir(client))
+    end) end
 end
 finish()

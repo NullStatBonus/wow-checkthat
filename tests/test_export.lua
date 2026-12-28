@@ -105,7 +105,7 @@ for _, client in ipairs({ "era", "forever" }) do
         host.App.ImportChoices = choices
         host.Card.ImportPrompt()
         T.ok(menu.buttons[1]:IsEnabled())
-        local f = assert(io.open("build/keepthat.ct"))
+        local f = assert(io.open("build/plans/keepthat.ct"))
         field.SetDraft(f:read("*a"))
         f:close()
         field.submit:Click()

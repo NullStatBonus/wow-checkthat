@@ -520,7 +520,7 @@ test("resultPause is a number from 0 to 3", function()
     T.eq(ns.Plan.ResultPause(good()), nil)
 end)
 test("every pattern in the repository's plans is accepted", function()
-    local list = io.popen("ls build/*.ct 2>/dev/null")
+    local list = io.popen("ls build/plans/*.ct 2>/dev/null")
     local found, seen = 0, {}
     local function scan(v)
         if type(v) ~= "table" then return end

@@ -21,35 +21,35 @@ end
 local function fresh() ns.App.db = nil end
 
 test("the 0.17 plan replays with no problem", function()
-    local f = io.open("build/checkthat-0.17.ct", "rb"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/checkthat-0.17.ct", "rb"); local s = f:read("*a"); f:close()
     local out = Replay.run(ns, s, { hooks = dofile("tests/replay/checkthat-0.17.lua") })
     T.eq(#out.problems, 0, table.concat(out.problems, "; "))
     T.eq(#out.trace, 20)
 end)
 
 test("the 0.20 plan replays with no problem", function()
-    local f = io.open("build/checkthat-0.20.ct", "rb"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/checkthat-0.20.ct", "rb"); local s = f:read("*a"); f:close()
     local out = Replay.run(ns, s)
     T.eq(#out.problems, 0, table.concat(out.problems, "; "))
     T.eq(#out.trace, 14)
 end)
 
 test("the 0.20.1 plan replays with no problem", function()
-    local f = io.open("build/checkthat-0.20.1.ct", "rb"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/checkthat-0.20.1.ct", "rb"); local s = f:read("*a"); f:close()
     local out = Replay.run(ns, s, { hooks = dofile("tests/replay/checkthat-0.20.1.lua") })
     T.eq(#out.problems, 0, table.concat(out.problems, "; "))
     T.eq(#out.trace, 9)
 end)
 
 test("the sounds plan replays with no problem (#229)", function()
-    local f = io.open("build/sounds.ct", "rb"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/sounds.ct", "rb"); local s = f:read("*a"); f:close()
     local out = Replay.run(ns, s, { hooks = dofile("tests/replay/sounds.lua") })
     T.eq(#out.problems, 0, table.concat(out.problems, "; "))
     T.eq(#out.trace, 20)
 end)
 
 test("the Forever probe accepts early NPC evidence only on Forever", function()
-    local file = assert(io.open("build/ctprobe-forever.ct", "rb"))
+    local file = assert(io.open("build/plans/ctprobe-forever.ct", "rb"))
     local plan = file:read("*a")
     file:close()
     local hooks = dofile("tests/replay/ctprobe-forever.lua")
@@ -65,7 +65,7 @@ for _, c in ipairs({
     { "collect-session", 21, 21 }, { "collect-fresh", 4, 5 }, { "collect-checks", 6, 5 }, { "collect-retry", 4, 4 }, { "collect-v20", 7, 6 }, { "collect-v21", 10, 10 }, { "ctprobe-session", 3, 3 },
 }) do
     test("the " .. c[1] .. " plan replays on both clients with no problem (#424)", function()
-        local f = io.open("build/" .. c[1] .. ".ct", "rb"); local s = f:read("*a"); f:close()
+        local f = io.open("build/plans/" .. c[1] .. ".ct", "rb"); local s = f:read("*a"); f:close()
         local hooks = dofile("tests/replay/" .. c[1] .. ".lua")
         local forever = Replay.run(ns, s, { hooks = hooks, interface = 16000 })
         T.eq(#forever.problems, 0, table.concat(forever.problems, "; "))
@@ -78,7 +78,7 @@ end
 
 -- The comparison with the simulator (#1108): a different answer is a fail, never unverified, because ct drift leaves unverified steps out.
 test("the compare-forever plan passes on equal answers and fails on a different one (#1108)", function()
-    local f = io.open("build/compare-forever.ct", "rb"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/compare-forever.ct", "rb"); local s = f:read("*a"); f:close()
     local hooks = dofile("tests/replay/compare-forever.lua")
     local out = Replay.run(ns, s, { hooks = hooks, interface = 16001 })
     T.eq(#out.problems, 0, table.concat(out.problems, "; "))
@@ -89,11 +89,32 @@ test("the compare-forever plan passes on equal answers and fails on a different 
     T.eq(#other.trace, 118, "the plan goes on after a different answer")
     T.eq(#Replay.run(ns, s, { hooks = hooks, interface = 11509 }).trace, 0, "no step on Classic Era")
 end)
+test("the compare-era plan passes on equal answers, on Classic Era only (#1108)", function()
+    local f = io.open("build/plans/compare-era.ct", "rb"); local s = f:read("*a"); f:close()
+    local hooks = dofile("tests/replay/compare-forever.lua")
+    hooks.wrong = {}
+    local out = Replay.run(ns, s, { hooks = hooks, interface = 11509 })
+    T.eq(#out.problems, 0, table.concat(out.problems, "; "))
+    T.eq(#out.trace, 114)
+    T.eq(#Replay.run(ns, s, { hooks = hooks, interface = 16001 }).trace, 0, "no step on Forever")
+end)
+test("the sample plan passes on equal answers on both clients, and fails when one case differs (#1108)", function()
+    local f = io.open("build/plans/sample.ct", "rb"); local s = f:read("*a"); f:close()
+    local hooks = dofile("tests/replay/compare-forever.lua")
+    for _, interface in ipairs({ 11509, 16001 }) do
+        local out = Replay.run(ns, s, { hooks = hooks, interface = interface })
+        T.eq(#out.problems, 0, table.concat(out.problems, "; ")); T.eq(#out.trace, 9)
+    end
+    hooks.wrong = { layout = "(3000 compared 1 different 0 errors 0 unstable)" }
+    hooks.late = 40
+    Replay.run(ns, s, { hooks = hooks, interface = 11509 })
+    T.eq(hooks.verdict, "fail")
+end)
 
 -- The tours of the lasting probe (#1134): each card settles when the journal has noted its situation, and passes at the start when it was noted before.
 for _, c in ipairs({ { "journal-new", 16 }, { "journal-low", 24 }, { "journal-high", 25 }, { "journal-together", 9 } }) do
     test("the " .. c[1] .. " tour replays on both clients with no problem (#1134)", function()
-        local f = io.open("build/" .. c[1] .. ".ct", "rb"); local s = f:read("*a"); f:close()
+        local f = io.open("build/plans/" .. c[1] .. ".ct", "rb"); local s = f:read("*a"); f:close()
         for _, interface in ipairs({ 16001, 11509 }) do
             local out = Replay.run(ns, s, { hooks = dofile("tests/replay/journal.lua"), interface = interface })
             T.eq(#out.problems, 0, table.concat(out.problems, "; "))
@@ -259,7 +280,7 @@ test("an async step passes at run start and is never shown; hooks can make a req
 end)
 
 test("the 0.21 plan replays with no problem", function()
-    local f = io.open("build/checkthat-0.21.ct", "rb"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/checkthat-0.21.ct", "rb"); local s = f:read("*a"); f:close()
     local out = Replay.run(ns, s)
     T.eq(#out.problems, 0, table.concat(out.problems, "; "))
     T.ok(has(out.trace, "ct2100.start         pass (at run start)"), table.concat(out.trace, " | "))
@@ -269,7 +290,7 @@ test("the 0.21 plan replays with no problem", function()
 end)
 
 test("the 1.1 plan replays with no problem, and its state step needs the game's answers", function()
-    local f = io.open("build/checkthat-1.1.ct", "rb"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/checkthat-1.1.ct", "rb"); local s = f:read("*a"); f:close()
     local out = Replay.run(ns, s, { hooks = dofile("tests/replay/checkthat-1.1.lua") })
     T.eq(#out.problems, 0, table.concat(out.problems, "; "))
     T.ok(has(out.trace, "ct1100.within        pass (auto)"), table.concat(out.trace, " | "))
@@ -279,7 +300,7 @@ test("the 1.1 plan replays with no problem, and its state step needs the game's 
 end)
 
 test("the 1.1 probes and captures plan replays: a player step's call, a value kept across a reload (#67, #225)", function()
-    local f = io.open("build/checkthat-1.1-probes-captures.ct", "rb"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/checkthat-1.1-probes-captures.ct", "rb"); local s = f:read("*a"); f:close()
     local out = Replay.run(ns, s, { hooks = dofile("tests/replay/checkthat-1.1-probes-captures.lua") })
     T.eq(#out.problems, 0, table.concat(out.problems, "; "))
     for _, line in ipairs({ "ct1101.combat        pass (auto)", "ct1101.call          pass", "ct1101.reload        pass (auto)", "ct1101.carry         pass (auto)" }) do
@@ -366,7 +387,7 @@ test("a log far below its cap, or a plan with no capped absence check, warns not
     T.eq(ns.Evidence.NewLines, orig, "the replay puts Evidence.NewLines back")
     T.eq(#out.problems, 0, table.concat(out.problems, "; "))
     T.ok(not has(out.warnings, "fragile"), table.concat(out.warnings, "; "))
-    for _, name in ipairs({ "build/checkthat-0.20.ct", "build/checkthat-0.21.ct" }) do
+    for _, name in ipairs({ "build/plans/checkthat-0.20.ct", "build/plans/checkthat-0.21.ct" }) do
         local f = io.open(name, "rb")
         if f then
             local s = f:read("*a"); f:close()

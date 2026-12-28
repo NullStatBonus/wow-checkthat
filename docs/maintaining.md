@@ -74,38 +74,72 @@ The process rules in `AGENTS.md` that govern a change as a whole are checked by 
 
 ## Plans in this repository
 
-- **`plans/<addon>.yaml`** are short sample plans (4 to 7 steps each) compiled by `make build` into `build/*.ct`. KeepThat and ClosestVendor keep their plans of record in their own repositories (`tests/fixtures/keepthat.yaml` is a short test fixture; the Python suite also validates `../wow-keepthat/plans/` when that checkout exists).
+- **`plans/<addon>.yaml`** are short sample plans (4 to 7 steps each) compiled by `make build` into `build/plans/*.ct`. KeepThat and ClosestVendor keep their plans of record in their own repositories (`tests/fixtures/keepthat.yaml` is a short test fixture; the Python suite also validates `../wow-keepthat/plans/` when that checkout exists).
 - **`plans/selftest.yaml`** is CheckThat's own self-test plan (16 steps, 17 after `cases` expand) exercising every check type: log lines, fact operators, counts, state probes, quiet error sources, and `cases`. Run `make builtin` after editing `plans/selftest.yaml` to update the compiled string embedded in `CheckThat/Model/BuiltIn.lua` (`tools/test_ct.py` fails if they diverge).
 - **`plans/full/`** holds full conversions of sibling test plans. Tests validate them; `make build` does not compile them. Compile one manually with `.venv/bin/python tools/ct.py compile plans/full/<name>.yaml -o build/<name>-full.ct`.
 - **`plans/checkthat-0.16.yaml`** tests Remove from run and result key bindings on `forever-camelot`.
 - **`plans/checkthat-0.16-picker.yaml`** tests the category picker and paged Home list alongside `plans/checkthat-picker-fixture.yaml` (a 26-category fixture plan for inspecting the start screen).
 - **`plans/checkthat-0.21.yaml`** tests the action checklist, result pause, async start-of-run checks, class-gated steps, and run-scoped error checks (run on a non-Mage character on each client).
 - **`plans/checkthat-openrun.owner.yaml` and `plans/checkthat-openrun.viewer.yaml`** are a two-character role set verifying that another character cannot open a run owned by the first character while Export run and Delete run still work. Run the owner plan first.
-- **`plans/compare-forever.yaml`** compares the game with the simulator in 118 automatic steps (#1108). See [Compare the game with the simulator](#compare-the-game-with-the-simulator).
-- **Replay hooks.** `tests/replay/checkthat-0.17.lua` is an example hooks file for `luajit tests/replay_plan.lua build/<plan>.ct [hooks.lua]` (or `ct replay-flow --hooks`). `tests/test_replay.lua` replays it on every `make test`.
+- **`plans/compare-forever.yaml`** and **`plans/compare-era.yaml`** compare the game with the simulator in 118 and 114 automatic steps (#1108). See [Compare the game with the simulator](#compare-the-game-with-the-simulator).
+- **Replay hooks.** `tests/replay/checkthat-0.17.lua` is an example hooks file for `luajit tests/replay_plan.lua build/plans/<plan>.ct [hooks.lua]` (or `ct replay-flow --hooks`). `tests/test_replay.lua` replays it on every `make test`.
 
 ## Compare the game with the simulator
 
-The addon `tools/ctprobe/CTCompare` holds 118 small checks in `Checks.lua`. Each check makes a few ordinary calls and answers with a short text. `tools/ctprobe/gen_compare.py --write` asks the simulator for its answers (level 10, with Blizzard's code set up) and writes them into `plans/compare-forever.yaml` and `CTCompare/tests/test_compare.lua`. So every expectation is written down before anybody plays, and `ct drift --tests` compares each step.
+The addon `tools/ctprobe/CTCompare` holds 118 small checks in `Checks.lua`. Each check makes a few ordinary calls and answers with a short text. `tools/ctprobe/gen_compare.py --write` asks the simulator for its answers (level 10, with Blizzard's code set up) and writes them into `plans/compare-forever.yaml`, `plans/compare-era.yaml` and `CTCompare/tests/test_compare.lua`. So every expectation is written down before anybody plays, and `ct drift --tests` compares each step.
 
-- It runs on WoW Forever only. Collection on Classic Era is passive, so the addon has no Vanilla TOC. Outside a run the checks do nothing.
+- On Classic Era four checks and the notes are left out: they ask the client for an item, spell, bag or map that does not exist, or read many client tables. Era has crashed on a wrong number, and `pcall` does not catch that. `NOT_ON_ERA` in `Core.lua` lists the checks. Other collection on Era stays passive. If the game closes during a run, do not repeat it.
+- Outside a run the checks do nothing.
 - The answers need an English client and no other addons. The first step checks the version and the language.
 - The player presses Start and stands still. Each step calls one check and moves on by itself. A different answer fails its step after 5 seconds, and the run goes on. A check that raises answers `(error)`, and one that waits for the game more than 4 seconds answers `(no answer)`, so they fail too. A step without any report stays open as unverified, and drift leaves it out: look at both counts.
 - A check uses no protected action, money, message, setting or other player's unit, and its answer names no character. It never passes an index 0 where the game expects a real one ([Client crash evidence](contracts.md#client-crash-evidence)).
 - Do not add a check whose answer depends on the character, the screen or the realm.
-- **Known gaps are left out.** The simulator does not model texture file numbers and spell ranges (#1220). Font colors, clamping and unknown templates follow the game from level 10 up, but version 2 of the plan has no step for them. The addon writes the game's answers for all five into `CTCompareDB.notes` and no step counts them. Say so when you report the agreement.
+- **Known gaps are left out.** The simulator does not model texture file numbers and spell ranges (#1220). Font colors, clamping and unknown templates follow the game from level 10 up, but version 2 of the plan has no step for them. On Forever the addon writes the game's answers for all five into `CTCompareDB.notes` and no step counts them. Say so when you report the agreement.
 - After a run, never change an expectation to what the game answered. Find the cause of each difference first. When the simulator is wrong, fix it, raise the version in the TOC and write new files.
 - One offline test links all steps, so all predictions share its result. Run `ct drift` on the commit that wrote the plan. After a change of the simulator's answers the test fails, and drift would call every step a disagreement.
 - Compare one run. Drift adds up all runs of the same version.
 
-Copy the TOC, `Core.lua` and `Checks.lua` into `_forever_/Interface/AddOns/CTCompare`. After the run, collect the saved variables and compare:
+Copy the TOC, `Core.lua` and `Checks.lua` into `Interface/AddOns/CTCompare` of `_forever_` or `_classic_era_`. After the run, collect the saved variables and compare:
 
 ```sh
-.venv/bin/python tools/ct.py drift plans/compare-forever.yaml --tests tools/ctprobe/CTCompare --dest evidence --expect-version 2 --format json > build/drift-compare.json
+.venv/bin/python tools/ct.py drift plans/compare-forever.yaml --tests tools/ctprobe/CTCompare --dest evidence --expect-version 5 --format json > build/drift-compare.json # for Classic Era: plans/compare-era.yaml
 .venv/bin/python tools/ct.py drift-total build/drift-compare.json
 ```
 
 `CTCompareDB` keeps the build, every answer, the text of every error and the notes of the last run, so a difference can be studied without another run.
+
+### Random cases of one area
+
+The fixed checks show single faults. They do not say how often the simulator is wrong. `tools/ctprobe/CTSample` does that for one area at a time. An area is a finite list of cases, a seed picks 3,000 of them, and one step of `plans/sample.yaml` runs them all in a few seconds. The areas:
+
+| Area | Cases |
+|---|---|
+| `layout` | Two to four frames and textures with sizes, scales and one or two points |
+| `points` | Three to five points for each frame, `SetAllPoints`, `ClearPoint` and points that are set again |
+| `scroll` | The range, the offset and the child of a scroll frame, with frames and textures in the child |
+| `visible` | The order of `OnShow` and `OnHide` while frames show, hide and change their parent |
+| `values` | Sliders and status bars with limits, steps and values |
+| `hooks` | Scripts that are set, hooked and removed, and secure hooks on a method |
+| `strings` | The client's functions for texts, numbers and bits |
+
+The last step, `collect`, compares nothing. It measures the letters for each pixel size, the look of the stock fonts, and four batches of 4,100 random texts. The simulator estimates the size of texts (gap W7). The first batch (seed 72) serves to find the rules. Read a later batch only after the rules are committed, one batch at a time. The three tries share the 5% of doubt, so each needs 4,095 texts without a difference.
+
+```sh
+.venv/bin/python tools/ctprobe/gen_sample.py --write --seed 20270110 # the simulator's answers, before anybody plays
+.venv/bin/python tools/ctprobe/gen_sample.py --bound 3000 0           # what a run proves: at most 0.1% of the cases differ, with 95% confidence
+.venv/bin/python tools/ctprobe/gen_sample.py --case era layout 17     # the simulator's answer to one case
+```
+
+- **The goal for each area** is at most 0.1% different at 95% confidence. That takes 2,995 random cases without a difference, or 4,742 with one.
+- **The seed and one hash for each answer are committed before the run.** `CTSampleDB` keeps the build, the screen, the count, and the game's answer for each different case.
+- **Fix the simulator, then use a new seed.** A repeat of the same seed proves nothing, because the fix was made for its cases. Raise the version in both TOC files too.
+- **The bound covers the list of cases only,** on that build and screen. It says nothing about calls or values that the area does not contain. State the area with the number.
+- **State the number of tries with the bound.** Each new seed after a fix is one more chance to pass by luck.
+- **An error counts as different,** also when the simulator had the same one. Only in the area `strings` a refusal of the game's function is an answer. The step passes only when the game compared every case.
+- **A tenth of the cases run twice** in another order. An answer that changes counts as unstable: the cases then influence each other, and the bound does not hold.
+- **Plant faults before a run.** Break the model of the area in many small ways. The sample must notice them.
+- **All cases of a seed come from one row of random numbers.** A new area must take its picks from the same row. Cases that depend on each other make the bound wrong.
+- **A case uses only frames that the addon made.** Type `/reload` after a run, because the game never frees them. It asks the client for no record by number, so it is safe on Era.
 
 ## Single-session inventory
 

@@ -230,7 +230,7 @@ local function build(lib)
         resetOffset = nil
         return y + dh
     end
-    return lib.NewWindow({ title = L["Results"], width=630, height=520, style=ns.Settings.Style(), render=render,
+    return lib.NewWindow({ title = L["Results"], width=630, height=520, style=ns.Settings.Style(), closeStyle=ns.CloseStyle(lib), render=render,
         status=function()
             local run = live()
             if not run then return L["There is no run."] end

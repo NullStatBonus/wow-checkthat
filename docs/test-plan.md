@@ -10,7 +10,7 @@ These are CheckThat's own manual release checks, not a template for other addons
 
 `make test` covers the plan format, evidence checks, run logic, settings and commands against a fake game. This plan keeps only what needs a live client: drawing, protected buttons, reload resume and saved variables.
 
-Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1`, then `/reload`. The same plan ships as `plans/selftest.yaml`: import `build/selftest.ct` with `/ct import` to run the self-test steps inside CheckThat itself. Each check is one action, a `Check:` line with what you should see, and a `Log:` line for the reviewer. Run each section on WoW Forever and on Classic Era.
+Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1`, then `/reload`. The same plan ships as `plans/selftest.yaml`: import `build/plans/selftest.ct` with `/ct import` to run the self-test steps inside CheckThat itself. Each check is one action, a `Check:` line with what you should see, and a `Log:` line for the reviewer. Run each section on WoW Forever and on Classic Era.
 
 ## 1. Load
 
@@ -109,7 +109,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 18. **A result needs Redo.** Pass a step, press the back arrow to show it, then type `/ct fail`.
    Check: chat says the step has a result and to use Redo this step or Undo first. The step still shows Pass.
    Log: `[ct] verdict refused <step id>: step has a result`, and no `[ct] step <id> fail` line for it.
-19. **Tick the actions of a step.** Import `build/checkthat-0.21.ct`, start it and play to "Tick each action". Click the first box, then the text of the second action, then the second box again.
+19. **Tick the actions of a step.** Import `build/plans/checkthat-0.21.ct`, start it and play to "Tick each action". Click the first box, then the text of the second action, then the second box again.
    Check: each click ticks or clears its box. The Setup line was open when the step first showed. Pass works with a box empty.
    Log: `[ct] step ct2100.checklist action 1 ticked`, then `action 2 ticked` and `action 2 cleared`.
 20. **The card pauses on each result.** Press Pass on "Tick each action". On "The card pauses on an automatic result", click Run.
@@ -125,7 +125,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
    Check: chat says "Reloaded. Your run continues on the same step." and names the second run. Open the second run from Past runs. Its step says "Reloaded" under Do and does not ask for another reload.
    Log: `[ct] resumed run <id>` names the second run.
 
-24. **A plan for an addon CheckThat does not know.** Install CTProbe from the CTProbe folder and log in. Type `/ct import`, paste `build/any-addon-commands.ct`, and look at the start screen. Select Start run and play the three steps.
+24. **A plan for an addon CheckThat does not know.** Install CTProbe from the CTProbe folder and log in. Type `/ct import`, paste `build/plans/any-addon-commands.ct`, and look at the start screen. Select Start run and play the three steps.
    Check: the start screen says "Run buttons: /ctp." and, on the next line, "No Run button, as the addon has not registered them: /help." The second step has a Run button, and clicking it prints a CTProbe "record status" line. The third step lets you copy /help and has no Run button.
    Log: `[ct] plan commands offered: /ctp; not offered: /help`, then `[ct] plan command /ctp: SLASH_CTPROBE1 by CTProbe` and `[ct] plan command /help: SLASH_HELP1 secure`, and `/ct log` shows `Plan commands: offered /ctp; not offered /help`.
 
@@ -133,7 +133,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
    Check: under the result the card says "Then: Close the game's error window if it opened." The next step starts with "First, after the last step: Close the game's error window if it opened." in amber, and the line is gone after that step has a result.
    Log: `[ct] cleanup of self.error shown next`.
 
-26. **Result sounds.** Turn the game's sound effects on. Type `/ct debug on`, import `build/sounds.ct` with `/ct import` and select Start run. Play every step as the card says.
+26. **Result sounds.** Turn the game's sound effects on. Type `/ct debug on`, import `build/plans/sounds.ct` with `/ct import` and select Start run. Play every step as the card says.
    Check: you hear two rising notes when the run starts and after each automatic pass, also while the card is closed; two falling notes when CheckThat fails a step; two short blips at one pitch when a step is unverified; one soft blip for each Pass or Skip you press; nothing while result sounds are off; and three rising notes on the last step. Each "You heard" step passes.
    Log: `[ct] sound <name> for <step id>` for each sound, for example `[ct] sound chime-down for snd.fail`, no sound line for `snd.off`, and `[ct] sound finish for snd.last` at the end.
 27. **Result buttons explain themselves.** On any step, point at Partial.
@@ -174,7 +174,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
    Check: the results screen shows no Run button, before and after the fight.
    Log: none when the button stayed hidden; one `[ct] run button hidden: nothing to run on this screen` line for the screen if the game showed it and CheckThat hid it again.
 
-10. **A fact is recorded during a run.** Setup, in this order: type `/ct debug on`. Type `/ct import`, paste the contents of `build/selftest.ct`, press Import, then select Start run. Do the first three steps as the card says. On the "Report a fact" step, click Run on the card.
+10. **A fact is recorded during a run.** Setup, in this order: type `/ct debug on`. Type `/ct import`, paste the contents of `build/plans/selftest.ct`, press Import, then select Start run. Do the first three steps as the card says. On the "Report a fact" step, click Run on the card.
    Check: chat says "Reported the test fact." and the card records the step as passed by itself and moves to "Export results".
    Log: `[facts] recorded CheckThat selftest`, and `[ct] step self.facts pass auto evidence matched`. A `/ct log` report holds `Facts: 1, last: [CheckThat] selftest=1`.
 11. **No fact once the run has ended.** Setup: after check 10, click Menu in the card header, choose End run and answer Yes. Then click the chat box, type `/ct fact` and press Enter.
@@ -187,10 +187,10 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 13. **The run names the version under test.** Setup: another addon (such as `HelloCT`) is installed and enabled, and its plan is imported. Start a run for that addon, then type `/reload`.
     Check: the run starts and the card opens as usual.
     Log: the run in `CheckThatDB.global.runs` holds the current `formatRev` and `targetVersion` equal to the `## Version:` line of the tested addon's TOC.
-14. **A step for another class, and a step checked at run start.** On a character that is not a Mage, import `build/checkthat-0.21.ct` and play it past "Checked when the run starts".
+14. **A step for another class, and a step checked at run start.** On a character that is not a Mage, import `build/plans/checkthat-0.21.ct` and play it past "Checked when the run starts".
    Check: the card never shows "A step for a Mage" or "Checked when the run starts". With the back arrow, the Mage step says it does not apply, with the reason, and the other says CheckThat checked it when the run started. In the Categories window, the Mage step says "does not apply".
    Log: `[ct] step ct2100.mage inapplicable: This step is for a Mage.` The report shows `attempt 1: pass at run start` for ct2100.start and "not for this character" for ct2100.mage.
-15. **The start screen names the variables a plan reads.** Type `/ct import`, paste the contents of `build/selftest.ct` and press Import. Do not start the run.
+15. **The start screen names the variables a plan reads.** Type `/ct import`, paste the contents of `build/plans/selftest.ct` and press Import. Do not start the run.
    Check: under "N steps. Ready to test. Select Start run." a grey line says "Reads: CheckThatDB. A results string can include what they hold."
    Log: after you select Start run and type `/ct log`, the report shows `Plan reads: CheckThatDB`.
 
@@ -202,7 +202,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
     Check: both of the step's checks are met before you press anything.
     Log: when a check does not pass, its detail has `rule: money ge 1` or `rule: bag-free-slots ge 1`. To prove a failed money check keeps no amount, add a `diagnostic: true` check `probe: money, op: le, value: 0`: its outcome has `rule: money le 0` and no `observed` (`plans/checkthat-1.1.yaml` does this).
 
-18. **Your Hearthstone and combat.** Setup: a character whose Hearthstone is bound to an inn, near a weak enemy creature, and `build/checkthat-1.1-probes-captures.ct` imported and started. Play it to "A check while you fight", the step before the last, then attack the creature.
+18. **Your Hearthstone and combat.** Setup: a character whose Hearthstone is bound to an inn, near a weak enemy creature, and `build/plans/checkthat-1.1-probes-captures.ct` imported and started. Play it to "A check while you fight", the step before the last, then attack the creature.
     Check: "Your Hearthstone's place, out of combat" records a pass by itself before you fight, and "A check while you fight" records a pass by itself while you fight.
     Log: `[ct] step ct1101.state pass auto evidence matched` and `[ct] step ct1101.combat pass auto evidence matched`. The diagnostic outcome of ct1101.state has `rule: in-combat eq true` and `observed: false`.
 19. **A call on a step you judge.** Setup: the same run, on "A call on a step you judge". Select Pass when both checks are met.
@@ -215,7 +215,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 ## 5. Categories and unit-test checks
 
 
-Import `build/selftest.ct` first (`/ct import`). It has 16 steps in five categories: Card and Run button, Log evidence, Facts, Unit checks and Lua errors.
+Import `build/plans/selftest.ct` first (`/ct import`). It has 16 steps in five categories: Card and Run button, Log evidence, Facts, Unit checks and Lua errors.
 
 1. **Pick categories.** On the start screen, clear the "Lua errors" box and press Start run.
    Check: the caption counts 14 checks. The bar has five segments. The unpicked segment stays dark. No Lua errors steps appear.
@@ -254,7 +254,7 @@ Import `build/selftest.ct` first (`/ct import`). It has 16 steps in five categor
 12. **Take a category out.** Start the self-test with every category. In the Categories window (`/ct tracker`), select **More** beside a category with no results. Choose **Remove from run**. Then open **More** beside a category with a passed step.
     Check: the first row turns grey and reads "not picked", and its steps no longer count. The second row has no Remove from run item.
     Log: `[ct] deselect <category>`.
-13. **Many categories.** Run `build/checkthat-0.16-picker.ct` with `build/checkthat-picker-fixture.ct` (see the plan's preamble). Or import any plan with more than eight categories. On the card start screen, press Choose categories, clear one box on page 2, then close the window and press Start run.
+13. **Many categories.** Run `build/plans/checkthat-0.16-picker.ct` with `build/plans/checkthat-picker-fixture.ct` (see the plan's preamble). Or import any plan with more than eight categories. On the card start screen, press Choose categories, clear one box on page 2, then close the window and press Start run.
     Check: the card says one category fewer is picked, the window pages its 14 entries with Previous and Next, and the run leaves out the cleared category.
     Log: `CheckThatDB` run `selected` has no entry for the cleared category.
 14. **A key records a result.** Open Key Bindings, AddOns, CheckThat and set a key for Pass. Close the window, open a step on the card and press the key. Press it again after you hide the card with `/ct`.
@@ -383,15 +383,15 @@ For checks 1–4, install only the toolkit’s `tools/ctprobe/CTProbe` folder. L
 
 ## 9. One collection per client (CTProbe v19, #424)
 
-Run each plan once on Classic Era and once on WoW Forever. Import it with `/ct import`, paste the compiled `build/<name>.ct`, and select Start run. Install CTProbe and its companions (`CTProbeGameType`, `CTProbeLoD`, `CTProbeDepA`, `CTProbeDepB`, `CTProbeQuirks` and `!CTEarly`, folders under `tools/ctprobe`) with CheckThat and nothing else, and disable BugGrabber.
+Run each plan once on Classic Era and once on WoW Forever. Import it with `/ct import`, paste the compiled `build/plans/<name>.ct`, and select Start run. Install CTProbe and its companions (`CTProbeGameType`, `CTProbeLoD`, `CTProbeDepA`, `CTProbeDepB`, `CTProbeQuirks` and `!CTEarly`, folders under `tools/ctprobe`) with CheckThat and nothing else, and disable BugGrabber.
 
-1. **The session collection.** Import `build/collect-session.ct`, select Start run, and play the steps as the card says: the collection in parts (after each part, reload the game and press Run again, until chat says the collection is done), then one short action in the world for each step. Expect about 40 to 45 minutes on Classic Era and 60 to 70 minutes on WoW Forever. The screen may flash a menu, a popup or a window during one part: do not click it.
+1. **The session collection.** Import `build/plans/collect-session.ct`, select Start run, and play the steps as the card says: the collection in parts (after each part, reload the game and press Run again, until chat says the collection is done), then one short action in the world for each step. Expect about 40 to 45 minutes on Classic Era and 60 to 70 minutes on WoW Forever. The screen may flash a menu, a popup or a window during one part: do not click it.
    Check: every step records Pass by itself. The card passes the version step first. A step that finds nothing waits, and you can skip an optional one (the tapped creature, the budget run).
    Log: `CTProbeDB.gapsStatus` holds a `true` flag for each gap of the session steps (for example `U6_hostile`, `I3_repair`, `W6_ReputationFrame`), `CTProbeDB.collect.stage` is 15 and `collect.running` is `false`, and the saved `CTProbeDB.gaps` hold the readings that `ct.py gaps --src <CTProbe.lua> --check` lists.
-2. **The new character.** Create a new level 1 character, log in, import `build/collect-fresh.ct` and select Start run. Play the steps as the card says: one command, one reload, and no long collection (about 5 minutes).
+2. **The new character.** Create a new level 1 character, log in, import `build/plans/collect-fresh.ct` and select Start run. Play the steps as the card says: one command, one reload, and no long collection (about 5 minutes).
    Check: the card records Pass by itself after the reload, with no step that needs you to do anything in the world.
    Log: `CTProbeDB.gapsStatus` holds the flags of the fresh-character gaps (`U1`, `U2`, `U4`, `U12`, `S2`, `S3`, `I12`, `C5`, and `S5` on Era or `S4` on Forever) for this character only.
-3. **The CheckThat checks.** Type `/ct debug on`, import `build/collect-checks.ct` and select Start run. On "Error handler without BugGrabber" click Run (the game shows its error window), then play the rest as the card says.
+3. **The CheckThat checks.** Type `/ct debug on`, import `build/plans/collect-checks.ct` and select Start run. On "Error handler without BugGrabber" click Run (the game shows its error window), then play the rest as the card says.
    Check: the card passes the version step, shows that CheckThat offers the CTProbe command, records the error by itself, and on Forever the Run button stays away after a fight. Pressing Esc on the delete question closes only the question.
    Log: `[ct] plan commands offered: /ctp; not offered: none`, `[ct] plan command /ctp: SLASH_CTPROBE1 by CTProbe`, `[errors] handler current`, `[errors] recorded an error`, `CheckThatDB.global.errorStacks` with one line for the step (the diagnostic check shows whether our own frames are trimmed), `[ct] run delete asked <run id>`, and no `[ct] run button hidden` line on the Forever fight step.
 
@@ -704,7 +704,7 @@ Use the [browser review example](addon-tests.md#optional-browser-review) with th
 
 ## 30. Shared player windows
 
-Run this coordinated check on Classic Era and WoW Forever at 100% game UI scale. Use a character without an important active run. Type `/ct debug on`, then `/ct import` and paste `build/checkthat-picker-fixture.ct`. This check explicitly asks you to select **Start run**. Mark step 1 **Fail** on purpose and leave step 2 open. Skip the key check if you have no verdict key bound. Open settings from the card and keep the windows open where the next check needs them. Repeat the overlap check at 75% game UI scale.
+Run this coordinated check on Classic Era and WoW Forever at 100% game UI scale. Use a character without an important active run. Type `/ct debug on`, then `/ct import` and paste `build/plans/checkthat-picker-fixture.ct`. This check explicitly asks you to select **Start run**. Mark step 1 **Fail** on purpose and leave step 2 open. Skip the key check if you have no verdict key bound. Open settings from the card and keep the windows open where the next check needs them. Repeat the overlap check at 75% game UI scale.
 
 1. **Compact navigation.** Resize Settings to a narrow window.
    Check: the page selector remains usable. Home, Plans, Appearance, Advanced, Profiles and About stay in order. Open Advanced and switch between Runs & macro, Self-check and Debug. Only the selected tab’s controls should appear.

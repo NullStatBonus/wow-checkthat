@@ -3,7 +3,7 @@ local ns, test, T, finish = dofile("tests/harness.lua")()
 local Runner = dofile("tools/entry_runner.lua")
 
 local function planText()
-    local f = assert(io.open("build/keepthat.ct")); local s = f:read("*a"); f:close()
+    local f = assert(io.open("build/plans/keepthat.ct")); local s = f:read("*a"); f:close()
     return s
 end
 

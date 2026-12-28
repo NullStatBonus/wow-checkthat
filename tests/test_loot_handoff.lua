@@ -1,7 +1,7 @@
 -- Drive the actual compiled plan and LootCheck callbacks, without injected facts.
 local _, test, T, finish, H = dofile("tests/harness.lua")()
 local loadAddon = loadfile
-local file = assert(io.open("build/lootcheck.ct", "rb"))
+local file = assert(io.open("build/plans/lootcheck.ct", "rb"))
 local plan = file:read("*a")
 file:close()
 

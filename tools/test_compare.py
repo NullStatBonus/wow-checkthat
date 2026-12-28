@@ -13,21 +13,33 @@ spec = importlib.util.spec_from_file_location("gen_compare", ROOT / "tools/ctpro
 gen = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gen)
 
+def plan_path(client):
+    return ROOT / ("plans/compare-%s.yaml" % client)
+
+def steps_of(client):
+    return [st for s in yaml.safe_load(plan_path(client).read_text(encoding="utf-8"))["sections"] for st in s["steps"]]
+
+def want_of(client):
+    return {st["id"]: st["assertions"][0]["value"] for st in steps_of(client)}
+
 class Compare(unittest.TestCase):
     def setUp(self):
-        self.plan = yaml.safe_load(gen.PLAN.read_text(encoding="utf-8"))
-        self.steps = [st for s in self.plan["sections"] for st in s["steps"]]
-        self.want = {st["id"]: st["assertions"][0]["value"] for st in self.steps}
+        self.steps = steps_of("forever")
+        self.want = want_of("forever")
 
     def test_every_check_is_a_step_and_a_prediction(self):
         self.assertEqual([st["id"] for st in self.steps], [i for i, _ in gen.checks()])
-        self.assertGreaterEqual(len(self.steps), 100)
+        want = {client: want_of(client) for client in gen.CLIENTS}
+        for client in gen.CLIENTS:
+            self.assertEqual(list(want[client]), [i for i, _ in gen.checks_of(client)])
+            self.assertGreaterEqual(len(want[client]), 100)
+            self.assertTrue(all(st["clients"] == [client] for st in steps_of(client)))
+            self.assertEqual(plan_path(client).read_text(encoding="utf-8"), gen.plan_text(client, want[client]))
         # The files say the same: the expectation of the plan is the answer that the offline test checks.
-        self.assertEqual(gen.TEST.read_text(encoding="utf-8"), gen.test_text(self.want))
-        self.assertEqual(gen.PLAN.read_text(encoding="utf-8"), gen.plan_text(self.want))
+        self.assertEqual(gen.TEST.read_text(encoding="utf-8"), gen.test_text(want))
 
     def test_a_different_answer_fails_the_step(self):
-        for st in self.steps:
+        for st in self.steps + steps_of("era"):
             a = st["assertions"][0]
             # A missing log line would be unverified, and ct drift would leave the step out. A fact with another value is a fail.
             self.assertEqual((a["kind"], a["op"], a["key"], st["auto"]), ("fact", "eq", st["id"], True))
@@ -42,14 +54,28 @@ class Compare(unittest.TestCase):
                           "item.letter": "(A Dusty Unsent Letter This dusty letter from long ago was never sent.)"}.items():
             self.assertEqual(self.want[i], answer)
 
-    @unittest.skipUnless(os.environ.get("CT_UI_SOURCE_FOREVER"), "needs Blizzard's code for Forever")
     def test_the_simulator_still_gives_these_answers(self):
-        self.assertEqual(gen.answers(), self.want)
+        for client in gen.CLIENTS:
+            with self.subTest(client):
+                if not os.environ.get("CT_UI_SOURCE_" + client.upper()):
+                    self.skipTest("needs Blizzard's code for " + client)
+                self.assertEqual(gen.answers(client), want_of(client))
 
-    def test_forever_only(self):
-        # Collection on Classic Era is passive, and these checks call the game.
-        self.assertEqual([p.name for p in gen.ADDON.glob("*.toc")], ["CTCompare_Camelot.toc"])
-        self.assertTrue(all(st["clients"] == ["forever"] for st in self.steps))
+    def test_era_leaves_out_the_calls_for_entries_that_do_not_exist(self):
+        # Classic Era has crashed on a wrong number, and pcall does not catch that (docs/contracts.md, Client crash evidence).
+        left = set(want_of("forever")) - set(want_of("era"))
+        self.assertEqual(left, {"item.missing", "spell.name", "bag.size", "map.info"})
+        code = (gen.ADDON / "Checks.lua").read_text(encoding="utf-8")
+        blocks = re.split(r"(?m)^(?=(?:check|later)\(|function ns\.notes)", code)
+        for block in blocks:
+            if re.search(r"\b9{5,}\b", block):
+                name = re.match(r'(?:check|later)\("([^"]+)"', block)
+                self.assertTrue(block.startswith("function ns.notes") or name and name.group(1) in left, block[:80])
+        self.assertIn("if ns.notes and not ERA then", (gen.ADDON / "Core.lua").read_text(encoding="utf-8"))
+
+    def test_both_tocs_agree(self):
+        texts = [re.sub(r"(?m)^## Interface: .*$", "", (gen.ADDON / ("CTCompare_%s.toc" % c)).read_text(encoding="utf-8")) for c in ("Camelot", "Vanilla")]
+        self.assertEqual(texts[0], texts[1])
 
     def test_no_protected_or_personal_calls(self):
         code = (gen.ADDON / "Checks.lua").read_text(encoding="utf-8")

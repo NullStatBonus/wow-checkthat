@@ -123,7 +123,7 @@ For optional providers the global must match a missing direct `OptionalDeps` ent
 - `GetInventoryItemLink`, `GetInventoryItemID` and `GetInventoryItemTexture` answer nil (empty slot); `UnitAura` nil (no aura); `GetMoney` 0; `GetNumQuestLogEntries` `0, 0`; `GetShapeshiftForm` and `GetNumShapeshiftForms` 0; `UnitClassification("player")` `"normal"`. `CombatLogGetCurrentEventInfo` answers the values of the last `ctx.fire("COMBAT_LOG_EVENT_UNFILTERED", ...)` of the run and nothing before one; the handlers get no value, as in the game (wiki: API CombatLogGetCurrentEventInfo).
 - `UnitStat("player", 1..5)` answers `stat, stat, 0, 0`: the base stats of a naked Human Warrior at the profile's level (23, 20, 22, 20, 21 at level 1 plus 1.5, 1, 1.5, 0.5, 0.5 per level; unmeasured, chosen, gap U1: the four-value shape is measured on Era 1.15.9 and Forever 1.60.1, but the measured characters differ in race and class and the race was not saved), no buff and no gear; another unit and an unknown stat answer nothing (gap U1).
 - `HasNewMail` false (Minimap.lua:510 shows the icon only when it is true); `IsMetaKeyDown` false; `GetCurrentKeyBoardFocus` nil (no edit box has the keyboard); `GetReadyCheckStatus`, `UnitBuff`, `UnitDebuff`, `GetActiveTitle`, `GetAvailableTitle` and `GetInventoryItemQuality` answer nothing (no check, no aura, no quest NPC open, empty slot).
-- Tables the game always answers, empty for an idle character (unmeasured, chosen): `GetSpellPowerCost` `{}`, `GetCategoryList`, `GetStatisticsCategoryList`, `C_StringUtil.GetDefaultAbbreviationBreakpoints`, `GetQuestsCompleted([table])` (a table passed in is returned). `FillLocalizedClassList(table [, female])` fills the table from the census's `LOCALIZED_CLASS_NAMES_MALE` or `_FEMALE`. `strsplittable(delimiter, str [, pieces])` splits on the plain delimiter; `strcmputf8i(a, b)` compares lower-cased bytes and answers -1, 0 or 1 (enough for ASCII); `difftime(t2, t1)` is `t2 - t1` (gap I12).
+- Tables the game always answers, empty for an idle character (unmeasured, chosen): `GetSpellPowerCost` `{}`, `GetCategoryList`, `GetStatisticsCategoryList`, `C_StringUtil.GetDefaultAbbreviationBreakpoints`, `GetQuestsCompleted([table])` (a table passed in is returned). `FillLocalizedClassList(table [, female])` fills the table from the census's `LOCALIZED_CLASS_NAMES_MALE` or `_FEMALE`. `strsplittable(delimiter, str [, pieces])` splits on the plain delimiter; `strcmputf8i(a, b)` compares lower-cased bytes and answers -1, 0 or 1 at level 9 and lower (level 10: The second run, below); `difftime(t2, t1)` is `t2 - t1` (gap I12).
 
 ### Stock menu and combat audio initialization (2026-12-15)
 
@@ -422,16 +422,18 @@ On both pins, Timer.lua:161 uses a missing countdown initiator for encounter can
 
 ## The first comparison with the game (#1108)
 
-WoW Forever 1.60.1.71619, 2026-12-27, one run of `plans/compare-forever.yaml` version 1: 118 answers compared, 107 equal, 11 different. The simulator follows the game's answers from level 10 up. Era took no part. It gets the widget and timer answers too, and keeps its own for units, tooltips and items (gap W23).
+WoW Forever 1.60.1.71619, 2026-12-27, one run of `plans/compare-forever.yaml` version 1: 118 answers compared, 107 equal, 11 different. The simulator follows the game's answers from level 10 up. Era got the widget and timer answers too.
 
-- **A frame with a point and no size** has no place: `GetLeft` answers nothing. Whether a frame anchored to it has a place is not measured (gap W23). The simulator gives it one.
-- **A slider with `SetObeyStepOnDrag`** moves a set value to the nearest step, and up from the middle.
+Classic Era 1.15.9.71313, 2026-12-28, one run of `plans/compare-era.yaml` with CTCompare version 4: 114 answers compared, 110 equal, 4 different (3.5%). In three of them Era answers as Forever does: the count of lines after `SetWordWrap(false)`, `ContinueOnItemLoad` inside a callback of the same item, and `UnitName` of a word that is no unit. The simulator follows them from level 10 up. The fourth is a fault of the check: `GetRect` and `GetLeft` differ in their last digits on some screens, and the check asked for equal numbers. Version 5 allows 0.01. The second run, with version 5 on the same build and day, agreed in all 114 answers. It repeats the same checks after the fixes, so the first run is the measure of an untested area.
+
+- **A frame with a point and no size** has no place: `GetLeft` answers nothing. The random layouts below measured what hangs on such a frame.
+- **A slider with `SetObeyStepOnDrag`** moves a set value to the nearest step, and up from the middle. The random cases below showed the same without it.
 - **`GetNumber`** reads the number that a text starts with. `SetText` with a number makes a text.
 - **A ticker that ran out** answers false to `IsCancelled`.
 - **`ContinueOnItemLoad` inside a callback of the same item** runs at once. A first request still answers after the call returns (CTProbe v11).
 - **`UnitName` of a word that is no unit** answers two nils. **`GetItem` of an empty tooltip** answers no value.
 - **An animation group stopped in the frame that started it** runs `OnStop` only. Gap W9 measured both callbacks after a group had played for some frames. Whether `OnFinished` follows later is open. Version 2 asks.
-- **Lines after `SetWordWrap(false)`:** read at once, the game still counted three lines and said that the text was cut. The simulator counts one. Open. Version 2 reads after a moment.
+- **Lines after `SetWordWrap(false)`:** read at once, the game still counted three lines and said that the text was cut. Version 2 read the same 0.1 s later (build 1.60.1.71619, 2026-12-28). Era also counted three lines 0.1 s later. From level 10 up the simulator keeps the count until the text, the font size or the width changes. What makes the game count again is not measured (gap W7).
 - **`C_Timer.After(0)`:** the simulator was right. The check ran at another place in the frame than in its test. Version 2 starts it from a timer.
 
 The same run noted answers without a step (#1220). The simulator follows them from level 10 up:
@@ -441,6 +443,62 @@ The same run noted answers without a step (#1220). The simulator follows them fr
 - **`CreateFrame` with an unknown template** raises "CreateFrame(): Couldn't find inherited node" with the name. The simulator raises it only for a name that is in none of Blizzard's XML files. A template of an addon that loads on demand gives a warning, loaded or not.
 - **Spell range.** Fireball has a range of 0 to 35, which equals the published tables `SpellMisc` and `SpellRange`. The simulator takes the range and the cast time of every recorded spell from these tables (`tools/published_spells.py`). The game's readings of `SpellHasRange` agree with these tables for 21,052 of 21,059 spells on Era and 23,010 of 23,017 on Forever. The seven others have "Self Only" in the table. The numbers of only one spell, Fireball, were read in the game. Talents and haste do not change the simulator's cast time. About 1,030 Era spells, mostly recipes, have a cast time that falls with the level in the table. The simulator answers their base, and no reading shows what the game does. A spell of combat range answers 0 to 0: the table says 5 yards, and no reading decides it.
 - **Still open:** `GetTexture` answers a file number (134400 for the question mark icon). The simulator answers the path.
+
+### Random layouts
+
+Classic Era 1.15.9.71313 and WoW Forever 1.60.1.71619, 2026-12-28, one run each of the `layout` area of CTSample version 1 (seed 20261229, now a step of `plans/sample.yaml`): 3,000 random layouts, 572 equal and 2,428 different on both clients, no error and no unstable answer. The runs took 0.28 and 0.35 seconds. The layouts are harder than those of a normal window: most have a side without a size or two points that contradict each other. From level 10 up the simulator follows these rules. They give all 500 answers that each run kept, and they change exactly 2,428 answers.
+
+- **A region has a place only when both its width and its height are known.** A side without a size and with one point has none. `GetLeft` answers nothing, and `GetWidth` and `GetHeight` answer what was set.
+- **A point on a region without a place does not count.** The other points of the region still do.
+- **Two opposite sides give the size,** also when a size was set. When they cross, the size is 0, and the left or bottom side stays.
+- **A side and the middle give the size** when none was set. A size that was set stays.
+- **When two points give the same line, a fixed order decides,** not the order of the calls: TOPLEFT, TOP, TOPRIGHT, LEFT, CENTER, RIGHT, BOTTOMLEFT, BOTTOM, BOTTOMRIGHT.
+
+The run contained only plain frames and textures without a picture. It did not contain other widgets, scroll frames, clamped frames or more than two points. Texts, textures with a picture, edit boxes, `SimpleHTML` and tooltips can have a size of their own. The simulator does not know it and keeps their place (gap W23). For all other widgets it assumes the rules of a frame, which is not measured (gap W23).
+
+**Result after the fix.** Version 2 (seed 20270104, committed as `18a9431e` before the runs) ran once on each client on the same builds, with the interface scales 0.90 and 0.99: 3,000 of 3,000 layouts equal on both, no error and no unstable answer. So with 95% confidence at most 0.1% of the layouts of this area differ on each client. The answers are compared in steps of 0.1, so a smaller difference does not show. The number covers only the list of `Layout.lua`: two to four frames or textures without a picture, five sizes, four scales, one or two points, and the offsets of the list.
+
+### Random points, scroll frames, showing and values
+
+The same builds, 2026-12-28, one run each of CTSample version 3 (seed 20270105): 3,000 cases for each area, no error and no unstable answer. Both clients gave the same answers.
+
+| Area | Different before the fix | Kept answers that the new rules give |
+|---|---|---|
+| `visible` | 0 | none needed |
+| `points` | 2,927 | 1,000 of 1,000 |
+| `scroll` | 1,099 | 1,000 of 1,000 |
+| `values` | 1,379 | 1,000 of 1,000 |
+
+The new rules also change exactly the counted number of answers. With 95% confidence at most 0.1% of the `visible` cases differ: the order of `OnShow` and `OnHide` for four frames, up to five calls and one handler that changes another frame. The second run below gives the number for the points. From level 10 up the simulator follows these rules:
+
+- **`GetPoint` lists the points row by row from the top left,** not in the order of the `SetPoint` calls.
+- **The scroll range covers the child and the frames in it,** in the child's own units. The scale of the child does not count. The second run below measured the other cases.
+- **A slider always keeps its value on a step from the minimum,** and up from the middle. The maximum stays the maximum. A new step moves the value at once.
+- **A new slider has the step 0.001 in single precision.** A new range can change the last digits of the value, and then `OnValueChanged` runs with a value that looks the same.
+- **A status bar without a value answers its minimum, a slider answers 0.** Without a value, a range never runs `OnValueChanged`. The first `SetValue` after a range always does, also when the value looks the same. `SetValue` before the first range does nothing.
+- **The limits of a slider** are kept in single precision, which is assumed (gap W23). `valueStep` and `defaultValue` in XML set the step and the value without a script, which is assumed too (gap W23).
+- **The first range always runs `OnMinMaxChanged`,** also 0 to 0.
+
+**The second run.** The same day, CTSample version 4 (seed 20270109) on Era 1.15.9.71313 and Forever 1.60.1.71619: 3,000 new cases for each area, no error and no unstable answer.
+
+| Area | Different on Era | Different on Forever |
+|---|---|---|
+| `layout`, `points`, `visible`, `hooks` | 0 | 0 |
+| `values` | 5 | 5 |
+| `scroll` | 596 | 596 |
+| `strings` | 213 | 181 |
+
+With 95% confidence at most 0.1% of the cases of the first four areas differ. The rules below give all 21,000 answers of each client, and the kept answers of the first run too. `values`, `scroll` and `strings` need a run with a new seed for such a number. From level 10 up:
+
+- **Frames inside the frames of the scroll child count for the range too.** The run measured two levels, and the simulator assumes the same for deeper ones, for a hidden scroll child and for a scroll frame inside the child (gap W23). A picture in the child counts too. Nothing in a hidden frame counts. A scroll frame without a place has the range 0. A picture in a deeper frame is assumed to count (gap W23).
+- **A slider tells nothing when a new range moves its value by 0.00000006,** as for 0.9 on a step of 0.001. A move of 0.0000005 tells. The limit between them is assumed (gap W23).
+- **`strcmputf8i` answers the difference of the first two letters that differ,** both as capital letters and by code point: "a" and "ABC abc" give -66. It is not only -1, 0 or 1.
+- **`strupper` writes "é" as "É".** Blizzard's `Compat.lua` takes it from `string.upper`. The other letters with accents are assumed (gap M8).
+- **`BreakUpLargeNumbers` rounds to one decimal,** below 1,000 on Forever and always on Era. Its second argument gives the whole part. Era then keeps the sign. Forever then writes 1e10 as "10 billion" and 1e15 as "1000 trillion". Other large numbers are not measured (gap M8).
+- **`bit.band`, `bit.bor` and `bit.bxor` cut a fraction** and do not round it. `bit.arshift` keeps the sign: -8 by 1 gives -4.
+- **`%x` writes a negative number with 32 bits:** -1 gives "ffffffff". A number below -2,147,483,648 is not measured and keeps the old answer (gap M5).
+
+**Letters (gap W7).** Version 3 also measured letters on a screen 1,440 pixels high. Every width and height is a whole number of screen pixels. The size of a font rounds to whole pixels, and that number alone decides the width of a letter: 36 sizes that both clients share gave equal widths. `OUTLINE` adds 4 pixels to a text of one letter, and `THICKOUTLINE` adds 8. A letter before another one takes a different width than the last letter, and a few hundred pairs move closer together. The simulator does not use this yet.
 
 ## Level 9 `C_*` data collected in game (gap S9)
 
@@ -481,7 +539,7 @@ Forever 71346 lists `SummonRandomCritter`. Era 71313 omits it. The [historical A
 
 ### Player presentation and diagnostic records
 
-CheckThat embeds [LibThatThat 1.0.21](https://github.com/NullStatBonus/wow-libthatthat/commit/d529b3eaaad6688cdceae4caf12074b99693a6b1), LibStub minor **21**. The pin is `d529b3eaaad6688cdceae4caf12074b99693a6b1`. The 590,164-byte runtime has SHA-256 `16d59a62e0df88437ce7aff0109683c19ca2115d4e367e112c9c2ff93c09b15e`. CheckThat 1.8.1 shipped minor 20, and 1.8.0 and 1.7.x shipped minor 17. The settings window needs minor 21 for `NewThemes` and `NewLookSettings`. Every window, menu and question takes its fill from the active theme. `Settings.KeepLook` gives each profile from before the themes the Black theme, and 90% card opacity (the old start value) when it saved none. `tests/ct/test_look.lua` checks that. Check the packaged bytes against `Libs/LibThatThat-1.0/Versions.lua`. About and `/ct log` report the bundled and active versions separately. LibStub keeps the first copy at an equal minor. `tests/test_popups_ltt.lua` checks the fills, both Settings confirmations and a newer library that loads after login.
+CheckThat embeds [LibThatThat 1.0.21](https://github.com/NullStatBonus/wow-libthatthat/commit/2868f3500c24a45bf3325809611cee1a9c581f17), LibStub minor **21**. The pin is `2868f3500c24a45bf3325809611cee1a9c581f17`. The 609,068-byte runtime has SHA-256 `dfe099cb028ce00de70d0a030cbb705d3908d2154b1603730e9826d5950b33a7`. CheckThat 1.8.1 shipped minor 20, and 1.8.0 and 1.7.x shipped minor 17. The settings window needs minor 21 for `NewThemes` and `NewLookSettings`. Every window, menu and question takes its fill from the active theme. `Settings.KeepLook` gives each profile from before the themes the Black theme, and 90% card opacity (the old start value) when it saved none. `tests/ct/test_look.lua` checks that. Check the packaged bytes against `Libs/LibThatThat-1.0/Versions.lua`. About and `/ct log` report the bundled and active versions separately. LibStub keeps the first copy at an equal minor. `tests/test_popups_ltt.lua` checks the fills, both Settings confirmations and a newer library that loads after login.
 
 | Entry point | Shared presentation | CheckThat or game responsibility |
 | --- | --- | --- |

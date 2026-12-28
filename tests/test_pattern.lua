@@ -155,7 +155,7 @@ test("every pattern in the repository's plans is run as string.find would, on or
     local lines = { "[ct] report requested: Stored: 12 runs (limit 20), 3 plan copies", "items: spend of 12 pending", "confirm: bought Linen Cloth anyway",
         "[skills] collapsed headers: 3", "[professionjournal] on: 4 materials listed", "plan ClosestVendor digest 1a2b3c", "[ct] run started ClosestVendor-1" }
     local noise = string.rep("the quick brown fox [kt] merchant started: bag 12 of 30 free slots, vendor=Bob level=5 ", 30)
-    local list, seen = io.popen("ls build/*.ct 2>/dev/null"), {}
+    local list, seen = io.popen("ls build/plans/*.ct 2>/dev/null"), {}
     local function scan(v)
         if type(v) ~= "table" then return end
         if v.kind == "log" or v.kind == "log-sequence" or v.kind == "fact" or v.kind == "state" then

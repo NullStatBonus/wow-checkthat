@@ -1,13 +1,17 @@
 -- Compares the game with CheckThat's simulator (#1108). Each check makes a few ordinary calls and answers with a short text. The simulator's
 -- answers were written down before anybody played (tools/ctprobe/gen_compare.py), and the plan compares them with the game's.
--- WoW Forever only: collection on Classic Era is passive, and these checks call the game. So there is no Vanilla TOC.
+-- Classic Era has crashed on a call with a wrong number (docs/contracts.md, Client crash evidence), and pcall does not catch that. So the checks
+-- that ask the client's tables for an entry that does not exist, and the notes, run on WoW Forever only.
 -- A check never uses a protected action, money, a setting or the data of another player, and its answer names no character.
 local addon, ns = ...
 local WAIT = 4 -- seconds until a check that waits for the game answers "(no answer)"; the step ends after 5
+local ERA = (select(4, GetBuildInfo())) < 16000
+local NOT_ON_ERA = { ["item.missing"] = true, ["spell.name"] = true, ["bag.size"] = true, ["map.info"] = true }
 ns.checks, ns.order, ns.made = {}, {}, {}
 -- check(id, title, fn): fn returns its answers. later(id, title, fn): fn(done) calls done(...) when it has them.
 function ns.check(id, title, fn, later)
     assert(not ns.checks[id], id)
+    if ERA and NOT_ON_ERA[id] then return end
     ns.checks[id] = { title = title, fn = fn, later = later }
     ns.order[#ns.order + 1] = id
 end
@@ -38,8 +42,9 @@ local turn = 0 -- a late answer of an earlier check is dropped
 local finish
 -- The callbacks of a check go through guard: an error in one becomes the answer "(error)", with the text in CTCompareDB.
 function ns.guard(fn)
-    local mine = finish
+    local mine, now = finish, turn
     return function(...)
+        if now ~= turn then return end -- the check is over: a late callback must not touch a widget
         local ok, why = pcall(fn, ...)
         if not ok then mine(nil, why) end
     end
@@ -54,7 +59,7 @@ CheckThat.Entry(addon, "check", function(id)
     local mine, build = turn, (select(2, GetBuildInfo()))
     if id == ns.order[1] or not CTCompareDB or CTCompareDB.build ~= build then -- a new run starts empty
         CTCompareDB = { build = build, answers = {}, errors = {}, dropped = {}, notes = {} }
-        if ns.notes then pcall(ns.notes, CTCompareDB.notes) end
+        if ns.notes and not ERA then pcall(ns.notes, CTCompareDB.notes) end
     end
     finish = function(answer, why)
         if mine ~= turn then return end

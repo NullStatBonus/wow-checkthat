@@ -3,7 +3,7 @@ H.stubClient({})
 H.plain(ns)
 local App = ns.App
 test("self-test plan runs end to end with its own debug log as evidence", function()
-    local f = io.open("build/selftest.ct"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/selftest.ct"); local s = f:read("*a"); f:close()
     local clock = 7000                            -- the facts limit is per second, so each click happens a second later
     local function facts() clock = clock + 2; return ns.Slash.Run("selftest facts", {}) end
     local env = { time = function() return clock end, GetBuildInfo = function() return "1.15.7", "1", "x", 11507 end,
@@ -92,7 +92,7 @@ test("self-test plan runs end to end with its own debug log as evidence", functi
     for _, row in ipairs(App.Categories()) do T.eq(row.state, "green", row.id) end
 end)
 test("a no-error step fails when an error arrives while it is open", function()
-    local f = io.open("build/selftest.ct"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/selftest.ct"); local s = f:read("*a"); f:close()
     local env = { time = function() return 7000 end, GetBuildInfo = function() return "1.15.7", "1", "x", 11507 end,
         UnitName = function() return "T" end, GetRealmName = function() return "R" end }
     local db = {}
@@ -112,7 +112,7 @@ test("with BugGrabber holding the handler slot, an error during the step still f
     local realSet = _G.seterrorhandler
     realSet(function() end)                        -- BugGrabber's handler takes the slot
     _G.seterrorhandler = function() end            -- and seterrorhandler does nothing from then on
-    local f = io.open("build/selftest.ct"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/selftest.ct"); local s = f:read("*a"); f:close()
     local bg = { errors = { { message = "old error", counter = 3 } } }
     local env = { time = function() return 7000 end, GetBuildInfo = function() return "1.15.7", "1", "x", 11507 end,
         UnitName = function() return "T" end, GetRealmName = function() return "R" end, BugGrabberDB = bg }
@@ -134,7 +134,7 @@ test("with nothing recording errors, the no-error step cannot pass on silence", 
     local realSet = _G.seterrorhandler
     realSet(function() end)
     _G.seterrorhandler = function() end            -- blocked, and no BugGrabber
-    local f = io.open("build/selftest.ct"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/selftest.ct"); local s = f:read("*a"); f:close()
     local env = { time = function() return 7000 end, GetBuildInfo = function() return "1.15.7", "1", "x", 11507 end,
         UnitName = function() return "T" end, GetRealmName = function() return "R" end }
     local db = {}
