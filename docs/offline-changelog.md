@@ -17,7 +17,7 @@ A level sets how closely the fake client follows the game. An entry marked "Chan
 - Fixed: **Absent units.** At level 10 and up, `UnitPowerType`, `GetUnitPowerBarInfo` and `UnitThreatSituation` answer an absent unit as the game does. Before, the report listed them as defaults.
 - Fixed: **Methods without a return value.** At level 11 a call from Blizzard's windows, such as `Minimap:UpdateBlips`, does not lower the confidence.
 
-## 2026-12-28 · [`L1230`](https://github.com/NullStatBonus/wow-checkthat/commit/L1230) · [#1230](https://github.com/NullStatBonus/wow-checkthat/pull/1230)
+## 2026-12-28 · [`5d56013b`](https://github.com/NullStatBonus/wow-checkthat/commit/5d56013b) · [#1230](https://github.com/NullStatBonus/wow-checkthat/pull/1230)
 
 - Changed: **Answers that no recording holds.** At level 11 the report names a game rule, an area or a cooldown viewer entry that was never read in the game. Before, the test could score HIGH on such a value.
 - Fixed: **`GetGameRuleAsFloat` with decimal places.** At level 11 it uses the recorded value of the rule. Before, it answered 0.

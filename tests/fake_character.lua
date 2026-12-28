@@ -817,6 +817,22 @@ return function(env)
     end
 
     -- ===== units =====
+    -- Whether a unit token without a record is a unit that is not there, and not a unit that this file does not model (a vehicle, a name,
+    -- the pet of a group member, an opponent in a match of the test).
+    function st.unitAbsent(u)
+        u = lower(u)
+        if not u or unitRec(u) then return false end
+        if u:match("^.+target$") then
+            local base = u:match("^(.+)target$")
+            return unitRec(base) ~= nil or st.unitAbsent(base)
+        end
+        local kind, n = u:match("^(%a+)pet(%d+)$")
+        if kind then u = kind .. n; if unitRec(u) then return false end end
+        if S.group and S.group.type == "raid" and u:match("^party") then return false end -- the subgroup of the player, not modeled
+        if u:match("^arena%d$") then return not (S.pvp and S.pvp.match) end
+        return UNIT_AREAS[u] ~= nil or u:match("^boss%d$") ~= nil or u:match("^party%d$") ~= nil or u:match("^raid%d%d?$") ~= nil
+            or u:match("^nameplate%d+$") ~= nil
+    end
     local function onUnit(path, fn, absent, wrap)
         -- CTProbe: these single-result queries return one nil for an absent unit.
         local single = path == "UnitGUID" or path == "UnitSex" or path == "UnitPhaseReason"
@@ -828,9 +844,9 @@ return function(env)
             if absent ~= nil then return absent end
             -- Level 10: read on both clients for absent units (target, focus, mouseover, party1). UnitThreatSituation gives one nil, and the
             -- other two give nothing.
-            if st.level10 and type(u) == "string" then
-                if path == "UnitThreatSituation" then return nil end
-                if path == "UnitPowerType" or path == "GetUnitPowerBarInfo" then return end
+            if st.level10 and (path == "UnitThreatSituation" or path == "UnitPowerType" or path == "GetUnitPowerBarInfo") and st.unitAbsent(u) then
+                if single then return nil end
+                return
             end
             if single then
                 if before then return (before(u, ...)) end

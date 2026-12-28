@@ -156,6 +156,16 @@ for _, entry in ipairs(W.BOTH) do
                     end
                 end
                 if level == 10 then T.same(asked, {}) else T.ok(#asked > 0, "level 9 keeps its report") end
+                asked = {}
+                UnitPowerType("vehicle"); UnitPowerType("Somebody")
+                T.eq(#asked, 2, "a unit that is not modeled stays a default")
+                if level == 10 then
+                    ctx.character({ group = { type = "party", members = { { name = "Mate", class = "HUNTER" } } } })
+                    asked = {}; UnitPowerType("party2"); UnitPowerType("party1target"); T.same(asked, {})
+                    UnitPowerType("partypet1"); T.eq(#asked, 1, "the pet of a member is not modeled")
+                    ctx.character({ group = { type = "raid", members = { { name = "Mate", class = "HUNTER", subgroup = 1 } } } })
+                    UnitPowerType("party1"); T.eq(#asked, 2, "the subgroup of a raid is not modeled")
+                end
                 T.ok(UnitPowerType("target") ~= nil, "a unit that is there")
             end, entry[2], nil, level == 10 and code or nil)
         end
