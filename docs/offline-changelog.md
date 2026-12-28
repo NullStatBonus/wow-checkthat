@@ -15,6 +15,8 @@ A level sets how closely the fake client follows the game. An entry marked "Chan
 ## 2026-12-28 · [#1228](https://github.com/NullStatBonus/wow-checkthat/pull/1228)
 
 - Fixed: **Cast time and range of spells.** `GetSpellInfo` answers them at level 10 and up, from published game tables. Before, both were 0.
+- Changed: **Casts take the published cast time.** At level 10 and up, this applies to a spell without `castTime` in the test. Before, such a cast was instant.
+- Fixed: **Range checks agree.** `ActionHasRange`, `SpellHasRange` and the spell book now give the same answer for one spell.
 
 ## 2026-12-28 · [`093c5fb5`](https://github.com/NullStatBonus/wow-checkthat/commit/093c5fb5) · [#1227](https://github.com/NullStatBonus/wow-checkthat/pull/1227)
 

@@ -183,23 +183,24 @@ return function(env)
         return s.icon, s.icon
     end
     d["C_Spell.DoesSpellExist"] = function(id) return spell(id) ~= nil end
-    -- Level 10 (#1220): cast time and range of the published spell tables. Talents and haste do not change them. Levels below answer 0.
-    local function reach(id)
-        local cast, least, greatest
-        if st.level10 and st.publishedSpell then cast, least, greatest = st.publishedSpell(id) end
-        return cast or 0, least or 0, greatest or 0
+    -- Level 10 (#1220): cast time and range that the test gave the spell, else those of the published spell tables. Talents and haste do not
+    -- change them. Levels below answer 0.
+    local function reach(id, row)
+        if not (st.level10 and st.publishedSpell) then return 0, 0, 0 end
+        local cast, least, greatest = st.publishedSpell(id)
+        return row.castTime or cast or 0, row.minRange or least or 0, row.maxRange or greatest or 0
     end
     d["C_Spell.GetSpellInfo"] = function(id)
         local s, key = spell(id)
         if not s then return end
-        local cast, least, greatest = reach(key)
+        local cast, least, greatest = reach(key, s)
         return { name = s.name, iconID = s.icon, originalIconID = s.icon, castTime = cast, minRange = least, maxRange = greatest, spellID = key }
     end
     -- Era's GetSpellInfo: name, rank, icon, castTime, minRange, maxRange, spellID (wiki: API GetSpellInfo)
     d.GetSpellInfo = function(id)
         local s, key = spell(id)
         if not s then return end
-        local cast, least, greatest = reach(key)
+        local cast, least, greatest = reach(key, s)
         return s.name, nil, s.icon, cast, least, greatest, key
     end
     d.GetSpellTexture = function(id, book)

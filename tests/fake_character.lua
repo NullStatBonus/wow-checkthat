@@ -10320,11 +10320,16 @@ return function(env)
             return id
         end
         st.finishSpellTarget = targeting
+        -- The cast time that the test gave the spell, else at level 10 the published one, as GetSpellInfo answers (#1220).
+        function st.castTimeOf(s)
+            return s.castTime or st.level10 and st.publishedSpell and s.id and st.publishedSpell(s.id) or 0
+        end
         local function beginCast(caster, s, unit, id)
             local r = unitRec(unit)
             id = id or nextCastID(s)
             if caster == "player" then fire("UNIT_SPELLCAST_SENT", caster, r and r.name or "", id, s.id) end
-            if not s.castTime or s.castTime <= 0 then
+            local castTime = st.castTimeOf(s)
+            if castTime <= 0 then
                 if caster == "player" then
                     fire("UNIT_SPELLCAST_SUCCEEDED", caster, id, s.id, nil)
                 else
@@ -10333,7 +10338,7 @@ return function(env)
                 return
             end
             S.casting = S.casting or {}
-            S.casting[caster] = { name = s.name, spellID = s.id, castID = id, startTime = now(), duration = s.castTime / 1000,
+            S.casting[caster] = { name = s.name, spellID = s.id, castID = id, startTime = now(), duration = castTime / 1000,
                 texture = s.icon, target = unit, targetName = r and r.name, targetClass = r and r.class, channel = s.channel }
             fire(s.channel and "UNIT_SPELLCAST_CHANNEL_START" or "UNIT_SPELLCAST_START", caster, id, s.id)
         end
@@ -10397,7 +10402,7 @@ return function(env)
         -- Each check returns true when it refuses. A spell says what it needs: needsStanding, outOfCombat, needsForm, needsStealth.
         local CHECKS = {
             ["cast-in-progress"] = function() return st.server.kit.casting() ~= nil end,
-            moving = function(s) return s.castTime and s.castTime > 0 and S.player.moving end,
+            moving = function(s) return st.castTimeOf(s) > 0 and S.player.moving end,
             ["not-standing"] = function(s) return s.needsStanding and S.player.sitting end,
             ["not-ready"] = function(s)
                 return onCooldown(s) or owedCasts(function(x) return s.cooldown and x.spell.id == s.id or s.gcd and x.spell.gcd and not x.cast end) > 0
@@ -10454,8 +10459,8 @@ return function(env)
             -- The server runs the cast time. A lost reply does not stop it.
             accepted = function(p)
                 local s = p.spell
-                p.cast = { name = s.name, spellID = s.id, castID = p.id, duration = s.castTime / 1000, texture = s.icon,
-                    target = p.unit, targetName = p.name ~= "" and p.name or nil, targetClass = p.class, due = st.server.clock() + s.castTime / 1000 }
+                p.cast = { name = s.name, spellID = s.id, castID = p.id, duration = st.castTimeOf(s) / 1000, texture = s.icon,
+                    target = p.unit, targetName = p.name ~= "" and p.name or nil, targetClass = p.class, due = st.server.clock() + st.castTimeOf(s) / 1000 }
                 p.cast.startTime, p.casting = st.server.clock(), p.cast
                 st.server.send("castend", { spell = s, id = p.id, unit = p.unit, guid = p.guid, cast = p.cast }, { spell = s.id }, "server")
             end,
@@ -10599,7 +10604,7 @@ return function(env)
             local placing = s == S.pendingSpell
             local id = targeting(nil, not placing)
             if st.server.on and not s.channel then
-                local r, timed = unitRec(unit), s.castTime and s.castTime > 0
+                local r, timed = unitRec(unit), st.castTimeOf(s) > 0
                 return st.server.send(timed and "caststart" or "cast", { spell = s, unit = unit, guid = unit and d.UnitGUID(unit), id = placing and id or nextCastID(s), name = r and r.name or "", class = r and r.class }, { spell = s.id, unit = unit })
             end
             beginCast("player", s, unit, placing and id or nil)
@@ -10768,13 +10773,20 @@ return function(env)
             return s ~= nil and s.hidden == true
         end
         d.GetSpellTradeSkillLink = function(x) local s = bookSpell(x); return s and s.tradeSkillLink end
+        -- Level 10: a spell without a range in the test takes the answer that the game gave for its ID (SpellHasRange, #1220).
+        function st.spellReaches(s)
+            if not s then return false end
+            if s.hasRange ~= nil or s.maxRange ~= nil or not st.level10 then return s.hasRange == true or (s.maxRange or 0) > 0 end
+            local ask = _G.C_Spell and _G.C_Spell.SpellHasRange or _G.SpellHasRange
+            return ask ~= nil and ask(s.id or s.spellID) == true
+        end
         d.ActionHasRange = function(slot)
             local a = action(slot)
             if not a then return false end
             if a.hasRange ~= nil then return a.hasRange end
             if a.inRange ~= nil then return true end
             local s = a.type == "spell" and bookSpell(a.id)
-            return s and (s.hasRange == true or (s.maxRange or 0) > 0) or false
+            return st.spellReaches(s)
         end
         d["C_ActionBar.HasRangeRequirements"] = d.ActionHasRange
         d["C_ActionBar.GetProfessionQualityInfo"] = function(slot)
@@ -20106,7 +20118,7 @@ return function(env)
             end
             bank.SpellBookItemHasRange = function(i, kind)
                 local s = entry(i, kind)
-                return s ~= nil and (s.hasRange == true or (s.maxRange or 0) > 0)
+                return st.spellReaches(s)
             end
             bank.GetSpellBookItemCooldownDuration = function(i, kind, ignoreGCD)
                 local s = entry(i, kind)

@@ -112,10 +112,10 @@ for _, entry in ipairs(W.BOTH) do
 end
 for _, entry in ipairs(W.BOTH) do
     local client = entry[1]
-    if H.uiSourceDir(client) then test(client .. ": cast time and range of a spell", function()
+    if H.uiSourceDir(client) then test(client .. ": cast time and range of a spell", function() W.withRealData(function()
         for _, level in ipairs({ 9, 10 }) do
             local new = level == 10
-            W.withState(level, function()
+            W.withState(level, function(ctx)
                 -- Fireball, Charge, Hearthstone, Serpent Sting (no fixed cast time), Sinister Strike (combat range)
                 for id, want in pairs({ [133] = { 1500, 0, 35 }, [100] = { 0, 8, 25 }, [8690] = { 10000, 0, 0 }, [1978] = { 0, 8, 35 }, [1752] = { 0, 0, 0 } }) do
                     if not new then want = { 0, 0, 0 } end
@@ -124,9 +124,19 @@ for _, entry in ipairs(W.BOTH) do
                     if client == "era" then T.same({ select(4, GetSpellInfo(id)) }, { want[1], want[2], want[3], id }, level .. " GetSpellInfo " .. id) end
                 end
                 T.eq(C_Spell.GetSpellInfo(999999999), nil)
+                ctx.character({ spellbook = { tabs = { { name = "Fire", spells = { { id = 133, name = "Fireball" }, { id = 143, name = "Fireball", castTime = 3000, maxRange = 41 },
+                    { id = 8690, name = "Hearthstone" } } } } }, actionbars = { [1] = { type = "spell", id = 133 }, [2] = { type = "spell", id = 8690 } } })
+                local info = C_Spell.GetSpellInfo(143)
+                T.same({ info.castTime, info.maxRange }, new and { 3000, 41 } or { 0, 0 }, "the spell of the test")
+                local has = C_ActionBar and C_ActionBar.HasRangeRequirements or ActionHasRange
+                T.eq(has(1), new); T.eq(has(2), false)
+                T.eq(C_Spell.SpellHasRange(143), true)
+                ctx.character({ target = { name = "Wolf", guid = "Creature-0-1", reaction = 2 } })
+                CastSpellByID(133, "target")
+                T.eq(UnitCastingInfo("player") ~= nil, new, "a cast with the published cast time")
             end, entry[2], nil, new and H.uiSourceDir(client) or nil)
         end
-    end) end
+    end) end) end
 end
 -- The first play session on WoW Forever 1.60.1.71619 (#1108) answered these. Level 9 keeps what it answered.
 for _, entry in ipairs(W.BOTH) do

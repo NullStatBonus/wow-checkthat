@@ -6640,7 +6640,9 @@ function H.publishedSpell(client, build, id)
     if own == nil then
         local jns, chunk = {}, loadfile(here .. "/../CheckThat/Model/Json.lua")
         if chunk then chunk("CheckThat", jns, "snapshot") end
-        local data = chunk and decodedFile(jns, normPath(here .. "/../tools/clients/published-spells.json"))
+        local data, again
+        if chunk then data, again = decodedFile(jns, normPath(here .. "/../tools/clients/published-spells.json")) end
+        if again then return end -- a failure that can pass: the next call reads the file
         local raw = data and data.clients and data.clients[client]
         own = raw and { build = raw.build, facts = {} } or false
         for fact, steps in pairs(raw and raw.spells or {}) do
