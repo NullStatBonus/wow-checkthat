@@ -1756,7 +1756,11 @@ function X.GetCountdownFontString(self) return ws(self).countdown end
 -- CTProbe measured view radii at zoom levels 0 through 5 on both clients.
 function X.GetZoomLevels() return 6 end
 function X.SetButtonState(self, state, lock) record(self, "SetButtonState", state, lock); slots(self).buttonState = state end
-function X.GetButtonState(self) return slots(self).buttonState or "NORMAL" end
+function X.GetButtonState(self)
+    local frames = rawget(self, "_frames8")
+    if frames and frames.st and frames.st.level10 and self.IsEnabled and not self:IsEnabled() then return "DISABLED" end -- wiki: API Button GetButtonState (#1108)
+    return slots(self).buttonState or "NORMAL"
+end
 
 -- Animation: a group lists the animations it made, each one keeps its own duration, delay and order (wiki: API AnimationGroup
 -- CreateAnimation, GetAnimations; Animation SetDuration, GetDuration, GetElapsed).
@@ -2150,6 +2154,8 @@ local function scrollRange(self, h)
     if frames and frames.st and frames.st.level10 then -- the size that two anchors give, as GetWidth and GetHeight answer it (#1108)
         local rw, rh = M.resolvedSize(self)
         ss = (h and rh or not h and rw) or ss
+        rw, rh = M.resolvedSize(child)
+        cs = (h and rh or not h and rw) or cs
     end
     return math.max(0, cs - ss)
 end

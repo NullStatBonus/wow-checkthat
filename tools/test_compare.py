@@ -1,5 +1,6 @@
 """Tests for tools/ctprobe/gen_compare.py and the files it wrote (#1108)."""
 import importlib.util
+import os
 from pathlib import Path
 import re
 import sys
@@ -32,6 +33,17 @@ class Compare(unittest.TestCase):
             self.assertEqual((a["kind"], a["op"], a["key"], st["auto"]), ("fact", "eq", st["id"], True))
             self.assertRegex(a["value"], r"^\(.*\)$")
 
+    def test_known_answers(self):
+        # Written by hand, so a new --write cannot bless a wrong answer that was fixed once (#1108).
+        for i, answer in {"item.type": "(Trade Goods Cloth)", "scroll.range": "(140 0 50 true)", "button.disabled": "(1 false DISABLED)",
+                          "event.register": "(true false true false false nil)",
+                          "item.letter": "(A Dusty Unsent Letter This dusty letter from long ago was never sent.)"}.items():
+            self.assertEqual(self.want[i], answer)
+
+    @unittest.skipUnless(os.environ.get("CT_UI_SOURCE_FOREVER"), "needs Blizzard's code for Forever")
+    def test_the_simulator_still_gives_these_answers(self):
+        self.assertEqual(gen.answers(), self.want)
+
     def test_forever_only(self):
         # Collection on Classic Era is passive, and these checks call the game.
         self.assertEqual([p.name for p in gen.ADDON.glob("*.toc")], ["CTCompare_Camelot.toc"])
@@ -40,7 +52,7 @@ class Compare(unittest.TestCase):
     def test_no_protected_or_personal_calls(self):
         code = (gen.ADDON / "Checks.lua").read_text(encoding="utf-8")
         for name in ("CastSpell", "UseItem", "UseAction", "UseContainerItem", "PickupContainerItem", "BuyMerchantItem", "SendChatMessage", "GetRealmName",
-                     "RunMacroText", "AcceptQuest", "DeleteCursorItem", "GetMoney", "UnitFullName"):
+                     "RunMacroText", "AcceptQuest", "DeleteCursorItem", "GetMoney", "UnitFullName", "SetCVar(", '"party', '"target', '"raid'):
             self.assertNotIn(name, code)
         self.assertIsNone(re.search(r'UnitName\("player"\)', code))
         # An index 0 where the game expects a real one can stop the client (docs/contracts.md, Client crash evidence).

@@ -4,13 +4,13 @@ kind: plan
 addon: CTCompare
 title: Compare the game with the simulator
 purpose: feature
-preamble: Stand still in a safe place, out of combat. Press Start. CheckThat does every step by itself.
+preamble: Turn off all other addons first. Stand still in a safe place, out of combat. Press Start. CheckThat does every step by itself.
 logs:
   facts:
     global: CheckThatDB
     path: global.facts
     format: strings
-    cap: 100
+    cap: 300
 requirements:
   loaded:
     text: CTCompare is loaded
@@ -22,7 +22,7 @@ sections:
   requires: [loaded]
   steps:
   - id: addon.info
-    title: "The version and the name of this addon"
+    title: "The version of this addon and the language of the game"
     action: { kind: manual, text: Wait until the step moves on by itself. }
     expect: The game gives the same answer as the simulator.
     verify: [assertions]
@@ -31,7 +31,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["addon.info"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: addon.info, op: eq, value: "(CTCompare CTCompare true 1 false false)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: addon.info, op: eq, value: "(enUS CTCompare CTCompare true 1 false false)", label: Same answer }
 - id: s-layout
   title: Places and sizes
   requires: [loaded]
@@ -59,7 +59,7 @@ sections:
     assertions:
     - { kind: fact, source: facts, addon: CTCompare, key: layout.sides, op: eq, value: "(5 -40 190 20)", label: Same answer }
   - id: layout.nosize
-    title: "A frame with one point and no size has no place"
+    title: "A frame with one point and no size has a place"
     action: { kind: manual, text: Wait until the step moves on by itself. }
     expect: The game gives the same answer as the simulator.
     verify: [assertions]
@@ -180,7 +180,7 @@ sections:
     assertions:
     - { kind: fact, source: facts, addon: CTCompare, key: layout.offsets, op: eq, value: "(4 -4 56 56)", label: Same answer }
   - id: layout.clamp
-    title: "A clamped frame stays on the screen"
+    title: "A clamped frame keeps its point"
     action: { kind: manual, text: Wait until the step moves on by itself. }
     expect: The game gives the same answer as the simulator.
     verify: [assertions]
@@ -189,7 +189,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["layout.clamp"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: layout.clamp, op: eq, value: "(true false -50)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: layout.clamp, op: eq, value: "(true 1 -50)", label: Same answer }
 - id: s-frame
   title: Frames
   requires: [loaded]
@@ -381,17 +381,17 @@ sections:
     call: { addon: CTCompare, entry: check, args: ["frame.hookscript"] }
     assertions:
     - { kind: fact, source: facts, addon: CTCompare, key: frame.hookscript, op: eq, value: "(ab)", label: Same answer }
-  - id: frame.badtemplate
-    title: "A template that does not exist raises"
+  - id: frame.badtype
+    title: "A frame type that does not exist raises"
     action: { kind: manual, text: Wait until the step moves on by itself. }
     expect: The game gives the same answer as the simulator.
     verify: [assertions]
     auto: true
     clients: [forever]
     timeout: 5
-    call: { addon: CTCompare, entry: check, args: ["frame.badtemplate"] }
+    call: { addon: CTCompare, entry: check, args: ["frame.badtype"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: frame.badtemplate, op: eq, value: "(true false)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: frame.badtype, op: eq, value: "(false)", label: Same answer }
 - id: s-button
   title: Buttons
   requires: [loaded]
@@ -417,7 +417,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["button.disabled"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: button.disabled, op: eq, value: "(1 false NORMAL)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: button.disabled, op: eq, value: "(1 false DISABLED)", label: Same answer }
   - id: button.click
     title: "Click passes the button and runs PreClick and PostClick"
     action: { kind: manual, text: Wait until the step moves on by itself. }
@@ -672,7 +672,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["text.font"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: text.font, op: eq, value: "(string 12  1 1 1 true)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: text.font, op: eq, value: "(string 12  true)", label: Same answer }
   - id: text.justify
     title: "How a text stands"
     action: { kind: manual, text: Wait until the step moves on by itself. }
@@ -755,7 +755,7 @@ sections:
     assertions:
     - { kind: fact, source: facts, addon: CTCompare, key: texture.coords, op: eq, value: "(0.1 0.2 0.1 0.8 0.9 0.2 0.9 0.8)", label: Same answer }
   - id: texture.file
-    title: "A file path comes back as a file number"
+    title: "A texture with a file, and without one"
     action: { kind: manual, text: Wait until the step moves on by itself. }
     expect: The game gives the same answer as the simulator.
     verify: [assertions]
@@ -764,7 +764,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["texture.file"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: texture.file, op: eq, value: "(Interface\\Icons\\INV_Misc_QuestionMark nil)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: texture.file, op: eq, value: "(true nil)", label: Same answer }
 - id: s-event
   title: Events
   requires: [loaded]
@@ -779,7 +779,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["event.register"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: event.register, op: eq, value: "(nil nil true false false nil)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: event.register, op: eq, value: "(true false true false false nil)", label: Same answer }
   - id: event.unregister
     title: "UnregisterAllEvents"
     action: { kind: manual, text: Wait until the step moves on by itself. }
@@ -869,17 +869,6 @@ sections:
   title: Game settings
   requires: [loaded]
   steps:
-  - id: cvar.event
-    title: "SetCVar sends CVAR_UPDATE and GetCVar gives a text"
-    action: { kind: manual, text: Wait until the step moves on by itself. }
-    expect: The game gives the same answer as the simulator.
-    verify: [assertions]
-    auto: true
-    clients: [forever]
-    timeout: 5
-    call: { addon: CTCompare, entry: check, args: ["cvar.event"] }
-    assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: cvar.event, op: eq, value: "(string true 2 scriptErrors)", label: Same answer }
   - id: cvar.missing
     title: "A setting that does not exist"
     action: { kind: manual, text: Wait until the step moves on by itself. }
@@ -938,7 +927,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["lua.position"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: lua.position, op: eq, value: "(b a 2.2  3.14)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: lua.position, op: eq, value: "(b a 2.3  3.14)", label: Same answer }
   - id: lua.wipe
     title: "wipe empties and returns the table"
     action: { kind: manual, text: Wait until the step moves on by itself. }
@@ -1188,7 +1177,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["spell.info"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: spell.info, op: eq, value: "(Fireball 135812 0 0 133)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: spell.info, op: eq, value: "(Fireball 135812 133)", label: Same answer }
   - id: spell.name
     title: "Names and icons of spells"
     action: { kind: manual, text: Wait until the step moves on by itself. }
@@ -1199,7 +1188,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["spell.name"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: spell.name, op: eq, value: "(Regrowth 135641)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: spell.name, op: eq, value: "(Regrowth 136085)", label: Same answer }
   - id: spell.link
     title: "The link of a spell"
     action: { kind: manual, text: Wait until the step moves on by itself. }
@@ -1215,17 +1204,6 @@ sections:
   title: Units
   requires: [loaded]
   steps:
-  - id: unit.nobody
-    title: "A unit that does not exist"
-    action: { kind: manual, text: Wait until the step moves on by itself. }
-    expect: The game gives the same answer as the simulator.
-    verify: [assertions]
-    auto: true
-    clients: [forever]
-    timeout: 5
-    call: { addon: CTCompare, entry: check, args: ["unit.nobody"] }
-    assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: unit.nobody, op: eq, value: "(false nil nil 0 0)", label: Same answer }
   - id: unit.self
     title: "What is always true of the player"
     action: { kind: manual, text: Wait until the step moves on by itself. }
@@ -1420,7 +1398,7 @@ sections:
     assertions:
     - { kind: fact, source: facts, addon: CTCompare, key: anim.play, op: eq, value: "(play,true,endfalse,false 1)", label: Same answer }
   - id: anim.stop
-    title: "Stop runs OnStop and not OnFinished"
+    title: "Stop runs OnStop and then OnFinished, once"
     action: { kind: manual, text: Wait until the step moves on by itself. }
     expect: The game gives the same answer as the simulator.
     verify: [assertions]

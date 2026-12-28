@@ -82,11 +82,11 @@ test("the compare-forever plan passes on equal answers and fails on a different 
     local hooks = dofile("tests/replay/compare-forever.lua")
     local out = Replay.run(ns, s, { hooks = hooks, interface = 16001 })
     T.eq(#out.problems, 0, table.concat(out.problems, "; "))
-    T.eq(#out.trace, 120)
+    T.eq(#out.trace, 118)
     hooks.wrong = { ["scroll.range"] = "(200 100 50 true)" }
     local other = Replay.run(ns, s, { hooks = hooks, interface = 16001 })
     T.eq(hooks.verdict, "fail")
-    T.eq(#other.trace, 120, "the plan goes on after a different answer")
+    T.eq(#other.trace, 118, "the plan goes on after a different answer")
     T.eq(#Replay.run(ns, s, { hooks = hooks, interface = 11509 }).trace, 0, "no step on Classic Era")
 end)
 

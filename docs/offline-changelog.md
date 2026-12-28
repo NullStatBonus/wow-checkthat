@@ -14,8 +14,10 @@ A level sets how closely the fake client follows the game. An entry marked "Chan
 
 ## 2026-12-27 · [#1219](https://github.com/NullStatBonus/wow-checkthat/pull/1219)
 
-- New: **Comparison with the game.** 120 answers of the simulator are written down before a play session. One automatic plan compares them with WoW Forever.
-- Fixed: **Scroll range.** At level 10 and up, a scroll frame that gets its size from two anchors has the right range. Before, the range was too large.
+- New: **Comparison with the game.** 118 answers of the simulator are written down before a play session. One automatic plan compares them with WoW Forever.
+- Fixed: **Scroll range.** At level 10 and up, a scroll frame that gets its size from two anchors has the right range. Before, the range was too large. A scroll child that anchors size counts too.
+- Fixed: **Disabled buttons.** At level 10 and up, `GetButtonState` answers `DISABLED`. Before, it answered `NORMAL`.
+- Fixed: **Event registration.** At level 10 and up, `RegisterEvent` and `RegisterUnitEvent` answer true, or false for an event the frame already has. Before, they answered nothing.
 - Fixed: **Item types.** At level 10 and up, `GetItemInfoInstant` names the type of items whose recording hides it. Before, it answered a row of `x`.
 
 ## 2026-12-27 · [`7540049c`](https://github.com/NullStatBonus/wow-checkthat/commit/7540049c) · [#1214](https://github.com/NullStatBonus/wow-checkthat/pull/1214)

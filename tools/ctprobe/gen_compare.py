@@ -24,12 +24,12 @@ AREAS = {"layout": "Places and sizes", "frame": "Frames", "button": "Buttons", "
          "hook": "Hooks", "cvar": "Game settings", "lua": "Lua", "item": "Items", "spell": "Spells", "unit": "Units", "bag": "Bags", "map": "Maps",
          "tip": "Tooltips", "color": "Colors", "pool": "Frame pools", "callback": "Callbacks", "anim": "Animations", "addon": "Addons", "slash": "Commands"}
 ASK = r"""local ct = ...
-ct.test("answers", function(ctx)
+ct.test("answers", { level = 10 }, function(ctx)
     ctx.run("start", { plan = "Compare" })
     local out = {}
     for _, id in ipairs(ctx.ns.order) do
         ctx.entry("check", id)
-        ctx.advance(1)
+        ctx.advance(5)
         local start = "[CTCompare] " .. id .. "="
         for _, line in ipairs(ctx.reports()) do
             if line:sub(1, #start) == start then out[#out + 1] = "ANSWER " .. id .. "\t" .. line:sub(#start + 1) end
@@ -42,7 +42,7 @@ end)
 def checks():
     """[(id, title)] in the order of the file."""
     text = (ADDON / "Checks.lua").read_text(encoding="utf-8")
-    found = [(a or "item." + b, title) for a, b, title in re.findall(r'^(?:check\("([a-z]+\.[a-z]+)"|describe\(\d+, "([a-z]+)"), "([^"]+)"', text, re.M)]
+    found = [(a or "item." + b, title) for a, b, title in re.findall(r'^(?:(?:check|later)\("([a-z]+\.[a-z]+)"|describe\(\d+, "([a-z]+)"), "([^"]+)"', text, re.M)]
     if len({i for i, _ in found}) != len(found):
         raise ValueError("a check is there twice")
     areas = list(dict.fromkeys(i.split(".")[0] for i, _ in found))
@@ -54,7 +54,7 @@ def answers():
         run = subprocess.run([sys.executable, str(ROOT / "tools/ct.py"), "test", str(ADDON), "--client", "forever", "--tests", folder],
                              capture_output=True, text=True, encoding="utf-8")
     got = dict(line.strip()[7:].split("\t", 1) for line in run.stdout.splitlines() if line.strip().startswith("ANSWER ") and "\t" in line)
-    missing = [i for i, _ in checks() if not got.get(i, "").startswith("(") or got[i] == "(error)"]
+    missing = [i for i, _ in checks() if not got.get(i, "").startswith("(") or got[i] in ("(error)", "(no answer)", "()")]
     if missing:
         raise ValueError("the simulator gives no answer to %s\n%s" % (", ".join(missing), run.stdout[-1500:]))
     return got
@@ -67,9 +67,9 @@ def test_text(got):
     out += ["    { %s, %s }," % (lua(i), lua(got[i])) for i, _ in checks()]
     out += ["}", "local ids = {}", "for i, row in ipairs(WANT) do ids[i] = row[1] end",
             '-- One login for all: the plan runs the checks one after the other in one login too.',
-            'ct.test("the simulator gives the answers that the plan expects", { clients = { "forever" }, predicts = ids }, function(ctx)',
+            'ct.test("the simulator gives the answers that the plan expects", { level = 10, clients = { "forever" }, predicts = ids }, function(ctx)',
             '    ctx.run("start", { plan = "Compare" })', "    for _, row in ipairs(WANT) do", "        local id, got = row[1], nil",
-            '        ctx.entry("check", id)', "        ctx.advance(1)", '        local start = "[CTCompare] " .. id .. "="',
+            '        ctx.entry("check", id)', "        ctx.advance(5)", '        local start = "[CTCompare] " .. id .. "="',
             "        for _, line in ipairs(ctx.reports()) do if line:sub(1, #start) == start then got = line:sub(#start + 1) end end",
             "        ctx.eq(got, row[2], id)", "    end", "end)"]
     return "\n".join(out) + "\n"
@@ -78,8 +78,8 @@ def plan_text(got):
     q = lambda s: json.dumps(s, ensure_ascii=False)
     out = ["# Written by tools/ctprobe/gen_compare.py --write. Do not edit.", "ct: 1", "kind: plan", "addon: CTCompare",
            "title: Compare the game with the simulator", "purpose: feature",
-           "preamble: Stand still in a safe place, out of combat. Press Start. CheckThat does every step by itself.",
-           "logs:", "  facts:", "    global: CheckThatDB", "    path: global.facts", "    format: strings", "    cap: 100",
+           "preamble: Turn off all other addons first. Stand still in a safe place, out of combat. Press Start. CheckThat does every step by itself.",
+           "logs:", "  facts:", "    global: CheckThatDB", "    path: global.facts", "    format: strings", "    cap: 300",
            "requirements:", "  loaded:", "    text: CTCompare is loaded", "    probe: addon-loaded", "    name: CTCompare", "sections:"]
     area = None
     for i, title in checks():

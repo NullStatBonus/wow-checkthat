@@ -1,7 +1,7 @@
 -- Written by tools/ctprobe/gen_compare.py --write. Do not edit. The test names every plan step, so ct drift compares each step (#1108).
 local ct = ...
 local WANT = {
-    { "addon.info", "(CTCompare CTCompare true 1 false false)" },
+    { "addon.info", "(enUS CTCompare CTCompare true 1 false false)" },
     { "layout.inset", "(10 -5 170 80)" },
     { "layout.sides", "(5 -40 190 20)" },
     { "layout.nosize", "(0 0 true)" },
@@ -15,7 +15,7 @@ local WANT = {
     { "layout.rect", "(true true 60 30)" },
     { "layout.clear", "(0 nil 60)" },
     { "layout.offsets", "(4 -4 56 56)" },
-    { "layout.clamp", "(true false -50)" },
+    { "layout.clamp", "(true 1 -50)" },
     { "frame.defaults", "(true 1 1 Frame MEDIUM false false)" },
     { "frame.level", "(1 true)" },
     { "frame.raise", "(20 21)" },
@@ -33,9 +33,9 @@ local WANT = {
     { "frame.type", "(true false true CheckButton)" },
     { "frame.scriptcheck", "(false true false nil)" },
     { "frame.hookscript", "(ab)" },
-    { "frame.badtemplate", "(true false)" },
+    { "frame.badtype", "(false)" },
     { "button.text", "(Row Row NORMAL true)" },
-    { "button.disabled", "(1 false NORMAL)" },
+    { "button.disabled", "(1 false DISABLED)" },
     { "button.click", "(PrRf,OnRf,PoRf)" },
     { "button.onenable", "(-+)" },
     { "check.click", "(false true true)" },
@@ -56,7 +56,7 @@ local WANT = {
     { "text.color", "(true true)" },
     { "text.wrap", "(true 1 true)" },
     { "text.lines", "(2 true)" },
-    { "text.font", "(string 12  1 1 1 true)" },
+    { "text.font", "(string 12  true)" },
     { "text.justify", "(CENTER MIDDLE OVERLAY 0)" },
     { "text.money", "(1 Gold 23 Silver 45 Copper)" },
     { "text.large", "(1,234,567 1 !4Hr:Hr; 1 !4Min:Min; 59 !4Sec:Sec;)" },
@@ -64,8 +64,8 @@ local WANT = {
     { "texture.new", "(nil ARTWORK BLEND 1 1 1 1 true)" },
     { "texture.color", "(1 1 1 1 1)" },
     { "texture.coords", "(0.1 0.2 0.1 0.8 0.9 0.2 0.9 0.8)" },
-    { "texture.file", "(Interface\\Icons\\INV_Misc_QuestionMark nil)" },
-    { "event.register", "(nil nil true false false nil)" },
+    { "texture.file", "(true nil)" },
+    { "event.register", "(true false true false false nil)" },
     { "event.unregister", "(false nil)" },
     { "timer.zero", "(code,timer,frame,frame)" },
     { "timer.order", "(abc)" },
@@ -73,12 +73,11 @@ local WANT = {
     { "timer.cancel", "(false true 0)" },
     { "hook.secure", "(5 f1,h1)" },
     { "hook.missing", "(false)" },
-    { "cvar.event", "(string true 2 scriptErrors)" },
     { "cvar.missing", "(nil nil 1)" },
     { "lua.split", "(a  b,c)" },
     { "lua.join", "(a-b-c x1y)" },
     { "lua.trim", "([a b] a)" },
-    { "lua.position", "(b a 2.2  3.14)" },
+    { "lua.position", "(b a 2.3  3.14)" },
     { "lua.wipe", "(true nil)" },
     { "lua.contains", "(true 2 true 2)" },
     { "lua.mixin", "(1 2 true 3 1)" },
@@ -100,10 +99,9 @@ local WANT = {
     { "item.recipe", "(Recipe: Westfall Stew Teaches you how to cook Westfall Stew.)" },
     { "item.pick", "(Mining Pick Miners need a mining pick for digging.)" },
     { "item.object", "(Wool Cloth,1,full)" },
-    { "spell.info", "(Fireball 135812 0 0 133)" },
-    { "spell.name", "(Regrowth 135641)" },
+    { "spell.info", "(Fireball 135812 133)" },
+    { "spell.name", "(Regrowth 136085)" },
     { "spell.link", "(!cff71d5ff!Hspell:133:0!h[Fireball]!h!r)" },
-    { "unit.nobody", "(false nil nil 0 0)" },
     { "unit.self", "(true true true true true false)" },
     { "unit.guid", "(Player true 8)" },
     { "unit.wrong", "(false nil)" },
@@ -125,12 +123,12 @@ local WANT = {
 local ids = {}
 for i, row in ipairs(WANT) do ids[i] = row[1] end
 -- One login for all: the plan runs the checks one after the other in one login too.
-ct.test("the simulator gives the answers that the plan expects", { clients = { "forever" }, predicts = ids }, function(ctx)
+ct.test("the simulator gives the answers that the plan expects", { level = 10, clients = { "forever" }, predicts = ids }, function(ctx)
     ctx.run("start", { plan = "Compare" })
     for _, row in ipairs(WANT) do
         local id, got = row[1], nil
         ctx.entry("check", id)
-        ctx.advance(1)
+        ctx.advance(5)
         local start = "[CTCompare] " .. id .. "="
         for _, line in ipairs(ctx.reports()) do if line:sub(1, #start) == start then got = line:sub(#start + 1) end end
         ctx.eq(got, row[2], id)

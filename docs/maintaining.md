@@ -81,18 +81,22 @@ The process rules in `AGENTS.md` that govern a change as a whole are checked by 
 - **`plans/checkthat-0.16-picker.yaml`** tests the category picker and paged Home list alongside `plans/checkthat-picker-fixture.yaml` (a 26-category fixture plan for inspecting the start screen).
 - **`plans/checkthat-0.21.yaml`** tests the action checklist, result pause, async start-of-run checks, class-gated steps, and run-scoped error checks (run on a non-Mage character on each client).
 - **`plans/checkthat-openrun.owner.yaml` and `plans/checkthat-openrun.viewer.yaml`** are a two-character role set verifying that another character cannot open a run owned by the first character while Export run and Delete run still work. Run the owner plan first.
-- **`plans/compare-forever.yaml`** compares the game with the simulator in 120 automatic steps (#1108). See [Compare the game with the simulator](#compare-the-game-with-the-simulator).
+- **`plans/compare-forever.yaml`** compares the game with the simulator in 118 automatic steps (#1108). See [Compare the game with the simulator](#compare-the-game-with-the-simulator).
 - **Replay hooks.** `tests/replay/checkthat-0.17.lua` is an example hooks file for `luajit tests/replay_plan.lua build/<plan>.ct [hooks.lua]` (or `ct replay-flow --hooks`). `tests/test_replay.lua` replays it on every `make test`.
 
 ## Compare the game with the simulator
 
-The addon `tools/ctprobe/CTCompare` holds 120 small checks in `Checks.lua`. Each check makes a few ordinary calls and answers with a short text. `tools/ctprobe/gen_compare.py --write` asks the simulator for its answers (level 10, with Blizzard's code set up) and writes them into `plans/compare-forever.yaml` and `CTCompare/tests/test_compare.lua`. So every expectation is written down before anybody plays, and `ct drift --tests` counts each step.
+The addon `tools/ctprobe/CTCompare` holds 118 small checks in `Checks.lua`. Each check makes a few ordinary calls and answers with a short text. `tools/ctprobe/gen_compare.py --write` asks the simulator for its answers (level 10, with Blizzard's code set up) and writes them into `plans/compare-forever.yaml` and `CTCompare/tests/test_compare.lua`. So every expectation is written down before anybody plays, and `ct drift --tests` compares each step.
 
-- It runs on WoW Forever only. Collection on Classic Era is passive, so the addon has no Vanilla TOC.
-- The player presses Start and stands still. Each step calls one check and moves on by itself. A different answer fails its step after 5 seconds, and the run goes on. A missing answer is unverified, and drift leaves it out: look at both counts.
-- A check uses no protected action, money or message, and its answer names no character. It never passes an index 0 where the game expects a real one ([Client crash evidence](contracts.md#client-crash-evidence)).
-- An answer that depends on the character, the screen or the realm does not belong in a check. Neither does one that the simulator marks as unknown.
+- It runs on WoW Forever only. Collection on Classic Era is passive, so the addon has no Vanilla TOC. Outside a run the checks do nothing.
+- The answers need an English client and no other addons. The first step checks the version and the language.
+- The player presses Start and stands still. Each step calls one check and moves on by itself. A different answer fails its step after 5 seconds, and the run goes on. A check that raises answers `(error)`, and one that waits for the game more than 4 seconds answers `(no answer)`, so they fail too. A step without any report stays open as unverified, and drift leaves it out: look at both counts.
+- A check uses no protected action, money, message, setting or other player's unit, and its answer names no character. It never passes an index 0 where the game expects a real one ([Client crash evidence](contracts.md#client-crash-evidence)).
+- Do not add a check whose answer depends on the character, the screen or the realm.
+- **Known gaps are left out.** The simulator does not model font colors, clamping, texture file numbers, spell ranges and unknown templates (#1220). The addon writes the game's answers for them into `CTCompareDB.notes` and no step counts them. Say so when you report the agreement.
 - After a run, never change an expectation to what the game answered. Find the cause of each difference first. When the simulator is wrong, fix it, raise the version in the TOC and write new files.
+- One offline test links all steps, so all predictions share its result. Run `ct drift` on the commit that wrote the plan. After a change of the simulator's answers the test fails, and drift would call every step a disagreement.
+- Compare one run. Drift adds up all runs of the same version.
 
 Copy the TOC, `Core.lua` and `Checks.lua` into `_forever_/Interface/AddOns/CTCompare`. After the run, collect the saved variables and compare:
 
@@ -101,7 +105,7 @@ Copy the TOC, `Core.lua` and `Checks.lua` into `_forever_/Interface/AddOns/CTCom
 .venv/bin/python tools/ct.py drift-total build/drift-compare.json
 ```
 
-`CTCompareDB` keeps every answer with the build, so a difference can be studied without another run.
+`CTCompareDB` keeps the build, every answer, the text of every error and the notes of the last run, so a difference can be studied without another run.
 
 ## Single-session inventory
 
