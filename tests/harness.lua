@@ -4488,8 +4488,12 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
     hear = function(name, defaulted, ...)
         -- Level 11: Blizzard's code asked, and the answer is assumed. A result that such a window shows rests on it too (#1142).
         -- A mixin method is Blizzard's own Lua, often an empty hook, and so are the names of stockEmpty. They are no answers of the client or the server.
-        if st.countStock and chosen and stockPrefix and (type(defaulted) == "boolean" or defaulted == "chosen") and not name:find("Mixin.", 1, true)
-            and not (st.stockEmpty and st.stockEmpty[name]) and not (type(defaulted) == "boolean" and returnsNothing(name)) and stockCaller() then chosen["blizzard." .. name] = true end
+        -- The windows also ask during the login. The report names those answers and keeps the score (#1186).
+        if (st.countStock or st.onLoginAnswer) and chosen and stockPrefix and (type(defaulted) == "boolean" or defaulted == "chosen") and not name:find("Mixin.", 1, true)
+            and not (st.stockEmpty and st.stockEmpty[name]) and not (type(defaulted) == "boolean" and returnsNothing(name)) and stockCaller() then
+            if st.countStock then chosen["blizzard." .. name] = true
+            elseif stockCaller(name) == "named" then st.onLoginAnswer(name) end -- not an addon's hook that ends in a tail call
+        end
         local trace = st.traceGap and (type(defaulted) == "boolean" or defaulted == "chosen" or defaulted == "mock")
         local mock = trace and defaulted == "mock" and (...) or nil
         -- The first file frame above the stub decides: test code is skipped, anything else counts. A tail call (return GetCVar(x))

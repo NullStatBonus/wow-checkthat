@@ -1569,6 +1569,7 @@ local function run(spec, opts)
         cur.ns = ns -- a hook's ctx.ns: the namespace of this load
         if l9 and opts.gapTrace then traceGaps(cur.st, opts.gapTrace, sourcePrefix, deps, H.foldPath, events) end
         cur.stopEmpty = H.recordEmptyCalls(cur.st, { sourcePrefix }, testSkip, opts.measuredCalls, opts.chosenDefaults, ns, opts.mockAnswers)
+        if level >= 11 and opts.windowAnswers then cur.st.onLoginAnswer = function(name) opts.windowAnswers["login." .. name] = true end end
         local ok, err
         local lok, lerr = xpcall(function()
             -- Level 8 (#368, #377): each dependency loads first, as the game loads addons in order: its files, then its ADDON_LOADED.

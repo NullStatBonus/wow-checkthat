@@ -12,7 +12,11 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-28 · [#1231](https://github.com/NullStatBonus/wow-checkthat/pull/1231)
+## 2026-12-28 · [#1232](https://github.com/NullStatBonus/wow-checkthat/pull/1232)
+
+- New: **Assumed answers of the login.** At level 11 the report names the assumed answers that Blizzard's windows take during the login. They do not lower the score.
+
+## 2026-12-28 · [`b23b0422`](https://github.com/NullStatBonus/wow-checkthat/commit/b23b0422) · [#1231](https://github.com/NullStatBonus/wow-checkthat/pull/1231)
 
 - Fixed: **Absent units.** At level 10 and up, `UnitPowerType`, `GetUnitPowerBarInfo` and `UnitThreatSituation` answer an absent unit as the game does. Before, the report listed them as defaults.
 - Fixed: **Methods without a return value.** At level 11 a call from Blizzard's windows, such as `Minimap:UpdateBlips`, does not lower the confidence.
