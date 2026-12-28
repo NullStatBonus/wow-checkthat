@@ -138,6 +138,39 @@ for _, entry in ipairs(W.BOTH) do
         end
     end) end) end
 end
+for _, entry in ipairs(W.BOTH) do
+    local code = H.uiSourceDir(entry[1])
+    if code then test(entry[1] .. ": the power bar and threat of an absent unit are no defaults", function()
+        for _, level in ipairs({ 9, 10 }) do
+            W.withState(level, function(ctx, st)
+                ctx.character({ target = { name = "Wolf", guid = "Creature-0-1", reaction = 2 } })
+                local asked = {}
+                st.onDefault = function(name) asked[#asked + 1] = name end
+                st.onEmpty = st.onDefault
+                for _, unit in ipairs({ "pet", "arenapet1", "boss1" }) do
+                    if level == 10 then
+                        T.eq(select("#", UnitPowerType(unit)), 0); T.eq(select("#", GetUnitPowerBarInfo(unit)), 0)
+                        T.eq(select("#", UnitThreatSituation(unit)), 1); T.eq(UnitThreatSituation(unit), nil)
+                    else
+                        UnitPowerType(unit); GetUnitPowerBarInfo(unit); UnitThreatSituation(unit)
+                    end
+                end
+                if level == 10 then T.same(asked, {}) else T.ok(#asked > 0, "level 9 keeps its report") end
+                asked = {}
+                UnitPowerType("vehicle"); UnitPowerType("Somebody")
+                T.eq(#asked, 2, "a unit that is not modeled stays a default")
+                if level == 10 then
+                    ctx.character({ group = { type = "party", members = { { name = "Mate", class = "HUNTER" } } } })
+                    asked = {}; UnitPowerType("party2"); UnitPowerType("party1target"); T.same(asked, {})
+                    asked = {}; UnitPowerType("partypet1"); T.eq(#asked, 1, "the pet of a member is not modeled")
+                    ctx.character({ group = { type = "raid", members = { { name = "Mate", class = "HUNTER", subgroup = 1 } } } })
+                    asked = {}; UnitPowerType("party1"); T.eq(#asked, 1, "the subgroup of a raid is not modeled")
+                end
+                T.ok(UnitPowerType("target") ~= nil, "a unit that is there")
+            end, entry[2], nil, level == 10 and code or nil)
+        end
+    end) end
+end
 -- The first play session on WoW Forever 1.60.1.71619 (#1108) answered these. Level 9 keeps what it answered.
 for _, entry in ipairs(W.BOTH) do
     local client, toc = unpack(entry)

@@ -1885,6 +1885,16 @@ end)
             self.assertEqual(got["gapTrace"][client][0]["name"], "GetBattlegroundPoints")
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_a_frame_method_without_a_return_value_is_no_answer_of_a_window(self):
+        # Blizzard's documentation lists Minimap:UpdateBlips without a return value. The second call returns one that was never read.
+        folder = self.folder({"tests/test_map.lua": 'local ct = ...\nct.test("map", { level = 11 }, function(ctx) Accumulate() end)\n'}, bare=True)
+        for body, chosen in (("Minimap:UpdateBlips()", []), ("local id = C_AdventureJournal.CanBeShown()", ["blizzard.C_AdventureJournal.CanBeShown"])):
+            with self.subTest(body=body), self.blizzard_code(f"function Accumulate() {body} end\n", client="forever"):
+                got = ct.addon_tests(folder, client="forever")
+                self.assertEqual([row["ok"] for row in got["results"]], [True], got["results"])
+                self.assertEqual(list(got.get("chosenDefaults", {}).get("forever", [])), chosen)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_level_11_names_a_game_answer_without_a_recording(self):
         # Rule 93 is recorded as 2 and rule 1 as 0 on both clients, each without decimal places (#1212).
         folder = self.folder({

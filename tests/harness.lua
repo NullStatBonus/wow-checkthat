@@ -4479,11 +4479,17 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
         return false
     end
     st.askedByStock = stockPrefix and function(name) local by = stockCaller(name); return by end or nil
+    -- A frame method that Blizzard's documentation lists without a return value, such as Minimap:UpdateBlips. A window cannot show its answer.
+    local function returnsNothing(name)
+        local method = name:match("^widgetMethods%.(.+)$")
+        local returns = method and st.surface and st.surface.widgetReturns and st.surface.widgetReturns[method]
+        return type(returns) == "table" and #returns == 0
+    end
     hear = function(name, defaulted, ...)
         -- Level 11: Blizzard's code asked, and the answer is assumed. A result that such a window shows rests on it too (#1142).
         -- A mixin method is Blizzard's own Lua, often an empty hook, and so are the names of stockEmpty. They are no answers of the client or the server.
         if st.countStock and chosen and stockPrefix and (type(defaulted) == "boolean" or defaulted == "chosen") and not name:find("Mixin.", 1, true)
-            and not (st.stockEmpty and st.stockEmpty[name]) and stockCaller() then chosen["blizzard." .. name] = true end
+            and not (st.stockEmpty and st.stockEmpty[name]) and not (type(defaulted) == "boolean" and returnsNothing(name)) and stockCaller() then chosen["blizzard." .. name] = true end
         local trace = st.traceGap and (type(defaulted) == "boolean" or defaulted == "chosen" or defaulted == "mock")
         local mock = trace and defaulted == "mock" and (...) or nil
         -- The first file frame above the stub decides: test code is skipped, anything else counts. A tail call (return GetCVar(x))
