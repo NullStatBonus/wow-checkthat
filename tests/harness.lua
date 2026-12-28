@@ -3627,6 +3627,7 @@ function H.stubClient(opts)
     st.level8 = opts.level8 and true or false -- offline level 8: typed widget methods, one metatable per widget type (#367)
     st.frames.l8 = st.level8 and st.frames.real
     st.level10 = opts.level10 and true or false
+    st.level11 = opts.level11 and true or false
     st.level9 = st.level8 and opts.level9 and true or false -- offline level 9 (#385-#393): needs level 8
     st.frames.l9 = st.level9 and st.frames.l8
     st.errorSite = function(e) return H.errorSite(e, st) end

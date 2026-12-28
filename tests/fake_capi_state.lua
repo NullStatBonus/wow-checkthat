@@ -13308,7 +13308,7 @@ return function(env)
             if mapID then S.mapDebugRequest = { kind = "object", mapID = mapID, index = index } end
         end)
     end
-    def("C_Map.GetAreaInfo", function(id) return S.areas[id] end)
+    def("C_Map.GetAreaInfo", function(id) return S.areas[id] or nil end) -- false: the test says that the area does not exist
     def("C_Map.GetMapGroupID", function(mapID)
         local m = maps[mapID]
         local group = S.mapGroups[mapID] or (m and m.group)
