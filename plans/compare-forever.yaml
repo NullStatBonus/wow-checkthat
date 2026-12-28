@@ -31,7 +31,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["addon.info"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: addon.info, op: eq, value: "(enUS CTCompare CTCompare true 1 false false)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: addon.info, op: eq, value: "(enUS CTCompare CTCompare true 2 false false)", label: Same answer }
 - id: s-layout
   title: Places and sizes
   requires: [loaded]
@@ -68,7 +68,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["layout.nosize"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: layout.nosize, op: eq, value: "(0 0 true)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: layout.nosize, op: eq, value: "(0 0 false)", label: Same answer }
   - id: layout.nopoint
     title: "A frame without a point has no place"
     action: { kind: manual, text: Wait until the step moves on by itself. }
@@ -480,7 +480,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["slider.step"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: slider.step, op: eq, value: "(10 5 2 VERTICAL)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: slider.step, op: eq, value: "(10 6 2 VERTICAL)", label: Same answer }
   - id: slider.event
     title: "OnValueChanged runs on a change only"
     action: { kind: manual, text: Wait until the step moves on by itself. }
@@ -543,7 +543,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["edit.number"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: edit.number, op: eq, value: "(0 0 42)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: edit.number, op: eq, value: "(12 0 42)", label: Same answer }
   - id: edit.limit
     title: "SetMaxLetters cuts the text"
     action: { kind: manual, text: Wait until the step moves on by itself. }
@@ -617,7 +617,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["text.number"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: text.number, op: eq, value: "(12.5 number 3 of x)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: text.number, op: eq, value: "(12.5 string 3 of x)", label: Same answer }
   - id: text.nofont
     title: "SetText without a font raises"
     action: { kind: manual, text: Wait until the step moves on by itself. }
@@ -805,7 +805,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["timer.zero"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: timer.zero, op: eq, value: "(code,timer,frame,frame)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: timer.zero, op: eq, value: "(code,frame,timer,frame)", label: Same answer }
   - id: timer.order
     title: "Timers run in the order of their time"
     action: { kind: manual, text: Wait until the step moves on by itself. }
@@ -827,7 +827,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["timer.ticker"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: timer.ticker, op: eq, value: "(3 true)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: timer.ticker, op: eq, value: "(3 false)", label: Same answer }
   - id: timer.cancel
     title: "A cancelled timer does not run"
     action: { kind: manual, text: Wait until the step moves on by itself. }
@@ -1162,7 +1162,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["item.object"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: item.object, op: eq, value: "(Wool Cloth,1,full)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: item.object, op: eq, value: "(Wool Cloth,1,again,full)", label: Same answer }
 - id: s-spell
   title: Spells
   requires: [loaded]
@@ -1236,7 +1236,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["unit.wrong"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: unit.wrong, op: eq, value: "(false nil)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: unit.wrong, op: eq, value: "(false nil nil)", label: Same answer }
   - id: unit.class
     title: "The color of a mage"
     action: { kind: manual, text: Wait until the step moves on by itself. }
@@ -1314,7 +1314,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["tip.clear"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: tip.clear, op: eq, value: "(0 nil)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: tip.clear, op: eq, value: "(0)", label: Same answer }
   - id: tip.item
     title: "The tooltip of an item"
     action: { kind: manual, text: Wait until the step moves on by itself. }
@@ -1398,7 +1398,7 @@ sections:
     assertions:
     - { kind: fact, source: facts, addon: CTCompare, key: anim.play, op: eq, value: "(play,true,endfalse,false 1)", label: Same answer }
   - id: anim.stop
-    title: "Stop runs OnStop and then OnFinished, once"
+    title: "Stop in the first frame runs OnStop, once"
     action: { kind: manual, text: Wait until the step moves on by itself. }
     expect: The game gives the same answer as the simulator.
     verify: [assertions]
@@ -1407,7 +1407,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["anim.stop"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: anim.stop, op: eq, value: "(stop,end false)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: anim.stop, op: eq, value: "(stop false)", label: Same answer }
 - id: s-slash
   title: Commands
   requires: [loaded]

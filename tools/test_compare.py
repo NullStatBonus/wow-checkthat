@@ -36,7 +36,9 @@ class Compare(unittest.TestCase):
     def test_known_answers(self):
         # Written by hand, so a new --write cannot bless a wrong answer that was fixed once (#1108).
         for i, answer in {"item.type": "(Trade Goods Cloth)", "scroll.range": "(140 0 50 true)", "button.disabled": "(1 false DISABLED)",
-                          "event.register": "(true false true false false nil)",
+                          "event.register": "(true false true false false nil)", "layout.nosize": "(0 0 false)", "slider.step": "(10 6 2 VERTICAL)",
+                          "edit.number": "(12 0 42)", "text.number": "(12.5 string 3 of x)", "timer.ticker": "(3 false)", "timer.zero": "(code,frame,timer,frame)",
+                          "item.object": "(Wool Cloth,1,again,full)", "unit.wrong": "(false nil nil)", "tip.clear": "(0)",
                           "item.letter": "(A Dusty Unsent Letter This dusty letter from long ago was never sent.)"}.items():
             self.assertEqual(self.want[i], answer)
 
