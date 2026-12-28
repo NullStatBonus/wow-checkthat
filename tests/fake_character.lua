@@ -18853,18 +18853,21 @@ return function(env)
         if not r then return false end
         local base = lower(u):match("^(.+)target$")
         if base and st.hiddenUnit(base) then return true end
-        -- A record with a class counts as a player, but the GUID of a creature says more.
-        if key == "player" or r.player and not tostring(r.guid):find("^Creature%-") or r == S.pet then return false end
+        -- A record with a class counts as a player, but the GUID says more.
+        local kind = tostring(r.guid):match("^(%a+)%-")
+        if key == "player" or kind == "Player" or kind == "Pet" or r.player and kind ~= "Creature" or r.controller or r.otherPlayersPet then return false end
+        if S.trade and r == S.trade.partner then return false end
+        if S.pet and (r == S.pet or r.guid ~= nil and r.guid == S.pet.guid) then return false end
         for _, e in ipairs(groupRoster()) do if e.rec == r or r.guid ~= nil and e.rec.guid == r.guid then return false end end
         return true
     end
-    -- auto: a dungeon or raid restricts by itself. A secrets area that names identity decides instead.
-    function st.identityHidden(u, auto)
+    -- st.autoSecrets (level 11): a dungeon or raid restricts by itself. A secrets area that names identity decides instead.
+    function st.identityHidden(u)
         if client ~= "forever" then return false end
         local s, i = S.secrets, S.instance
         local on
         if type(s) == "table" then on = s.all or s.identity end
-        if on == nil and auto and i then on = (i.type or "party") == "party" or i.type == "raid" end
+        if on == nil and st.autoSecrets and i then on = (i.type or "party") == "party" or i.type == "raid" end
         return on == true and st.hiddenUnit(u)
     end
     def("C_Secrets.HasSecretRestrictions", function()
@@ -24142,7 +24145,7 @@ return function(env)
         fires[key] = function(v, old)
             if key == "softinteract" then
                 if v.guid ~= old.guid then
-                    local hidden = isSecRestricted(client, S, "identity")
+                    local hidden = isSecRestricted(client, S, "identity") or st.identityHidden("softinteract")
                     ev(name, hidden and old.guid and makeSecret(old.guid) or old.guid, hidden and v.guid and makeSecret(v.guid) or v.guid)
                 elseif v.guid and v.interactable ~= false and (v.interactions or 0) > (old.interactions or 0) then
                     ev("PLAYER_SOFT_TARGET_INTERACTION")

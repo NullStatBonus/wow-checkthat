@@ -31,7 +31,7 @@ return function(st, client, root, SECRET_VALUES, makeSecret)
         for i = 1, n do values[i] = makeSecret(values[i]) end
         return unpack(values, 1, n)
     end
-    st.secretParts = { row = function(v) return SECRET_VALUES[v] end, hide = hide, trusted = trusted }
+    st.secretParts = { row = function(v) return SECRET_VALUES[v] end, hide = hide, trusted = trusted, pass = function(fn) pass[fn] = true end }
 
     local marks, on = setmetatable({}, { __mode = "k" }), false
     -- The methods are shared by all frames of a type. So one that an addon stored before the mark answers like the others.
@@ -54,17 +54,29 @@ return function(st, client, root, SECRET_VALUES, makeSecret)
         UnitGroupRolesAssignedEnum UnitHasEffectivelyTankAura UnitHonorLevel UnitInRaid UnitIsGroupAssistant UnitIsGroupLeader UnitIsPVP
         UnitIsRaidOfficer UnitLeadsAnyGroup UnitName UnitNameUnmodified UnitOwnerGUID UnitPVPName UnitPhaseReason UnitRace UnitResistance UnitSex
         UnitSexBase UnitGetAvailableRoles GetUnitName UnitIsOwnerOrControllerOfUnit UnitNameFromGUID UnitTokenFromGUID
-        C_ScenarioInfo.GetUnitCriteriaProgressValues C_SpecializationInfo.GetInspectSpecialization]]
-    local function hideUnits(auto)
+        C_ScenarioInfo.GetUnitCriteriaProgressValues C_SpecializationInfo.GetInspectSpecialization GetInspectSpecialization]]
+    -- Documented with SecretArguments = "AllowedWhenTainted": an addon can give them the secret GUID that it got.
+    local GUID_QUERIES = { UnitNameFromGUID = true, UnitTokenFromGUID = true, UnitClassFromGUID = true, GetPlayerInfoByGUID = true }
+    local function hideUnits()
         local tokenOf = _G.UnitTokenFromGUID
         local function hidden(name, a, b)
-            if name:find("FromGUID", 1, true) then a = tokenOf and tokenOf(a) end
-            return st.identityHidden(a, auto) or name == "UnitIsOwnerOrControllerOfUnit" and st.identityHidden(b, auto)
+            if GUID_QUERIES[name] then a = tokenOf and tokenOf(a) end
+            return st.identityHidden(a) or name == "UnitIsOwnerOrControllerOfUnit" and st.identityHidden(b)
         end
-        local function hideSome(...) -- nil stays nil
+        local function hideSome(name, ...) -- nil stays nil. Of UnitClass only the localized name is secret (ConditionalSecret).
             local values, n = { ... }, select("#", ...)
-            for i = 1, n do if values[i] ~= nil then values[i] = makeSecret(values[i]) end end
+            for i = 1, name == "UnitClass" and 1 or n do if values[i] ~= nil then values[i] = makeSecret(values[i]) end end
             return unpack(values, 1, n)
+        end
+        for name in pairs(GUID_QUERIES) do
+            local answer = rawget(_G, name)
+            if hostType(answer) == "function" then
+                rawset(_G, name, function(guid, ...)
+                    local row = SECRET_VALUES[guid]
+                    if row then return hideSome(name, answer(row.value, ...)) end
+                    return answer(guid, ...)
+                end)
+            end
         end
         for path in UNIT_ANSWERS:gmatch("%S+") do
             local space, name = path:match("^(.-)%.?([^.]+)$")
@@ -73,17 +85,17 @@ return function(st, client, root, SECRET_VALUES, makeSecret)
             if hostType(answer) == "function" then
                 rawset(t, name, function(...)
                     if trusted(2) or not hidden(name, ...) then return answer(...) end
-                    return hideSome(answer(...))
+                    return hideSome(name, answer(...))
                 end)
             end
         end
-        if _G.C_Secrets then _G.C_Secrets.ShouldUnitIdentityBeSecret = function(unit) return st.identityHidden(unit, auto) end end
+        if _G.C_Secrets then _G.C_Secrets.ShouldUnitIdentityBeSecret = function(unit) return st.identityHidden(unit) end end
     end
     -- The option secrets of a test is on: called once, before the addon loads. auto: a dungeon hides the units by itself (level 11).
     function st.startSecrets(auto)
         if on then return end
         on = true
-        if client == "forever" and st.identityHidden then hideUnits(auto) end
+        if client == "forever" and st.identityHidden then st.autoSecrets = auto; hideUnits() end
         for _, methods in ipairs(st.frames.methodTables or {}) do wrapAll(methods) end
         st.frames.newMethods = wrapAll
         -- An addon can neither index nor call a secret. The models look into the boxes, so they still can. A text joined with a secret is a secret.

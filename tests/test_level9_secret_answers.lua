@@ -148,6 +148,26 @@ end
 forever("identity by hand hides the same units", function(ctx)
     world(ctx, { secrets = { identity = true } })
     T.eq(secret("UnitGUID", "target"), true); T.eq(secret("UnitGUID", "party1"), false)
+    T.eq(secret("GetInspectSpecialization", "target"), secret("UnitGUID", "target") and GetInspectSpecialization("target") ~= nil)
+    for _, readable in ipairs({ { guid = "Player-1-9" }, { guid = "Pet-0-1" }, { guid = "Pet-0-3" }, { guid = "Creature-0-7", controller = "player" } }) do
+        readable.name = "Other"
+        world(ctx, { secrets = { identity = true }, target = readable })
+        T.eq(secret("UnitGUID", "target"), false, readable.guid)
+    end
+    world(ctx, { secrets = { identity = true } })
+    world(ctx, { secrets = { identity = true }, target = { name = "Trogg", guid = "Creature-0-1", class = "WARRIOR" } })
+    local class, token, id = UnitClass("target")
+    T.eq(issecretvalue(class), true); T.eq(token, "WARRIOR"); T.eq(id, 1)
+    local guid = UnitGUID("target")
+    T.eq(issecretvalue(UnitTokenFromGUID(guid)), true, "a lookup takes the secret"); T.eq(issecretvalue((UnitNameFromGUID(guid))), true)
+    local fs = UIParent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    fs:SetFormattedText("%s!", (UnitName("target")))
+    T.eq(issecretvalue(fs:GetText()), true, "a text made from a secret"); T.ok(tostring(fs.text) ~= "%s!")
+    world(ctx, { secrets = { identity = true } })
+    local calls = 0
+    hooksecurefunc("UnitGUID", function() calls = calls + 1 end)
+    T.eq(secret("UnitGUID", "target"), true, "after a hook"); T.eq(calls, 1)
+    T.eq(issecretvalue(select(2, pcall(UnitGUID, "target"))), true, "through pcall")
     world(ctx, { secrets = { identity = false } })
     T.eq(secret("UnitGUID", "target"), false)
 end)

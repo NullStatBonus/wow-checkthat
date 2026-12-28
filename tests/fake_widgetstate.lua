@@ -1515,8 +1515,14 @@ function X.IsTruncated(self)
 end
 function X.SetFormattedText(self, fmt, ...)
     record(self, "SetFormattedText", fmt, ...)
-    local ok, s = pcall(string.format, fmt, ...)
-    X.SetText(self, ok and s or tostring(fmt))
+    local parts, args, secret = self._frames8 and self._frames8.st and self._frames8.st.secretParts, { ... }, false
+    for i = 1, parts and select("#", ...) or 0 do
+        local row = parts.row(args[i])
+        if row then args[i], secret = row.value, true end
+    end
+    local ok, s = pcall(string.format, fmt, unpack(args, 1, select("#", ...)))
+    s = ok and s or tostring(fmt)
+    X.SetText(self, secret and parts.hide(s) or s)
 end
 function X.ClearText(self) record(self, "ClearText"); X.SetText(self, nil) end
 function X.Insert(self, s)

@@ -700,7 +700,7 @@ local function run(spec, opts)
     -- asks for counts, as one that the addon asks for does.
     if level >= 11 and spec.server == nil then spec = setmetatable({ server = true }, { __index = spec }) end
     -- #1225: a dungeon on Forever hides who a unit is, so the operations on a secret are checked without the option.
-    if level >= 11 and spec.secrets == nil then spec = setmetatable({ secrets = tocIface() >= 16000 }, { __index = spec }) end
+    if level >= 11 and spec.secrets == nil then spec = setmetatable({ secrets = (tocIface() or 0) >= 16000 }, { __index = spec }) end
     local hidden = hiddenNames(strict)
     local groups = spec.groups or { { steps = spec.steps } }
     local grouped = spec.groups ~= nil

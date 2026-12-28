@@ -2545,6 +2545,7 @@ function H.taint(st)
             return unpack(r, 1, r.n)
         end
         if st.hookWrappers then st.hookWrappers[wrapper] = true end
+        if st.secretParts then st.secretParts.pass(wrapper) end
         rawset(tbl, name, wrapper)
         if tbl == _G and st.secureValue and st.secureValue[name] ~= nil then st.secureValue[name] = wrapper end
         if tbl ~= _G and st.secureTables and st.secureTables[tbl] and st.secureTables[tbl][name] ~= nil then
@@ -4340,6 +4341,7 @@ end
 function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace, mocks)
     local seen = {}
     local hear
+    if st.secretParts then st.secretParts.pass(testDispatch); st.secretParts.pass(testPcall); st.secretParts.pass(testXpcall) end
     local modelPrefix = "@" .. here .. "/"
     local stockPrefix = st.uiSource and st.uiSource.folder and "@" .. st.uiSource.folder .. "/"
     st.onEmpty = function(name, ...) return hear(name, false, ...) end
