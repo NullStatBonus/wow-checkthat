@@ -56,6 +56,7 @@ for _, entry in ipairs(W.BOTH) do
                 text:SetFontObject("QuestFont"); T.same(color(text), new and black or white, "another font")
                 local box = CreateFrame("EditBox"); box:SetFontObject(GameFontNormal); T.same(color(box), new and gold or white, "an edit box")
                 local copy = CreateFont("CTColorCopy"); copy:CopyFontObject(GameFontNormal); T.same(color(copy), new and gold or white, "a copy")
+                local before = GameFontNormal.textColor; GameFontNormal.textColor = true; T.same(color(text), new and black or white); GameFontNormal.textColor = before
                 copy:SetTextColor(0, 0, 1); text:SetFontObject(copy); T.same(color(text), new and { 0, 0, 255 } or white, "a font of the addon")
                 text:SetTextColor(0, 1, 0); T.same(color(text), { 0, 255, 0 }, "its own color")
 
@@ -68,10 +69,20 @@ for _, entry in ipairs(W.BOTH) do
 
                 local ok, why = pcall(CreateFrame, "Frame", nil, UIParent, "CTNoSuchTemplate")
                 T.eq(ok, not new); if new then T.eq(why, "CreateFrame(): Couldn't find inherited node 'CTNoSuchTemplate'") end
-                T.eq((pcall(CreateFrame, "Button", nil, UIParent, "UIPanelButtonTemplate")), true, "a known template")
+                for _, name in ipairs({ "UIPanelButtonTemplate", "uipanelbuttontemplate" }) do T.eq((pcall(CreateFrame, "Button", nil, UIParent, name)), true, name) end
+                if client == "forever" then T.eq((pcall(CreateFrame, "AuraContainer", nil, UIParent, "customauracontainertemplate")), true, "the census name in another case") end
             end, toc, nil, level >= 10 and H.uiSourceDir(client) or nil) end
         end
     end)
+end
+for _, entry in ipairs(W.BOTH) do
+    local client = entry[1]
+    if H.uiSourceDir(client) then test(client .. ": a text of an addon's XML takes the color of its font", function()
+        W.withState(10, function()
+            local r, g, b = L8XmlFrame.Title:GetTextColor()
+            T.same({ r, math.floor(g * 255 + 0.5), b }, { 1, client == "era" and 209 or 210, 0 })
+        end, "tests/fixtures/Level8/L8Xml/L8Xml_" .. (client == "era" and "Vanilla" or "Camelot") .. ".toc", nil, H.uiSourceDir(client))
+    end) end
 end
 -- The first play session on WoW Forever 1.60.1.71619 (#1108) answered these. Level 9 keeps what it answered.
 for _, entry in ipairs(W.BOTH) do

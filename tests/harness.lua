@@ -2260,6 +2260,18 @@ end
 
 -- Level 8 (#391): a template name neither an addon's XML, Blizzard's templates (tools/templates_from_source.lua) nor the census
 -- (templateNames, templates) holds is kept once, in order, for the runner's warning.
+-- The game finds a template without regard to case (#157).
+function H.foldedTemplate(surface, name)
+    local lower = surface.templatesFolded
+    if not lower then
+        lower = {}
+        for _, names in ipairs({ surface.game.templateNames, surface.templates or {} }) do
+            for known in pairs(names) do if type(known) == "string" then lower[known:lower()] = true end end
+        end
+        surface.templatesFolded = lower
+    end
+    return lower[name:lower()]
+end
 local function noteUnknownTemplate(frames, template, raise)
     local surface = frames.surface
     local game = surface and surface.game
@@ -2268,7 +2280,7 @@ local function noteUnknownTemplate(frames, template, raise)
         if not (frames.addonTemplates[name] or (frames.templates8 and frames.templates8[name]) or (surface.templates8 and surface.templates8[name])
                 or game.templateNames[name] or (surface.templates and surface.templates[name])) then
             -- Forever 1.60.1.71619 raised this for CreateFrame (#1220). XML with a missing template only gets the warning: not measured (gap W12).
-            if raise and frames.st and frames.st.level10 then error("CreateFrame(): Couldn't find inherited node '" .. name .. "'", 0) end
+            if raise and not H.foldedTemplate(surface, name) then error("CreateFrame(): Couldn't find inherited node '" .. name .. "'", 0) end
             -- A test can use the same missing template before the addon does.
             if frames.l9 and frames.st and frames.st.onChosen then frames.st.onChosen("templates." .. name) end
             frames.unknownTemplates = frames.unknownTemplates or {}

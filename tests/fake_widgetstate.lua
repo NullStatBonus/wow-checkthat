@@ -154,9 +154,11 @@ function H.fontColor(self, depth)
     if not colors or (depth or 0) > 20 then return end
     local object = slots(self).FontObject
     object = object and object[1]
+    if not object and kindOf(self) == "fontstring" then object = rawget(self, "template") end -- <FontString inherits="GameFontNormal">
     if type(object) == "string" then object = rawget(_G, object) or object end
     if type(object) == "table" then
-        return rawget(object, "textColor") or W[object] and W[object].color or H.fontColor(object, (depth or 0) + 1)
+        if not rawget(object, "_frames8") then local own = rawget(object, "textColor"); return type(own) == "table" and own or nil end -- CreateFont
+        return W[object] and W[object].color or H.fontColor(object, (depth or 0) + 1)
     end
     return colors[object or kindOf(self) == "font" and H.widgetName(self) or ""]
 end

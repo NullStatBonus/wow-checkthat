@@ -60,7 +60,10 @@ def resolve(client, source):
     census = json.loads((ROOT / f"tools/clients/{client}.json").read_text(encoding="utf-8"))
     constants = {k: v for k, v in census["fields"].items() if isinstance(v, dict) and {"r", "g", "b"} <= set(v)}
     fonts = stock_fonts(source)
-    return {name: color_of(name, fonts, constants) or WHITE for name in census["fonts"] if name in fonts}
+    missing = sorted(set(census["fonts"]) - set(fonts))
+    if missing:
+        raise SystemExit(f"{client}: {source} has no {len(missing)} of the census fonts, such as {missing[0]}")
+    return {name: color_of(name, fonts, constants) or WHITE for name in census["fonts"]}
 
 
 def measured(path):
@@ -89,10 +92,9 @@ def main(argv=None):
         colors = resolve(client, os.environ[f"CT_UI_SOURCE_{client.upper()}"])
         if client == "forever" and args.measured:
             game = measured(args.measured)
-            both = sorted(set(game) & set(colors))
-            wrong = [name for name in both if game[name] != colors[name]]
-            print(f"forever: {len(both)} fonts compared with the game, {len(wrong)} differ {wrong[:5]}")
-            if wrong or not both:
+            wrong = [name for name in sorted(colors) if game.get(name) != colors[name]]
+            print(f"forever: {len(colors)} fonts compared with the game, {len(wrong)} differ or were not read {wrong[:5]}")
+            if wrong:
                 return 1
         entry = data["clients"].setdefault(client, {})
         if entry.get("colors") != grouped(colors):

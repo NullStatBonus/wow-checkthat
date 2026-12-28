@@ -27,6 +27,10 @@ class FontColors(unittest.TestCase):
         got = {name: fc.color_of(name, fonts, names) for name in fonts}
         self.assertEqual(got, {"Base": None, "Named": (255, 209, 0), "Child": (255, 209, 0), "Own": (26, 255, 26), "Family": (0, 0, 0)})
 
+    def test_a_source_without_the_fonts_is_an_error(self):
+        with tempfile.TemporaryDirectory() as d, self.assertRaisesRegex(SystemExit, "era: .* of the census fonts"):
+            fc.resolve("era", d)
+
     def test_the_kept_colors(self):
         clients = json.loads(fc.TARGET.read_text(encoding="utf-8"))["clients"]
         for client, gold in (("era", "ffd100"), ("forever", "ffd200")):
