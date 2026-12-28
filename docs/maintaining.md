@@ -110,19 +110,32 @@ Copy the TOC, `Core.lua` and `Checks.lua` into `Interface/AddOns/CTCompare` of `
 
 ### Random cases of one area
 
-The fixed checks show single faults. They do not say how often the simulator is wrong. `tools/ctprobe/CTSample` does that for one area at a time. An area is a finite list of cases, a seed picks 3,000 of them, and one step of `plans/sample-layout.yaml` runs them all in a few seconds. The first area is `layout`: two to four frames and textures with sizes, scales and one or two points.
+The fixed checks show single faults. They do not say how often the simulator is wrong. `tools/ctprobe/CTSample` does that for one area at a time. An area is a finite list of cases, a seed picks 3,000 of them, and one step of `plans/sample.yaml` runs them all in a few seconds. The areas:
+
+| Area | Cases |
+|---|---|
+| `layout` | Two to four frames and textures with sizes, scales and one or two points |
+| `points` | Three to five points for each frame, `SetAllPoints`, `ClearPoint` and points that are set again |
+| `scroll` | The range, the offset and the child of a scroll frame, with frames and textures in the child |
+| `visible` | The order of `OnShow` and `OnHide` while frames show, hide and change their parent |
+| `values` | Sliders and status bars with limits, steps and values |
+| `hooks` | Scripts that are set, hooked and removed, and secure hooks on a method |
+| `strings` | The client's functions for texts, numbers and bits |
+
+The last step, `collect`, compares nothing. It measures the letters for each pixel size, the look of the stock fonts, and four batches of 4,100 random texts. The simulator estimates the size of texts (gap W7). The first batch (seed 72) serves to find the rules. Read a later batch only after the rules are committed, one batch at a time. The three tries share the 5% of doubt, so each needs 4,095 texts without a difference.
 
 ```sh
-.venv/bin/python tools/ctprobe/gen_sample.py --write --seed 20270104 # the simulator's answers, before anybody plays
+.venv/bin/python tools/ctprobe/gen_sample.py --write --seed 20270110 # the simulator's answers, before anybody plays
 .venv/bin/python tools/ctprobe/gen_sample.py --bound 3000 0           # what a run proves: at most 0.1% of the cases differ, with 95% confidence
-.venv/bin/python tools/ctprobe/gen_sample.py --case era 17            # the simulator's answer to one case
+.venv/bin/python tools/ctprobe/gen_sample.py --case era layout 17     # the simulator's answer to one case
 ```
 
 - **The goal for each area** is at most 0.1% different at 95% confidence. That takes 2,995 random cases without a difference, or 4,742 with one.
-- **The seed and one hash for each answer are committed before the run.** `CTSampleDB` keeps the build, the screen, the count, and the game's answer for up to 500 different cases.
+- **The seed and one hash for each answer are committed before the run.** `CTSampleDB` keeps the build, the screen, the count, and the game's answer for each different case.
 - **Fix the simulator, then use a new seed.** A repeat of the same seed proves nothing, because the fix was made for its cases. Raise the version in both TOC files too.
 - **The bound covers the list of cases only,** on that build and screen. It says nothing about calls or values that the area does not contain. State the area with the number.
-- **An error counts as different,** also when the simulator had the same one. The step passes only when the game compared every case.
+- **State the number of tries with the bound.** Each new seed after a fix is one more chance to pass by luck.
+- **An error counts as different,** also when the simulator had the same one. Only in the area `strings` a refusal of the game's function is an answer. The step passes only when the game compared every case.
 - **A tenth of the cases run twice** in another order. An answer that changes counts as unstable: the cases then influence each other, and the bound does not hold.
 - **Plant faults before a run.** Break the model of the area in many small ways. The sample must notice them.
 - **All cases of a seed come from one row of random numbers.** A new area must take its picks from the same row. Cases that depend on each other make the bound wrong.

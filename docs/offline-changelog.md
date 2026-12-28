@@ -12,18 +12,31 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-28 · [#1245](https://github.com/NullStatBonus/wow-checkthat/pull/1245)
+## 2026-12-28 · [#1247](https://github.com/NullStatBonus/wow-checkthat/pull/1247)
+
+- Fixed: **The range of a scroll frame.** At level 10 and up, frames at every depth of the scroll child count. A scroll frame without a place has no range. Before, 596 of 3,000 random cases differed from the game.
+- Fixed: **Text and number functions.** At level 10 and up, `strcmputf8i`, `strupper`, `BreakUpLargeNumbers`, the `bit` functions and `%x` answer as in the game. Before, 213 of 3,000 random cases differed on Classic Era and 181 on Forever.
+- Fixed: **Sliders.** At level 10 and up, a new range does not run `OnValueChanged` when the value moves only by rounding.
+
+## 2026-12-28 · [`c7d1c2a3`](https://github.com/NullStatBonus/wow-checkthat/commit/c7d1c2a3) · [#1246](https://github.com/NullStatBonus/wow-checkthat/pull/1246)
+
+- Fixed: **Sliders and status bars.** At level 10 and up, a slider keeps its value on a step, also without `SetObeyStepOnDrag`. The first value after a range always runs `OnValueChanged`. A range alone does not run it while no value is set. `valueStep` and `defaultValue` in XML count. Before, 1,379 of 3,000 random cases differed from the game.
+- Fixed: **The range of a scroll frame.** At level 10 and up, it covers the frames in the scroll child, as in the game. Before, only the size of the child counted.
+- Fixed: **The order of `GetPoint`.** At level 10 and up, the points come row by row from the top left. Before, they came in the order of the `SetPoint` calls.
+- New: **More random cases for the game.** `plans/sample.yaml` also compares scroll frames, points, show and hide, values, hooks and text functions. It measures letters for a later text model.
+
+## 2026-12-28 · [`282b5a1a`](https://github.com/NullStatBonus/wow-checkthat/commit/282b5a1a) · [#1245](https://github.com/NullStatBonus/wow-checkthat/pull/1245)
 
 - Fixed: **Places and sizes of frames.** At level 10 and up, a plain frame or an empty texture without a width or a height has no place, as in the game. Crossed sides give the size 0. Before, 2,428 of 3,000 random layouts differed from the game. After the fix, 3,000 new ones were all equal on both clients.
 
-## 2026-12-28 · [#1244](https://github.com/NullStatBonus/wow-checkthat/pull/1244)
+## 2026-12-28 · [`cf425873`](https://github.com/NullStatBonus/wow-checkthat/commit/cf425873) · [#1244](https://github.com/NullStatBonus/wow-checkthat/pull/1244)
 
 - Changed: **`ct test` runs level 11 by default.** The server replies later, as in the game. An addon that reads money or bags right after a request fails. `CT_TEST_LEVEL=10` gives the old default.
 - Changed: **Assumed answers that only Blizzard's windows read.** The report names them, and the score stays at level 11. Before, they lowered the score to PARTIAL without a fault in the addon.
 
 ## 2026-12-28 · [`e9712ab9`](https://github.com/NullStatBonus/wow-checkthat/commit/e9712ab9) · [#1242](https://github.com/NullStatBonus/wow-checkthat/pull/1242)
 
-- New: **Random layouts compared with the game.** `plans/sample-layout.yaml` compares 3,000 random places and sizes in one step. A run without a difference shows that at most 0.1% of such layouts differ, with 95% confidence.
+- New: **Random layouts compared with the game.** A new plan compares 3,000 random places and sizes in one step. A run without a difference shows that at most 0.1% of such layouts differ, with 95% confidence.
 
 ## 2026-12-28 · [`019d6a50`](https://github.com/NullStatBonus/wow-checkthat/commit/019d6a50) · [#1238](https://github.com/NullStatBonus/wow-checkthat/pull/1238)
 

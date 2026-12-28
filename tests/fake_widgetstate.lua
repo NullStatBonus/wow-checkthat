@@ -735,13 +735,27 @@ function X.SetPoint(self, point, a, b, c, d)
     for i, p in ipairs(pts) do if p.point == point then pts[i] = entry; return end end
     pts[#pts + 1] = entry
 end
+-- Measured on both clients (CTSample points, #1108): the points come row by row from the top left, not in the order of the SetPoint calls.
+local READING = { "TOPLEFT", "TOP", "TOPRIGHT", "LEFT", "CENTER", "RIGHT", "BOTTOMLEFT", "BOTTOM", "BOTTOMRIGHT" }
+local function pointAt(self, i)
+    local points, frames = pointsOf(self), rawget(self, "_frames8")
+    if #points < 2 or not (frames and frames.st and frames.st.level10) then return points[i] end
+    for _, side in ipairs(READING) do
+        for _, p in ipairs(points) do
+            if p.point == side then
+                i = i - 1
+                if i == 0 then return p end
+            end
+        end
+    end
+end
 function X.GetPoint(self, i)
-    local p = pointsOf(self)[tonumber(i) or 1]
+    local p = pointAt(self, tonumber(i) or 1)
     if p then return p.point, p.rel, p.relPoint, p.x, p.y end
 end
 function X.GetPointByName(self, point)
-    for i, p in ipairs(pointsOf(self)) do
-        if p.point == point then return X.GetPoint(self, i) end
+    for _, p in ipairs(pointsOf(self)) do
+        if p.point == point then return p.point, p.rel, p.relPoint, p.x, p.y end
     end
 end
 function X.ClearPoint(self, point)
@@ -1810,6 +1824,8 @@ function X.GetInterpolatedValue(self)
         if weight > 0.0001 then return s.value + (s.ease.from - s.value) * weight end
         s.ease = nil
     end
+    local frames = rawget(self, "_frames8")
+    if s.value == nil and frames and frames.st and frames.st.level10 then return s.lo or 0 end -- as GetValue answers (#1108)
     return s.value or 0
 end
 function X.IsInterpolating(self)
@@ -2251,6 +2267,21 @@ X.GetFontObjectForAlphabet = function(self)
     local v = slots(self).FontObject
     return v and v[1] or kindOf(self) == "font" and self or nil
 end
+-- Measured on both clients (CTSample scroll, #1108): frames inside the frames of the child count too, and nothing in a hidden one. Assumed (gap W23):
+-- the same for more than two levels, for a hidden scroll child and for a scroll frame inside the child.
+local deepBounds
+function deepBounds(memo, l, b, right, top, ...)
+    l, b, right, top = includeBounds(memo, l, b, right, top, ...)
+    for i = 1, select("#", ...) do
+        local f = select(i, ...)
+        if rawget(f, "shown") ~= false and not memo[deepBounds][f] then -- parents can form a circle here
+            memo[deepBounds][f] = true
+            l, b, right, top = includeBounds(memo, l, b, right, top, f:GetRegions())
+            l, b, right, top = deepBounds(memo, l, b, right, top, f:GetChildren())
+        end
+    end
+    return l, b, right, top
+end
 local function scrollRange(self, h)
     local child = W[self] and W[self].scrollChild
     if type(child) ~= "table" then return 0 end
@@ -2262,6 +2293,14 @@ local function scrollRange(self, h)
         ss = (h and rh or not h and rw) or ss
         rw, rh = M.resolvedSize(child)
         cs = (h and rh or not h and rw) or cs
+        -- Measured on both clients (CTSample scroll, #1108): the range covers the child with the frames in it, in the child's own units.
+        local memo = { [deepBounds] = {} }
+        if not rectOf(self, 0, memo) then return 0 end -- measured: a scroll frame without a place has no range
+        local r = rectOf(child, 0, memo)
+        if r then
+            local l, b, right, top = deepBounds(memo, r.l, r.b, r.l + r.w, r.b + r.h, child)
+            cs = math.max(cs, (h and top - b or right - l) / effScale(child))
+        end
     end
     return math.max(0, cs - ss)
 end

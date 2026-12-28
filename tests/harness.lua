@@ -162,7 +162,10 @@ local COLOR = {} -- ColorMixin
 -- %s takes a string or a number and raises "string expected, got <type>" for any other value or none; a number spec reads a missing or
 -- non-numeric argument as 0; "%d" raises "integer overflow attempting to store <n>" from 2^31; an unknown or unfinished spec raises
 -- "invalid option in `format'". The errors name the function '?'. LuaJIT's own string.format is used for each spec after that.
-local rawFormat = string.format
+-- The functions of LuaJIT itself. Every copy of this file shares them, because a client can start inside another one, which has replaced them.
+H.host = hostPackage and hostPackage.loaded["checkthat.host"] or { format = string.format, upper = string.upper, bit = rawget(_G, "bit") }
+if hostPackage then hostPackage.loaded["checkthat.host"] = H.host end
+local rawFormat = H.host.format
 local NUMBER_SPECS, formats = {}, {}
 for c in ("cdioxXeEfgGu"):gmatch(".") do NUMBER_SPECS[c] = true end
 local function parseFormat(fmt)
@@ -188,6 +191,13 @@ local function parseFormat(fmt)
         end
     end
     return items
+end
+local rawUpper = H.host.upper
+-- Measured on both clients (CTSample strings, #1108): strupper, which Blizzard's Compat.lua takes from string.upper, writes "é" as "É". The other
+-- letters with accents of Latin-1 are inferred (gap M8).
+function H.gameUpper(s)
+    if type(s) ~= "string" and type(s) ~= "number" then error(("bad argument #1 to '?' (string expected, got %s)"):format(s == nil and "no value" or type(s)), 2) end
+    return (rawUpper(s):gsub("\195([\160-\190])", function(c) if c ~= "\183" then return "\195" .. string.char(c:byte() - 32) end end))
 end
 function H.gameFormat(fmt, ...)
     if type(fmt) == "number" then fmt = tostring(fmt) end
@@ -217,6 +227,8 @@ function H.gameFormat(fmt, ...)
             if it.conv == "c" and v == 0 then
                 out[#out + 1] = ""
             else
+                -- Measured (CTSample strings, #1108): a negative number has 32 bits in hexadecimal.
+                if H.hex32 and (it.conv == "x" or it.conv == "X") and v <= -1 and v >= -2 ^ 31 then v = math.ceil(v) % 2 ^ 32 end
                 out[#out + 1] = rawFormat(it.spec, v)
             end
         end
@@ -1979,6 +1991,54 @@ function H.inRange(self, value)
     if not s or not s.lo or not s.hi or type(value) ~= "number" then return value end
     return math.min(math.max(value, s.lo), s.hi)
 end
+do -- the slider of level 10, in a block of its own: a Lua file holds at most 200 local variables
+-- The nearest single precision number: the client keeps a slider's value and step as one.
+local function single(v)
+    if v == 0 or v ~= v or v == math.huge or v == -math.huge then return v end
+    local m, e = math.frexp(v)
+    m = m * 2 ^ 24
+    local whole = math.floor(m)
+    if m - whole > 0.5 or (m - whole == 0.5 and whole % 2 == 1) then whole = whole + 1 end -- a tie goes to the even number
+    return math.ldexp(whole, e - 24)
+end
+-- Measured on both clients (CTSample values, #1108): a slider always keeps its value on a step from the minimum, also without SetObeyStepOnDrag,
+-- and up from the middle. The maximum stays the maximum. The step of a new slider is 0.001, so a value can come back a little different.
+local function onStep(self, value)
+    local s, by = W[self], single(self:GetValueStep() or 0)
+    value = math.min(math.max(single(value), s.lo), s.hi)
+    if by <= 0 or value >= s.hi then return value end
+    return math.min(s.hi, single(s.lo + single(math.floor(single(single(value - s.lo) / by) + 0.5) * by)))
+end
+-- The level 10 slider. It moves its value itself, so an addon that replaces SetValue is not called back.
+function H.moveSlider(self, value, quiet)
+    local s = ws(self)
+    if s.lo == nil then value = single(value) else value = onStep(self, value) end -- only a recorded slider can lack its range here
+    -- Measured on both clients (#1108): a move of 0.00000006 (0.9 on a new step) tells nothing, one of 0.0000005 (5 on a new step) does.
+    -- The limit between them is inferred: the smallest step of a single precision 1 (gap W23).
+    local tells = not s.value or math.abs(value - s.value) > 2 ^ -23
+    s.value = value -- a small move is kept, so the value stays inside its range
+    if tells and not quiet then runScript(self, "OnValueChanged", value, false) end
+end
+H.slider10 = {
+    SetValue = function(self, real, recorded, value)
+        if ws(self).lo ~= nil or recorded then H.moveSlider(self, tonumber(value) or 0) end
+    end,
+    SetValueStep = function(self, real, _, ...)
+        real(self, ...)
+        local s = ws(self)
+        if s.value ~= nil and s.lo ~= nil then H.moveSlider(self, s.value) end
+    end,
+    SetMinMaxValues = function(self, real, _, lo, hi)
+        local s = ws(self)
+        lo, hi = single(tonumber(lo) or 0), single(tonumber(hi) or 0) -- single precision is inferred for the limits (gap W23)
+        if lo > hi then error("Slider:SetMinMaxValues(): max must be >= min", 3) end
+        if lo == s.lo and hi == s.hi then return end
+        real(self, lo, hi)
+        runScript(self, "OnMinMaxChanged", lo, hi)
+        if s.value ~= nil then H.moveSlider(self, s.value) end -- a value that nobody set does not move and tells nothing
+    end,
+}
+end
 local NUMBER_SUFFIX9
 local function decoration(k)
     return k:find("Inset") or k:find("NineSlice") or k:find("Border") or k:find("Background") or k:find("Overlay") or k:find("Portrait") or k == "Bg" or k == "BG"
@@ -2038,13 +2098,19 @@ local function sharedMeta(frames, kind, census)
             if frames.l9 and k == "SetValue" and (key == "slider" or key == "statusbar") and ws(self).lo == nil then return end
             if frames.l9 and k == "SetValue" and kind and kind:lower() == "statusbar" then
                 local before = self:GetValue()
+                if frames.st and frames.st.level10 then before = ws(self).value end -- the first value always tells (#1108)
                 H.state9.setStatusValue(self, ...)
                 local value = self:GetValue()
                 if value ~= before then runScript(self, "OnValueChanged", value) end
                 return
             end
+            local ten = frames.l9 and frames.st and frames.st.level10 and type(self) == "table"
+            -- Measured on both clients (CTSample values, #1108): a status bar that has no value yet answers its minimum.
+            if ten and k == "GetValue" and kind and kind:lower() == "statusbar" and W[self] and W[self].value == nil then return W[self].lo or 0 end
+            if ten and H.slider10[k] and kind and kind:lower() == "slider" then return H.slider10[k](self, real, census, ...) end
             if frames.l9 and k == "SetMinMaxValues" and kind and (kind:lower() == "statusbar" or key == "slider") then
                 local lo, hi = self:GetMinMaxValues()
+                if ten and ws(self).lo == nil then lo = nil end -- the first range always tells, also 0 to 0
                 local from, to = tonumber((...)) or 0, tonumber((select(2, ...))) or 0
                 -- Measured (CTProbeWidgets, gap W23): a reversed range is an error on a Slider, and the upper value twice on a StatusBar.
                 if from > to then
@@ -2054,20 +2120,14 @@ local function sharedMeta(frames, kind, census)
                 real(self, from, to, select(3, ...))
                 local newLo, newHi = self:GetMinMaxValues()
                 if newLo ~= lo or newHi ~= hi then runScript(self, "OnMinMaxChanged", newLo, newHi) end
-                -- A narrower range moves the value into it.
+                -- A narrower range moves the value into it. A value that nobody set does not move and tells nothing (#1108).
+                if ten and ws(self).value == nil then return end
                 if H.inRange(self, self:GetValue()) ~= self:GetValue() then self:SetValue(self:GetValue()) end
                 return
             end
             if frames.l9 and key == "slider" and k == "SetValue" then
                 local before = self:GetValue()
-                local wanted = H.inRange(self, tonumber((...)) or 0)
-                -- With SetObeyStepOnDrag the value moves to the nearest step, and up from the middle: 5 with a step of 2 gives 6 (measured on
-                -- Forever 1.60.1.71619, #1108).
-                if frames.st and frames.st.level10 and self:GetObeyStepOnDrag() then
-                    local lo, by = ws(self).lo or 0, self:GetValueStep() or 0
-                    if by > 0 then wanted = H.inRange(self, lo + math.floor((wanted - lo) / by + 0.5) * by) end
-                end
-                real(self, wanted)
+                real(self, H.inRange(self, tonumber((...)) or 0))
                 local value = self:GetValue()
                 if value ~= before then runScript(self, "OnValueChanged", value, false) end
                 return
@@ -4098,6 +4158,8 @@ end
     -- Level 9 (#389): the game patches the string library; addon code and "%1$s":format() read it too. Below it the host's own
     -- string.format stays, so "%1$s" raises as on main.
     string.format = st.level9 and H.gameFormat or rawFormat
+    H.hex32 = st.level10
+    string.upper = st.level10 and H.gameUpper or rawUpper
     colorSteps = st.level9
     _G.format = string.format
     -- M5 on both clients exposes global unpack only, even on hosts with Lua 5.2 extensions.
@@ -4105,11 +4167,23 @@ end
     -- The game's bit library answers unsigned 32-bit numbers (bit.bnot(0) is 4294967295, bit.lshift(1, 31) is 2147483648) and has no
     -- bit.tohex; LuaJIT's answers signed ones (measured by CTProbe, Era 1.15.9.71313 and Forever 1.60.1.71309, gap M5).
     if st.level9 and type(rawget(_G, "bit")) == "table" then
-        local host, game = rawget(_G, "bit"), {}
+        local host, game = H.host.bit or rawget(_G, "bit"), {}
         for k, v in pairs(host) do game[k] = v end
         for _, k in ipairs({ "band", "bor", "bxor", "bnot", "lshift", "rshift", "arshift" }) do
             local f = host[k]
             if f then game[k] = function(...) return f(...) % 4294967296 end end
+        end
+        if st.level10 then -- measured (CTSample strings, #1108): a fraction is cut, not rounded, and arshift keeps the sign
+            local function cut(v) v = tonumber(v); return v and (v < 0 and math.ceil(v) or math.floor(v)) end
+            for _, k in ipairs({ "band", "bor", "bxor" }) do
+                local f = game[k]
+                game[k] = function(...)
+                    local n, args = select("#", ...), { ... }
+                    for i = 1, n do args[i] = cut(args[i]) or args[i] end
+                    return f(unpack(args, 1, n))
+                end
+            end
+            game.arshift = host.arshift
         end
         -- Wiki Lua functions: bit.mod keeps the dividend's sign, including for negative inputs.
         game.mod = math.fmod
@@ -4132,7 +4206,7 @@ end
         st.installed = H.level8(st, { client = surface.client, st = st, state9 = H.state9, sharedMeta = sharedMeta, addons = opts.addons, events = opts.events or (st.level9 and H.eventList(surface.client) or nil), profile = opts.profile,
             cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs, st.level9 and dataBuild or nil),
             recorded = st.level9 and H.recordedData(surface.client, opts.recordingsDirs, dataBuild) or nil,
-            generateTextColorCode = COLOR.GenerateHexColor, qualityColors = surface.qualityColors, noteError = H.noteError, level9 = st.level9, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
+            generateTextColorCode = COLOR.GenerateHexColor, qualityColors = surface.qualityColors, noteError = H.noteError, level9 = st.level9, level10 = st.level10, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
             inspectUISource = opts.inspectUISource, combatLog = function() return st.combatLog end })
         -- Apply stock XML to the captured frame identities after mixins and native APIs settle.
         -- Level 10 builds the frames of the login from the whole files (tests/fake_stock.lua): each frame runs its OnLoad once.
@@ -5804,6 +5878,11 @@ function H.xmlSize(f, def)
     if def.minValue or def.maxValue then
         local lo, hi = f:GetMinMaxValues()
         f:SetMinMaxValues(def.minValue or lo, def.maxValue or hi)
+    end
+    local frames = rawget(f, "_frames8")
+    if frames and frames.st and frames.st.level10 then
+        if def.valueStep then f:SetValueStep(def.valueStep) end
+        if def.defaultValue then H.moveSlider(f, def.defaultValue, true) end -- no script runs for it (assumed, gap W23)
     end
     if def.pushedTextOffset then f:SetPushedTextOffset(unpack(def.pushedTextOffset)) end
     local size = def.size
@@ -7581,6 +7660,7 @@ function H.snapshot()
         for k, v in next, c do rawset(t, k, v) end
     end
     local born, frozenAt = wSerial, freezeSerial
+    local hex32 = H.hex32
     local errorState = H.errorState -- it holds the whole client that reads it (#1154)
     -- keepWidgets: the globals go back but the widget states stay (the runner's reload: a frame the test file holds across
     -- ctx.reload keeps answering what it was set to, as it did before the states were dropped). Without it, the widget states
@@ -7592,7 +7672,7 @@ function H.snapshot()
                 frozenPlain[t] = nil
             end
         end
-        H.errorState = errorState
+        H.errorState, H.hex32 = errorState, hex32
         put(_G, g)
         setmetatable(_G, gmt)
         for t, c in pairs(libs) do put(t, c) end
