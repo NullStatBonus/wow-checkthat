@@ -12,7 +12,7 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-27 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+## 2026-12-27 · [#1222](https://github.com/NullStatBonus/wow-checkthat/pull/1222)
 
 - New: **Classic Era recordings.** Two more play sessions add 63 events and 111 player actions. A new character now has every situation on the list.
 
