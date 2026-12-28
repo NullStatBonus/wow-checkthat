@@ -45,38 +45,38 @@ When we add a file, a second check keeps only what the game itself wrote. Answer
 
 | What to do | Open questions | Wanted from |
 | :--- | :--- | :--- |
-| Say something (with other players) | 38 | low, high |
-| Cast, fail and cancel | 38 | new, low, high |
-| Join and leave a group (with other players) | 36 | low, high |
-| Change gear and gain experience | 23 | low, high |
-| Do one quick quest | 19 | new, low, high |
-| Win a fight | 15 | low, high |
-| Open the guild window (with other players) | 15 | low, high |
-| Target and inspect | 15 | new, low, high |
-| Open a profession | 14 | low, high |
+| Join and leave a group (with other players) | 34 | low, high |
+| Cast, fail and cancel | 33 | low, high |
+| Say something (with other players) | 31 | low, high |
 | Spend a talent point | 14 | low, high |
-| Move an item in your bags | 12 | low, high |
-| Fight a dungeon boss (with other players) | 12 | high |
-| Duel, or play a battleground (with other players) | 11 | high |
-| Talk to someone with choices | 10 | new, low, high |
-| Walk into a city or an inn | 9 | new, low, high |
+| Change gear and gain experience | 13 | low, high |
+| Open the guild window (with other players) | 13 | low, high |
+| Do one quick quest | 13 | low, high |
+| Open a profession | 12 | low, high |
+| Fight a dungeon boss (with other players) | 11 | high |
+| Target and inspect | 11 | low, high |
+| Move an item in your bags | 10 | low, high |
+| Duel, or play a battleground (with other players) | 10 | high |
+| Win a fight | 10 | low, high |
 | Call or dismiss your pet | 9 | low, high |
-| Mount and dismount | 8 | high |
-| Gain and lose an effect | 7 | low, high |
-| Look at the friends window (with other players) | 7 | low, high |
-| Learn one skill | 7 | low, high |
+| Mount and dismount | 7 | high |
 | Search in the group finder (with other players) | 6 | low, high |
+| Look at the friends window (with other players) | 6 | low, high |
+| Talk to someone with choices | 6 | low, high |
+| Gain and lose an effect | 4 | low, high |
 | Use your bank | 4 | low, high |
-| Die once, if you do not mind | 4 | new, low, high |
 | Let the journal read | 4 | low, high |
-| Loot a monster | 3 | low, high |
+| Walk into a city or an inn | 4 | low, high |
 | Fly once | 3 | low, high |
 | Trade with a player (with other players) | 3 | low, high |
 | Search the auction house | 2 | low, high |
+| Loot a monster | 2 | low, high |
 | Send and take mail | 2 | low, high |
 | Press the modifier keys | 1 | low, high |
-| Repair damaged gear | 1 | new, low, high |
-| Buy, sell and buy back | 1 | new, low, high |
+| Learn one skill | 1 | low, high |
+| Die once, if you do not mind | 0 | low, high |
+| Repair damaged gear | 0 | low, high |
+| Buy, sell and buy back | 0 | low, high |
 
 ### WoW Forever
 
