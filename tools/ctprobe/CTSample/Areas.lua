@@ -166,7 +166,7 @@ ns.areas.hooks = {
 }
 
 -- "strings": the client's own functions for texts and numbers. They read nothing but their arguments. A refusal is an answer here: "error".
-local NUMBERS = { 0, 1, -1, 1.5, 2.5, -0.5, 0.1, 7, 255, 1234, 99999, 123456.789, -1234567, 1e10, 1e15, 1 / 3 } -- nothing above 2^63: there an integer format depends on the processor
+local NUMBERS = { 0, 1, -1, 1.5, 2.5, -0.5, 0.1, 7, 255, 1234, 99999, 123456.789, -1234567, 1e10, 1e15, 1 / 3 } -- nothing above 2^63: there an integer format depends on the processor, as the sign of 0 does (the + 0 below)
 local TEXTS = { "", " ", "a", "a,b,,c", " two  words ", "-x-", "\195\169t\195\169", "ABC abc", "10", "0x1F", "1e3", " 12 ", "12abc", "5%", "a.b" }
 ns.areas.strings = {
     make = function(one, pick)
@@ -174,7 +174,7 @@ ns.areas.strings = {
         return one({
             { "format", one({ "%d", "%5d", "%03d", "%x", "%X", "%.1f", "%5.2f", "%.0f", "%g", "%.3g", "%s", "%i", "%e", "%+d" }), n },
             { "format", one({ "%2$s %1$s", "%1$s %1$s", "%2$d/%1$d", "%s %s", "%1$.1f %2$s", "%-6s|" }), n, m },
-            { "format", one({ "%q", "%10s", "%.2s", "%s%%" }), s }, { "tostring", n }, { "tostring", n * m }, { "tonumber", s }, { "tonumber", s, one({ 2, 8, 10, 16, 36 }) },
+            { "format", one({ "%q", "%10s", "%.2s", "%s%%" }), s }, { "tostring", n }, { "tostring", n * m + 0 }, { "tonumber", s }, { "tonumber", s, one({ 2, 8, 10, 16, 36 }) },
             { "strsplit", one({ ",", " ", ",.", "-" }), s, one({ 1, 2, 3 }) }, { "strsplit", one({ ",", " ", "b" }), s }, { "strtrim", s }, { "strtrim", s, one({ "-", " a", "x-" }) },
             { "strjoin", one({ ",", "", "--" }), s, t, "z" }, { "strconcat", s, t, n }, { "strlenutf8", s }, { "strcmputf8i", s, t }, { "strlower", s }, { "strupper", s }, { "strrev", s },
             { "BreakUpLargeNumbers", n }, { "BreakUpLargeNumbers", n, pick(2) == 1 }, { "strfind", s, one({ "%a+", "%s", "b", "%d+", "[^,]+", "%p" }) }, { "strsub", s, one({ 1, 2, -2, 0 }), one({ -1, 1, 3 }) },
