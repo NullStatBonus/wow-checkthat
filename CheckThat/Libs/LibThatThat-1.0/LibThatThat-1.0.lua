@@ -90,7 +90,7 @@ function skin.copy(style)
             local look=type(value)=="table" and value or {}
             for _,key in ipairs({"opacity","textOpacity","iconOpacity","scale"}) do
                 local v=rawget(look,key)
-                if type(v)=="number" and v>=(key=="scale" and .5 or 0) and v<=(key=="scale" and 2 or 1) then
+                if type(v)=="number" and v>=(key=="scale" and .25 or 0) and v<=(key=="scale" and 2.5 or 1) then
                     copy.look=copy.look or {}
                     copy.look[key]=v
                 end
@@ -329,12 +329,28 @@ function skin.fit(f,now)
     end
     surface.scale=look.scale
     local size=look.scale or 1
+    local w,h,W,H=f:GetWidth(),f:GetHeight(),UIParent:GetWidth()-16,UIParent:GetHeight()-16
+    -- The size without this limit. It returns when there is room, unless the player gave the window another one.
+    local full=surface.full
+    if not full or math.abs(w-full.nowW)>1 or math.abs(h-full.nowH)>1 then full={w=w,h=h} end
+    surface.full=full
+    local nowW,nowH=full.w,full.h
     if size>1 then
-        size=math.max(1,math.min(size,(UIParent:GetWidth()-16)/f:GetWidth(),(UIParent:GetHeight()-16)/f:GetHeight()))
+        -- A big window gets a smaller frame, so what is in it can still grow.
+        local minW,minH=nowW,nowH
+        if f:IsResizable() then
+            minW,minH=f:GetResizeBounds()
+            minW,minH=math.min(nowW,minW),math.min(nowH,minH)
+        end
+        size=math.max(1,math.min(size,W/minW,H/minH))
+        nowW,nowH=math.min(nowW,math.max(minW,W/size)),math.min(nowH,math.max(minH,H/size))
     end
-    if math.abs(f:GetScale()-size)<.001 then return end
+    full.nowW,full.nowH=nowW,nowH
+    local resized=math.abs(w-nowW)>.01 or math.abs(h-nowH)>.01
+    if math.abs(f:GetScale()-size)<.001 and not resized then return end
     local spot=f:GetCenter() and lib.CapturePosition(f,UIParent,"CENTER")
     f:SetScale(size)
+    if resized then f:SetSize(nowW,nowH) end
     spot=spot and lib.FitPosition(f,UIParent,spot)
     if spot then
         f:ClearAllPoints()
@@ -843,11 +859,31 @@ local function validText(s)
 end
 
 local function validCloseStyle(style)
-    return style==nil or style=="slate" or style=="blizzard"
+    return style==nil or style=="slate" or style=="blizzard" or style=="glyph"
 end
 
 local acquireCopyFrame, palettes, nativeCopy
 local gallery={}
+-- What a window can ask for next to its close button. See NewTitleControls.
+function gallery.controls(host)
+    local c=host.controls
+    if c==nil then return true end
+    if type(c)~="table" or c.close~=nil then return false end
+    local n=0
+    for _,name in ipairs({"settings","more"}) do
+        if c[name]~=nil and type(c[name])~="function" then return false end
+        if c[name] then n=n+1 end
+    end
+    if c.lock~=nil and (type(c.lock)~="table" or type(c.lock.get)~="function" or type(c.lock.set)~="function") then return false end
+    return (n>0 or c.lock~=nil) and (c.titles==nil or type(c.titles)=="table")
+end
+function gallery.titleControls(frame,host,close,settings)
+    local c,titles=host.controls,{}
+    for name,text in pairs(c.titles or {}) do titles[name]=text end
+    -- A side window can already have a settings button of its own.
+    if settings and not c.settings then titles.settings=titles.settings or settings.title end
+    return assert(lib.NewTitleControls(frame,{close=close,settings=c.settings or settings and settings.run,more=c.more,lock=c.lock,titles=titles}))
+end
 local function copyContent(kind,title,text,hint)
     if kind ~= "diagnostics" and kind ~= "export" and kind ~= "quick" then return nil,"kind" end
     if not validText(title) or not validText(hint)
@@ -1046,19 +1082,28 @@ function lib.NewThemes(o)
     local themed,covers,waiting,turn=weak(),weak(),false,0
     local painted -- what applied() got last
     -- With an id, a saved table and a look table, the player can join the theme of all compatible addons.
-    local shared=o.id and o.saved and o.look and skin.shared.Join({id=o.id,title=o.addon or o.id,saved=o.saved,
-        refresh=function() v.Refresh() end})
     local function mine()
         local t=o.look and o.look()
         return type(t)=="table" and t or nil
     end
-    function v.Joined()
-        local t=shared and mine()
-        return t~=nil and t~=false and t.shared==true
-    end
+    -- look.shared is true for the shared theme and false after the player chose the addon's own one.
+    -- Without a choice, such as on a new profile or character, an addon with the default look follows a shared theme.
+    local shared=o.id and o.saved and o.look and skin.shared.Join({id=o.id,title=o.addon or o.id,saved=o.saved,
+        refresh=function() v.Refresh() end,follow=function()
+            local t=mine()
+            if t then t.shared=true end
+        end})
     local function ownTheme()
         local id=o.get()
         return id~=nil and known[id]~=nil and id or "classic"
+    end
+    function v.Joined()
+        local t=shared and mine()
+        if not t then return false end
+        if t.shared~=nil then return t.shared==true end
+        -- A theme or look from an older version is the player's own choice too.
+        for name in pairs(skin.lookFields) do if t[name]~=nil then return false end end
+        return ownTheme()=="classic" and shared.Get("changed")~=nil
     end
     function v.Selected()
         if not v.Joined() then return ownTheme() end
@@ -1097,6 +1142,7 @@ function lib.NewThemes(o)
         end
         return clean
     end
+    local moving -- Migrate moves old values. That is not a new choice of the player.
     function v.SetLook(fields,all)
         if all==nil then all=v.Joined() end
         local clean,why=readLook(fields,true)
@@ -1104,7 +1150,11 @@ function lib.NewThemes(o)
         local t=mine()
         if all and not shared then return nil,"shared" end
         if not all and not t then return nil,"look" end
-        if all then return shared.Set(clean) end
+        if all then
+            return shared.Set(clean,not v.Joined())
+        end
+        -- Before the change: clearing the last own value must not let the shared theme in.
+        if next(clean) and not moving and t.shared==nil then t.shared=false end
         for name,value in pairs(clean) do t[name]=value or nil end
         v.Refresh()
         skin.shared.Redraw()
@@ -1120,13 +1170,16 @@ function lib.NewThemes(o)
         if t.migrated then return false,"migrated" end
         t.migrated=true
         for name in pairs(skin.lookFields) do if t[name]~=nil then fields[name]=nil end end
-        return v.SetLook(fields,false)
+        moving=true
+        local ok,reason=v.SetLook(fields,false)
+        moving=nil
+        return ok,reason
     end
     function v.Join(on)
         local t=mine()
         if not shared then return nil,"shared" end
         if not t then return nil,"look" end
-        t.shared=on and true or nil
+        t.shared=on and true or false
         v.Refresh()
         skin.shared.Redraw()
         return true
@@ -1215,14 +1268,14 @@ function lib.NewThemes(o)
         if id==nil or known[id]==nil then return nil,"theme" end
         local ok,why=o.set(id)
         -- A theme that the player picks for this addon ends the shared one here.
-        if ok~=false and v.Joined() then mine().shared=nil end
+        if ok~=false and mine() then mine().shared=false end
         if ok~=false then v.Refresh() end
         return ok,why
     end
     function v.SelectShared(id)
         if not shared then return nil,"shared" end
         if id~="classic" and not skin.themes[id] then return nil,"theme" end
-        return shared.Set({theme=id})
+        return shared.Set({theme=id},not v.Joined())
     end
     function v.NewSettings(parent,reflow,options) return skin.themeSettings(v,o,known,shared,parent,reflow,options) end
     function v.SettingsTab(tab)
@@ -2244,7 +2297,220 @@ local function companionButton(frame, title, width, x, y, run)
     return b
 end
 
+-- One set of glyphs for the small buttons of every addon. The points lie on a grid of 24 by 24 from the
+-- top left. A slash starts a new stroke, and a stroke of one point is a dot. Names are permanent.
+gallery.glyphs={
+    settings="18.8 10.1 21.9 10.3 21.9 13.7 18.8 13.9 18.1 15.4 20.2 17.8 17.8 20.2 15.4 18.1 13.9 18.8 13.7 21.9 10.3 21.9 10.1 18.8 8.6 18.1 6.2 20.2 3.8 17.8 5.9 15.4 5.3 13.9 2.1 13.7 2.1 10.3 5.3 10.1 5.9 8.6 3.8 6.2 6.2 3.8 8.6 5.9 10.1 5.3 10.3 2.1 13.7 2.1 13.9 5.3 15.4 5.9 17.8 3.8 20.2 6.2 18.1 8.6 18.8 10.1/15 13.2 13.2 14.9 10.8 15 9.1 13.2 9 10.8 10.8 9.1 13.2 9 14.9 10.8 15 13.2",
+    close="6 6 18 18/18 6 6 18",
+    more="5 12/12 12/19 12",
+    search="16.7 10.5 15.9 13.6 13.6 15.9 10.5 16.7 7.4 15.9 5.1 13.6 4.3 10.5 5.1 7.4 7.4 5.1 10.5 4.3 13.6 5.1 15.9 7.4 16.7 10.5/15 15 20.5 20.5",
+    lock="5.5 11 18.5 11 18.5 20.5 5.5 20.5 5.5 11/8.3 11 8.3 7.2 9.8 4.6 12 3.8 14.2 4.6 15.7 7.2 15.7 11",
+    unlock="5.5 11 18.5 11 18.5 20.5 5.5 20.5 5.5 11/8.3 11 8.3 6.7 9.8 4.1 12 3.3 14.2 4.1 15.7 6.2",
+    plus="12 5 12 19/5 12 19 12",
+    minus="5 12 19 12",
+    folder="3 19.5 3 5.5 9 5.5 11.2 8.2 21 8.2 21 19.5 3 19.5",
+    ["folder-open"]="3 19.5 3 5.5 9 5.5 11.2 8.2 19 8.2 19 11.3/3 19.5 6.4 11.3 22.2 11.3 18.8 19.5 3 19.5",
+    ["chevron-left"]="15 5.5 8.5 12 15 18.5",
+    ["chevron-right"]="9 5.5 15.5 12 9 18.5",
+    ["chevron-up"]="5.5 15 12 8.5 18.5 15",
+    ["chevron-down"]="5.5 9 12 15.5 18.5 9",
+    help="8.2 8.8 8.8 6.6 10.4 5.2 12.6 5 14.8 6.1 15.6 8.3 14.8 10.4 12.9 11.9 12 13.2 12 15/12 19",
+}
+function lib.NewGlyph(parent,name,size)
+    if type(parent)~="table" or type(parent.CreateTexture)~="function" then return nil,"parent" end
+    if type(name)~="string" or not gallery.glyphs[name] then return nil,"glyph" end
+    if size==nil then size=16 end
+    if not atLeast(size,8) or size>128 then return nil,"size" end
+    local f=CreateFrame("Frame",nil,parent)
+    f:SetSize(size,size)
+    local v={frame=f}
+    local lines,dots,own={},{},nil
+    local function ink(t)
+        if not own and parent.buttonStyle then
+            -- On a button face the glyph has the color of a label.
+            local name,emphasis=skin.buttonOf(t)
+            local p=not parent:IsEnabled() and skin.command(t,blockedFace,"disabled")
+                or emphasis=="secondary" and skin.command(t,skin.recessed,"secondary")
+                or skin.command(t,skin.palettes[name],skin.commands[name])
+            skin.marks[t]=nil
+            t:SetColorTexture(p.ink[1],p.ink[2],p.ink[3],1)
+        elseif own then
+            skin.marks[t]=nil
+            t:SetColorTexture(own[1],own[2],own[3],own[4] or 1)
+        else t:SetColorTexture(skin.tone(t,"icon","glyph.any.line",1,.95,.84,1)) end
+    end
+    local function paint()
+        for _,t in ipairs(lines) do ink(t) end
+        for _,t in ipairs(dots) do ink(t) end
+    end
+    if parent.buttonStyle then skin.redo[f]=paint end
+    -- A color of the host stays. Without one, the glyph follows the theme.
+    function v.SetColor(c)
+        if c~=nil and not rgb(c) then return nil,"color" end
+        own=c and {c[1],c[2],c[3],c[4]} or nil
+        paint()
+        return true
+    end
+    function v.Set(new)
+        local strokes=type(new)=="string" and gallery.glyphs[new]
+        if not strokes then return nil,"glyph" end
+        v.name=new
+        local unit,wide,nl,nd=size/24,math.max(1.5,size/12),0,0
+        for stroke in strokes:gmatch("[^/]+") do
+            local p={}
+            for n in stroke:gmatch("%S+") do p[#p+1]=tonumber(n)*unit end
+            if #p==2 then
+                nd=nd+1
+                local t=dots[nd] or f:CreateTexture(nil,"ARTWORK")
+                dots[nd]=t
+                t:ClearAllPoints()
+                t:SetPoint("CENTER",f,"TOPLEFT",p[1],-p[2])
+                t:SetSize(wide*1.6,wide*1.6)
+            end
+            local last=#p-1
+            local closed=last>5 and p[1]==p[last] and p[2]==p[last+1]
+            -- How far two lines must reach over their corner at point i to meet without a gap.
+            local function reach(i)
+                if i==1 or i==last then
+                    if not closed then return 0 end
+                    i=1
+                end
+                local before=i==1 and last-2 or i-2
+                local ax,ay,bx,by=p[i]-p[before],p[i+1]-p[before+1],p[i+2]-p[i],p[i+3]-p[i+1]
+                local cos=(ax*bx+ay*by)/math.sqrt((ax*ax+ay*ay)*(bx*bx+by*by))
+                return wide/2*math.min(1,math.sqrt(math.max(0,1-cos)/math.max(.01,1+cos)))
+            end
+            for i=1,last-2,2 do
+                nl=nl+1
+                local t=lines[nl] or f:CreateLine(nil,"ARTWORK")
+                lines[nl]=t
+                local dx,dy=p[i+2]-p[i],p[i+3]-p[i+1]
+                local long=math.sqrt(dx*dx+dy*dy)
+                local a,b=reach(i)/long,reach(i+2)/long
+                t:SetThickness(wide)
+                t:SetStartPoint("TOPLEFT",f,p[i]-dx*a,-(p[i+1]-dy*a))
+                t:SetEndPoint("TOPLEFT",f,p[i+2]+dx*b,-(p[i+3]+dy*b))
+            end
+        end
+        paint()
+        for i,t in ipairs(lines) do t:SetShown(i<=nl) end
+        for i,t in ipairs(dots) do t:SetShown(i<=nd) end
+        return true
+    end
+    v.Set(name)
+    return v
+end
+
+-- LTT types ×, < and > on some buttons. A window that asks for the shared glyphs gets those there too.
+function gallery.symbol(b,name)
+    local f=b:GetParent()
+    -- The nearest window decides, also with no.
+    while f and f.sharedGlyphs==nil do f=f~=UIParent and f.GetParent and f:GetParent() or nil end
+    if not f or not f.sharedGlyphs then return end
+    b:SetText("")
+    if b.title then b.title:SetText("") end
+    local g=assert(lib.NewGlyph(b,name,12))
+    g.frame:SetPoint("CENTER")
+    b.glyph=g
+    local function state()
+        g.SetColor(nil)
+        g.frame:SetAlpha((b.buttonStyle or b:IsEnabled()) and 1 or .4)
+    end
+    b:HookScript("OnDisable",state)
+    b:HookScript("OnEnable",state)
+    state()
+end
+
+-- A button of 24 by 24 with one glyph. quiet leaves out the box, such as on a tracker.
+function lib.NewGlyphButton(parent,o)
+    if type(parent)~="table" or type(parent.CreateTexture)~="function" then return nil,"parent" end
+    if type(o)~="table" or not validText(o.title) or type(o.run)~="function"
+        or o.quiet~=nil and type(o.quiet)~="boolean" then return nil,"button" end
+    if type(o.glyph)~="string" or not gallery.glyphs[o.glyph] then return nil,"glyph" end
+    local button=CreateFrame("Button",nil,parent)
+    button:SetSize(24,24)
+    local title=o.title
+    local fill=color(button,skin.tone(button,"control","titlebar.button.fill",.14,.16,.20,1))
+    fill:SetShown(not o.quiet)
+    for _,edge in ipairs(borderLines(button)) do
+        edge:SetColorTexture(skin.tone(edge,"edge","titlebar.button.edge",.59,.46,.29,1))
+        edge:SetShown(not o.quiet)
+    end
+    button.glyph=assert(lib.NewGlyph(button,o.glyph,16))
+    button.glyph.frame:SetPoint("CENTER")
+    -- The state can change the picture, such as locked and unlocked.
+    function button.SetGlyph(name,text)
+        if text~=nil and not validText(text) then return nil,"title" end
+        local ok,why=button.glyph.Set(name)
+        if ok then title=text or title end
+        if GameTooltip:IsOwned(button) then GameTooltip:SetText(title) end
+        return ok,why
+    end
+    button:SetScript("OnClick",function(...) o.run(...) end)
+    button:HookScript("OnEnter",function(self)
+        if button.glyph.name=="close" then fill:SetColorTexture(skin.tone(fill,"state","close.button.hover",.46,.15,.16,1))
+        else fill:SetColorTexture(skin.tone(fill,"state","titlebar.button.hover",.25,.29,.36,1)) end
+        fill:Show()
+        GameTooltip:SetOwner(self,"ANCHOR_LEFT")
+        GameTooltip:SetText(title)
+        GameTooltip:Show()
+    end)
+    local function dismiss()
+        fill:SetColorTexture(skin.tone(fill,"control","titlebar.button.fill",.14,.16,.20,1))
+        fill:SetShown(not o.quiet)
+        if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+    end
+    button:HookScript("OnLeave",dismiss)
+    button:HookScript("OnHide",dismiss)
+    return button
+end
+
+-- The controls of a title bar, always in the same places. From the right edge: close, settings, lock, more.
+-- Only the ones that the host asks for show.
+function lib.NewTitleControls(parent,o)
+    if type(parent)~="table" or parent==UIParent or type(parent.CreateTexture)~="function" then return nil,"parent" end
+    if type(o)~="table" or o.quiet~=nil and type(o.quiet)~="boolean" then return nil,"controls" end
+    for _,name in ipairs({"close","settings","more"}) do
+        if o[name]~=nil and type(o[name])~="function" then return nil,name end
+    end
+    if o.lock~=nil and (type(o.lock)~="table" or type(o.lock.get)~="function" or type(o.lock.set)~="function") then return nil,"lock" end
+    if o.titles~=nil and type(o.titles)~="table" then return nil,"titles" end
+    local function word(name,global,text)
+        local own=o.titles and o.titles[name]
+        if validText(own) then return own end
+        global=rawget(_G,global)
+        return validText(global) and global or text
+    end
+    local v={buttons={},width=0}
+    local function add(name,glyph,title,run)
+        local b=assert(lib.NewGlyphButton(parent,{glyph=glyph,title=title,run=run,quiet=o.quiet}))
+        b:SetPoint("TOPRIGHT",parent,"TOPRIGHT",-4-v.width,-4)
+        v.buttons[name]=b
+        v.width=v.width+28
+    end
+    if o.close then add("close","close",word("close","CLOSE","Close"),o.close) end
+    if o.settings then add("settings","settings",word("settings","SETTINGS","Settings"),o.settings) end
+    if o.lock then add("lock","lock",word("lock","LOCK","Lock"),function() o.lock.set(not o.lock.get()); v.Refresh() end) end
+    if o.more then add("more","more",word("more","MORE","More"),o.more) end
+    if v.width==0 then return nil,"controls" end
+    parent.sharedGlyphs=true
+    -- The lock shows the state now. Its tooltip says what a click does.
+    function v.Refresh()
+        if not o.lock then return end
+        local on=o.lock.get() and true or false
+        v.buttons.lock.SetGlyph(on and "lock" or "unlock",on and word("unlock","UNLOCK","Unlock") or word("lock","LOCK","Lock"))
+    end
+    v.Refresh()
+    return v
+end
+
 local function closeButton(frame, view, inset, style, watchParent)
+    if style=="glyph" then
+        frame.sharedGlyphs=true
+        local b=assert(lib.NewGlyphButton(frame,{glyph="close",title=CLOSE,run=function() view.Close() end}))
+        b:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-inset,-inset)
+        return b
+    end
     local native = style=="blizzard"
     local button = CreateFrame("Button", nil, frame, native and "UIPanelCloseButton" or nil)
     local fill
@@ -2306,6 +2572,7 @@ function lib.NewCompanionWindow(host, options)
     if settings ~= nil and (type(settings) ~= "table" or not validText(settings.title)
         or type(settings.run) ~= "function") then return nil, "settings" end
     if onClose ~= nil and type(onClose) ~= "function" then return nil, "onClose" end
+    if not gallery.controls(options) then return nil,"controls" end
     if tabs ~= nil then
         if not entriesValid(tabs) or inner < 96*#tabs-8
             or type(options.onTab) ~= "function" then return nil, "tabs" end
@@ -2350,19 +2617,26 @@ function lib.NewCompanionWindow(host, options)
     function view.Refresh() dock(group) end
     function view.Close() view.closed=true; dock(group) end
     function view.Open() view.closed=false; group.selected=view; dock(group) end
-    view.close = closeButton(f, onClose and {Close=function()
+    local closer=onClose and {Close=function()
         if not f:IsVisible() then return end
         view.Close()
         onClose()
-    end} or view, 4, options.closeStyle)
-    if settings then
+    end} or view
+    if options.controls then
+        view.controls=gallery.titleControls(f,options,function() closer.Close() end,settings)
+        view.close,view.settings=view.controls.buttons.close,view.controls.buttons.settings
+    else
+        f.sharedGlyphs=options.closeStyle=="glyph"
+        view.close = closeButton(f, closer, 4, options.closeStyle)
+    end
+    if settings and not options.controls then
         view.settings=CreateFrame("Button",nil,f)
         view.settings:SetSize(24,24)
         view.settings:SetPoint("RIGHT",view.close,"LEFT",-6,0)
         view.settings:SetScript("OnClick",settings.run)
         settingsIcon(view.settings,settings.title)
     end
-    local right = settings and 68 or 38
+    local right = view.controls and view.controls.width+10 or settings and 68 or 38
     view.titleWidth = width-right-12
     view.title = label(f, "GameFontNormal", options.title, 12, 14, view.titleWidth,"companion")
     view.title:SetTextColor(skin.tone(view.title,"heading","companion.panel.title",1,.94,.81))
@@ -2470,6 +2744,8 @@ function lib.NewCompanionWindow(host, options)
         end
         view.previous = companionButton(footer, "<", 28, -104, row+8, function() turn(-1) end)
         view.next = companionButton(footer, ">", 28, -12, row+8, function() turn(1) end)
+        gallery.symbol(view.previous,"chevron-left")
+        gallery.symbol(view.next,"chevron-right")
         local counter = label(footer, "GameFontHighlightSmall", "", width-104, row+13, 64,"companion")
         counter:SetJustifyH("CENTER")
         function view.SetPages(page, pages)
@@ -3328,7 +3604,7 @@ local function buildWindow(host, gui, registry, dialog, view, navigation, firstA
         title:SetAlpha(skin.see(title,alpha))
         scope:SetAlpha(skin.see(scope,alpha))
     end
-    view.close = closeButton(f, view, 11, host.closeStyle)
+    view.close = closeButton(f, view, host.closeStyle=="glyph" and 4 or 11, host.closeStyle)
     local actions = {}
     for _,key in ipairs({"undo","guide"}) do
         local a = host[key]
@@ -4582,6 +4858,7 @@ function lib.NewCollectionBrowser(parent,source)
     v.search=search
     local placeholder=label(searchPanel,"GameFontDisableSmall",tr("search","Search materials"),10,9,100,"collection")
     local clear=action(f,"×",function() v.SetQuery(""); search:SetFocus() end)
+    gallery.symbol(clear,"close")
     clear:SetScript("OnEnter",function()
         GameTooltip:SetOwner(clear,"ANCHOR_LEFT")
         GameTooltip:SetText(tr("clear","Clear search"))
@@ -4614,6 +4891,8 @@ function lib.NewCollectionBrowser(parent,source)
     end
     local previous=action(f,"<",function() turn(-1) end)
     local following=action(f,">",function() turn(1) end)
+    gallery.symbol(previous,"chevron-left")
+    gallery.symbol(following,"chevron-right")
     local prompt=label(f,"GameFontHighlight",tr("choose","Select an item to inspect"),0,0,180,"collection")
     local width,height,compact,listWidth,scrollTop,extent
     local offsets,focusIndex={},nil
@@ -5658,6 +5937,8 @@ function gallery.checkbox(parent,template,switch)
     return b
 end
 
+-- A key that no addon can use: what a form does after one of its fields took a new value.
+function gallery.settled() end
 local function field(parent,o,inline)
     if not widgetHost(parent,o) or (not inline and not validText(o.title)) then return nil,"field" end
     if o.compact~=nil and type(o.compact)~="boolean" then return nil,"compact" end
@@ -5757,7 +6038,7 @@ local function field(parent,o,inline)
         else accepted,why=o.set(value) end
         if accepted==false then return fail(why) end
         view.Refresh(true)
-        if hadError and o.reflow then o.reflow() end
+        if hadError and o.reflow then o.reflow() elseif o[gallery.settled] then o[gallery.settled]() end
         return true
     end
     local function write(value,reset)
@@ -6230,6 +6511,10 @@ function lib.NewTabbedPage(o)
         if not child then
             child={frame=CreateFrame("Frame",nil,body),cleanup={}}
             state.children[state.id]=child
+            -- A tab can grow without a new render of the page.
+            child.frame:SetScript("OnSizeChanged",function(_,_,h)
+                if child==state.current and state.top then body:SetHeight(state.top+h) end
+            end)
             child.view={frame=window.frame,formLayout=window.formLayout,Refresh=window.Refresh,
                 ScrollToTop=window.ScrollToTop,Guard=function(fn)
                     local token=child.cleanup
@@ -6243,6 +6528,7 @@ function lib.NewTabbedPage(o)
             state.current=child
             window.ScrollToTop()
         end
+        state.top=y
         child.frame:SetPoint("TOPLEFT",0,-y)
         child.frame:SetWidth(width)
         child.frame:Show()
@@ -6366,7 +6652,7 @@ acquireCopyFrame=function(gui,closeStyle)
     if not gui.RegisterWidgetType then return gui:Create("Frame") end
     -- Ace pools frames by type. Never reuse a different author's close template.
     -- Copies before minor 19 pooled LTT14Copy frames that use private state.
-    local copyType=closeStyle=="blizzard" and "LTT19CopyBlizzard" or "LTT19Copy"
+    local copyType=closeStyle=="blizzard" and "LTT19CopyBlizzard" or closeStyle=="glyph" and "LTT21CopyGlyph" or "LTT19Copy"
     if not gui:GetWidgetVersion(copyType) then
         gui:RegisterWidgetType(copyType,function() return copyContainer(gui,copyType,closeStyle) end,1)
     end
@@ -6630,6 +6916,7 @@ function lib.NewWindow(host)
     if type(host)=="table" and not validCloseStyle(host.closeStyle) then return nil,"closeStyle" end
     if type(host)=="table" and host.buttonStyle~=nil and not palettes[host.buttonStyle] then return nil,"buttonStyle" end
     if type(host)~="table" or not validText(host.title) or type(host.render)~="function" then return nil,"window" end
+    if not gallery.controls(host) then return nil,"controls" end
     local tint=gallery.colors(host)
     if tint then return nil,tint end
     if host.actions and type(host.actions)~="table" then return nil,"actions" end
@@ -6659,7 +6946,13 @@ function lib.NewWindow(host)
     local status=label(f,"GameFontHighlightSmall","",0,0,100,"window")
     view.scroll,view.body,view.status=scroll,body,status
     function view.Close() f:Hide() end
-    view.close=closeButton(f,view,4,host.closeStyle)
+    if host.controls then
+        view.controls=gallery.titleControls(f,host,function() view.Close() end)
+        view.close=view.controls.buttons.close
+    else
+        f.sharedGlyphs=host.closeStyle=="glyph"
+        view.close=closeButton(f,view,4,host.closeStyle)
+    end
     local focused
     function view.BlurAction()
         if focused then dropFocus(view.buttons[focused],view.BlurAction); focused=nil end
@@ -6737,7 +7030,8 @@ function lib.NewWindow(host)
         resizing=nil
         if not ok then error(w,0) end
         title:SetText(host.title)
-        title:SetWidth(w-62)
+        title:SetWidth(view.controls and math.max(1,w-34-view.controls.width) or w-62)
+        if view.controls then view.controls.Refresh() end
         surface.accent:SetWidth(w-2)
         local bottom=h-12
         local count=#view.buttons
@@ -8108,6 +8402,8 @@ local function entryControl(parent,o)
             b.title:ClearAllPoints()
             b.title:SetPoint("CENTER")
         end
+        gallery.symbol(v.plus,search and "close" or "plus")
+        if v.minus then gallery.symbol(v.minus,"minus") end
         if search then
             local changed=box:GetScript("OnTextChanged")
             local change=v.Commit
@@ -9456,7 +9752,9 @@ function lib.NewForm(parent,items,changed,options)
         local row=view.rows[keys[key]]
         if row and row.Focus and row.Commit and row.frame:IsVisible() then return row end
     end
+    local seen={}
     function view.Release()
+        seen={} -- a change can leave this page, and its rows then have no data
         for _,row in ipairs(view.rows) do
             if row.leaveDraft then row.leaveDraft() end
         end
@@ -9485,6 +9783,12 @@ function lib.NewForm(parent,items,changed,options)
         for n=i+step,step>0 and #items or 1,step do
             local row=view.rows[n]
             if row.Focus and row.Focus(step<0 and items[n].kind=="money" and "copper" or nil) then reveal(row); return end
+        end
+    end
+    -- A change in one row can show or hide another one.
+    local function settled()
+        for i,item in ipairs(items) do
+            if seen[i]~=nil and (item.visible() and true or false)~=seen[i] then return reflow() end
         end
     end
     for i,item in ipairs(items) do
@@ -9526,6 +9830,7 @@ function lib.NewForm(parent,items,changed,options)
             for k,v in pairs(item) do opts[k]=v end
             opts.nextField=function(step) advance(i,step) end
             opts.reflow=function() if item.reflow then item.reflow() end; reflow() end
+            opts[gallery.settled]=settled
             local ok,why
             ok,row,why=pcall(lib.NewFieldRow,f,opts)
             if not ok or not row then reject(i,item,ok and why or row) end
@@ -9547,7 +9852,8 @@ function lib.NewForm(parent,items,changed,options)
         local y,nextX,lineTop=0,0,0
         for i,row in ipairs(view.rows) do
             local item=items[i]
-            if item.visible and not item.visible() then row.frame:Hide()
+            if item.visible then seen[i]=item.visible() and true or false end
+            if seen[i]==false then row.frame:Hide()
             else
                 row.frame:Show()
                 local h,used=(row.measure or row.Refresh)(width,disabled(item))
@@ -9799,12 +10105,18 @@ end
     -- and a bar above the controls always says it.
     -- o={title,own=row that turns the own settings on,isOwn,items(own,scope),allText,ownText,heading,scope,tr}
     function gallery.targeted(o)
-        local tr,target=o.tr,"own"
-        local function own() return o.isOwn() and target=="own" end
+        -- An addon can build its tab again at each redraw. The choice of the player stays.
+        local tr,picked=o.tr,o.picked
+        picked.target=picked.target or "own"
+        local function own()
+            if o.isOwn() then return picked.target=="own" end
+            picked.target="own" -- the choice starts here again when the addon goes back to its own settings
+            return false
+        end
         local function scoped() return tostring(o.scope and o.scope()).."\n"..(own() and "own" or "all") end
         local set=o.own.set
         o.own.set=function(on)
-            if on then target="own" end
+            if on then picked.target="own" end
             return set(on)
         end
         local function chooser(parent,reflow)
@@ -9812,7 +10124,11 @@ end
             local title=label(f,"GameFontHighlight",tr("Change settings for"),0,6,100,"field")
             local pick=assert(lib.NewControl(f,{kind="segments",title=tr("Change settings for"),
                 choices={{id="own",title=tr("Only this addon")},{id="all",title=tr("All compatible addons")}},
-                get=function() return target end,set=function(id) target=id; reflow() end}))
+                get=function() return picked.target end,set=function(id)
+                    picked.target=id
+                    reflow()
+                    if o.redraw then o.redraw() end -- the same choice can show in two windows
+                end}))
             return {frame=f,Refresh=function(width)
                 local wide=width>=400
                 local x=wide and math.floor(width*.36) or 0
@@ -9831,7 +10147,7 @@ end
             local status=assert(lib.NewStatus(parent))
             return {frame=status.frame,Refresh=function(width)
                 if own() then return status.Render(width,"warning",tr("Only this addon"),o.ownText) end
-                return status.Render(width,"info",tr("All compatible addons"),o.allText)
+                return status.Render(width,"info",tr("All compatible addons"),o.allText())
             end}
         end
         local list={o.own,{create=chooser,visible=o.isOwn},{create=bar},
@@ -9864,8 +10180,8 @@ end
             locked={title=tr("Lock position"),kind="check",get=function() return read("locked")==true end},
         }
         for name,title in pairs({scale="Size",opacity="Background opacity",textOpacity="Text opacity",iconOpacity="Icon opacity"}) do
-            rows[name]={title=tr(title),kind="range",min=o.low and o.low[name] or name=="scale" and 50 or 0,
-                max=name=="scale" and 200 or 100,step=5,unit="%",exact=true,
+            rows[name]={title=tr(title),kind="range",min=o.low and o.low[name] or name=="scale" and 25 or 0,
+                max=name=="scale" and 250 or 100,step=5,unit="%",exact=true,
                 get=function() return math.floor((read(name) or 1)*100+.5) end,set=function(v) return write(name,v/100) end}
         end
         for _,name in ipairs({"rows","grow","scale","color","opacity","textOpacity","iconOpacity","locked"}) do
@@ -9908,7 +10224,7 @@ end
     local bus=lib.sharedTheme
     bus.members,bus.views=bus.members or {},bus.views or {}
     skin.lookFields={color=rgb,opacity=level,textOpacity=level,iconOpacity=level,
-        scale=function(v) return type(v)=="number" and v>=.5 and v<=2 end}
+        scale=function(v) return type(v)=="number" and v>=.25 and v<=2.5 end}
     -- Handles call bus.impl, so a handle from an older copy runs the newest code.
     skin.shared={}
     local impl={}
@@ -9952,11 +10268,18 @@ end
         else store(m) end
         local v={}
         function v.Get(name) return bus.impl.Get(name) end
-        function v.Set(fields) return bus.impl.Set(m,fields) end
+        function v.Set(fields,force) return bus.impl.Set(m,fields,force) end
         return v
     end
-    function impl.Get(name) return skin.sync.at(bus.settings,name) end
-    function impl.Set(m,fields)
+    function impl.Get(name)
+        local value=skin.sync.at(bus.settings,name)
+        -- A shared text that nobody can read would also hide the settings that bring it back.
+        if name=="textOpacity" and type(value)=="number" then return math.max(.2,value) end
+        return value
+    end
+    -- force: the player chose all compatible addons in an addon with its own theme, so every addon follows.
+    -- Without it, an addon that went back to its own theme keeps that.
+    function impl.Set(m,fields,force)
         if next(fields)==nil then return true end -- no known field, so nothing changes for the others
         local s,sync=bus.settings or {version=1},skin.sync
         bus.settings=s
@@ -9965,6 +10288,9 @@ end
         s.changed=math.max(time(),sync.finite(before) and before or 0)
         s.revision=(sync.finite(sync.at(s,"revision")) and s.revision or 0)+1
         s.writer=m.id
+        if force then
+            for _,other in pairs(bus.members) do if other.follow then xpcall(other.follow,geterrorhandler()) end end
+        end
         share()
         return true
     end
@@ -9984,6 +10310,7 @@ end
             for _,theme in ipairs(skin.themes) do
                 common[#common+1]={id=theme.id,title=type(o.strings)=="table" and o.strings[theme.id] or theme.title}
             end
+            v.picked=v.picked or {}
             local function items(own,scope)
                 local function all() return not own() end
                 local function read(name) return v.Look(all())[name] end
@@ -10010,11 +10337,14 @@ end
                 local function yes() return true end
                 return items(yes,function() return tostring(o.look and o.look()) end)
             end
-            return gallery.targeted({tr=tr,isOwn=function() return not v.Joined() end,
+            return gallery.targeted({tr=tr,picked=v.picked,redraw=skin.shared.Redraw,isOwn=function() return not v.Joined() end,
                 own={title=tr("Use its own theme"),kind="check",
                     help=tr("Turn this off to share one theme with all compatible addons."),
                     get=function() return not v.Joined() end,set=function(on) return v.Join(not on) end},
-                allText=tr("These settings change every compatible addon that shares this theme."),
+                allText=function()
+                    if v.Joined() then return tr("These settings change every compatible addon that shares this theme.") end
+                    return tr("A change here gives every compatible addon this theme and look.")
+                end,
                 ownText=tr("These settings change only the windows of this addon."),
                 -- A color that the player still picks belongs to the profile that was active then.
                 scope=function() return o.look and o.look() end,items=items})
@@ -10063,7 +10393,7 @@ end)();
         x=finite,y=finite,
         rows=function(v) return finite(v) and v>=1 and v<=20 and v%1==0 end,
         grow=function(v) return v=="up" or v=="down" end,
-        scale=function(v) return finite(v) and v>=.5 and v<=2 end,
+        scale=function(v) return finite(v) and v>=.25 and v<=2.5 end,
         opacity=level,textOpacity=level,iconOpacity=level,color=rgb,title=validText,display=validText,category=validText,
         muted=flag,detached=flag,locked=flag,maximum=function(v) return rank[v] end,
     }
@@ -10820,7 +11150,10 @@ end)();
         end
         -- A repeat keeps the category it started with, so it stays in its display.
         local urgency=levelOf(source,requested,e.category,o.origin)
-        e.title,e.detail,e.image,e.sound,e.origin=o.title,o.detail,o.image,o.sound,o.origin
+        e.title,e.detail,e.sound,e.origin=o.title,o.detail,o.sound,o.origin
+        -- Without its own picture, a notice shows the icon of the addon that it belongs to.
+        local from=o.origin and bus.sources[o.origin.id]
+        e.image=o.image or from and from.icon or source.icon
         e.requested,e.urgency=requested,urgency
         -- A repeat keeps the combat hold unless it raises the level.
         e.held=blocked(e) or e.held and rank[urgency]<=2 or nil
@@ -10932,8 +11265,7 @@ end)();
         -- A choice that the player already made for shared notices wins.
         local free=entry.detached==nil and entry.own==nil
         entry.migrated=true
-        -- Also after an earlier move without a look: in the shared stack the player would not see the look.
-        if free and values then entry.detached=true end
+        -- The addon joins the shared stack. Its old place and look wait for "Show in its own group".
         if first and free and values then
             entry.locked=values.locked or nil
             if placed then entry.own={point=values.point,x=values.x,y=values.y} end
@@ -11223,16 +11555,16 @@ end)();
             if bus.move~=move then return end
             bus.move=nil
             p:StopMovingOrSizing()
-            local _,y=p:GetCenter()
+            local x,y=p:GetCenter()
             local spot=lib.CapturePosition(p,UIParent,y<UIParent:GetHeight()/p:GetScale()/2 and "BOTTOM" or "TOP")
+            x,y=x*p:GetScale(),UIParent:GetHeight()-y*p:GetScale() -- from the top left of the screen
             p:Hide()
             if not save or not spot or not writable(h) or not move.Valid() then return end
             if source then
                 local mine=entryOf(source)
                 local left,top,right,bottom=area("shared",spotOf(bus.settings) or home())
-                local a,t,b,u=area(place,spot)
-                local x,y=(a+b)/2,(t+u)/2
                 if not mine then return end
+                -- What counts is the sample that the player sees, not the length or direction of its group.
                 if p.moved and x>=left and x<=right and y>=top and y<=bottom then mine.detached=nil
                 else
                     local own=child(mine,"own")
@@ -11265,11 +11597,18 @@ end)();
         local f=CreateFrame("Frame",nil,parent)
         local text=label(f,"GameFontHighlightSmall","",0,0,100,"settings")
         return {frame=f,Refresh=function(width)
-            local lines={}
+            local lines,last,listed,waiting={},{},{},{}
+            for _,e in ipairs(bus.waiting) do waiting[e.id]=true end
             for i=#bus.events,1,-1 do
                 local r=bus.events[i]
-                local how=r.result=="muted" and " (muted)" or r.result=="skipped" and " (not shown)" or r.result=="shown" and ""
-                if how and not r.private and #lines<10 then lines[#lines+1]=r.sourceTitle..": "..r.title..how end
+                -- An update can change the text of a notice. Many updates push its first event out of the list.
+                local how=r.result=="muted" and " (muted)" or r.result=="skipped" and " (not shown)"
+                    or (r.result=="shown" or r.result=="updated" and not waiting[r.id]) and ""
+                last[r.id]=last[r.id] or r.title
+                if how and not listed[r.id] and not r.private and #lines<10 then
+                    listed[r.id]=true
+                    lines[#lines+1]=r.sourceTitle..": "..last[r.id]..how
+                end
             end
             text:SetWidth(width)
             text:SetText(#lines>0 and table.concat(lines,"\n") or "No notices yet.")
@@ -11292,7 +11631,12 @@ end)();
         return impl.Change(ours(),"addon",source.id,{point=false,x=false,y=false})
     end
     function impl.Sample(source,text)
-        if muted(source,source.category or "other") then return nil,"muted" end
+        local category=categoryOf(source)
+        if muted(source,category) then return nil,"muted" end
+        -- An older sample can stand in a group that the player just left.
+        for _,e in ipairs(each(source)) do
+            if e.type=="ltt.sample" and (e.category~=category or e.place and e.place~=placeOf({source=source,category=category})) then cancel(e) end
+        end
         return impl.Send(source,{type="ltt.sample",key="ltt.sample",title=source.title,detail=text or "This is a sample notice.",
             image=source.icon,temporary=true})
     end
@@ -11311,7 +11655,7 @@ end)();
             local now=bus.sources[id]
             if not now then return tr("LTT cannot change the settings of this addon now.") end
             if shown and not shown() then return nil end
-            return muted(now,now.category or "other") and tr("This addon is muted.") or nil
+            return muted(now,categoryOf(now)) and tr("This addon is muted.") or nil
         end,run=type(run)=="function" and run or function()
             bus.impl.Sample(bus.sources[id],tr("This is a sample notice."))
         end}
@@ -11406,8 +11750,12 @@ end)();
             if sample~=false then put({{actions={sampleAction(source,strings,sample)}}}) end
             put({{heading=source.title}})
             put(p.rules)
-            put(gallery.targeted({tr=tr,title=source.title,own=p.own,isOwn=p.apart,scope=p.scope,heading=tr("Look and place"),
-                allText=tr("These settings change the notices of every compatible addon."),
+            source.picked=source.picked or {}
+            put(gallery.targeted({tr=tr,picked=source.picked,redraw=function() bus.impl.Redraw() end,title=source.title,own=p.own,isOwn=p.apart,scope=p.scope,heading=tr("Look and place"),
+                allText=function()
+                    if not p.apart() then return tr("These settings change the notices of every compatible addon.") end
+                    return tr("These settings change the shared notices. This addon keeps its own group.")
+                end,
                 ownText=tr("These settings change only the notices of this addon."),
                 items=function(own,scoped)
                     local list=lookItems(function(key) if own() then return p.read(key) end return get(key) end,

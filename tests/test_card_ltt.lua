@@ -1,11 +1,12 @@
 local _, test, T, finish, H = dofile("tests/harness.lua")()
 
-local function setup(client, controls)
+local function setup(client, controls, old)
     T.finally(H.snapshot())
     local st = H.stubClient({ client = client, widgets = true, gameData = true, level8 = true, level9 = true })
     local ns = {}
     CheckThatDB = nil
     H.loadToc(ns, "CheckThat/CheckThat_" .. (client == "era" and "Vanilla" or "Camelot") .. ".toc")
+    if old then H.stub(LibStub("LibThatThat-1.0"), "NewGlyphButton", nil) end
     ns.addon:OnInitialize()
     ns.addon:OnEnable()
     ns.Card.HOLD = 0
@@ -110,9 +111,11 @@ for _, client in ipairs({"era", "forever"}) do
         T.ok(not pcall(ns.Command, card, "Unavailable", 90, 24, function() n = n + 1 end))
         T.eq(n, 0)
     end)
-    test(client .. " quiet header and shared verdict accents keep input and scale", function()
+    for _, old in ipairs({ false, true }) do test(client .. " quiet header and shared verdict accents keep input and scale" .. (old and " with an older library" or ""), function()
         local controls = {}
-        local ns, _, _, card = setup(client, controls)
+        local ns, _, _, card = setup(client, controls, old)
+        local glyphs = LibStub("LibThatThat-1.0").NewGlyphButton ~= nil
+        local function sign(b) return glyphs and b.glyph.name or b.ctCommand.GetText() end
         H.command(card.start):Click()
         local run = ns.App.Current()
         local first = ns.Run.CurrentId(run)
@@ -121,16 +124,23 @@ for _, client in ipairs({"era", "forever"}) do
             T.eq(controls[b].emphasis, "quiet")
         end
         for _, b in ipairs({card.prevBtn, card.nextBtn, card.collapse}) do
-            T.eq(controls[b].emphasis, "quiet")
+            if not glyphs then T.eq(controls[b].emphasis, "quiet") end
             T.eq(b:GetWidth() * b:GetScale(), 24)
-            T.eq(b:GetHeight() * b:GetScale(), 22)
+            T.eq(b:GetHeight() * b:GetScale(), glyphs and 24 or 22)
         end
-        T.eq(card.close:GetText(), "×")
+        T.eq(glyphs and card.close.glyph.name or card.close:GetText(), glyphs and "close" or "×")
         T.eq(card.close:GetWidth(), 24)
         T.ok(card.close:GetTop() <= card:GetTop())
-        T.eq(card.prevBtn.ctCommand.GetText(), "<")
-        T.eq(card.nextBtn.ctCommand.GetText(), ">")
-        T.eq(card.collapse.ctCommand.GetText(), "-")
+        T.eq(sign(card.prevBtn), glyphs and "chevron-left" or "<")
+        T.eq(sign(card.nextBtn), glyphs and "chevron-right" or ">")
+        T.eq(sign(card.collapse), glyphs and "minus" or "-")
+        if glyphs then
+            local step = ns.Run.CurrentId(run)
+            ns.DisableCommand(card.nextBtn, "Blocked"); H.command(card.nextBtn):Click()
+            T.eq(ns.Run.CurrentId(run), step, "a blocked glyph does nothing")
+            ns.DisableCommand(card.nextBtn)
+            T.eq(card:GetRight() - card.close:GetRight(), 4); T.eq(card.close:GetLeft() - card.collapse:GetRight(), 4)
+        end
         H.command(card.nextBtn):Click()
         T.ok(ns.Run.CurrentId(run) ~= first)
         H.command(card.prevBtn):Click()
@@ -147,16 +157,16 @@ for _, client in ipairs({"era", "forever"}) do
             T.eq(mark:GetHeight(), 2)
         end
         H.command(card.collapse):Click()
-        T.eq(card.collapse.ctCommand.GetText(), "+")
+        T.eq(sign(card.collapse), glyphs and "plus" or "+")
         T.eq(card:GetWidth(), 280)
         T.ok(not card.nextBtn:IsShown() and not card.prevBtn:IsShown() and not H.command(card.pass):IsVisible())
         H.command(card.collapse):Click()
-        T.eq(card.collapse.ctCommand.GetText(), "-")
+        T.eq(sign(card.collapse), glyphs and "minus" or "-")
         T.eq(card:GetWidth(), 380)
         T.ok(card.nextBtn:IsShown() and card.prevBtn:IsShown() and H.command(card.pass):IsVisible())
         T.eq(ns.Run.CurrentId(run), first)
         T.eq(#(run.history or {}), 0)
-    end)
+    end) end
 
     test(client .. " card reserves the scrollbar only for whole units of overflow", function()
         local ns, _, _, card = setup(client)

@@ -350,7 +350,7 @@ function Options.Appearance(order)
     local g = page(L["Appearance"], order)
     introduction(g, L["Checklist card"], L["Set size, opacity and position here. The background color follows the theme."])
     add(g, "h_look", { type = "header", name = L["Size and opacity"] })
-    slider(g, "card.scale", L["Size"], L["Resize the card from 50 to 200 percent."])
+    slider(g, "card.scale", L["Size"], L["Resize the card from 25 to 250 percent."])
     slider(g, "card.background-opacity", L["Background opacity"], L["At 0 no background or border is drawn."])
     slider(g, "card.text-opacity", L["Text opacity"], L["Dim the card text."])
     gap(g, "g1")
@@ -556,7 +556,7 @@ local function buildWindow(lib)
         native = true, app = APP, title = L["CheckThat"], icon = "Interface\\AddOns\\CheckThat\\Media\\icon.tga",
         addonTitle = L["Addon"],
         formLayout = { headings = "rule", actions = "flow", maxWidth = 600 },
-        personalProfiles = true, style = ns.Settings.Style(),
+        personalProfiles = true, style = ns.Settings.Style(), closeStyle = ns.CloseStyle(lib),
         scope = function()
             local name = ns.Settings.ProfileName()
             local db = ns.addon.db

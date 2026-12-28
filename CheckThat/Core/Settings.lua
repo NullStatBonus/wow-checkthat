@@ -13,7 +13,7 @@ Settings.profile = profile
 
 -- key -> { field in profile.card, kind = "int" | "bool", min, max }
 Settings.keys = {
-    ["card.scale"] = { field = "scale", kind = "int", min = 50, max = 200 },
+    ["card.scale"] = { field = "scale", kind = "int", min = 25, max = 250 },
     ["card.background-opacity"] = { field = "backgroundOpacity", kind = "int", min = 0, max = 100 },
     ["card.text-opacity"] = { field = "textOpacity", kind = "int", min = 0, max = 100 },
     ["card.locked"] = { field = "locked", kind = "bool" },

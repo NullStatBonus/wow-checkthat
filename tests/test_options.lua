@@ -18,7 +18,7 @@ end)
 test("sliders and toggles write through the shared validators", function()
     local g = ns.Options.Appearance(3)
     local s = g.args["card.scale"]
-    T.eq(s.min, 50); T.eq(s.max, 200); T.eq(s.width, 1.5)
+    T.eq(s.min, 25); T.eq(s.max, 250); T.eq(s.width, 1.5)
     s.set(nil, 130); T.eq(ns.addon.db.profile.card.scale, 130)
     s.set(nil, 999); T.eq(ns.addon.db.profile.card.scale, 130, "out of range ignored")
     g.args["card.locked"].set(nil, true); T.eq(ns.addon.db.profile.card.locked, true)

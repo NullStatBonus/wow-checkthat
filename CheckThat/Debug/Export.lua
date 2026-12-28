@@ -29,7 +29,7 @@ local function prompt(lib, title, content, onAccept, label, hint, opts)
     for i, plan in ipairs(opts.choices or {}) do choices[i] = { id = plan.id, title = plan.text } end
     if not choices[1] then choices[1] = { id = "empty", title = L["No recent plans"] } end
     window = window or assert(lib.NewWindow({
-        title = title, width = 520, height = 430, style = ns.Settings.Style(),
+        title = title, width = 520, height = 430, style = ns.Settings.Style(), closeStyle = ns.CloseStyle(lib),
         closed = function() request = nil end,
         status = function() return request.hint end,
         render = function(body, width, _, available)
@@ -76,7 +76,7 @@ function Export.Show(title, text, note, kind)
     if lib and not request then
         if copyFactory ~= lib.NewCopyWindow then
             if copy and not copy.Close() then return false end
-            local ok, result = pcall(lib.NewCopyWindow, nil, { native = true, selectTitle = L["Select all"], style = ns.Settings.Style() })
+            local ok, result = pcall(lib.NewCopyWindow, nil, { native = true, selectTitle = L["Select all"], style = ns.Settings.Style(), closeStyle = ns.CloseStyle(lib) })
             copy = ok and result or nil
             copyFactory = copy and lib.NewCopyWindow
         end

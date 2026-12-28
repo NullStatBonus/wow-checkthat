@@ -41,7 +41,7 @@ Starting from Plans, the checklist or Choose categories asks before replacing an
 
 Under **Theme**, choose a theme for every CheckThat window. New profiles and reset profiles start with Classic. Profiles from CheckThat 1.8.1 or earlier keep the Black theme and the opacity they had. The size and opacity in this tab apply to the settings, results, import and report windows.
 
-Under **Card**, set the look of the checklist, Categories and Choose categories. Use the sliders or exact number fields for size (50–200%), background opacity, and text opacity. Press Enter to accept a typed value or Escape to discard the draft. At 0% background opacity these windows lose their fill and borders. Action and selection cues retain their shared styling. Turn on the position lock to prevent moving these windows. **Show sample** opens the checklist, **Reset position** moves it back, and **Default look** restores size and opacity.
+Under **Card**, set the look of the checklist, Categories and Choose categories. Use the sliders or exact number fields for size (25–250%), background opacity, and text opacity. Press Enter to accept a typed value or Escape to discard the draft. At 0% background opacity these windows lose their fill and borders. Action and selection cues retain their shared styling. Turn on the position lock to prevent moving these windows. **Show sample** opens the checklist, **Reset position** moves it back, and **Default look** restores size and opacity.
 
 Under **Sound**, choose a sound cue and select **Play** to hear a sample, including when **Play result sounds** is off. Choosing a cue changes the sample only. **Volume channel** sets which of the game's volume sliders applies to result sounds and samples. It starts at Sound effects.
 

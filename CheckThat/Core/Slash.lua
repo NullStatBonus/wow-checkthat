@@ -117,7 +117,7 @@ function Slash.Run(args, deps)
         local topic = rest:lower()
         if topic:find("%s") then return { L["Topics: appearance, diagnostics, runs."] } end
         if topic == "appearance" then return {
-            L["Keys: card.scale (50-200), card.background-opacity (0-100), card.text-opacity (0-100), card.locked (on or off), card.sound (on or off)."],
+            L["Keys: card.scale (25-250), card.background-opacity (0-100), card.text-opacity (0-100), card.locked (on or off), card.sound (on or off)."],
             L["Example: /ct set card.text-opacity 80. Open /ct settings appearance for the same options."] }
         elseif topic == "diagnostics" then return { L["Diagnostics: /ct debug on, /ct debug off, /ct log, /ct log clear (confirmation required), /ct fact (report a test fact during a run), /ct census (record the names available in this game session), /ct checkerrors (send a test error to see whether CheckThat receives Lua errors), /ct sound <name> (play one result sound)."] }
         elseif topic == "runs" then return {

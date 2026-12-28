@@ -94,7 +94,7 @@ All commands work under `/ct` and `/checkthat`:
 
 UI and commands share validators in `CheckThat/Core/Settings.lua`. Unknown keys, bad values, and surplus input are rejected without writes. Public setting keys are:
 
-- `card.scale` (`50`–`200`)
+- `card.scale` (`25`–`250`)
 - `card.background-opacity` (`0`–`100`)
 - `card.text-opacity` (`0`–`100`)
 - `card.locked` (`on` or `off`)
