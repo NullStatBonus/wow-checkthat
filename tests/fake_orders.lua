@@ -177,9 +177,10 @@ M.orders = {
         },
     },
     era = {
-        -- No recording of a kill on this client. The order is the one of WoW Forever.
+        -- No recorded kill of this client gave reputation. The events of it stay behind the event that the model sends before them.
         kill = {
-            { name = "assumed", from = "inferred", events = "0 CHAT_MSG_COMBAT_XP_GAIN UNIT_DIED CHAT_MSG_COMBAT_FACTION_CHANGE COMBAT_TEXT_UPDATE FACTION_STANDING_CHANGED UPDATE_FACTION PLAYER_LEVEL_UP PLAYER_LEVEL_CHANGED UNIT_LEVEL PLAYER_XP_UPDATE" },
+            { name = "experience-101ms", from = "era-71313", episode = 57, events = "0 CHAT_MSG_COMBAT_XP_GAIN UNIT_DIED | 101 PLAYER_XP_UPDATE" },
+            { name = "level-89ms", from = "era-71313", episode = 70, events = "0 CHAT_MSG_COMBAT_XP_GAIN PLAYER_LEVEL_UP | 89 UNIT_DIED PLAYER_LEVEL_CHANGED UNIT_LEVEL PLAYER_XP_UPDATE*2" },
         },
         death = {
             { name = "dead-once", from = "era-70003", lines = { 2, 870, 878 }, events = "0 PLAYER_DEAD" },
@@ -193,7 +194,7 @@ M.orders = {
             { name = "revived", from = "era-71313", episode = 136, events = "0 PLAYER_FLAGS_CHANGED PLAYER_UNGHOST UNIT_HEALTH" },
         },
         cast = {
-            { name = "sent-with-result", from = "era-71313", episode = 51, events = "0 UNIT_SPELLCAST_SENT CURRENT_SPELL_CAST_CHANGED UNIT_POWER_UPDATE? UNIT_SPELLCAST_SUCCEEDED CURRENT_SPELL_CAST_CHANGED UNIT_POWER_UPDATE? ACTIONBAR_UPDATE_COOLDOWN +ACTIONBAR_UPDATE_STATE SPELL_UPDATE_COOLDOWN" },
+            { name = "sent-with-result", from = "era-71313", episode = 51, events = "0 UNIT_SPELLCAST_SENT CURRENT_SPELL_CAST_CHANGED UNIT_POWER_UPDATE UNIT_SPELLCAST_SUCCEEDED CURRENT_SPELL_CAST_CHANGED UNIT_POWER_UPDATE ACTIONBAR_UPDATE_COOLDOWN +ACTIONBAR_UPDATE_STATE SPELL_UPDATE_COOLDOWN" },
         },
         buy = {
             { name = "goods-late", from = "era-71313", episode = 115, events = "0 CHAT_MSG_LOOT | 397 PLAYER_MONEY BAG_UPDATE BAG_UPDATE? BAG_UPDATE_DELAYED" },
@@ -242,6 +243,10 @@ M.places = {
     },
     era = {
         { event = "PLAYER_MONEY", before = "PLAYER_XP_UPDATE", from = "era-71313" }, -- episode 92
+        { event = "PLAYER_LEVEL_UP", after = "CHAT_MSG_COMBAT_XP_GAIN", from = "era-71313" }, -- episode 70, also the next three
+        { event = "PLAYER_LEVEL_UP", before = "PLAYER_XP_UPDATE", from = "era-71313" }, -- when the order does not name the message
+        { event = "PLAYER_LEVEL_CHANGED", before = "PLAYER_XP_UPDATE", from = "era-71313" },
+        { event = "UNIT_LEVEL", before = "PLAYER_XP_UPDATE", from = "era-71313" },
         { event = "MERCHANT_UPDATE", after = "BAG_UPDATE_DELAYED", from = "inferred" }, -- the journal does not listen to it
     },
 }

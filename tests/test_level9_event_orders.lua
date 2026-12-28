@@ -553,7 +553,7 @@ for _, client in ipairs({ "era", "forever" }) do
 end
 run("era", "a kill tells the experience first, and the level before its change", function(ctx)
     ctx.character(hunter({ xpMax = 100 })); local got = {}; on("UNIT_DIED CHAT_MSG_COMBAT_XP_GAIN PLAYER_LEVEL_UP PLAYER_LEVEL_CHANGED UNIT_LEVEL PLAYER_XP_UPDATE", function(event) got[#got + 1] = event end)
-    ctx.server.happen("kill", { name = "Wolf", level = 20 }); ctx.settle(); T.eq(table.concat(got, " "), "CHAT_MSG_COMBAT_XP_GAIN UNIT_DIED PLAYER_LEVEL_UP PLAYER_LEVEL_CHANGED UNIT_LEVEL PLAYER_XP_UPDATE")
+    ctx.server.happen("kill", { name = "Wolf", level = 20 }); ctx.settle(); T.eq(table.concat(got, " "), "CHAT_MSG_COMBAT_XP_GAIN PLAYER_LEVEL_UP UNIT_DIED PLAYER_LEVEL_CHANGED UNIT_LEVEL PLAYER_XP_UPDATE")
 end)
 
 -- Death. Two of the three recorded deaths on Era had a second PLAYER_DEAD, 584 and 779 ms after the first one.

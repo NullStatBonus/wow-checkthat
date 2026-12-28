@@ -99,13 +99,13 @@ Rank sizes in points: hated 36000, hostile 3000, unfriendly 3000, neutral 3000, 
 | Damage: `UNIT_HEALTH`, `COMBAT_LOG_EVENT_UNFILTERED` (read with `CombatLogGetCurrentEventInfo`) | documented; order assumed |
 | Swing errors: `UI_ERROR_MESSAGE` ("too far away", "facing the wrong way") | assumed |
 | Death: `PLAYER_DEAD`. Era can send it a second time 0.6 to 0.8 s later. The second one changes nothing. | documented [W2]; game, earlier build (`tests/fake_orders.lua`) |
-| Release: `PLAYER_ALIVE` (while now a ghost: `UnitIsGhost` true). Forever: then `PLAYER_FLAGS_CHANGED` twice, `UNIT_HEALTH`, same frame. | documented [W3]; game on Forever (`tests/fake_orders.lua`) |
-| Back to life after release (corpse, spell, healer): `PLAYER_UNGHOST`. Forever, at the corpse: `PLAYER_FLAGS_CHANGED` before it, `UNIT_HEALTH` after it, same frame. | documented [W4]; game on Forever (`tests/fake_orders.lua`) |
+| Release: `PLAYER_ALIVE` (while now a ghost: `UnitIsGhost` true). Then `PLAYER_FLAGS_CHANGED` twice, `UNIT_HEALTH`, same frame. | documented [W3]; game on both (`tests/fake_orders.lua`) |
+| Back to life after release (corpse, spell, healer): `PLAYER_UNGHOST`. At the corpse: `PLAYER_FLAGS_CHANGED` before it, `UNIT_HEALTH` after it, same frame. | documented [W4]; game on both (`tests/fake_orders.lua`) |
 | Accept a spell before release: `PLAYER_ALIVE`, no `PLAYER_UNGHOST` | documented [W3][W4] |
 | Offer: `RESURRECT_REQUEST(name)` | documented [W5] |
 | Near own corpse: `CORPSE_IN_RANGE` | documented (Blizzard UI) |
-| Experience of a kill: `CHAT_MSG_COMBAT_XP_GAIN`, then `PLAYER_XP_UPDATE` in the same frame or up to 141 ms later. `UNIT_DIED` can come before or after the message. | game on Forever (`tests/fake_orders.lua`); assumed on Era |
-| Level up: `CHAT_MSG_COMBAT_XP_GAIN`, `PLAYER_LEVEL_UP`, `PLAYER_LEVEL_CHANGED`, `UNIT_LEVEL`, `PLAYER_XP_UPDATE`. | game on Forever, earlier build 70862; assumed on Era |
+| Experience of a kill: `CHAT_MSG_COMBAT_XP_GAIN`, then `PLAYER_XP_UPDATE` in the same frame or up to 141 ms later (Era: 89 and 101 ms). `UNIT_DIED` can come before or after the message. | game on both (`tests/fake_orders.lua`) |
+| Level up: `CHAT_MSG_COMBAT_XP_GAIN`, `PLAYER_LEVEL_UP`, `PLAYER_LEVEL_CHANGED`, `UNIT_LEVEL`, `PLAYER_XP_UPDATE`. | game on Forever, earlier build 70862; game on Era (one level up) |
 | Reputation of a kill: `CHAT_MSG_COMBAT_FACTION_CHANGE`, `COMBAT_TEXT_UPDATE`, `FACTION_STANDING_CHANGED`, `UPDATE_FACTION`, before `PLAYER_XP_UPDATE`. | game on Forever, earlier build 70862; assumed on Era |
 
 Silent failures (release, revive) give no event.

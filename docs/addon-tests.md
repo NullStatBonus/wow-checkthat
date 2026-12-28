@@ -1096,7 +1096,7 @@ The order, the waits and the repeats of the events come from recordings where th
 | Client | Flows with recorded orders |
 |---|---|
 | WoW Forever | `cast`, `caststart`, `castend`, `interrupt`, `hit`, `kill`, `death`, `release`, `corpse`, `buy`, `sell`, `buyback`, `repair`, `train`, `mailtake`, `mailsend`, `questaccept`, `questreward`, `loot`, `taxi` |
-| Classic Era | `cast`, `death`, `release`, `corpse`, `buy`, `sell`, `buyback`, `repair`, `train`, `questaccept`, `questreward`, `loot` |
+| Classic Era | `cast`, `kill`, `death`, `release`, `corpse`, `buy`, `sell`, `buyback`, `repair`, `train`, `questaccept`, `questreward`, `loot` |
 
 ```lua
 for _, order in ipairs({ "experience-late", "removed-first" }) do

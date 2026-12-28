@@ -81,8 +81,11 @@ both("money that is on its way out is not spent twice", { delay = 1 }, function(
     ctx.settle()
     T.eq(row(ctx, 1).result, "bought"); T.eq(row(ctx, 2).result, "not-enough-money")
     T.eq(GetMoney(), 40); T.eq(C_Item.GetItemCount(43), 1)
-    local _, errors = heard():gsub("UI_ERROR_MESSAGE:" .. ERR_NOT_ENOUGH_MONEY:gsub("%p", "%%%0"), "")
-    T.eq(errors, 1)
+    local said = "UI_ERROR_MESSAGE:" .. ERR_NOT_ENOUGH_MONEY
+    local text = heard()
+    local first, last = text:find(said, 1, true)
+    T.eq(first ~= nil, true, said)
+    T.eq((text:sub(1, first - 1) .. text:sub(last + 1)):find("UI_ERROR_MESSAGE", 1, true), nil, "one error only")
 end)
 
 both("full bags refuse the item and keep the money", true, function(ctx, heard, listen)

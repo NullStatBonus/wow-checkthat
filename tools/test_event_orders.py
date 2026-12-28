@@ -214,6 +214,8 @@ STARTS = {
     ("era", "questreward", "removed-last"): (0, 185),
     ("era", "questreward", "removed-before-goods"): (0, 233),
     ("era", "questreward", "finished-between"): (0, 191, 366, 382),
+    ("era", "kill", "experience-101ms"): (0, 101),
+    ("era", "kill", "level-89ms"): (0, 89),
     ("era", "buy", "goods-late"): (0, 397),
     ("era", "buy", "goods-234ms"): (0, 234),
     ("era", "train", "money-66ms"): (0, 66),
