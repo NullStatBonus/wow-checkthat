@@ -1,6 +1,6 @@
 ## Interface: 11509
 ## Title: CTCompare
-## Version: 4
+## Version: 5
 ## Dependencies: CheckThat
 ## SavedVariables: CTCompareDB
 Core.lua

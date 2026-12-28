@@ -2,7 +2,7 @@
 local ct = ...
 local WANT = {}
 WANT.forever = {
-    { "addon.info", "(enUS CTCompare CTCompare true 4 false false)" },
+    { "addon.info", "(enUS CTCompare CTCompare true 5 false false)" },
     { "layout.inset", "(10 -5 170 80)" },
     { "layout.sides", "(5 -40 190 20)" },
     { "layout.nosize", "(0 0 false)" },
@@ -122,7 +122,7 @@ WANT.forever = {
     { "slash.list", "(A b true)" },
 }
 WANT.era = {
-    { "addon.info", "(enUS CTCompare CTCompare true 4 false false)" },
+    { "addon.info", "(enUS CTCompare CTCompare true 5 false false)" },
     { "layout.inset", "(10 -5 170 80)" },
     { "layout.sides", "(5 -40 190 20)" },
     { "layout.nosize", "(0 0 false)" },
@@ -175,7 +175,7 @@ WANT.era = {
     { "text.number", "(12.5 string 3 of x)" },
     { "text.nofont", "(false nil)" },
     { "text.color", "(true true)" },
-    { "text.wrap", "(true 1 true)" },
+    { "text.wrap", "(true 3 true)" },
     { "text.lines", "(2 true)" },
     { "text.font", "(string 12  true)" },
     { "text.justify", "(CENTER MIDDLE OVERLAY 0)" },
@@ -218,12 +218,12 @@ WANT.era = {
     { "item.disk", "(Deprecated Malakai's Medallion Upon this iron disk are stamped the words: \"Footman Malakai Stone\")" },
     { "item.recipe", "(Recipe: Westfall Stew )" },
     { "item.pick", "(Mining Pick Miners need a mining pick for digging.)" },
-    { "item.object", "(Wool Cloth,1,full)" },
+    { "item.object", "(Wool Cloth,1,again,full)" },
     { "spell.info", "(Fireball 135812 133)" },
     { "spell.link", "(Fireball)" },
     { "unit.self", "(true true true true true false)" },
     { "unit.guid", "(Player true 8)" },
-    { "unit.wrong", "(false nil)" },
+    { "unit.wrong", "(false nil nil)" },
     { "unit.class", "(0.25 0.78 0.92 ff40c7eb !cff40c7ebx!r)" },
     { "bag.agrees", "(true true)" },
     { "tip.lines", "(3 Title Second Right true)" },

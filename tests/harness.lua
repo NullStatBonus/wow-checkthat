@@ -3411,10 +3411,10 @@ function H.level7(st, opts)
     item.RequestLoadItemDataByID = function(x)
         local id = itemId(x)
         local p = request(id, true)
-        -- Asked again from a callback of the same item, the game answers inside the call (Forever 1.60.1.71619, #1108; AsyncCallbackSystem.lua says the
+        -- Asked again from a callback of the same item, the game answers inside the call (Forever 1.60.1.71619 and Era 1.15.9.71313, #1108; Forever's AsyncCallbackSystem.lua says the
         -- callback runs at once for data that is there). Once for each delivery, so a handler that always asks again cannot hang the test.
         local now = st.items.delivering
-        if p and st.level10 and forever and now and st.items.loaded[id] and now.id == id and not now[id] then
+        if p and st.level10 and now and st.items.loaded[id] and now.id == id and not now[id] then
             now[id], p.load = true, nil
             dispatch(id, true)
             if st.fireEvent then st.fireEvent("ITEM_DATA_LOAD_RESULT", id, true) end

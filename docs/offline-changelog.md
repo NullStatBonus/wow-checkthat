@@ -16,6 +16,7 @@ A level sets how closely the fake client follows the game. An entry marked "Chan
 
 - New: **Compare Classic Era with the simulator.** `plans/compare-era.yaml` compares 114 answers of the game with the simulator. Before, only Forever had such a plan.
 - Fixed: **Loading an item on Classic Era.** At level 10 and up with Blizzard's code, `Item:ContinueOnItemLoad` works for every recorded item. Before, it failed for items that the test did not add.
+- Fixed: **Four answers on Classic Era.** At level 10 and up, `UnitName` of an unknown word, `GetItem` of an empty tooltip, lines after `SetWordWrap(false)` and a repeated `ContinueOnItemLoad` answer as in the game.
 
 ## 2026-12-28 · [`0d372419`](https://github.com/NullStatBonus/wow-checkthat/commit/0d372419) · [#1237](https://github.com/NullStatBonus/wow-checkthat/pull/1237)
 

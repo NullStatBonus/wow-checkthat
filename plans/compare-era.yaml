@@ -31,7 +31,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["addon.info"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: addon.info, op: eq, value: "(enUS CTCompare CTCompare true 4 false false)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: addon.info, op: eq, value: "(enUS CTCompare CTCompare true 5 false false)", label: Same answer }
 - id: s-layout
   title: Places and sizes
   requires: [loaded]
@@ -650,7 +650,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["text.wrap"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: text.wrap, op: eq, value: "(true 1 true)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: text.wrap, op: eq, value: "(true 3 true)", label: Same answer }
   - id: text.lines
     title: "Two lines are twice as high"
     action: { kind: manual, text: Wait until the step moves on by itself. }
@@ -1151,7 +1151,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["item.object"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: item.object, op: eq, value: "(Wool Cloth,1,full)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: item.object, op: eq, value: "(Wool Cloth,1,again,full)", label: Same answer }
 - id: s-spell
   title: Spells
   requires: [loaded]
@@ -1214,7 +1214,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["unit.wrong"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: unit.wrong, op: eq, value: "(false nil)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: unit.wrong, op: eq, value: "(false nil nil)", label: Same answer }
   - id: unit.class
     title: "The color of a mage"
     action: { kind: manual, text: Wait until the step moves on by itself. }

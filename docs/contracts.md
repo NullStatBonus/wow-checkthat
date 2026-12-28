@@ -422,7 +422,9 @@ On both pins, Timer.lua:161 uses a missing countdown initiator for encounter can
 
 ## The first comparison with the game (#1108)
 
-WoW Forever 1.60.1.71619, 2026-12-27, one run of `plans/compare-forever.yaml` version 1: 118 answers compared, 107 equal, 11 different. The simulator follows the game's answers from level 10 up. Era took no part. It gets the widget and timer answers too, and keeps its own for units, tooltips and items (gap W23).
+WoW Forever 1.60.1.71619, 2026-12-27, one run of `plans/compare-forever.yaml` version 1: 118 answers compared, 107 equal, 11 different. The simulator follows the game's answers from level 10 up. Era got the widget and timer answers too.
+
+Classic Era 1.15.9.71313, 2026-12-28, one run of `plans/compare-era.yaml` with CTCompare version 4: 114 answers compared, 110 equal, 4 different (3.5%). In three of them Era answers as Forever does: the count of lines after `SetWordWrap(false)`, `ContinueOnItemLoad` inside a callback of the same item, and `UnitName` of a word that is no unit. The simulator follows them from level 10 up. The fourth is a fault of the check: `GetRect` and `GetLeft` differ in their last digits on some screens, and the check asked for equal numbers. Version 5 allows 0.01.
 
 - **A frame with a point and no size** has no place: `GetLeft` answers nothing. Whether a frame anchored to it has a place is not measured (gap W23). The simulator gives it one.
 - **A slider with `SetObeyStepOnDrag`** moves a set value to the nearest step, and up from the middle.
@@ -431,7 +433,7 @@ WoW Forever 1.60.1.71619, 2026-12-27, one run of `plans/compare-forever.yaml` ve
 - **`ContinueOnItemLoad` inside a callback of the same item** runs at once. A first request still answers after the call returns (CTProbe v11).
 - **`UnitName` of a word that is no unit** answers two nils. **`GetItem` of an empty tooltip** answers no value.
 - **An animation group stopped in the frame that started it** runs `OnStop` only. Gap W9 measured both callbacks after a group had played for some frames. Whether `OnFinished` follows later is open. Version 2 asks.
-- **Lines after `SetWordWrap(false)`:** read at once, the game still counted three lines and said that the text was cut. Version 2 read the same 0.1 s later (build 1.60.1.71619, 2026-12-28). From level 10 up the simulator keeps the count on Forever until the text, the font size or the width changes. What makes the game count again, and what Era does, is not measured (gap W7).
+- **Lines after `SetWordWrap(false)`:** read at once, the game still counted three lines and said that the text was cut. Version 2 read the same 0.1 s later (build 1.60.1.71619, 2026-12-28). Era also counted three lines 0.1 s later. From level 10 up the simulator keeps the count until the text, the font size or the width changes. What makes the game count again is not measured (gap W7).
 - **`C_Timer.After(0)`:** the simulator was right. The check ran at another place in the frame than in its test. Version 2 starts it from a timer.
 
 The same run noted answers without a step (#1220). The simulator follows them from level 10 up:

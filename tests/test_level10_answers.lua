@@ -171,14 +171,14 @@ for _, entry in ipairs(W.BOTH) do
         end
     end) end
 end
--- The first play session on WoW Forever 1.60.1.71619 (#1108) answered these. Level 9 keeps what it answered.
+-- The first play sessions on WoW Forever 1.60.1.71619 and Classic Era 1.15.9.71313 (#1108) answered these. Level 9 keeps what it answered.
 for _, entry in ipairs(W.BOTH) do
     local client, toc = unpack(entry)
     test(client .. ": the answers that the first comparison with the game corrected", function()
         for level, want in pairs({
             [9] = { place = true, slider = 5, free = 5, number = 0, text = "number", ticker = true, stop = "stop,end", late = "stop,end", name = 1, item = 1, again = "first,after,again" },
             [10] = { place = false, slider = 6, free = 5, number = 12, text = "string", ticker = false, stop = "stop", late = "stop,end",
-                name = client == "forever" and 2 or 1, item = 0, again = client == "forever" and "first,again,after" or "first,after,again" },
+                name = 2, item = 0, again = "first,again,after" },
         }) do
             if level < 10 or H.uiSourceDir(client) then W.withState(level, function(ctx)
                 local got = {}
@@ -243,7 +243,7 @@ for _, entry in ipairs(W.BOTH) do
                 t:SetPoint("TOPLEFT"); t:SetWidth(60); t:SetText("one two three four five six")
                 local wrapped = t:GetNumLines(); T.ok(wrapped > 1, "it wraps")
                 t:SetWordWrap(false)
-                local want = level == 10 and client == "forever" and wrapped or 1
+                local want = level == 10 and wrapped or 1
                 T.eq(t:GetNumLines(), want, "at once, level " .. level); T.eq(t:IsTruncated(), true)
                 ctx.advance(0.1); T.eq(t:GetNumLines(), want, "after 0.1 s, level " .. level)
                 t:SetText("one two three four five six seven"); T.eq(t:GetNumLines(), 1, "a new text counts again")
