@@ -3164,9 +3164,17 @@ def assumption_lines(chosen):
     return [text + ", ".join(names) for text, names in found if names]
 
 def window_lines(names):
-    """The assumed replies that only Blizzard's own window asked for, while the addon and the test used none of the data (#1202)."""
-    return ["only Blizzard's own window asked for these assumed replies. They do not lower the score. Do not rely on what that window shows: "
-            + ", ".join(n.split(".", 1)[-1] for n in names)] if names else []
+    """The assumed replies that only Blizzard's own window asked for, while the addon and the test used none of the data (#1202), and the assumed
+    answers that Blizzard's windows took during the login (#1186)."""
+    login = [n[6:] for n in names or [] if n.startswith("login.")]
+    replies = [n.split(".", 1)[-1] for n in names or [] if not n.startswith("login.")]
+    lines = ["only Blizzard's own window asked for these assumed replies. They do not lower the score. Do not rely on what that window shows: "
+             + ", ".join(replies)] if replies else []
+    if login:
+        more = f" and {len(login) - 8} more (--format json lists all)" if len(login) > 8 else ""
+        lines.append(f"Blizzard's windows took {len(login)} assumed answers during the login. They do not lower the score. Set a value in the test "
+                     "before you check a window that shows it: " + ", ".join(login[:8]) + more)
+    return lines
 
 def claim_levels(level, touched, mocks, chosen=()):
     """The level of each type of claim. A type that no test touched is NOT_CHECKED."""

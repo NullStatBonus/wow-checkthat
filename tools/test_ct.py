@@ -1895,6 +1895,31 @@ end)
                 self.assertEqual(list(got.get("chosenDefaults", {}).get("forever", [])), chosen)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_an_assumed_answer_of_the_login_is_named_and_keeps_the_score(self):
+        folder = self.folder({"Core.lua": "Accumulate()\n", "tests/test_login.lua": """local ct = ...
+ct.test("quiet", { level = 11 }, function(ctx) ctx.eq(1, 1) end)
+ct.test("later", { level = 11 }, function(ctx) Accumulate() end)
+ct.test("old", { level = 10 }, function(ctx) ctx.eq(1, 1) end)
+"""}, bare=True)
+        code = "function Accumulate() local shown = C_AdventureJournal.CanBeShown() end\n"
+        call = "C_AdventureJournal.CanBeShown"
+        with self.blizzard_code(code, client="forever"):
+            for name, level, chosen, windows in (("quiet", "HIGH", [], ["login." + call]), ("old", "HIGH", [], []),
+                                                 ("later", "PARTIAL", ["blizzard." + call], ["login." + call])):
+                with self.subTest(name=name):
+                    got = ct.addon_tests(folder, client="forever", name=name)
+                    row = ct.confidence_report(got)["forever"]
+                    self.assertEqual((row["level"], row.get("chosenDefaults", []), row.get("windowAnswers", [])), (level, chosen, windows))
+
+    def test_the_report_keeps_login_answers_apart_and_short(self):
+        self.assertEqual(ct.window_lines([]), [])
+        login = ["login.C_Test.Name%d" % n for n in range(10)]
+        reply, taken = ct.window_lines(login + ["serverRules.auctionquery"])
+        self.assertTrue(reply.endswith(": auctionquery"), reply)
+        self.assertIn("took 10 assumed answers during the login", taken)
+        self.assertTrue(taken.endswith("C_Test.Name7 and 2 more (--format json lists all)"), taken)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_level_11_names_a_game_answer_without_a_recording(self):
         # Rule 93 is recorded as 2 and rule 1 as 0 on both clients, each without decimal places (#1212).
         folder = self.folder({
