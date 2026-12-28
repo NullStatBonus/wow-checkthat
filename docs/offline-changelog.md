@@ -14,7 +14,7 @@ A level sets how closely the fake client follows the game. An entry marked "Chan
 
 ## 2026-12-28 · [#1246](https://github.com/NullStatBonus/wow-checkthat/pull/1246)
 
-- Fixed: **Sliders and status bars.** At level 10 and up, a slider keeps its value on a step, also without `SetObeyStepOnDrag`. The first value always runs `OnValueChanged`, and a range alone does not. Before, 1,379 of 3,000 random cases differed from the game.
+- Fixed: **Sliders and status bars.** At level 10 and up, a slider keeps its value on a step, also without `SetObeyStepOnDrag`. The first value after a range always runs `OnValueChanged`. A range alone does not run it while no value is set. `valueStep` and `defaultValue` in XML count. Before, 1,379 of 3,000 random cases differed from the game.
 - Fixed: **The range of a scroll frame.** At level 10 and up, it covers the frames in the scroll child, as in the game. Before, only the size of the child counted.
 - Fixed: **The order of `GetPoint`.** At level 10 and up, the points come row by row from the top left. Before, they came in the order of the `SetPoint` calls.
 - New: **More random cases for the game.** `plans/sample.yaml` also compares scroll frames, points, show and hide, values, hooks and text functions. It measures letters for a later text model.

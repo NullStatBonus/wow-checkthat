@@ -1824,6 +1824,8 @@ function X.GetInterpolatedValue(self)
         if weight > 0.0001 then return s.value + (s.ease.from - s.value) * weight end
         s.ease = nil
     end
+    local frames = rawget(self, "_frames8")
+    if s.value == nil and frames and frames.st and frames.st.level10 then return s.lo or 0 end -- as GetValue answers (#1108)
     return s.value or 0
 end
 function X.IsInterpolating(self)

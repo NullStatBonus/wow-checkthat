@@ -259,6 +259,13 @@ for _, entry in ipairs(W.BOTH) do
                 -- The step counts from the minimum, without SetObeyStepOnDrag too. A new step moves the value at once. The maximum stays.
                 T.eq(run("Slider", { by, 4 }, { range, 5, 15 }, { value, 9.9 }, { by, 2.5 }, { value, 50 }, { by, 4 }), new and "=0.0 m5/15 =0.0 v9.0 =9.0 v10.0 =10.0 v15.0 =15.0 =15.0"
                     or "=0.0 m5/15 v5.0 =5.0 v9.9 =9.9 =9.9 v15.0 =15.0 =15.0")
+                T.eq(run("Slider", { by, 0.4 }, { range, 0, 0.9 }, { value, 5 }), new and "=0.0 m0/0 =0.0 v0.9 =0.9" or "=0.0 m0/0 =0.0 v0.9 =0.9")
+                -- An addon that replaces SetValue is called for its own calls only.
+                local own = CreateFrame("Slider"); own:SetMinMaxValues(0, 10); own:SetValue(5)
+                local set, calls = own.SetValue, 0
+                own.SetValue = function(w, v) calls = calls + 1; w:SetValueStep(2); return set(w, v) end
+                own:SetValue(3); T.eq(calls, 1); T.eq(own:GetValue(), new and 4 or 3)
+                local bar = CreateFrame("StatusBar"); bar:SetMinMaxValues(5, 105); T.eq(bar:GetInterpolatedValue(), bar:GetValue())
                 -- The default step is 0.001 in single precision, so the same value can come back with other last digits, and that tells.
                 T.eq(run("Slider", { range, 5, 6 }, { value, 50 }, { range, 0, 100 }), new and "m5/6 =0.0 v6.0 =6.0 m0/100 v6.0 =6.0" or "m5/6 v5.0 =5.0 v6.0 =6.0 m0/100 =6.0")
             end, toc, nil, level >= 10 and H.uiSourceDir(client) or nil) end

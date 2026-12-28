@@ -21,6 +21,8 @@ class Sample(unittest.TestCase):
         self.assertGreater(gen.upper_bound(2994, 0), 0.001)
         self.assertLessEqual(gen.upper_bound(4742, 1), 0.001)
         self.assertLessEqual(gen.upper_bound(gen.CASES, 0), 0.001, "a run without a difference proves the goal of 0.1%")
+        count = int(re.search(r"ns.textCount = \{.*?\}, (\d+)", (gen.ADDON / "Text.lua").read_text(encoding="utf-8")).group(1))
+        self.assertLessEqual(gen.upper_bound(count, 0, 1 - 0.05 / 3), 0.001, "each of three tries has a third of the doubt")
 
     def test_the_files_belong_together(self):
         text = gen.EXPECTED.read_text(encoding="utf-8")

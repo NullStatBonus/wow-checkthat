@@ -472,10 +472,11 @@ The same builds, 2026-12-28, one run each of CTSample version 3 (seed 20270105):
 The new rules also change exactly the counted number of answers. With 95% confidence at most 0.1% of the `visible` cases differ: the order of `OnShow` and `OnHide` for four frames, up to five calls and one handler that changes another frame. The other three areas need a run with a new seed for such a number. From level 10 up the simulator follows these rules:
 
 - **`GetPoint` lists the points row by row from the top left,** not in the order of the `SetPoint` calls.
-- **The scroll range covers the child and the frames in it,** in the child's own units. The scale of the child does not count. Pictures, hidden frames and frames deeper in the child are assumed, and CTSample version 4 asks for them (gap W23).
+- **The scroll range covers the child and the frames in it,** in the child's own units. The scale of the child does not count. Pictures, hidden frames, frames deeper in the child and a scroll frame without a place are assumed, and CTSample version 4 asks for them (gap W23).
 - **A slider always keeps its value on a step from the minimum,** and up from the middle. The maximum stays the maximum. A new step moves the value at once.
 - **A new slider has the step 0.001 in single precision.** A new range can change the last digits of the value, and then `OnValueChanged` runs with a value that looks the same.
-- **A status bar without a value answers its minimum, a slider answers 0.** A range alone never runs `OnValueChanged` for them. The first `SetValue` always does, also when the value looks the same.
+- **A status bar without a value answers its minimum, a slider answers 0.** Without a value, a range never runs `OnValueChanged`. The first `SetValue` after a range always does, also when the value looks the same. `SetValue` before the first range does nothing.
+- **The limits of a slider** are kept in single precision, which is assumed (gap W23). `valueStep` and `defaultValue` in XML set the step and the value without a script, which is assumed too (gap W23).
 - **The first range always runs `OnMinMaxChanged`,** also 0 to 0.
 
 **Letters (gap W7).** Version 3 also measured letters on a screen 1,440 pixels high. Every width and height is a whole number of screen pixels. The size of a font rounds to whole pixels, and that number alone decides the width of a letter: 36 sizes that both clients share gave equal widths. `OUTLINE` adds 4 pixels to a text of one letter, and `THICKOUTLINE` adds 8. A letter before another one takes a different width than the last letter, and a few hundred pairs move closer together. The simulator does not use this yet.

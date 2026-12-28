@@ -47,11 +47,12 @@ ns.areas.scroll = {
         return { w = one({ 50, 100, 200 }), h = one({ 50, 100, 200 }), cw = one({ 10, 50, 100, 250 }), ch = one({ 10, 50, 100, 250 }), scale = one({ 1, 1, 0.5, 2 }),
             point = pick(3) == 1 and { one(POINTS), one({ -10, 0, 20 }), one({ -10, 0, 20 }) }, inner = pick(2) == 1 and { one({ 20, 120 }), one({ 20, 300 }), one({ -30, 0, 40 }), pick(4) == 1 },
             picture = pick(3) == 1 and { one({ 20, 150 }), one({ 20, 280 }), one({ -15, 0, 25 }), pick(4) == 1 }, deep = pick(2) == 1 and { one({ 30, 400 }), one({ 30, 350 }) },
-            v = one({ 0, 15, 60, 500 }), x = one({ 0, 15, 60 }), late = pick(2) == 1 }
+            v = one({ 0, 15, 60, 500 }), x = one({ 0, 15, 60 }), late = pick(2) == 1, loose = pick(8) == 1 }
     end,
     run = function(c)
         local s, child = CreateFrame("ScrollFrame", nil, box()), nil
-        s:SetSize(c.w, c.h); s:SetPoint("TOPLEFT", 20, -20)
+        s:SetSize(c.w, c.h)
+        if not c.loose then s:SetPoint("TOPLEFT", 20, -20) end
         child = CreateFrame("Frame", nil, s)
         child:SetSize(c.cw, c.ch); child:SetScale(c.scale)
         if c.point then child:SetPoint(c.point[1], c.point[2], c.point[3]) end
@@ -115,8 +116,8 @@ ns.areas.values = {
         local case = { kind = one({ "Slider", "StatusBar" }), ops = {} }
         for k = 1, pick(5) + 2 do
             local low = one({ -10, 0, 0, 5 })
-            case.ops[k] = one({ { "SetMinMaxValues", low, low + one({ 0, 1, 10, 100 }) }, { "SetValue", one({ -20, 0, 0.4, 3, 7.5, 50, 1000 }) }, { "SetValue", one({ 1, 2, 5, 9.9 }) },
-                case.kind == "Slider" and { "SetValueStep", one({ 0, 1, 2.5, 4 }) } or { "SetValue", 6 }, case.kind == "Slider" and { "SetObeyStepOnDrag", pick(2) == 1 } or { "SetValue", 0 } })
+            case.ops[k] = one({ { "SetMinMaxValues", low, low + one({ 0, 1, 10, 100, 0.7, 0.9 }) }, { "SetValue", one({ -20, 0, 0.4, 3, 7.5, 50, 1000 }) }, { "SetValue", one({ 1, 2, 5, 9.9 }) },
+                case.kind == "Slider" and { "SetValueStep", one({ 0, 1, 2.5, 4, 0.1, 0.4 }) } or { "SetValue", 6 }, case.kind == "Slider" and { "SetObeyStepOnDrag", pick(2) == 1 } or { "SetValue", 0 } })
         end
         return case
     end,
@@ -152,7 +153,9 @@ ns.areas.hooks = {
             elseif op[1] == "HookScript" then f:HookScript(op[2], note)
             elseif op[1] == "secure" then hooksecurefunc(f, "Ping", note)
             elseif op[1] == "replace" then local old = f.Ping; f.Ping = function(self, n) note(self); return old(self, n + 10) end
-            elseif op[1] == "Ping" then log[#log + 1] = "=" .. tostring(f:Ping(op[2]))
+            elseif op[1] == "Ping" then
+                local got = f:Ping(op[2]) -- first the call: it adds to the log too
+                log[#log + 1] = "=" .. tostring(got)
             else f[op[1]](f, op[2]) end
             log[#log + 1] = "/"
         end
@@ -162,8 +165,8 @@ ns.areas.hooks = {
     end,
 }
 
--- "strings": the client's own functions for texts and numbers. They read nothing but their arguments.
-local NUMBERS = { 0, 1, -1, 1.5, 2.5, -0.5, 0.1, 7, 255, 1234, 99999, 123456.789, -1234567, 1e10, 1e15, 1e20, 1 / 3 }
+-- "strings": the client's own functions for texts and numbers. They read nothing but their arguments. A refusal is an answer here: "error".
+local NUMBERS = { 0, 1, -1, 1.5, 2.5, -0.5, 0.1, 7, 255, 1234, 99999, 123456.789, -1234567, 1e10, 1e15, 1 / 3 } -- nothing above 2^63: there an integer format depends on the processor
 local TEXTS = { "", " ", "a", "a,b,,c", " two  words ", "-x-", "\195\169t\195\169", "ABC abc", "10", "0x1F", "1e3", " 12 ", "12abc", "5%", "a.b" }
 ns.areas.strings = {
     make = function(one, pick)

@@ -8,7 +8,7 @@ local WORDS = { "a", "I", "to", "the", "of", "Sword", "level", "Requires", "Will
 local FLAGS = { "", "", "", "OUTLINE", "THICKOUTLINE" }
 local BATCH = 300
 local FIRST, LAST = 6, 64 -- pixel sizes
-ns.textSeeds, ns.textCount = { 72, 73, 74, 75 }, 3000
+ns.textSeeds, ns.textCount = { 72, 73, 74, 75 }, 4100 -- three tries share the 5% of doubt: each needs 4,095 texts without a difference
 -- The pairs that version 3 found closer together at 54 and 59 pixels, two letters each.
 local CLOSER = {
     FRIZQT__ = [[,1-T-V-W-Y.101071,1.10111213141516171819212731374147515761677,7.71727374757677787:8187919497ACAGAOAQATAUAVAWAYAcAdAeAgAoAqAtAuAvAwAyBABVBWBYCODADVDWDXDYF,F.FAFOFaFeFoFrFuGTGVGWGYK-KCKGKOKeKoKuKyLGLOLTLULVLWLYLyOAOVOWOXOYP,P-P.PAPJPaPePoR-RCRGRORURVRWRYReRoSAT,T-T.T:T;TATCTGTOTaTcTeTgToTrTsTuTvTwTyV,V-V.V:V;VAVCVGVOVaVeVgVoVrVuW,W.W:W;WAWCWGWOWaWeWgWoWrWuX-XCXOXQXeXoXuXyY,Y-Y.Y:Y;YAYCYGYOYSYaYeYgYoYpYuYvZvZyavawaybvbwbyeteveweyfagagehyk-kekgkomvmwmynTnvnwnyoTovowoxoypyr,r-r.rav,v.vavcvevgvow,w.wawcwgxcxexoxqy,y.yaycyeygyo]],
@@ -83,12 +83,13 @@ function ns.collect(done)
         end
     end
     for _, seed in ipairs(ns.textSeeds) do
-        local kept = {}
+        local kept, parents = {}, {} -- one parent for each scale, so no text changes its size later
         out.texts[seed] = kept
         for i, t in ipairs(ns.texts(seed, ns.textCount)) do
             jobs[#jobs + 1] = function()
-                f:SetScale(t.scale)
-                local s = f:CreateFontString(nil, "OVERLAY")
+                local p = parents[t.scale]
+                if not p then p = CreateFrame("Frame", nil, f); p:SetPoint("TOPLEFT"); p:SetSize(10, 10); p:SetScale(t.scale); parents[t.scale] = p end
+                local s = p:CreateFontString(nil, "OVERLAY")
                 s:SetPoint("TOPLEFT"); s:SetFont(path(t.font), t.size, t.flags)
                 s:SetSpacing(t.spacing); s:SetWordWrap(t.wrap); s:SetMaxLines(t.lines)
                 if t.width > 0 then s:SetWidth(t.width) end
@@ -97,7 +98,6 @@ function ns.collect(done)
                 kept[i] = table.concat({ short(s:GetStringWidth()), short(s:GetUnboundedStringWidth()), short(s:GetWrappedWidth()), short(s:GetStringHeight()), short(s:GetWidth()), short(s:GetHeight()),
                     s:GetNumLines(), tostring(s:IsTruncated()), short(s:GetLeft() and s:GetRight() - s:GetLeft()), short(s:GetTop() and s:GetTop() - s:GetBottom()) }, " ")
                 s:Hide()
-                f:SetScale(1)
             end
         end
     end
