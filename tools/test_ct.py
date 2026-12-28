@@ -32,6 +32,12 @@ def good():
 
 
 class Validate(unittest.TestCase):
+    def test_result_pause_is_optional_and_needs_no_revision(self):
+        for value, ok in ((0, True), (0.5, True), (3, True), (4, False), (-1, False), ("0", False)):
+            plan = dict(good(), resultPause=value)
+            self.assertEqual(ct.validate(plan) == [], ok, value)
+            self.assertEqual(ct.plan_needs(plan), ct.plan_needs(good()))   # an older CheckThat reads the plan and pauses as always
+
     def test_good(self):
         self.assertEqual(ct.validate(good()), [])
 

@@ -47,6 +47,12 @@
       "type": "string",
       "description": "Once-per-run setup shown before the first step."
     },
+    "resultPause": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 3,
+      "description": "Seconds the card shows a result that CheckThat recorded before the next step opens. Leave it out for 3. 0 moves on at once, for a plan of many automatic steps. The player's own results keep the 3 seconds. An older CheckThat pauses for 3 seconds."
+    },
     "handoff": {
       "type": "string",
       "description": "What to do after the last step."

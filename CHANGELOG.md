@@ -4,6 +4,7 @@
 
 - New: **Themes.** Choose one theme for all CheckThat windows. New profiles start with Classic. Your old profiles keep the black card.
 - New: **Result sounds.** Choose the volume channel for the sounds.
+- New: **Plans.** A plan can shorten the 3-second pause after an automatic result.
 - Changed: **Appearance.** The settings now have the tabs Theme, Card and Sound.
 - Changed: **Card size.** You can set the card size from 25 to 250 percent.
 - Changed: **Buttons.** The card and all windows use the same symbols for close, collapse, next and previous.

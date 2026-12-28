@@ -413,6 +413,7 @@ def _uses_snapshot(plan):
     return any(a.get("kind") == "snapshot" for _, a in _assertions(plan))
 
 
+# resultPause needs no revision: an older CheckThat ignores it and pauses as always, so no check is skipped.
 PLAN_REV = 6
 PLAN_NEEDS = [(2, "commands", lambda p: "commands" in p), (3, "within", _uses_within), (3, "the money, bag-free-slots, item-count or frame-text probe", _uses_new_probes),
               (4, "the bind-location or in-combat probe", _uses_rev4_probes), (4, "a call on a step that is not auto", _uses_player_call),

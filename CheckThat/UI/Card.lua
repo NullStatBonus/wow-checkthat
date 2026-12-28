@@ -855,21 +855,29 @@ function Card.ToggleSetup(key) if key then card.setupOpen[key] = not Card.SetupO
 
 -- After every recorded result the card keeps the step on screen with the result and fades to the next step
 -- (Card.HOLD seconds). A press on the card or a result key ends it. Without timers there is no hold.
-Card.HOLD, Card.FADE_STEPS = 3, 6
+-- A plan's resultPause shortens the pause after a result that CheckThat recorded. The player's own press keeps the full one.
+Card.HOLD, Card.FADE_STEPS = ns.Plan.PAUSE, 6
+Card.TICK, Card.QUICK = 0.5, 0.1 -- seconds between two looks at an auto step, and in a plan with a pause below TICK
+local function planPause()
+    local _, ctx = App.Current()
+    return ctx and ns.Plan.ResultPause(ctx.plan)
+end
+local function quick() local pause = planPause(); return pause ~= nil and pause < Card.TICK end
 function Card.EndHold()
     if not card then return end
     hold = nil
     card:SetAlpha(1)
 end
 function Card.Hold(stepId, verdict, by)
-    if Card.HOLD <= 0 then return false end
+    local seconds = math.min(Card.HOLD, by == "auto" and planPause() or Card.HOLD)
+    if seconds <= 0 then return false end
     local h = { id = stepId, verdict = verdict, by = by }
     hold = h
-    if not A.After(Card.HOLD, function() if hold == h then Card.EndHold(); Card.Refresh() end end) then hold = nil; return false end
+    if not A.After(seconds, function() if hold == h then Card.EndHold(); Card.Refresh() end end) then hold = nil; return false end
     for i = 1, Card.FADE_STEPS - 1 do
-        A.After(Card.HOLD * i / Card.FADE_STEPS, function() if hold == h then card:SetAlpha(1 - 0.6 * i / Card.FADE_STEPS) end end)
+        A.After(seconds * i / Card.FADE_STEPS, function() if hold == h then card:SetAlpha(1 - 0.6 * i / Card.FADE_STEPS) end end)
     end
-    App.Log(("card holds %s for %d s"):format(stepId, Card.HOLD))
+    App.Log(("card holds %s for %s s"):format(stepId, tostring(seconds)))
     return true
 end
 
@@ -880,6 +888,7 @@ function Card.ResultSound(step, verdict, by)
     if not (step and ns.Sound) then return end
     local run, _, now = App.Current()
     local name = ns.Sound.For(verdict, by, run ~= nil and now == nil)
+    if name == "chime-up" and quick() then return end -- many passes a second would be noise; a fail and the end of the run still sound
     if name then pcall(ns.Sound.Cue, name, step.id) end
 end
 
@@ -1406,13 +1415,13 @@ local function tick()
     Card.AutoSettle()
     local ok, err = pcall(Card.UpdateChecks)
     if not ok and ns.Log then ns.Log.Failure("card", "update checks: " .. tostring(err)) end
-    if not A.After(0.5, tick) then card.ticking = false end
+    if not A.After(openAuto() and quick() and Card.QUICK or Card.TICK, tick) then card.ticking = false end
 end
 
 function kick()
     if card and not card.ticking and (card:IsShown() or openAuto()) then
         card.ticking = true
-        if not A.After(0.5, tick) then card.ticking = false end
+        if not A.After(quick() and Card.QUICK or Card.TICK, tick) then card.ticking = false end
     end
 end
 
