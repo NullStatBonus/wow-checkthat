@@ -44,7 +44,7 @@ offline:
   - { mockCalls: { api: C_Item.GetItemInfo, count: 1 } }
 ```
 
-Declare `level: 10` on new offline blocks. Level 10 is level 9 with Blizzard's own UI code on every load. [Set the code up once](#run-blizzards-own-ui-lua-optional) with `ct setup --ui-source`. When the code is missing, changed or for another client, the run stops and shows that command. It never uses the packaged copies in its place. Declare `level: 9` to run without the code. When your addon then uses a function or window that is proven to act differently, the report lists it under `not checked: needs level 10`, with the difference. The results and the confidence level do not change. [What level 9 cannot test](level-9-gaps.md) has the full list. Declare `level: 11` to add a server that replies later ([Level 11](addon-tests.md#level-11)).
+Declare `level: 11` on new offline blocks. It is level 9 with Blizzard's own UI code on every load (level 10) and a server that replies later ([Level 11](addon-tests.md#level-11)). [Set the code up once](#run-blizzards-own-ui-lua-optional) with `ct setup --ui-source`. When the code is missing, changed or for another client, the run stops and shows that command. It never uses the packaged copies in its place. Declare `level: 9` to run without the code. When your addon then uses a function or window that is proven to act differently, the report lists it under `not checked: needs level 10`, with the difference. The results and the confidence level do not change. [What level 9 cannot test](level-9-gaps.md) has the full list.
 
 At `level: 9`, an offline block can use everything level 8 gives (below), and:
 
@@ -135,7 +135,7 @@ Keep the exported recordings inside your own addon repository (for example `MyAd
 
 ### 1. Run `ct test` and read the answered-nothing report
 
-Run `ct test` (offline level 10 by default) or `ct offline`. Most client functions exist offline, but they return nothing or a typed default until you mock or record them. After each run, CheckThat lists the functions your addon or its libraries called. It orders them by call count and shows the first call's arguments:
+Run `ct test` (offline level 11 by default) or `ct offline`. Most client functions exist offline, but they return nothing or a typed default until you mock or record them. After each run, CheckThat lists the functions your addon or its libraries called. It orders them by call count and shows the first call's arguments:
 
 ```text
 forever: answered nothing: 2 game function(s) the fake client has no answer for. Mock them, or record them in game (ct recordings --suggest):
@@ -374,7 +374,7 @@ the loader leaves those functions alone. Menu tests check filter state and callb
 
 ## Older offline levels
 
-New plans use `level: 10`, or `level: 9` when the computer has no copy of Blizzard's UI code. Use `level: 11` when a step must wait for the server. Older plans keep their declared `offline.level` so stricter fake-client checks do not break existing tests:
+New plans use `level: 11`, or `level: 9` when the computer has no copy of Blizzard's UI code. Older plans keep their declared `offline.level` so stricter fake-client checks do not break existing tests:
 
 | Level | What it adds |
 | --- | --- |
@@ -387,5 +387,5 @@ New plans use `level: 10`, or `level: 9` when the computer has no copy of Blizza
 | 7 | Frames, events, combat, addon metadata, and clocks that answer as the game's do, Blizzard's Lua helpers, and measured game data (values, strings, enums, tables beyond `C_`, named frames). Dialogs (`StaticPopup_Show`), chat output, slash commands, message filters, attributes and state drivers, tooltip text regions, async item data (`uncachedItems`), and character switching (`character`, `perCharacter`). |
 | 8 | Dependencies from sibling folders, TOC conditions and variables, XML frames and Blizzard's templates, typed widget methods and one metatable per widget type, and default answers for the character, the place, settings, addons, addon messages, encoding and Blizzard's Lua helpers. |
 | 9 | Typed default answers for documented game functions (marked `(typed default)` in the answered-nothing report), an idle character's bags and no skill lines, next-frame timers made in a timer callback, virtual fonts, census child keys as frames, about 1,300 more Blizzard templates, `WorldMapFrame` data providers and pins, curve objects, `ScrollBox` tree views, more of Blizzard's Lua helpers and idle-character answers, and any TOC field from `GetAddOnMetadata`. |
-| 10 (current) | Level 9 with Blizzard's own UI code on every load. |
-| 11 (opt-in) | Level 10 with a server that replies later. Assumed answers that Blizzard's code asks for lower the confidence. |
+| 10 | Level 9 with Blizzard's own UI code on every load. |
+| 11 (current) | Level 10 with a server that replies later. Forever hides who a unit is in a dungeon. |

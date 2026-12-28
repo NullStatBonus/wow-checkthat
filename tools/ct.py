@@ -1862,17 +1862,17 @@ def ui_source_lines(env=None):
     return lines
 
 def level10_lines():
-    """Whether offline level 10 can run: the pinned Blizzard UI code of each client, or the command that sets it up."""
+    """Whether offline levels 10 and 11 can run: the pinned Blizzard UI code of each client, or the command that sets it up."""
     try:
         import ui_source
     except ImportError as e:
-        return ["  offline level 10: cannot check Blizzard's UI code (%s)" % e]
+        return ["  offline levels 10 and 11: cannot check Blizzard's UI code (%s)" % e]
     lines = []
     for client in CLIENT_ALIAS:
         try:
-            lines.append("  offline level 10, %s: Blizzard's UI code at %s" % (client, ui_source.ready([client])[client]))
+            lines.append("  offline levels 10 and 11, %s: Blizzard's UI code at %s" % (client, ui_source.ready([client])[client]))
         except (ValueError, OSError) as e:
-            lines.append("  offline level 10, %s: not ready. %s" % (client, e))
+            lines.append("  offline levels 10 and 11, %s: not ready. %s" % (client, e))
     return lines
 
 def tools_lines(which=shutil.which, find_spec=importlib.util.find_spec, platform=None, cwd=None):
@@ -2357,7 +2357,7 @@ def nil_read_report(interface, names, manifests, build=None):
 
 
 OFFLINE_LEVEL_WARNING = ("warning: the offline block has no level, so it runs at level 1 (interface 11507, issecurevariable false). "
-                         "Add level: 10 for the newer answers: the client's real build and secure names, its own functions and "
+                         "Add level: 11 for the newer answers: the client's real build and secure names, its own functions and "
                          "frame methods, the game's load order (saved variables, login events, reload), its event list, "
                          "timers on a virtual clock (wait steps), the taint of game globals, frames that answer as the "
                          "game's do (getters, OnUpdate, combat events, addon metadata), the addon's dependencies and XML "
@@ -3164,9 +3164,11 @@ def assumption_lines(chosen):
     return [text + ", ".join(names) for text, names in found if names]
 
 def window_names(windows, chosen):
-    """The windowAnswers without those that already count: as they are, or for an answer of the login (login.<name>) under its later name."""
-    chosen = set(chosen)
-    return sorted(n for n in windows if n not in chosen and not (n.startswith("login.") and {n[6:], "blizzard." + n[6:]} & chosen))
+    """The windowAnswers without those that already count under their own name or as blizzard.<name>, and each name once: blizzard.<name> before login.<name>."""
+    chosen, found = set(chosen), {}
+    for n in sorted(windows):
+        found.setdefault(n.split(".", 1)[1] if n.startswith(("login.", "blizzard.")) else n, n)
+    return sorted(n for name, n in found.items() if not {n, name, "blizzard." + name} & chosen)
 
 def window_lines(names):
     """The assumed replies that only Blizzard's own window asked for, while the addon and the test used none of the data (#1202), and the assumed
