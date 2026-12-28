@@ -1,7 +1,8 @@
 -- Written by tools/ctprobe/gen_compare.py --write. Do not edit. The test names every plan step, so ct drift compares each step (#1108).
 local ct = ...
-local WANT = {
-    { "addon.info", "(enUS CTCompare CTCompare true 3 false false)" },
+local WANT = {}
+WANT.forever = {
+    { "addon.info", "(enUS CTCompare CTCompare true 4 false false)" },
     { "layout.inset", "(10 -5 170 80)" },
     { "layout.sides", "(5 -40 190 20)" },
     { "layout.nosize", "(0 0 false)" },
@@ -120,12 +121,129 @@ local WANT = {
     { "anim.stop", "(stop false)" },
     { "slash.list", "(A b true)" },
 }
-local ids = {}
-for i, row in ipairs(WANT) do ids[i] = row[1] end
+WANT.era = {
+    { "addon.info", "(enUS CTCompare CTCompare true 4 false false)" },
+    { "layout.inset", "(10 -5 170 80)" },
+    { "layout.sides", "(5 -40 190 20)" },
+    { "layout.nosize", "(0 0 false)" },
+    { "layout.nopoint", "(0 nil true true)" },
+    { "layout.move", "(50 20)" },
+    { "layout.point", "(TOPLEFT true TOPLEFT 7 -8)" },
+    { "layout.samepoint", "(1 9)" },
+    { "layout.allpoints", "(2 TOPLEFT 0 0 80 40)" },
+    { "layout.scale", "(40 10 0.5)" },
+    { "layout.center", "(30 15)" },
+    { "layout.rect", "(true true 60 30)" },
+    { "layout.clear", "(0 nil 60)" },
+    { "layout.offsets", "(4 -4 56 56)" },
+    { "layout.clamp", "(true 1 -50)" },
+    { "frame.defaults", "(true 1 1 Frame MEDIUM false false)" },
+    { "frame.level", "(1 true)" },
+    { "frame.raise", "(20 21)" },
+    { "frame.strata", "(DIALOG)" },
+    { "frame.visible", "(true false)" },
+    { "frame.onshow", "(c-,p-,c+,p+)" },
+    { "frame.showtwice", "(1 false)" },
+    { "frame.alpha", "(0.5 0.25)" },
+    { "frame.parent", "(0 1 true true)" },
+    { "frame.regions", "(2 1 Texture)" },
+    { "frame.name", "(true CTCompareNamedChild CTCompareNamed nil)" },
+    { "frame.id", "(0 7)" },
+    { "frame.attribute", "(nil row=1,row=1,row=nil)" },
+    { "frame.resize", "((35 40))" },
+    { "frame.type", "(true false true CheckButton)" },
+    { "frame.scriptcheck", "(false true false nil)" },
+    { "frame.hookscript", "(ab)" },
+    { "frame.badtype", "(false)" },
+    { "button.text", "(Row Row NORMAL true)" },
+    { "button.disabled", "(1 false DISABLED)" },
+    { "button.click", "(PrRf,OnRf,PoRf)" },
+    { "button.onenable", "(-+)" },
+    { "check.click", "(false true true)" },
+    { "check.set", "(true 0)" },
+    { "slider.step", "(10 6 2 VERTICAL)" },
+    { "slider.event", "(4f,10f)" },
+    { "bar.clamp", "(50 20 20)" },
+    { "bar.new", "(0 0 0 HORIZONTAL false)" },
+    { "edit.text", "(set,two:false)" },
+    { "edit.number", "(12 0 42)" },
+    { "edit.limit", "(abc 3 3)" },
+    { "edit.cursor", "(4 abXcd 3)" },
+    { "scroll.range", "(140 0 50 true)" },
+    { "scroll.child", "(30 true)" },
+    { "text.empty", "(nil 0 0)" },
+    { "text.number", "(12.5 string 3 of x)" },
+    { "text.nofont", "(false nil)" },
+    { "text.color", "(true true)" },
+    { "text.wrap", "(true 1 true)" },
+    { "text.lines", "(2 true)" },
+    { "text.font", "(string 12  true)" },
+    { "text.justify", "(CENTER MIDDLE OVERLAY 0)" },
+    { "text.money", "(1 Gold 23 Silver 45 Copper)" },
+    { "text.large", "(1234567 1 !4Hr:Hrs; 1 !4Min:Mins; 59 !4Sec:Secs;)" },
+    { "text.abbrev", "(1234 1234 K 15K)" },
+    { "texture.new", "(nil ARTWORK BLEND 1 1 1 1 true)" },
+    { "texture.color", "(1 1 1 1 1)" },
+    { "texture.coords", "(0.1 0.2 0.1 0.8 0.9 0.2 0.9 0.8)" },
+    { "texture.file", "(true nil)" },
+    { "event.register", "(true false true false false nil)" },
+    { "event.unregister", "(false nil)" },
+    { "timer.zero", "(code,frame,timer,frame)" },
+    { "timer.order", "(abc)" },
+    { "timer.ticker", "(3 false)" },
+    { "timer.cancel", "(false true 0)" },
+    { "hook.secure", "(5 f1,h1)" },
+    { "hook.missing", "(false)" },
+    { "cvar.missing", "(nil nil 1)" },
+    { "lua.split", "(a  b,c)" },
+    { "lua.join", "(a-b-c x1y)" },
+    { "lua.trim", "([a b] a)" },
+    { "lua.position", "(b a 2.3  3.14)" },
+    { "lua.wipe", "(true nil)" },
+    { "lua.contains", "(true 2 true 2)" },
+    { "lua.mixin", "(1 2 true 3 1)" },
+    { "lua.bits", "(8 14 6 16 4294967295)" },
+    { "lua.missing", "(nil nil nil nil function function)" },
+    { "lua.version", "(Lua 5.1 2 2 true)" },
+    { "lua.pcall", "(false x attempt to index local 'n' (a nil value))" },
+    { "lua.sort", "(3 1 b 2)" },
+    { "lua.number", "(0.1 1e+15 1e+14 16 nil -0.5)" },
+    { "item.cloth", "(Linen Cloth 1 5 0 20 false 132889 13 7 0 0)" },
+    { "item.instant", "(25 INVTYPE_WEAPONMAINHAND 135274 2 7)" },
+    { "item.type", "(Trade Goods Trade Goods)" },
+    { "item.quality", "(0 0.44 0.87 ff0070dd)" },
+    { "item.class", "(Weapon Armor One-Handed Swords false)" },
+    { "item.stone", "(Hearthstone 1 1 134414 0 1 )" },
+    { "item.letter", "(A Dusty Unsent Letter This dusty letter from long ago was never sent.)" },
+    { "item.disk", "(Deprecated Malakai's Medallion Upon this iron disk are stamped the words: \"Footman Malakai Stone\")" },
+    { "item.recipe", "(Recipe: Westfall Stew )" },
+    { "item.pick", "(Mining Pick Miners need a mining pick for digging.)" },
+    { "item.object", "(Wool Cloth,1,full)" },
+    { "spell.info", "(Fireball 135812 133)" },
+    { "spell.link", "(Fireball)" },
+    { "unit.self", "(true true true true true false)" },
+    { "unit.guid", "(Player true 8)" },
+    { "unit.wrong", "(false nil)" },
+    { "unit.class", "(0.25 0.78 0.92 ff40c7eb !cff40c7ebx!r)" },
+    { "bag.agrees", "(true true)" },
+    { "tip.lines", "(3 Title Second Right true)" },
+    { "tip.clear", "(0 nil)" },
+    { "tip.item", "(Linen Cloth 2589 Linen Cloth)" },
+    { "tip.owner", "(true nil false)" },
+    { "color.object", "(1 0.5 0 ffff8000 !cffff8000x!r)" },
+    { "pool.reuse", "(true false false 1)" },
+    { "callback.registry", "(o1)" },
+    { "anim.play", "(play,true,endfalse,false 1)" },
+    { "anim.stop", "(stop false)" },
+    { "slash.list", "(A b true)" },
+}
+for client, rows in pairs(WANT) do
+    local ids = {}
+    for i, row in ipairs(rows) do ids[i] = row[1] end
 -- One login for all: the plan runs the checks one after the other in one login too.
-ct.test("the simulator gives the answers that the plan expects", { level = 10, clients = { "forever" }, predicts = ids }, function(ctx)
+if client == ct.client then ct.test("the simulator gives the answers that the plan expects", { level = 10, clients = { client }, predicts = ids }, function(ctx)
     ctx.run("start", { plan = "Compare" })
-    for _, row in ipairs(WANT) do
+    for _, row in ipairs(rows) do
         local id, got = row[1], nil
         ctx.entry("check", id)
         ctx.advance(5)
@@ -133,4 +251,5 @@ ct.test("the simulator gives the answers that the plan expects", { level = 10, c
         for _, line in ipairs(ctx.reports()) do if line:sub(1, #start) == start then got = line:sub(#start + 1) end end
         ctx.eq(got, row[2], id)
     end
-end)
+end) end
+end

@@ -252,4 +252,16 @@ for _, entry in ipairs(W.BOTH) do
         end
     end)
 end
+-- Era's Item.lua asks DoesItemExistByID first, so ContinueOnItemLoad failed there for every item that only the recorded tables hold (#1108).
+for _, entry in ipairs(W.BOTH) do
+    local client, toc = unpack(entry)
+    if H.uiSourceDir(client) then test(client .. ": an item of the recorded tables exists, and ContinueOnItemLoad calls back", function()
+        W.withState(10, function(ctx)
+            T.same({ C_Item.DoesItemExistByID(2589), C_Item.DoesItemExistByID(999999999) }, { true, false })
+            local name; local item = Item:CreateFromItemID(2589)
+            item:ContinueOnItemLoad(function() name = item:GetItemName() end); ctx.advance(0.5)
+            T.eq(name, "Linen Cloth")
+        end, toc, nil, H.uiSourceDir(client))
+    end) end
+end
 finish()
