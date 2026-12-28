@@ -418,9 +418,9 @@ On both pins, Timer.lua:161 uses a missing countdown initiator for encounter can
 
 ## The first comparison with the game (#1108)
 
-WoW Forever 1.60.1.71619, 2026-12-27, one run of `plans/compare-forever.yaml` version 1: 118 answers compared, 107 equal, 11 different. The simulator follows the game's answers from level 10 up. Era is not measured. It gets the widget and timer answers too, and keeps its own for units, tooltips and items.
+WoW Forever 1.60.1.71619, 2026-12-27, one run of `plans/compare-forever.yaml` version 1: 118 answers compared, 107 equal, 11 different. The simulator follows the game's answers from level 10 up. Era took no part. It gets the widget and timer answers too, and keeps its own for units, tooltips and items (gap W23).
 
-- **A frame with a point and no size** has no place: `GetLeft` answers nothing. Whether a frame anchored to it has a place is not measured. The simulator gives it one.
+- **A frame with a point and no size** has no place: `GetLeft` answers nothing. Whether a frame anchored to it has a place is not measured (gap W23). The simulator gives it one.
 - **A slider with `SetObeyStepOnDrag`** moves a set value to the nearest step, and up from the middle.
 - **`GetNumber`** reads the number that a text starts with. `SetText` with a number makes a text.
 - **A ticker that ran out** answers false to `IsCancelled`.

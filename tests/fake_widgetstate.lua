@@ -698,7 +698,7 @@ local function level10(self)
     return frames and frames.st and frames.st.level10
 end
 -- The rectangle that a getter answers. A frame with a point but no width and no height has none (measured on Forever 1.60.1.71619, #1108).
--- What is anchored to such a frame keeps its place here: that is not measured. Regions are not measured either.
+-- What is anchored to such a frame keeps its place here: not measured, and no region was asked (gap W23).
 local function placeOf(self)
     local r = rectOf(self)
     if r and r.w == 0 and r.h == 0 and kindOf(self) == "frame" and level10(self) then return nil end
