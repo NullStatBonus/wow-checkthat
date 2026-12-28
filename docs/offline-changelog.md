@@ -12,7 +12,35 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-28 · [#1233](https://github.com/NullStatBonus/wow-checkthat/pull/1233)
+## 2026-12-28 · [#1245](https://github.com/NullStatBonus/wow-checkthat/pull/1245)
+
+- Fixed: **Places and sizes of frames.** At level 10 and up, a plain frame or an empty texture without a width or a height has no place, as in the game. Crossed sides give the size 0. Before, 2,428 of 3,000 random layouts differed from the game. After the fix, 3,000 new ones were all equal on both clients.
+
+## 2026-12-28 · [#1244](https://github.com/NullStatBonus/wow-checkthat/pull/1244)
+
+- Changed: **`ct test` runs level 11 by default.** The server replies later, as in the game. An addon that reads money or bags right after a request fails. `CT_TEST_LEVEL=10` gives the old default.
+- Changed: **Assumed answers that only Blizzard's windows read.** The report names them, and the score stays at level 11. Before, they lowered the score to PARTIAL without a fault in the addon.
+
+## 2026-12-28 · [`e9712ab9`](https://github.com/NullStatBonus/wow-checkthat/commit/e9712ab9) · [#1242](https://github.com/NullStatBonus/wow-checkthat/pull/1242)
+
+- New: **Random layouts compared with the game.** `plans/sample-layout.yaml` compares 3,000 random places and sizes in one step. A run without a difference shows that at most 0.1% of such layouts differ, with 95% confidence.
+
+## 2026-12-28 · [`019d6a50`](https://github.com/NullStatBonus/wow-checkthat/commit/019d6a50) · [#1238](https://github.com/NullStatBonus/wow-checkthat/pull/1238)
+
+- New: **Compare Classic Era with the simulator.** `plans/compare-era.yaml` compares 114 answers of the game with the simulator. Before, only Forever had such a plan.
+- Fixed: **Loading an item on Classic Era.** At level 10 and up with Blizzard's code, `Item:ContinueOnItemLoad` works for every recorded item. Before, it failed for items that the test did not add.
+- Fixed: **Four answers on Classic Era.** At level 10 and up, `UnitName` of an unknown word, `GetItem` of an empty tooltip, lines after `SetWordWrap(false)` and a repeated `ContinueOnItemLoad` answer as in the game.
+
+## 2026-12-28 · [`0d372419`](https://github.com/NullStatBonus/wow-checkthat/commit/0d372419) · [#1237](https://github.com/NullStatBonus/wow-checkthat/pull/1237)
+
+- Fixed: **Line count of a text that no longer wraps.** On Forever at level 10 and up, `GetNumLines` keeps its count after `SetWordWrap(false)`, as in the game. Before, it answered 1.
+- Changed: **`checkThat = "installed"` without CheckThat.** The error also names the level and the options that keep CheckThat from loading.
+
+## 2026-12-28 · [`4ccb501d`](https://github.com/NullStatBonus/wow-checkthat/commit/4ccb501d) · [#1235](https://github.com/NullStatBonus/wow-checkthat/pull/1235)
+
+- New: **The real CheckThat next to your addon.** `checkThat = "installed"` loads the whole addon from the folder beside yours, with its commands, windows and saved variables. Before, a test of several addons could only use a stand-in.
+
+## 2026-12-28 · [`24abbf96`](https://github.com/NullStatBonus/wow-checkthat/commit/24abbf96) · [#1233](https://github.com/NullStatBonus/wow-checkthat/pull/1233)
 
 - Fixed: **Protected frames in combat.** At level 10 and up, Blizzard's own code can change them, as in the game. Before, a test that entered combat could get a warning and LOW confidence without a fault in the addon. A call that the addon makes or causes stays refused.
 

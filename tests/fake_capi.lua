@@ -193,7 +193,8 @@ return function(env)
     end
     def("C_Item.GetItemInfoInstant", instant, "item-database")
     def("GetItemInfoInstant", instant, "item-database")
-    def("C_Item.DoesItemExistByID", function(x) local id = itemId(x); return id ~= nil and (itemDb()[id] ~= nil or (st.items and st.items.loaded[id]) == true) end, "item-database")
+    def("C_Item.DoesItemExistByID", function(x) local id = itemId(x); return id ~= nil and (itemDb()[id] ~= nil or (st.items and st.items.loaded[id]) == true
+        or st.level10 == true and (_G.C_Item.GetItemInfoInstant(id)) ~= nil) end, "item-database") -- level 10: the recorded and published items too (#1108)
     def("C_Item.GetItemIDForItemInfo", function(x) return itemId(x) end, "item-database")
     def("C_Item.IsEquippableItem", function(x)
         local id = itemId(x)

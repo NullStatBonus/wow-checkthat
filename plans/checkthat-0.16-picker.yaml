@@ -3,7 +3,7 @@ kind: plan
 addon: CheckThat
 title: CheckThat 0.16 Category picker for plans with many categories
 preamble: |-
-  This plan runs in forever-camelot. Import |cff99ccffbuild/checkthat-picker-fixture.ct|r with |cff99ccff/ct import|r before you start. It is a plan for ClosestVendor with 26 categories. It replaces your stored ClosestVendor plan until you import yours again. Do not press End run on this plan. Several steps show the fixture's start screen. Press |cffffd100Resume run|r on the card to come back to this plan.
+  This plan runs in forever-camelot. Import |cff99ccffbuild/plans/checkthat-picker-fixture.ct|r with |cff99ccff/ct import|r before you start. It is a plan for ClosestVendor with 26 categories. It replaces your stored ClosestVendor plan until you import yours again. Do not press End run on this plan. Several steps show the fixture's start screen. Press |cffffd100Resume run|r on the card to come back to this plan.
 handoff: End the fixture run the last step starts, with |cff99ccff/ct end|r. Type |cff99ccff/ct export|r, then |cff99ccff/reload|r so the game saves this run. Import your own ClosestVendor plan again.
 logs:
   debug:

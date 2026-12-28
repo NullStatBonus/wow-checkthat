@@ -10,7 +10,7 @@ local LONG = "An extremely long title that cannot possibly fit inside the minimi
 
 -- Imports the sample plan and starts a run; titles are then replaced in the stored plan.
 local function startRun(title)
-    local f = io.open("build/keepthat.ct"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/keepthat.ct"); local s = f:read("*a"); f:close()
     local plan = assert(ns.App.ImportPlan(s))
     ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil
     plan.title = title or plan.title
@@ -151,7 +151,7 @@ test("Clear plan with no dialog changes nothing", function()
     T.eq(run.endedAt, nil); T.ok(ns.App.db.plans.KeepThat)
 end)
 
-local function importAgain() local f = io.open("build/keepthat.ct"); local s = f:read("*a"); f:close(); return assert(ns.App.ImportPlan(s)) end
+local function importAgain() local f = io.open("build/plans/keepthat.ct"); local s = f:read("*a"); f:close(); return assert(ns.App.ImportPlan(s)) end
 
 test("the start screen stays full width and keeps its text inside, even over a collapsed run", function()
     local run, plan, card = startRun()

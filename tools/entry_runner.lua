@@ -33,8 +33,8 @@ local nativePcall, nativeXpcall = pcall, xpcall
 
 -- The newest offline level. A plan without a level runs at level 1, so its results do not change.
 Runner.LEVEL = 11
--- What ct test runs when a test names no level. Level 11 is opt-in: which level is the default is the owner's decision (#1142).
-Runner.DEFAULT = 10
+-- What ct test runs when a test names no level. Level 11 since the owner's decision of 2026-12-28: six addons passed the same tests at 10 and 11 (#1142).
+Runner.DEFAULT = 11
 -- Level 10 is level 9 with Blizzard's own UI code on every load (#1129). Without the code it stops: it never uses the packaged copies alone.
 function Runner.needsSource(client, level)
     return ("offline level %d runs Blizzard's own UI code, and the code for %s is not set up. Run once: ct setup --ui-source %s. To run without the code, name level 9"):format(level or 10, client, client)
@@ -1267,7 +1267,7 @@ local function run(spec, opts)
     local addonPreferences = {}
     local function addonList()
         local list = { { name = name, fields = H.tocFields(tocPath) or {}, deps = l9 and dependencies(tocPath), state = function() return true, cur.addonDone == true end } }
-        if opts.checkThat ~= "missing" and name:lower() ~= "checkthat" then
+        if opts.checkThat ~= "missing" and opts.checkThat ~= "installed" and name:lower() ~= "checkthat" then -- "installed" is among deps
             local ctToc = root .. "/CheckThat/CheckThat_" .. (surface and surface.client == "forever" and "Camelot" or "Vanilla") .. ".toc"
             list[2] = { name = "CheckThat", fields = H.tocFields(ctToc) or {}, deps = l9 and dependencies(ctToc), state = function()
                 local on = opts.checkThat ~= "late" or cur.checkThatDone == true
@@ -1488,8 +1488,9 @@ local function run(spec, opts)
         end
         oldCT = _G.CheckThat
         local entries, facts = cur.entries, cur.facts
-        if opts.checkThat then -- ct test: CheckThat's own API, there before the addon (early), after it (late) or not at all (missing)
-            cur.api = opts.checkThat ~= "missing" and realCheckThat() or nil
+        if opts.checkThat then -- ct test: CheckThat's own API, there before the addon (early), after it (late) or not at all (missing).
+            -- "installed" is the whole addon from the folder beside this one. It sets its global itself.
+            cur.api = opts.checkThat ~= "missing" and opts.checkThat ~= "installed" and realCheckThat() or nil
             _G.CheckThat = opts.checkThat == "early" and cur.api or nil
         else _G.CheckThat = {
             PROTOTYPE = true,
@@ -1569,7 +1570,10 @@ local function run(spec, opts)
         cur.ns = ns -- a hook's ctx.ns: the namespace of this load
         if l9 and opts.gapTrace then traceGaps(cur.st, opts.gapTrace, sourcePrefix, deps, H.foldPath, events) end
         cur.stopEmpty = H.recordEmptyCalls(cur.st, { sourcePrefix }, testSkip, opts.measuredCalls, opts.chosenDefaults, ns, opts.mockAnswers)
-        if level >= 11 and opts.windowAnswers then cur.st.onLoginAnswer = function(name) opts.windowAnswers["login." .. name] = true end end
+        if level >= 11 and opts.windowAnswers then
+            cur.st.onLoginAnswer = function(name) opts.windowAnswers["login." .. name] = true end
+            cur.st.onStockAnswer = function(name) opts.windowAnswers["blizzard." .. name] = true end
+        end
         local ok, err
         local lok, lerr = xpcall(function()
             -- Level 8 (#368, #377): each dependency loads first, as the game loads addons in order: its files, then its ADDON_LOADED.
@@ -1598,6 +1602,10 @@ local function run(spec, opts)
                     if lifecycle then
                         local n, ferr = fire("ADDON_LOADED", d.name, false)
                         if not n then return false, ("ADDON_LOADED handler threw %s"):format(ferr) end
+                    end
+                    -- The test asked for the whole addon. One that did not start must not pass a test that guards its calls.
+                    if opts.checkThat == "installed" and d.name:lower() == "checkthat" and (not dok or rawget(_G, "CheckThat") == nil) then
+                        return false, ("checkThat = \"installed\": CheckThat did not start: %s"):format(tostring(derr or "it set no global CheckThat"))
                     end
                 end
                 if l9 then curList[1].namespace = ns end
@@ -2502,6 +2510,7 @@ local function run(spec, opts)
             -- answers, Report records. A start while a run is open ends that one first ("replaced").
             run = function(event, info)
                 if not opts.checkThat then error("ctx.run needs CheckThat's own API, which ct test gives; an offline block has the older fake", 2) end
+                if opts.checkThat == "installed" then error('ctx.run is for the stand-in; with checkThat = "installed", start a run in CheckThat itself', 2) end
                 if event ~= "start" and event ~= "end" then error('ctx.run: the event is "start" or "end", got ' .. tostring(event), 2) end
                 if info ~= nil and type(info) ~= "table" then error("ctx.run: info is a table", 2) end
                 info = info or {}
@@ -2577,7 +2586,7 @@ local function run(spec, opts)
         local function visit(toc)
             for _, d in ipairs(dependencies(toc)) do
                 local lower = d.name:lower()
-                if (d.required or opts.optionalDeps ~= false) and not seen[lower] and lower ~= "checkthat" and not lower:match("^blizzard_") then
+                if (d.required or opts.optionalDeps ~= false) and not seen[lower] and (lower ~= "checkthat" or opts.checkThat == "installed") and not lower:match("^blizzard_") then
                     local dfolder = tocOpts.root .. "/" .. d.name
                     local dtoc = H.pickToc(dfolder, d.name, surface.client)
                     if not dtoc and d.required then
@@ -2821,6 +2830,14 @@ local function run(spec, opts)
         local tocOpts = l8 and surface and { client = surface.client, root = folder:match("^(.*)[/\\][^/\\]+$") or "..", warnings = {}, xml = true, xmlCaseless = l9, l9 = l9, cache = opts.cacheToc, secrets = l9 and spec.secrets } or nil
         if not loadErr then chunks, loadErr, warnings = compileToc(Lua51, H, tocPath, tocOpts) end
         if chunks and tocOpts then deps, loadErr = loadDeps(tocOpts); deps = deps or {} end
+        if not loadErr and opts.checkThat == "installed" then
+            local there = false
+            for _, d in ipairs(deps) do there = there or d.name:lower() == "checkthat" end
+            if not there then
+                loadErr = 'checkThat = "installed" needs CheckThat on the Dependencies or OptionalDeps line of the TOC, and its folder next to the addon\'s'
+                    .. ' (level 8 or higher, without optionalDeps = false or --no-optional-deps)'
+            end
+        end
         -- Level 8 (#377): a dependency's TOC-declared SavedVariables may also be seeded in savedVariables.
         if not loadErr and l8 then
             for _, d in ipairs(deps) do

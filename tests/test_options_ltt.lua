@@ -68,7 +68,7 @@ for _, client in ipairs({ "era", "forever" }) do
         local baseline = db:GetCurrentProfile()
         db.profile.card.scale = 135
         db.profile.debug = true
-        local plan = assert(io.open("build/dontdothat.ct"))
+        local plan = assert(io.open("build/plans/dontdothat.ct"))
         local payload = plan:read("*a")
         plan:close()
         T.ok(ns.App.ImportPlan(payload))

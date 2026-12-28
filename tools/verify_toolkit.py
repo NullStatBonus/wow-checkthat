@@ -278,24 +278,30 @@ def check_plans(root, tmp):
                            ids.split(), controls.split(), cost, live)
 
 
-def check_level_10(root, tmp, pins=None):
-    """An author's tests run at level 10. The package must run them with the pinned code on both clients, and stop without it."""
+def check_default_level(root, tmp, pins=None):
+    """An author's tests run at the default level, and at level 10 when they ask for it. The package must run them with the pinned code on both clients, and stop without it."""
     command = [sys.executable, "-Es", "tools/ct.py", "test", "examples/HelloCT", "--format", "json", "--confidence"]
     env = dict(pinned_env()[0] if pins else packaged_env(), CT_TEST_LEVEL="", CT_UI_CACHE=os.path.join(tmp, "no-code"))
-    result = subprocess.run(command, cwd=root, env=env, text=True, encoding="utf-8", capture_output=True)
-    if not pins:
+    if pins:
+        for level in ("", "10"):
+            check_pinned_level(command, root, dict(env, CT_TEST_LEVEL=level), pins, f"level {level or ct.default_level()}")
+    else:
+        result = subprocess.run(command, cwd=root, env=env, text=True, encoding="utf-8", capture_output=True)
         if result.returncode != 2 or "ct setup --ui-source" not in result.stderr:
-            sys.exit(f"Level 10 did not stop without Blizzard's UI code (exit {result.returncode}): {result.stderr}")
-        return
+            sys.exit(f"Level {ct.default_level()} did not stop without Blizzard's UI code (exit {result.returncode}): {result.stderr}")
+
+
+def check_pinned_level(command, root, env, pins, level):
+    result = subprocess.run(command, cwd=root, env=env, text=True, encoding="utf-8", capture_output=True)
     if result.returncode:
-        sys.exit(f"The packaged level 10 tests failed: {result.stdout}{result.stderr}")
+        sys.exit(f"The packaged {level} tests failed: {result.stdout}{result.stderr}")
     clients = json.loads(result.stdout)["confidence"]
     for client, pin in pins.items():
         row = clients.get(client, {})
         if (row.get("uiSourcePin") != pin or not ct._pos(row.get("uiSourceProviders")) or not ct._pos(row.get("passed"))
                 or row.get("failed") or row.get("withoutUiSource")):
-            sys.exit(f"{client}: no packaged level 10 test ran with the pinned UI code")
-    print("Level 10 ran in the package on " + ", ".join(pins), file=sys.stderr)
+            sys.exit(f"{client}: no packaged {level} test ran with the pinned UI code")
+    print(f"The package ran {level} on " + ", ".join(pins), file=sys.stderr)
 
 
 def main(archives, *, ui_source=False, plans=False):
@@ -348,7 +354,7 @@ def main(archives, *, ui_source=False, plans=False):
             sys.exit("Import digest differs from the report")
         check_pilot(data, decoded, pins=pins)
         check_guide(guide.read_text(encoding="utf-8"), data, decoded)
-        check_level_10(root, tmp, pins)
+        check_default_level(root, tmp, pins)
         behavior = subprocess.check_output([sys.executable, "-Es", "tools/ct.py", "test", "tools/ctprobe/CTProbe",
                                             "--tests", "tools/ctprobe/behavior", "--format", "json"], cwd=root, env=packaged_env())
         check_widgets(json.loads(behavior)["outputs"], {cl: r["builds"]["census"] for cl, r in clients.items()})

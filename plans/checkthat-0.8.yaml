@@ -3,7 +3,7 @@ kind: plan
 addon: CheckThat
 title: CheckThat 0.8 Past runs and run limit
 preamble: |-
-  Before you start this plan, make practice runs. Import |cff99ccffbuild/dontdothat.ct|r with |cff99ccff/ct import|r. Then do this five times: type |cff99ccff/ct start DontDoThat|r, type |cff99ccff/ct end|r and confirm. After the fifth run, type |cff99ccff/ct start DontDoThat|r once more and do not end that run. It must stay open. Then import and start this plan. Type |cff99ccff/ct debug on|r in the first step. Do not press End run on this plan before the last step.
+  Before you start this plan, make practice runs. Import |cff99ccffbuild/plans/dontdothat.ct|r with |cff99ccff/ct import|r. Then do this five times: type |cff99ccff/ct start DontDoThat|r, type |cff99ccff/ct end|r and confirm. After the fifth run, type |cff99ccff/ct start DontDoThat|r once more and do not end that run. It must stay open. Then import and start this plan. Type |cff99ccff/ct debug on|r in the first step. Do not press End run on this plan before the last step.
 handoff: Type |cff99ccff/ct export|r, then |cff99ccff/reload|r so the game saves the run. Then delete the practice runs and set Runs to keep back to 20.
 logs:
   debug:

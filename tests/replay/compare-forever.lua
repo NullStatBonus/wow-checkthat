@@ -1,4 +1,4 @@
--- Hooks for plans/compare-forever.yaml: the simulator's answer, which is the plan's expectation, stands in for the addon's report.
+-- Hooks for plans/compare-forever.yaml, plans/compare-era.yaml and plans/sample-layout.yaml: the simulator's answer, which is the plan's expectation, stands in for the addon's report.
 -- H.wrong[id] = answer makes the game answer something else.
 local M = { wrong = {} }
 M.action = setmetatable({}, { __index = function(_, id)
@@ -6,11 +6,11 @@ M.action = setmetatable({}, { __index = function(_, id)
         local time = R.env.time -- the game takes half a second or more for each step, and CheckThat drops reports over 30 a second
         R.env.time = function() return time() + 1 end
         local _, _, step = R.App.Current()
-        R.env.CheckThat.Report("CTCompare", id, M.wrong[id] or step.assertions[1].value)
+        R.env.CheckThat.Report(step.assertions[1].addon, id, M.wrong[id] or step.assertions[1].value)
         local a = R.App.AutoSettle()
         if M.wrong[id] then -- a wrong answer is only sure when the time of the step is over
             assert(not a, id .. " waits")
-            R.env.time = function() return time() + 7 end
+            R.env.time = function() return time() + (M.late or 7) end
             a = R.App.AutoSettle()
             M.verdict = a and a.verdict
         end

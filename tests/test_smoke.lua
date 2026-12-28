@@ -62,7 +62,7 @@ test("smoke: enable, import, run, export and settings through the real addon", f
     T.ok(addon.db.profile.card.scale == 100)
     T.eq(type(_G.CheckThat), "table"); T.eq(_G.CheckThat.API_VERSION, 5)
     T.eq(type(addon.db.global.facts), "table", "a save from before facts gets an empty list")
-    local f = io.open("build/keepthat.ct"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/keepthat.ct"); local s = f:read("*a"); f:close()
     local plan, err = ns.App.ImportPlan(s)
     T.ok(plan, err)
     local slash = _G.SlashCmdList["CT"] or _G.SlashCmdList["WOWCHECKTHAT"]
@@ -113,7 +113,7 @@ end)
 test("smoke: the card says who checks the step and shows live checks and navigation", function()
     _G.KeepThatDB = { global = { log = { "[blizzard] boot" } } }
     ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil
-    local f = io.open("build/keepthat.ct"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/keepthat.ct"); local s = f:read("*a"); f:close()
     ns.App.ImportPlan(s); ns.App.Start("KeepThat")
     ns.Card.Show()
     local card = _G.CheckThatCard
@@ -160,7 +160,7 @@ test("smoke: importing a plan after a finished run restarts the flow", function(
     T.ok(not card.resume.shown and not card.exportBtn.shown, "a finished run has nothing to resume")
     ns.App.db.ui.pendingStart = nil; ns.Card.Refresh()
     T.ok(not _G.CheckThatCard.start.shown, "no Start button on the finished run")
-    local f = io.open("build/dontdothat.ct"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/dontdothat.ct"); local s = f:read("*a"); f:close()
     submitPlan(s)
     T.ok(_G.CheckThatCard.start.shown, "Start run is offered after importing a new plan")
     T.ok(not _G.CheckThatCard.resume.shown, "a finished run cannot be resumed")
@@ -172,7 +172,7 @@ test("smoke: importing a plan after a finished run restarts the flow", function(
     local run = ns.App.Current()
     T.eq(run.addon, "DontDoThat"); T.eq(ns.App.db.ui.pendingStart, nil)
     -- an unfinished run offers Resume when another plan is imported
-    f = io.open("build/keepthat.ct"); s = f:read("*a"); f:close()
+    f = io.open("build/plans/keepthat.ct"); s = f:read("*a"); f:close()
     submitPlan(s)
     T.ok(_G.CheckThatCard.start.shown and _G.CheckThatCard.resume.shown, "Start and Resume offered")
     press(_G.CheckThatCard.resume)
@@ -217,7 +217,7 @@ test("smoke: the secure Run button is anchored to the screen only, never to the 
     T.ok(not sb:IsShown() and card.clipped, "failed placement hides the protected action")
 end)
 test("smoke: importing a plan opens the window with a Start button", function()
-    local f = io.open("build/dontdothat.ct"); local s = f:read("*a"); f:close()
+    local f = io.open("build/plans/dontdothat.ct"); local s = f:read("*a"); f:close()
     ns.App.db.currentByChar = {}            -- no active run
     ns.Card.Show(); _G.CheckThatCard:Hide()
     submitPlan(s)
