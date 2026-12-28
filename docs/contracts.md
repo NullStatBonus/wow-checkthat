@@ -439,7 +439,8 @@ The same run noted answers without a step (#1220). The simulator follows them fr
 - **Font colors.** 441 stock fonts of Forever were compared with the colors that `tools/font_colors.py` finds in Blizzard's font XML and the measured color constants. All 441 agree. Era's 373 fonts use the same method and were not read in the game (gap W7).
 - **`SetClampedToScreen`.** A frame placed 50 past the top left corner answers a place inside the screen. Its anchor keeps the offset. The insets and a frame larger than the screen are not measured (gap W23).
 - **`CreateFrame` with an unknown template** raises "CreateFrame(): Couldn't find inherited node" with the name. The simulator raises it only for a name that is in none of Blizzard's XML files. A template of an addon that loads on demand gives a warning, loaded or not.
-- **Still open:** `GetTexture` answers a file number (134400 for the question mark icon), and Fireball has a range of 0 to 35. The simulator answers the path and 0 to 0.
+- **Spell range.** Fireball has a range of 0 to 35, which equals the published tables `SpellMisc` and `SpellRange`. The simulator takes the range and the cast time of every recorded spell from these tables (`tools/published_spells.py`). Only the range of Fireball was read in the game. Talents and haste do not change the simulator's cast time. A spell of combat range answers 0 to 0: the table says 5 yards, and no reading decides it.
+- **Still open:** `GetTexture` answers a file number (134400 for the question mark icon). The simulator answers the path.
 
 ## Level 9 `C_*` data collected in game (gap S9)
 

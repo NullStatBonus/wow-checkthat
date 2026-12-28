@@ -12,7 +12,11 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-28 · [#1227](https://github.com/NullStatBonus/wow-checkthat/pull/1227)
+## 2026-12-28 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+
+- Fixed: **Cast time and range of spells.** `GetSpellInfo` answers them at level 10 and up, from published game tables. Before, both were 0.
+
+## 2026-12-28 · [`093c5fb5`](https://github.com/NullStatBonus/wow-checkthat/commit/093c5fb5) · [#1227](https://github.com/NullStatBonus/wow-checkthat/pull/1227)
 
 Level 11 finds an addon that breaks on hidden units in a dungeon. An addon error seen in the game led to this.
 

@@ -110,6 +110,24 @@ for _, entry in ipairs(W.BOTH) do
         end, "tests/fixtures/Level8/L8Xml/L8Xml_" .. (client == "era" and "Vanilla" or "Camelot") .. ".toc", nil, H.uiSourceDir(client))
     end) end
 end
+for _, entry in ipairs(W.BOTH) do
+    local client = entry[1]
+    if H.uiSourceDir(client) then test(client .. ": cast time and range of a spell", function()
+        for _, level in ipairs({ 9, 10 }) do
+            local new = level == 10
+            W.withState(level, function()
+                -- Fireball, Charge, Hearthstone, Serpent Sting (no fixed cast time), Sinister Strike (combat range)
+                for id, want in pairs({ [133] = { 1500, 0, 35 }, [100] = { 0, 8, 25 }, [8690] = { 10000, 0, 0 }, [1978] = { 0, 8, 35 }, [1752] = { 0, 0, 0 } }) do
+                    if not new then want = { 0, 0, 0 } end
+                    local info = C_Spell.GetSpellInfo(id)
+                    T.same({ info.castTime, info.minRange, info.maxRange }, want, level .. " " .. id)
+                    if client == "era" then T.same({ select(4, GetSpellInfo(id)) }, { want[1], want[2], want[3], id }, level .. " GetSpellInfo " .. id) end
+                end
+                T.eq(C_Spell.GetSpellInfo(999999999), nil)
+            end, entry[2], nil, new and H.uiSourceDir(client) or nil)
+        end
+    end) end
+end
 -- The first play session on WoW Forever 1.60.1.71619 (#1108) answered these. Level 9 keeps what it answered.
 for _, entry in ipairs(W.BOTH) do
     local client, toc = unpack(entry)

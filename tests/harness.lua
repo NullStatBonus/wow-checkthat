@@ -4063,7 +4063,10 @@ end
         if st.gameData and st.installPopupCallbacks then st.installPopupCallbacks() end
         st.frames.fonts = surface.fonts -- the measured font of each named font object (#369)
         st.frames.fontShadows = H.fontShadows
-        if st.level10 then st.frames.fontColors = surface.fontColors end
+        if st.level10 then
+            st.frames.fontColors = surface.fontColors
+            st.publishedSpell = function(id) return H.publishedSpell(surface.client, surface.build, id) end
+        end
     end
     if opts.taint then H.taint(st) end
     st.secure = {}
@@ -6628,6 +6631,29 @@ local function publishedItems(jns, client, build)
     end
     local none, holds = set(own.none), set(own.reading and own.reading.holds)
     return function(id) return own.text[tostring(id)] or none(id) and "" or nil, holds(id) end, own.reading and own.reading.build
+end
+-- Cast time (milliseconds), least and greatest range of a spell from the published tables of the census build (tools/published_spells.py, #1220).
+-- 0, 0, 0 for a spell without them. Nothing for another build.
+function H.publishedSpell(client, build, id)
+    local key = "publishedSpells\0" .. client
+    local own = harvestCache[key]
+    if own == nil then
+        local jns, chunk = {}, loadfile(here .. "/../CheckThat/Model/Json.lua")
+        if chunk then chunk("CheckThat", jns, "snapshot") end
+        local data = chunk and decodedFile(jns, normPath(here .. "/../tools/clients/published-spells.json"))
+        local raw = data and data.clients and data.clients[client]
+        own = raw and { build = raw.build, facts = {} } or false
+        for fact, steps in pairs(raw and raw.spells or {}) do
+            local cast, least, greatest = fact:match("^(%S+) (%S+) (%S+)$")
+            local row, last = { tonumber(cast), tonumber(least), tonumber(greatest) }, 0
+            for step in steps:gmatch("%d+") do last = last + tonumber(step); own.facts[last] = row end
+        end
+        harvestCache[key] = own
+    end
+    if not own or own.build ~= build then return end
+    local row = own.facts[id]
+    if row then return row[1], row[2], row[3] end
+    return 0, 0, 0
 end
 function H.harvestData(client, dirs, build)
     if package.loaded["checkthat.recordedBundled"] == false then build = nil end

@@ -183,12 +183,25 @@ return function(env)
         return s.icon, s.icon
     end
     d["C_Spell.DoesSpellExist"] = function(id) return spell(id) ~= nil end
+    -- Level 10 (#1220): cast time and range of the published spell tables. Talents and haste do not change them. Levels below answer 0.
+    local function reach(id)
+        local cast, least, greatest
+        if st.level10 and st.publishedSpell then cast, least, greatest = st.publishedSpell(id) end
+        return cast or 0, least or 0, greatest or 0
+    end
     d["C_Spell.GetSpellInfo"] = function(id)
         local s, key = spell(id)
-        if s then return { name = s.name, iconID = s.icon, originalIconID = s.icon, castTime = 0, minRange = 0, maxRange = 0, spellID = key } end
+        if not s then return end
+        local cast, least, greatest = reach(key)
+        return { name = s.name, iconID = s.icon, originalIconID = s.icon, castTime = cast, minRange = least, maxRange = greatest, spellID = key }
     end
     -- Era's GetSpellInfo: name, rank, icon, castTime, minRange, maxRange, spellID (wiki: API GetSpellInfo)
-    d.GetSpellInfo = function(id) local s, key = spell(id); if s then return s.name, nil, s.icon, 0, 0, 0, key end end
+    d.GetSpellInfo = function(id)
+        local s, key = spell(id)
+        if not s then return end
+        local cast, least, greatest = reach(key)
+        return s.name, nil, s.icon, cast, least, greatest, key
+    end
     d.GetSpellTexture = function(id, book)
         -- With a book type the first argument is a slot of the spell book (Era's own spell book asks this way).
         if env.level9 and type(id) == "number" and type(book) == "string" and _G.GetSpellBookItemTexture then
