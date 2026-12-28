@@ -58,6 +58,9 @@ jobs:
           grep -h '^CT_UI_SOURCE_' build-era.log build-forever.log >> "$GITHUB_ENV"
       - name: Tests
         run: make test-uisource REQUIRED=1 SHARD=${{ matrix.shard }}
+      - name: The comparisons with the game still hold the simulator's answers
+        if: matrix.shard == '1/4'
+        run: .venv/bin/python tools/run_py_tests.py test_compare test_sample
 
   inventory:
     needs: changed
