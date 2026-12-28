@@ -803,7 +803,7 @@ return function(st, rec, ctx)
                 end
             end
             reader("GetStringWidth", "width"); reader("GetStringHeight", "height"); reader("GetNumLines", "lines")
-            -- Forever keeps the count of a wrapped text after SetWordWrap(false), at once and 0.1 s later (measured, build 1.60.1.71619, #1234).
+            -- The game keeps the count of a wrapped text after SetWordWrap(false), at once and 0.1 s later on Forever, 0.1 s later on Era (measured, #1234, #1108).
             -- Not measured (gap W7): when it counts again. Here a new text, font size or width does it.
             local function drawn(self) local _, size = self:GetFont(); return table.concat({ tostring(rawget(self, "text")), tostring(size), tostring(ctx.width(self)) }, "\1") end
             local count = M.GetNumLines
@@ -823,7 +823,7 @@ return function(st, rec, ctx)
             M.SetWordWrap = function(self, v)
                 if not isFontString(self) then return NO end
                 local on = v ~= false and v ~= nil
-                local keeps = st.level10 and st.surface and st.surface.client == "forever"
+                local keeps = st.level10
                 local lines = keeps and not on and state(self).wordWrap ~= false and count(self)
                 if on then state(self).keptLines = nil
                 elseif type(lines) == "number" and lines > 1 then state(self).keptLines = { lines = lines, of = drawn(self) } end

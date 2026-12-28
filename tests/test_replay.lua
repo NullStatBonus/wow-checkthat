@@ -89,6 +89,15 @@ test("the compare-forever plan passes on equal answers and fails on a different 
     T.eq(#other.trace, 118, "the plan goes on after a different answer")
     T.eq(#Replay.run(ns, s, { hooks = hooks, interface = 11509 }).trace, 0, "no step on Classic Era")
 end)
+test("the compare-era plan passes on equal answers, on Classic Era only (#1108)", function()
+    local f = io.open("build/compare-era.ct", "rb"); local s = f:read("*a"); f:close()
+    local hooks = dofile("tests/replay/compare-forever.lua")
+    hooks.wrong = {}
+    local out = Replay.run(ns, s, { hooks = hooks, interface = 11509 })
+    T.eq(#out.problems, 0, table.concat(out.problems, "; "))
+    T.eq(#out.trace, 114)
+    T.eq(#Replay.run(ns, s, { hooks = hooks, interface = 16001 }).trace, 0, "no step on Forever")
+end)
 
 -- The tours of the lasting probe (#1134): each card settles when the journal has noted its situation, and passes at the start when it was noted before.
 for _, c in ipairs({ { "journal-new", 16 }, { "journal-low", 24 }, { "journal-high", 25 }, { "journal-together", 9 } }) do

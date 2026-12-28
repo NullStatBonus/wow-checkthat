@@ -31,7 +31,7 @@ sections:
     timeout: 5
     call: { addon: CTCompare, entry: check, args: ["addon.info"] }
     assertions:
-    - { kind: fact, source: facts, addon: CTCompare, key: addon.info, op: eq, value: "(enUS CTCompare CTCompare true 3 false false)", label: Same answer }
+    - { kind: fact, source: facts, addon: CTCompare, key: addon.info, op: eq, value: "(enUS CTCompare CTCompare true 5 false false)", label: Same answer }
 - id: s-layout
   title: Places and sizes
   requires: [loaded]

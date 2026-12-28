@@ -63,7 +63,7 @@ check("layout.center", "GetCenter is the middle of the frame", function()
 end)
 check("layout.rect", "GetRect gives left, bottom, width and height", function()
     local p = box(60, 30); local x, y, w, h = p:GetRect()
-    return x == p:GetLeft(), y == p:GetBottom(), w, h
+    return math.abs(x - p:GetLeft()) < 0.01, math.abs(y - p:GetBottom()) < 0.01, w, h -- the last digits depend on the size of the screen
 end)
 check("layout.clear", "ClearAllPoints removes the place", function()
     local p = box(60, 30); p:ClearAllPoints()
