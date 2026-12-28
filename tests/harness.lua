@@ -7601,7 +7601,7 @@ function H.budgeted(budget, fn, ...)
                 src = fs and fs.short_src
             end
             if src and (src == HARNESS_SRC or src:find("tests/fake_", 1, true) or src:find("tools/entry_runner", 1, true)
-                or src:find("tools/lua51_check", 1, true)) then return end
+                or src:find("tools/lua51_check", 1, true) or src:find("tools/secret_guard", 1, true)) then return end
         end
         spent = spent + cost
         if spent > budget then

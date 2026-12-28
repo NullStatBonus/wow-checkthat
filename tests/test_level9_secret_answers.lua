@@ -145,6 +145,14 @@ if H.uiSourceDir("forever") then
         units(11, "era", plain); units(11, "era", plain, { secrets = true })
     end)
 end
+forever("the checks do not count as work of the addon", function(ctx, ops)
+    local compare = ops["=="]
+    local prev = H.budgetFakeFree
+    H.budgetFakeFree = true -- as the runner sets it for level 9
+    local ok, err = H.budgeted(2400000, function() for i = 1, 50000 do compare(i, 0) end end)
+    H.budgetFakeFree = prev
+    T.ok(ok, tostring(err))
+end)
 forever("identity by hand hides the same units", function(ctx)
     world(ctx, { secrets = { identity = true } })
     T.eq(secret("UnitGUID", "target"), true); T.eq(secret("UnitGUID", "party1"), false)
