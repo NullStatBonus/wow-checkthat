@@ -5,6 +5,7 @@ local L = ns.L
 local UI = {}
 ns.SettingsUI = UI
 
+local ROW_WIDTH = 600 -- the shared settings window gives its own forms this width (Options.lua, formLayout)
 local function description(value) return { description = value } end
 
 -- Use the shared menu with a full-width trigger so run names can include a date.
@@ -119,7 +120,35 @@ function UI.CategoryRows(lib, args, plan)
     end
 end
 
-function UI.Appearance(lib, sound)
+-- The card, Categories and the picker share one look. LTT works in fractions, the saved settings in percent.
+local LOOK = { scale = "card.scale", opacity = "card.background-opacity", textOpacity = "card.text-opacity", locked = "card.locked" }
+function UI.Card(lib)
+    return function(body, width, view)
+        if not body.form then
+            body.form = assert(lib.NewForm(body, {
+                description(L["These settings change the card, Categories and Choose categories. Drag a window to move it."]),
+                { create = function(parent, reflow)
+                    return assert(lib.NewLookSettings(parent, reflow, {
+                        fields = { "scale", "opacity", "textOpacity", "locked" }, strings = L, scope = ns.Settings.ProfileName,
+                        get = function(name)
+                            local value = ns.Settings.Get(LOOK[name])
+                            return name == "locked" and value or name ~= "locked" and value / 100
+                        end,
+                        set = function(name, value)
+                            return ns.Settings.Set(LOOK[name], name == "locked" and value or name ~= "locked" and math.floor(value * 100 + .5))
+                        end,
+                        sample = function() ns.Card.Show() end,
+                        resetPosition = ns.Settings.ResetPosition, defaults = ns.Settings.DefaultLook,
+                    }))
+                end },
+            }, view.Refresh))
+            body.form.frame:SetPoint("TOPLEFT")
+        end
+        return body.form.Refresh(math.min(width, ROW_WIDTH))
+    end
+end
+
+function UI.Sound(lib)
     return function(body, width, view)
         if not body.form then
             local args = ns.Options.Appearance(3).args
@@ -133,26 +162,20 @@ function UI.Appearance(lib, sound)
                     set = function(value) return ns.Settings.Set(key, value) end,
                 }
             end
-            body.form = assert(lib.NewForm(body, sound and {
-                description(L["Sound samples do not change result sounds. The game's sound effects volume applies."]),
+            body.form = assert(lib.NewForm(body, {
+                description(L["The sound cue is only a sample. The volume channel applies to result sounds and samples."]),
                 row("card.sound"),
-                { create = function(parent) return assert(ns.Sound.NewPicker(parent)) end },
-            } or {
-                { heading = L["Size and opacity"] },
-                description(L["Resize the card or dim its black background and text independently."]),
-                row("card.scale"), row("card.background-opacity"), row("card.text-opacity"),
-                { heading = L["Position"] }, description(args.posHelp.name), row("card.locked"),
-                { actions = { { title = args.reset.name, run = function() ns.Settings.ResetPosition() end } } },
-                description(args.resetHelp.name),
+                { create = function(parent, reflow) return assert(ns.Sound.NewPicker(parent, reflow)) end },
             }, view.Refresh))
             body.form.frame:SetPoint("TOPLEFT")
         end
-        return body.form.Refresh(width)
+        return body.form.Refresh(math.min(width, ROW_WIDTH))
     end
 end
 
 function UI.About(lib)
-    return function(body, width)
+    return function(body, room)
+        local width = math.min(room, ROW_WIDTH)
         if not body.about then
             body.about = assert(lib.NewAbout(body, width, ns.LibThatThatPins, {
                 heading = L["CheckThat · Version %s"]:format(tostring(ns.version)),
@@ -170,16 +193,7 @@ function UI.About(lib)
 end
 
 function UI.CLI(lib)
-    local commands = {}
-    for _, item in ipairs(ns.Options.Commands()) do commands[#commands+1] = { item[2], item[3] } end
-    commands[#commands+1] = { "/ct status", L["Check settings."] }
-    commands[#commands+1] = { "/ct get <key>", L["Read a value."] }
-    commands[#commands+1] = { "/ct set <key> <value>", L["Change a setting."] }
-    local topics = {
-        { "/ct help appearance", L["Card settings and valid values."] },
-        { "/ct help runs", L["Importing plans, verdicts and exports."] },
-        { "/ct help diagnostics", L["Recording, copying and clearing diagnostic reports."] },
-    }
+    local commands, topics = ns.Slash.Commands()
     local function list(entries)
         return { create = function(parent) return assert(lib.NewCommandList(parent, entries)) end }
     end
@@ -195,6 +209,6 @@ function UI.CLI(lib)
             }, view.Refresh))
             body.form.frame:SetPoint("TOPLEFT")
         end
-        return body.form.Refresh(width)
+        return body.form.Refresh(math.min(width, ROW_WIDTH))
     end
 end

@@ -24,6 +24,7 @@ M.here = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "tests"
 -- a real OnLoad fails where a stub did not. Measured: installing them failed 8 of 101 re-test addon loads. They wait for the XML of the source.
 M.EXCLUDE = { "Blizzard_StaticPopup/" }
 function M.excluded(id) for _, p in ipairs(M.EXCLUDE) do if id:find(p, 1, true) then return true end end return false end
+local debug = debug -- the client hides it once addon code runs, and an addon that loads on demand still needs it here
 local ioerr, dbgtb = io.stderr, debug.traceback
 local inert = setmetatable({}, { __index = function(t, k) if type(k) ~= "number" then return t end end, __call = function(t) return t end, __newindex = function() end,
     -- What a stub that answers nothing would give where a value is used: no text, zero, false.
@@ -204,7 +205,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_MawBuffs", "Blizzard_TieredEntranceTraits", "Blizzard_ArchaeologyUI",
     "Blizzard_TradeSkillUI", "Blizzard_PVPMatch", "Blizzard_PlayerChoice", "Blizzard_ActionBarController",
     "Blizzard_SettingsDefinitions_Frame", "Blizzard_CombatAudioAlerts", "Blizzard_Deprecated_ArenaUI", "Blizzard_GarrisonBase",
-    "Blizzard_Settings_Shared", "Blizzard_CooldownViewer", "Blizzard_AddonList", "Blizzard_AddOnPerformance", "Blizzard_SocialToast", "Blizzard_BNet", "Blizzard_Channels",
+    "Blizzard_Settings_Shared", "Blizzard_CooldownViewer", "Blizzard_AddOnList", "Blizzard_AddOnPerformance", "Blizzard_SocialToast", "Blizzard_BNet", "Blizzard_Channels",
     "Blizzard_GuildControlUI", "Blizzard_GuildRename", "Blizzard_Communities", "Blizzard_AddFriend", "Blizzard_SocialUIShared", "Blizzard_FriendsFrame",
     "Blizzard_QuickJoin", "Blizzard_RecentAllies", "Blizzard_RecruitAFriend", "Blizzard_SocialUI",
     "Blizzard_RaidFrame", "Blizzard_CompactRaidFrames", "Blizzard_TimeManager",
@@ -268,7 +269,9 @@ local bootstrap = {
 for _, name in ipairs(bootstrap) do M.LATE_SET[name] = "bootstrap" end
 M.LATE_SET.Blizzard_StatusTrayManager = true
 function M.readToc(folder, addon, client, late)
-    local base = folder .. "/" .. addon .. "/" .. (addon == "Blizzard_AddonList" and "Blizzard_AddOnList" or addon)
+    -- A TOC name whose case differs from its folder's. The game ignores case; a Linux file system does not.
+    local name = addon == "Blizzard_BarbershopUI" and "Blizzard_BarberShopUI" or addon
+    local base = folder .. "/" .. addon .. "/" .. name
     if not late then return readFile(base .. ".toc") end
     local plain = readFile(base .. ".toc")
     if plain then return M.LATE_SET[addon] and plain or nil end
@@ -982,6 +985,7 @@ end
 -- Runs every indexed file in the sandbox. Returns the sandbox table E (what the files defined) and { loaded = {...}, skipped = { id = error } }.
 function M.sandbox(index, st, late, registrants)
     local loading, journal = true, nil
+    local function rawset3(k, v) rawset(_G, k, v) end
     loadingNow = true
     local E = {}
     if index.middleclass then E.g_middleClassLoaded = false end
@@ -997,7 +1001,7 @@ function M.sandbox(index, st, late, registrants)
         if loading and late and type(k) == "string" and (chatOptions[k] or k == "SlashCmdList" or k == "Settings" or k == "GameEvent" or k == "UnitFrameUtil"
             or k == "ColorblindOverrides" or k == "SocialOverrides"
             or k:match("^UnitPopup") or k:match("^MapCanvas") or k:match("ObjectiveTracker.*Mixin$")
-            or k:match("DataProviderMixin$")) then return nil end
+            or k:match("DataProviderMixin$") and not (st.level10 and k == "IconDataProviderMixin")) then return nil end
         return _G[k]
     end
     local proxy = setmetatable({}, { __index = function(_, k) local v = rawget(E, k); if v == nil then v = fallback(k) end return v end,
@@ -1027,7 +1031,7 @@ function M.sandbox(index, st, late, registrants)
         local f = _G.CreateFrame(...)
         if not loading then return f end
         if currentAddon == "Blizzard_UIParentPanelManager" then panelDelegate = f end
-        if type(f) == "table" then for _, m in ipairs({ "RegisterEvent", "RegisterUnitEvent", "RegisterAllEvents" }) do rawset(f, m, function() end) end end
+        if type(f) == "table" and not st.level10 then for _, m in ipairs({ "RegisterEvent", "RegisterUnitEvent", "RegisterAllEvents" }) do rawset(f, m, function() end) end end
         return f
     end
     local quietRegistry = setmetatable({}, { __index = function(_, name)
@@ -1042,7 +1046,9 @@ function M.sandbox(index, st, late, registrants)
     end })
     local enumIds, enumView = 0, nil
     local function enumOf(real)
-        return setmetatable({}, { __index = function(t, k)
+        local own = {}
+        if st.level10 then for k, x in pairs(real or {}) do own[k] = x end end -- a file can walk the members
+        return setmetatable(own, { __index = function(t, k)
             local x = real and real[k]
             if x == nil then enumIds = enumIds + 1; x = enumIds; rawset(t, k, x) end
             return x
@@ -1071,6 +1077,10 @@ function M.sandbox(index, st, late, registrants)
             end
         end
         return { __index = methods }
+    end
+    -- The chat code gives the client its macro reader through this function once, then removes it before an addon loads.
+    if late and st.level10 and type(_G.C_Macro) == "table" and rawget(_G.C_Macro, "SetMacroExecuteLineCallback") == nil then
+        rawset(_G.C_Macro, "SetMacroExecuteLineCallback", function() end)
     end
     local engine = {
         -- Wraps a function so secure code can call it (a plain pass-through: no taint is modelled here).
@@ -1115,9 +1125,10 @@ function M.sandbox(index, st, late, registrants)
             if k == "import" and loading and late then return importer(currentDirectory) end
             -- Late pass: a frame a panel file makes at load takes no events, as its XML-built frame would take none here (a handler of a
             -- panel that was never built would run on VARIABLES_LOADED and fail).
+            -- At level 10 those panels are built before the first event, and the file's own registration counts.
             if loading and late and k == "CreateFrame" and type(_G.CreateFrame) == "function" then return quietFrame end
             -- Late pass: a callback a file registers on EventRegistry for a frame event (ColorManager's VARIABLES_LOADED) would run when the fake client fires it.
-            if loading and late and k == "EventRegistry" and type(_G.EventRegistry) == "table" then return quietRegistry end
+            if loading and late and not st.level10 and k == "EventRegistry" and type(_G.EventRegistry) == "table" then return quietRegistry end
             -- SharedXMLBase defines this private helper before the settings
             -- scripts run. Environment cleanup keeps it out of the census.
             if loading and late and k == "CreateSecureMixinCopy" and st.uiSource and st.uiSource.env then
@@ -1126,6 +1137,8 @@ function M.sandbox(index, st, late, registrants)
             local e = engine[k]
             if e ~= nil and (rawget(_G, k) == nil or isStub[rawget(_G, k)]) then return e end
             local v = fallback(k)
+            -- A name that Blizzard's files share and the client hides from addons (ScrollingMessageFrameSecureMixin).
+            if v == nil and late and st.level10 and st.uiSource and st.uiSource.env then v = rawget(st.uiSource.env, k) end
             if loading then
                 if type(v) == "table" and type(k) == "string" and k:match("^C_") then return view(v, k) end
                 if type(v) == "function" and isStub[v] then return inertCall end
@@ -1150,7 +1163,7 @@ function M.sandbox(index, st, late, registrants)
                         end
                         local real = type(v) == "table" and v[name] or nil
                         local m = enumViews[name]
-                        if not m then m = real and type(real) == "table" and setmetatable({}, { __index = function(_, x) local y = real[x]; if y == nil then enumIds = enumIds + 1; y = enumIds end return y end }) or enumOf(real); enumViews[name] = m end
+                        if not m then m = real and type(real) == "table" and not st.level10 and setmetatable({}, { __index = function(_, x) local y = real[x]; if y == nil then enumIds = enumIds + 1; y = enumIds end return y end }) or enumOf(real); enumViews[name] = m end
                         return m
                     end })
                     return enumView
@@ -1161,9 +1174,12 @@ function M.sandbox(index, st, late, registrants)
         __newindex = function(t, k, v)
             if loading then
                 if journal then journal[#journal + 1] = k end
+                -- The game makes each named color once (Color.lua): a file that captures one holds the object addon code reads.
+                local own = type(v) == "table" and type(k) == "string" and k:find("_COLOR$") and rawget(_G, k)
+                if type(own) == "table" and own.r == v.r and own.g == v.g and own.b == v.b and own.a == v.a then v = own end
                 rawset(t, k, v)
             else
-                rawset(_G, k, v) -- runtime writes to a name the sandbox does not hold go to the fake client
+                (st.level10 and st.clientWrite or rawset3)(k, v) -- runtime writes to a name the sandbox does not hold go to the fake client
             end
         end })
     local report = { loaded = {}, skipped = {}, fallbacks = {} }
@@ -1436,7 +1452,16 @@ function M.sandbox(index, st, late, registrants)
                     end
                 end
                 currentAddon, currentDirectory = addonName, id:match("^.*/")
+                -- Each widget file adds its kind to the manager while it loads. Note them for the frame that the level 10 login builds.
+                local notes = st.level10 and addonName == "Blizzard_UIWidgets" and rawget(E, "UIWidgetManager") == nil
+                if notes then
+                    st.widgetKinds = st.widgetKinds or {}
+                    rawset(E, "UIWidgetManager", { RegisterWidgetVisTypeTemplate = function(_, kind, template, getter)
+                        if kind ~= nil then st.widgetKinds[kind] = { templateInfo = template, visInfoDataFunction = getter } end
+                    end })
+                end
                 ok, err = pcall(chunk, addonName, addonTables[addonName]) -- the game passes the addon name and one private table all its files share
+                if notes then rawset(E, "UIWidgetManager", nil) end
                 if ok and pollPerformance then st.pollPerformance = pollPerformance end
                 if ok and id == "Blizzard_RestrictedAddOnEnvironment/RestrictedInfrastructure.lua" then
                     report.infrastructure = scope
@@ -1668,20 +1693,29 @@ function M.load(st, folder, client, env, late)
         end
         if (late or trace) and type(value) == "function" then
             local inner = value
+            local addon, at
             local function pass(ok, ...)
                 if ok then return ... end
-                if not late then error((...), 0) end
-                -- Error text and call arguments can contain private UI data.
-                if st.onUIFailure then st.onUIFailure(path) end
+                local own, where = addon, at
+                addon, at = nil, nil
+                -- The addon's own error goes on to the caller, as in the game (#1154). So does one without a place: endless recursion left no
+                -- stack to find it, and nobody can say that it is Blizzard's.
+                if not late or own or st.errorSite and not where then error((...), 0) end
+                -- Error text and call arguments can contain private UI data: report only the place.
+                if st.onUIFailure then st.onUIFailure(path, where, (...)) end -- the text is for our own tests, never for a report
+            end
+            local function locate(err)
+                if st.errorSite then addon, at = st.errorSite(err) end
+                return err
             end
             if trace then
                 local function traceback(err)
                     ioerr:write("TRACE ", path, "\n", dbgtb("", 2), "\n")
-                    return err
+                    return locate(err)
                 end
                 value = function(...) return pass(xpcall(inner, traceback, ...)) end
             else
-                value = function(...) return pass(pcall(inner, ...)) end
+                value = function(...) return pass(xpcall(inner, locate, ...)) end
             end
         end
         return value
@@ -2076,6 +2110,14 @@ function M.load(st, folder, client, env, late)
         rawset(E,"GetKeysArray",nil)
         rawset(E,"GetValuesArray",nil)
     end
+    -- The game has one global for these entry points, so stock event handlers must see a later hook or replacement.
+    if late then
+        for _, name in ipairs({ "ShowPerksProgramFrame", "ShowRuneforgeFrame", "ShowPendingPlayerChoiceResponseUI",
+            "CheckActiveStoreForFree", "IsBoostTutorialScenario", "BoostTutorial_LoadUI", "ShowProfessionEquipmentHelpTip",
+            "WarfrontsPartyPoseFrame_TryShow", "WowSurveyStatusFrame_OnSurveyDelivered", "WeeklyRewards_ShowUI" }) do
+            if rawget(_G, name) then rawset(E, name, nil) end
+        end
+    end
     -- ItemUtil must see addon hooks and the active item-context predicates.
     if st.level9 and _G.ItemButtonUtil then rawset(E,"ItemButtonUtil",nil) end
     -- Late cooldown items share settings and alert hooks with the addon.
@@ -2285,6 +2327,7 @@ function M.load(st, folder, client, env, late)
                     for method, fn in pairs(value) do
                         if type(fn) == "function" and not isStub[fn] and fn ~= inertCall then
                             installedPath(name .. "." .. method)
+                            markReviewedHook(name .. "." .. method, method, fn) -- inherited no-op callbacks count too
                         end
                     end
                 end
@@ -2309,9 +2352,11 @@ function M.load(st, folder, client, env, late)
             end
         end
         if st.installStartupWindowEvents then st.installStartupWindowEvents() end
-        st.uiSource.late = { files = #index.files, loaded = report.loaded, skipped = report.skipped, installed = installed }
+        st.uiSource.late = { env = E, take = take, files = #index.files, loaded = report.loaded, skipped = report.skipped, installed = installed }
         return installed
     end
+    st.stockEmpty = {} -- functions that Blizzard's own files leave empty: their empty answer is no assumption
+    for _, names in pairs(emptyGlobals) do for name in pairs(names) do st.stockEmpty[name] = true end end
     st.uiSource = { env = E, folder = folder, client = client, files = #index.files, loaded = report.loaded, skipped = report.skipped, installed = installed }
     return installed
 end

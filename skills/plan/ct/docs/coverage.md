@@ -10,7 +10,7 @@
 
 The table is a historical snapshot. The Forever harness now uses [71619](contracts.md#forever-build-71619). Measurements from 71427 retain their original build and earn no current-build credit.
 
-This snapshot covers what the scanned addons call or read at offline level 9. A rarely used API can still be critical to your addon. For a release decision, [check your own scenarios](#check-your-addon).
+This snapshot covers what the scanned addons call or read at offline level 9. A rarely used API can still be critical to your addon. For a release decision, [check your own scenarios](#check-your-addon). `ct test` runs [level 11](addon-tests.md#level-11), which adds Blizzard's own UI code and a server that replies later. [What level 9 cannot test](level-9-gaps.md) lists the functions and windows that need Blizzard's own UI code.
 
 ## What the simulator answers
 
@@ -54,6 +54,26 @@ A listener must receive the event during a simulator scenario. An incoming fixtu
 The percentages describe breadth. They cannot predict how many addons work, prove every argument combination, or verify native timing, rendering, protected actions or server decisions.
 
 The [support review](support-rubric.md) tracked 51 specific API, widget and event questions left after the inventory review. Each case covers one behavior on one client. All 46 in scope have conditional tests, including 42 API or widget models and four simulated subscription failures. Five operations are excluded. Native behavior remains open for those 46 cases. These counts do not add to either table above.
+
+## What each kind of test can prove
+
+CheckThat does not aim for a complete copy of the game. The goal is that every behavior is measured in the game, taken from Blizzard's code or clearly marked as a guess. Some results come from the server, the hardware or the player, and only the game can prove them.
+
+`ct test --confidence` shows a level for each type of claim. A type that no test touched says `not checked`.
+
+| Type of claim | Offline tests | Browser preview | The game |
+| --- | --- | --- | --- |
+| **Logic and saved data** | Up to HIGH | Adds nothing | Confirms the real client |
+| **Layout and click areas** | Up to HIGH when a test reads a size or position, or points at a place | Shows overlap and cut text | Proves the final place and size |
+| **Drawing** | Up to PARTIAL. A getter returns the value that was set, not the picture | Shows a close picture | Proves what the player sees |
+| **Event order and timing** | Up to PARTIAL. The test chooses the order | Adds nothing | Proves the order |
+| **Server answers** | Up to PARTIAL. The test supplies the answer | Adds nothing | Proves the answer |
+
+For example, on Classic Era a text with only `SetFont` draws no shadow, although `GetShadowColor` returns the color that the addon set. The logic is right and the picture is not.
+
+CheckThat reads the source of the tests that ran, and the helpers in the same file, to see which types they touch. For example, `frame:GetWidth()` touches layout and `ctx.advance(1)` touches event timing. A read inside your addon does not count. A read in a helper file does not count either, so the type can say `not checked`. CheckThat cannot see that the test checked the right thing. No type is higher than the overall level.
+
+**Why a result can look lower than before.** The overall level and `--confidence-min` did not change. The new lines name what that level never covered.
 
 ## Check your addon
 

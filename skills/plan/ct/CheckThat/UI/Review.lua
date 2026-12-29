@@ -82,10 +82,10 @@ local function closePrompt()
     if visible(Review.confirm) then Review.confirm.Close() end
 end
 
-function Review.Confirm(lib, text, accept, cancel)
+function Review.Confirm(lib, text, accept, cancel, names)
     watchCombat()
     if Review.factory ~= lib.NewConfirmation then
-        Review.confirm = lib.NewConfirmation(UIParent, { rgb = {0, 0, 0} })
+        Review.confirm = lib.NewConfirmation(UIParent, { style = ns.Settings.Style() })
         Review.factory = lib.NewConfirmation
     end
     local dialog = Review.confirm
@@ -100,9 +100,9 @@ function Review.Confirm(lib, text, accept, cancel)
         return true
     end
     return dialog.Open({
-        title = L["CheckThat"], summary = text:gsub("%%%%", "%%"), label = L["Confirm"],
+        title = names.title or L["CheckThat"], summary = text:gsub("%%%%", "%%"), label = L["Confirm"],
         reason = L["Review this change before you continue."],
-        confirmTitle = L["Yes"], cancelTitle = L["Cancel"], canConfirm = current,
+        confirmTitle = names.confirm, cancelTitle = L["Cancel"], canConfirm = current,
         confirm = accept, cancel = cancel,
     })
 end
@@ -121,7 +121,7 @@ function Review.Menu(owner, items)
     local menu = Review.menu
     if not menu or Review.menuFactory ~= lib.NewActionMenu then
         if menu then menu.Close() end
-        menu = lib.NewActionMenu(owner, { rgb = {0, 0, 0} })
+        menu = lib.NewActionMenu(owner)
         Review.menu, Review.menuFactory = menu, lib.NewActionMenu
     end
     local entries = {}
@@ -230,7 +230,7 @@ local function build(lib)
         resetOffset = nil
         return y + dh
     end
-    return lib.NewWindow({ title = L["Results"], width=630, height=520, popupRgb={0, 0, 0}, render=render,
+    return lib.NewWindow({ title = L["Results"], width=630, height=520, style=ns.Settings.Style(), closeStyle=ns.CloseStyle(lib), render=render,
         status=function()
             local run = live()
             if not run then return L["There is no run."] end

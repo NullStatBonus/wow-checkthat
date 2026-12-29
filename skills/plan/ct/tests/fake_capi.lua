@@ -193,7 +193,8 @@ return function(env)
     end
     def("C_Item.GetItemInfoInstant", instant, "item-database")
     def("GetItemInfoInstant", instant, "item-database")
-    def("C_Item.DoesItemExistByID", function(x) local id = itemId(x); return id ~= nil and (itemDb()[id] ~= nil or (st.items and st.items.loaded[id]) == true) end, "item-database")
+    def("C_Item.DoesItemExistByID", function(x) local id = itemId(x); return id ~= nil and (itemDb()[id] ~= nil or (st.items and st.items.loaded[id]) == true
+        or st.level10 == true and (_G.C_Item.GetItemInfoInstant(id)) ~= nil) end, "item-database") -- level 10: the recorded and published items too (#1108)
     def("C_Item.GetItemIDForItemInfo", function(x) return itemId(x) end, "item-database")
     def("C_Item.IsEquippableItem", function(x)
         local id = itemId(x)
@@ -316,16 +317,13 @@ return function(env)
 
     -- ===== specialization: the talent tabs of the character state; the spec group from the state =====
     local function tabs() local c = st.character and st.character.state and st.character.state(); return c and c.talents and c.talents.tabs or {} end
-    local function spent(t) local n = 0; for _, x in ipairs(t.talents or {}) do n = n + (x.rank or 0) end; return n end
-    -- The tab with the most points spent, none when no point is spent (wiki: API GetSpecialization, GetPrimaryTalentTree).
+    -- 1 with and without points, wherever they are (measured on both clients), unless the state names another one.
     def("C_SpecializationInfo.GetSpecialization", function(inspect, pet)
         local character = st.character.state()
-        if pet then return character.pet and character.pet.selectedSpec end
+        if pet then return character.pet and character.pet.selectedSpec or 1 end -- never the player's
         local talents = character.talents
         if talents and talents.selectedSpec then return talents.selectedSpec end
-        local best, bi = 0, nil
-        for i, t in ipairs(tabs()) do local n = spent(t); if n > best then best, bi = n, i end end
-        return bi
+        return 1
     end, "capi-state")
     def("C_SpecializationInfo.GetSpecializationInfo", st.character.specializationInfo, "capi-state")
     def("C_SpecializationInfo.SetActiveSpecGroup", function(i)
@@ -368,7 +366,8 @@ return function(env)
     def("C_SpecializationInfo.GetNumSpecGroups", function() return S.numSpecGroups end, "capi-state")
     def("GetActiveSpecGroup", function() return S.specGroup end, "capi-state")
     -- Era 1.15.9 has GetNumSpecGroups, but the call raises (measured, CTProbe v19, gap S8); Forever 1.60.1 answers the count.
-    def("GetNumSpecGroups", function()
+    def("GetNumSpecGroups", function(inspect)
+        if client == "forever" and inspect then return 0 end -- measured
         if client == "era" then error("Script_GetNumSpecGroups: API unsupported in this version of World of Warcraft.", 2) end
         return S.numSpecGroups
     end, "capi-state")
@@ -438,12 +437,18 @@ return function(env)
         if id and (type(x) == "number" or row) and not st.missingSpell(id) then return id end
     end, "census-data")
     def("C_Spell.IsSpellDataCached", function(x) local _, row = st.lookupSpell(x); return row ~= nil end, "census-data")
-    -- Wiki: API GetSpellLink: |cff71d5ff|Hspell:id:0|h[name]|h|r.
+    -- Wiki: API GetSpellLink: |cff71d5ff|Hspell:id:0|h[name]|h|r. The name has the rank in it, "Fireball (Rank 1)" (measured on Forever).
+    function st.spellLink(id, s)
+        local rank = s.rank or C_Spell and C_Spell.GetSpellSubtext and C_Spell.GetSpellSubtext(id)
+        rank = type(rank) == "string" and rank:find("%d") and " (" .. rank .. ")" or ""
+        return ("|cff71d5ff|Hspell:%d:0|h[%s%s]|h|r"):format(id, s.name, rank)
+    end
     def("C_Spell.GetSpellLink", function(x, glyphID)
         local id, s = st.lookupSpell(x)
         -- CTProbe measured these two glyph combinations only. Era accepts both.
         if client == "forever" and id == 1 and (glyphID == 1 or glyphID == 2) then return end
-        if s and s.name then return ("|cff71d5ff|Hspell:%d:0|h[%s]|h|r"):format(id, s.name) end
+        if client == "era" then if s and s.name then return s.name end; return end -- Era has no spell links: the name alone (measured)
+        if s and s.name then return st.spellLink(id, s) end
     end, "census-data")
     -- The school masks 1, 2, 4, ... 64 name SPELL_SCHOOL0_CAP ... SPELL_SCHOOL6_CAP; a mask of several schools answers nothing here; with the recording
     -- (tests/fake_recorded.lua: schoolStrings, measured by CTProbe v17 on Era and Forever, masks 1 to 127) it has the game's name.

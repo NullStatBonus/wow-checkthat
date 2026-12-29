@@ -83,9 +83,100 @@ local function intersect(clip, r)
                 math.max(0,math.min(clip[2]+clip[4],r[2]+r[4])-y)}
 end
 
+-- The colors a gradient gives: { direction, first, last }, from left to right or from bottom to top. base: the solid color under it.
+local function gradientOf(f, s, base)
+    local call = (rawget(f,"calls") or {}).SetGradient
+    if not call or call == s.gradientReplaced then return end
+    local out = {call[1] == "VERTICAL" and "VERTICAL" or "HORIZONTAL"}
+    for i = 2, 3 do
+        local color, channels = call[i], {}
+        if type(color) ~= "table" then return end
+        for n, key in ipairs({"r","g","b","a"}) do
+            local value = rawget(color,key)
+            if value == nil and key == "a" then value = 1 end
+            if type(value) ~= "number" then return end
+            channels[n] = value * (base and base[n] or 1)
+        end
+        out[i] = channels
+    end
+    return out
+end
+
+-- The shadow of a text in scene units: { right, down, r, g, b, a }, false for none, nil when the game font's own shadow was not read.
+local function shadowOf(W, s, font, named, z, kind)
+    -- Classic Era never draws the shadow of a text that has only SetFont and no font object, although its getters answer (measured, gap W7).
+    if not named and kind ~= "EditBox" and M.frames.surface.client == "era" then return false end
+    local function numbers(value) return value and type(value[1]) == "number" and value or nil end
+    local offset, color = numbers(s.ShadowOffset), numbers(s.ShadowColor)
+    local made = type(font) == "table" and rawget(font,"shadowOffset") and font
+    local stock = made and rawget(made,"stockShadow")
+    if made and stock == nil then stock = (M.frames.fonts or {})[rawget(made,"fontName") or ""] ~= nil end
+    -- A game font has the shadow that the addon gave it, else the measured one.
+    local widget = type(font) == "table" and W[font]
+    local name = type(named) == "string" and named or made and rawget(made,"fontName") or widget and harness.widgetName(font)
+    local measured = (made and not stock or not name) and {} or (M.frames.fontShadows or {})[name] or {}
+    local fontOffset = widget and numbers((widget.s9 or {}).ShadowOffset) or measured[1] and measured
+    local fontColor = widget and numbers((widget.s9 or {}).ShadowColor) or measured[3] and {measured[3],measured[4],measured[5],measured[6]}
+    if not offset then
+        if made and not stock then offset, color = made.shadowOffset, color or made.shadowColor
+        elseif fontOffset then offset, color = fontOffset, color or fontColor
+        elseif not (made or named) then return false
+        elseif not color then return
+        else offset = {1,-1} end
+    end
+    color = color or fontColor or made and numbers(made.shadowColor) or {0,0,0,1}
+    local x, y, alpha = offset[1], offset[2] or 0, color[4] or 1
+    if x == 0 and y == 0 or alpha == 0 then return false end
+    return {x*z, -y*z, color[1], color[2] or 0, color[3] or 0, alpha}
+end
+
+-- Whether an addon's edit box has no input box art: no template, or none of its templates is a stock input box.
+local function plainBox(names, depth)
+    if type(names) ~= "string" then return true end
+    for name in names:gmatch("[^,%s]+") do
+        local def = M.frames.addonTemplates and M.frames.addonTemplates[name]
+        if def then
+            if (depth or 0) < 20 and not plainBox(def.inherits, (depth or 0) + 1) then return false end
+        elseif name:find("Input") or name:find("SearchBox") then return false end
+    end
+    return true
+end
+
 local function snapshot(W, rect, scale, level, strata, size, mouse)
     local frames = M.frames
-    local memo, ids, nodes, byId, targets, eligible = {}, {}, {}, {}, {}, {}
+    -- The font that draws the text of a widget, as { path, size }, and its font object. The size places what is anchored to the text too.
+    local function fontOf(f, enabled)
+        local w, s, label = W[f], W[f].s9 or {}, W[W[f].buttonLabel]
+        local font=w.font or label and label.font
+        local obj=slot(s,"FontObject") or label and slot(label.s9 or {},"FontObject")
+        if rawget(f,"template")=="PanelTabButtonTemplate" then
+            local style=not enabled and "DisabledFont" or frames.st.hovered==f and "HighlightFont" or "NormalFont"
+            -- A button style set by the addon precedes the inherited XML label font.
+            obj=slot(s,style.."Object") or obj or stockTab[style]
+        end
+        if type(obj)=="string" then
+            -- Font names can have recorded metrics even when the global is absent.
+            local ref=rawget(_G,obj)
+            if not W[ref] then font=font or (frames.fonts or {})[obj] end
+            obj=ref
+        end
+        if type(obj)=="table" and W[obj] then
+            font=font or W[obj].font or (frames.fonts or {})[harness.widgetName(obj)]
+        elseif not font and type(obj)=="table" then
+            -- CreateFont stores its metrics outside the widget registry.
+            -- Inspect fields directly so capture never calls an addon getter.
+            local path,height=rawget(obj,"fontPath"),rawget(obj,"fontSize")
+            if type(path)=="string" and type(height)=="number" and height>0 and height<math.huge then
+                font={path,height}
+            end
+        end
+        return font or (frames.fonts or {})[rawget(f,"template")],obj
+    end
+    local function textSize(f)
+        local font=fontOf(f)
+        return font and tonumber(font[2]) or size(f)
+    end
+    local memo, ids, nodes, byId, targets, eligible = {textSize=textSize}, {}, {}, {}, {}, {}
     local owners, ownerById = {}, {}
     local screen = assert(rect(rawget(_G, "UIParent"),0,memo), "visual capture needs UIParent")
     local function bounds(f) return rect(f, 0, memo) end
@@ -152,6 +243,16 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
             end
         end
     end
+    -- The frame under the mouse: the one of ctx.hover while the cursor is on it, else the one that the cursor points at.
+    local pointed = frames.st.hovered
+    if harness.state9.cursorPixels() and not (pointed and harness.state9.X.IsMouseOver(pointed)) then pointed = harness.state9.mouseFoci()[1] end
+    -- A frame that passes the mouse motion on puts the mouse over its parent too.
+    local under = {}
+    while pointed and not under[pointed] do
+        under[pointed] = true
+        local w = W[pointed]
+        pointed = w and slot(w.s9 or {}, "PropagateMouseMotion", false) and w.parent
+    end
     local controlKinds = {button="Button", checkbutton="CheckButton", editbox="EditBox", slider="Slider"}
     for _, f in ipairs(frames) do
         local w = W[f]
@@ -173,9 +274,12 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
             local buttonKind = parent and rawget(parent, "kind")
             buttonKind = buttonKind and controlKinds[buttonKind:lower()]
             local buttonHighlight = (buttonKind == "Button" or buttonKind == "CheckButton") and kind == "Texture" and highlight == f
-            local tabHighlight = part and slot(s,"DrawLayer",part.layer) == "HIGHLIGHT"
-            local highlightHidden = (buttonHighlight or tabHighlight) and visible and frames.st.hovered ~= parent
-                and not slot(parentState or {}, "HighlightLocked", false)
+            -- The game draws the HIGHLIGHT layer of any frame only while the mouse is over the frame, or its highlight is locked (#1218).
+            local region = kind == "Texture" or kind == "FontString" or kind == "Line"
+            local layerHighlight = region and slot(s,"DrawLayer",part and part.layer) == "HIGHLIGHT"
+            -- EnableDrawLayer("HIGHLIGHT") shows it without the mouse. DisableDrawLayer gives it back to the mouse (key binding rows do both).
+            local highlightHidden = (buttonHighlight or layerHighlight) and visible and not (parent and under[parent])
+                and not slot(parentState or {}, "HighlightLocked", false) and not (parentState and parentState["layer:HIGHLIGHT"])
             if highlightHidden then visible = false end
             local annotated = text or w.texture or recorded.atlas or s.atlas or s["ColorTexture!"]
             -- Hidden census trees and recycled children have no pixels. Keep the explicit
@@ -183,7 +287,7 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
             local hidden = highlightHidden or not rawget(f,"shown") and ids[f] > M.initial and (not parent or harness.visible(parent))
             if kind and kind ~= "Font" and (visible or hidden) and (anchored or (annotated and not harness.blizzardFrames[f])) then
                 local r = bounds(f)
-                local region = kind=="FontString" or kind=="Texture" or kind=="Line" or kind=="MaskTexture"
+                region = region or kind=="MaskTexture"
                 local owner = region and parent or f
                 local n = {id=ids[f], approx=w.visualApprox, parent=ids[parent], name=harness.widgetName(f), kind=kind,
                     shown=visible, alpha=harness.state9.X.GetEffectiveAlpha(f), level=level(owner), strata=strata(owner)}
@@ -201,6 +305,7 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
                     n.wheel = s.mouseWheelEnabled
                     n.enabled = slot(s,"Enabled",true)
                     n.keyboard = s.keyboardEnabled or kind=="EditBox"
+                    if kind=="EditBox" and not harness.blizzardFrames[f] and plainBox(rawget(f,"template")) then n.plain=true end
                     if w.checked ~= nil then n.checked=w.checked end
                 end
                 if r then
@@ -213,6 +318,8 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
                 if kind=="Texture" or kind=="MaskTexture" or kind=="Line" then
                     local c = s["ColorTexture!"] or (rawget(f,"calls") or {}).SetColorTexture
                     if c then n.color={c[1],c[2],c[3],c[4] or 1} end
+                    n.gradient=gradientOf(f,s,c and n.color)
+                    if n.gradient and not c then n.color=nil end -- the gradient replaced the vertex color
                     if type(w.texture)=="string" or type(w.texture)=="number" then n.texture=w.texture end
                     n.atlas=recorded.atlas or s.atlas
                     if part and part.layer == "BACKGROUND" then n.panelSlice=true end
@@ -254,23 +361,10 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
                         end
                     end
                 end
-                if text and text ~= "" and not (W[parent] and W[parent].buttonLabel==f) then
-                    local label=W[w.buttonLabel]
-                    local font=w.font or label and label.font
-                    local obj=slot(s,"FontObject") or label and slot(label.s9 or {},"FontObject")
-                    local template=rawget(f,"template")
-                    if template=="PanelTabButtonTemplate" then
-                        n.approx=n.approx or "Estimated tab artwork and text width"
-                        local style=not n.enabled and "DisabledFont" or frames.st.hovered==f and "HighlightFont" or "NormalFont"
-                        -- A button style set by the addon precedes the inherited XML label font.
-                        obj=slot(s,style.."Object") or obj or stockTab[style]
-                    end
-                    if type(obj)=="string" then
-                        -- Font names can have recorded metrics even when the global is absent.
-                        local ref=rawget(_G,obj)
-                        if not W[ref] then font=font or (frames.fonts or {})[obj] end
-                        obj=ref
-                    end
+                if text and text ~= "" and not (W[parent] and (W[parent].buttonLabel==f or W[parent].editBoxLabel==f)) then
+                    local label,template=W[w.buttonLabel],rawget(f,"template")
+                    if template=="PanelTabButtonTemplate" then n.approx=n.approx or "Estimated tab artwork and text width" end
+                    local font,obj=fontOf(f,n.enabled)
                     -- FontStyles.xml supplies this color when the label has no override.
                     if not n.color and ((obj and (obj==rawget(_G,"GameFontNormal") or obj==rawget(_G,"GameFontNormalSmall")))
                         or template=="UIPanelButtonTemplate" or template=="PanelTabButtonTemplate") then
@@ -280,17 +374,11 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
                             if type(r)=="number" and type(g)=="number" and type(b)=="number" then n.color={r,g,b,1} end
                         end
                     end
-                    if type(obj)=="table" and W[obj] then
-                        font=font or W[obj].font or (frames.fonts or {})[harness.widgetName(obj)]
-                    elseif not font and type(obj)=="table" then
-                        -- CreateFont stores its metrics outside the widget registry.
-                        -- Inspect fields directly so capture never calls an addon getter.
-                        local path,height=rawget(obj,"fontPath"),rawget(obj,"fontSize")
-                        if type(path)=="string" and type(height)=="number" and height>0 and height<math.huge then
-                            font={path,height}
-                        end
-                    end
-                    font=font or (frames.fonts or {})[rawget(f,"template")]
+                    local from=label and label.s9 or s
+                    if obj==from.initialFont then obj=nil end
+                    local named=obj or template or label and rawget(w.buttonLabel,"template")
+                    if type(named)=="string" then named=rawget(_G,named) or named end
+                    n.shadow=shadowOf(W,from,named,named,scale(f),kind)
                     n.wrap=recorded.wordWrap
                     if kind=="EditBox" then n.wrap=slot(s,"MultiLine",false) end
                     if n.wrap==nil then n.wrap=slot(s,"WordWrap",kind=="FontString" and slot(s,"MaxLines")~=1) end
@@ -299,17 +387,8 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
                     n.size=(font and tonumber(font[2]) or size(f))*scale(f)
                     n.align=slot(s,"JustifyH",kind=="EditBox" and "LEFT" or "CENTER")
                     n.valign=slot(s,"JustifyV","MIDDLE")
-                    if r and kind=="FontString" and (r.w==0 or r.h==0) then
-                        local point=s.points and s.points[1] and s.points[1].point or "CENTER"
-                        if r.w==0 then
-                            n.w=harness.state9.X.GetUnboundedStringWidth(f)*scale(f)
-                            n.intrinsicX=point:find("LEFT") and 0 or point:find("RIGHT") and 1 or .5
-                            n.x=n.x-n.intrinsicX*n.w
-                        end
-                        if r.h==0 then
-                            n.h=n.size*math.max(1,harness.state9.X.GetNumLines(f))
-                            n.y=n.y-(point:find("TOP") and 0 or point:find("BOTTOM") and n.h or n.h/2)
-                        end
+                    if r and r.textSized then
+                        n.intrinsicX=r.textGrow or nil
                         n.approx="Estimated intrinsic text size"
                     end
                 end

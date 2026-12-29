@@ -15,6 +15,7 @@ All commands below use `ct` ([Set up the tools](setup.md)). For `offline:` block
 | **Fact check** | `kind: fact`, `source: facts`, `addon`, `key`, `op`, `value`, `tolerance`, `which: last \| any \| all`, `count` | Operators: `eq`, `ne`, `gt`, `ge`, `lt`, `le`, `between`, `approx`, `in`, `matches`, `contains`, `type`, `exists`, `missing`. |
 | **Game state probe** | `kind: state`, `probe`, `op`, `value` | Probes: `addon-loaded`, `global-value`, `frame-shown`, `money`, `bag-free-slots`, `item-count`, `frame-text`, `bind-location`, `in-combat`. |
 | **Entry call** | `call: { addon, entry, args }` | Works on `auto` and player-judged steps; records `[addon] entry.<name>=<result>`. |
+| **Quick automatic steps** | `resultPause: 0` at the top of the plan | Seconds (0 to 3) the card shows a result that CheckThat recorded. With 0 the next step opens at once. Below 0.5 CheckThat also looks at automatic steps ten times a second and plays no sound for each pass. Your own results keep the 3 seconds, so a double press never judges the next step. CheckThat 1.8.1 and older ignore the key. |
 | **Visual checks** | `ct: 2`, `visual: { target, at, checks }` or `visual: { exclude }` | Every expanded step needs a declaration. See [Declare rendered checks](#declare-rendered-checks). |
 
 ## Minimal plan
@@ -273,6 +274,7 @@ commands: [/my, /myaddon]
 - Each prefix is one word after `/`, up to 8 prefixes. Listing `/my` allows `/my` and any subcommand like `/my debug on`.
 - `ct validate` and in-game import always reject `/run`, `/script`, `/dump`, `/console` (except `scriptErrors 0|1`), game debug tools (`/fstack`, `/etrace`, `/tinspect`, `/api`), `/macro`, `/logout`, `/quit`, and `/camp`. Plans for other addons also cannot list or use slash commands reserved for CheckThat or its built-in addon profiles. Any step command whose prefix is not listed fails `ct validate` with `list its prefix in commands`.
 - In game, CheckThat offers a listed prefix as a **Run** button or in the `CT` macro only when WoW confirms your addon registered that `SLASH_<NAME>1` global, or when your addon declares its prefixes with `CheckThat.Commands("MyAddon", { "/my", "/myaddon" })` ([Make your addon testable](debug-logging.md#declare-slash-commands)). Commands owned by another addon or by Blizzard are never offered as buttons, though the tester can still type them.
+- A **Run** button holds up to four command lines and 255 characters with the line breaks. `ct validate` warns about a step with more. Split the step, or write `copy only` in its `notes` when the player copies the commands.
 - The start screen lists which commands are offered and which are not, and `/ct log` prints `plan commands offered: ...; not offered: ...`.
 - `commands:` requires plan revision 2; `ct compile` writes `needs: 2` automatically.
 

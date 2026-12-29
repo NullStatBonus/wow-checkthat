@@ -202,6 +202,13 @@ end
 -- The census includes the initialized tree view but omits its closure.
 local captured=AddonList and AddonList.ScrollBox and AddonList.ScrollBox.view
 if captured and not captured.elementFactory then captured.elementFactory=makeEntry end
+-- The level 9 default view is linear. The game gives this list a tree view, which its tree data provider needs.
+if captured and rawget(captured,"Init") and ScrollBoxListTreeListViewMixin then
+    for key,fn in pairs(ScrollBoxListTreeListViewMixin) do
+        if type(fn)=="function" then captured[key]=fn end
+    end
+    captured:SetElementIndent(20)
+end
 function panel:OnLoad()
     self:SetTitle(ADDON_LIST)
     ButtonFrameTemplate_HidePortrait(self)

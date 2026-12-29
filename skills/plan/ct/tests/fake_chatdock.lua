@@ -335,4 +335,5 @@ bind({
 if not GENERAL_CHAT_DOCK.DOCKED_CHAT_FRAMES then
     GENERAL_CHAT_DOCK.DOCKED_CHAT_FRAMES={ChatFrame1,ChatFrame2}
     GENERAL_CHAT_DOCK.primary=ChatFrame1
+    ChatFrame1.isDocked,ChatFrame2.isDocked=1,1 -- as FCFDock_AddChatFrame leaves them
 end

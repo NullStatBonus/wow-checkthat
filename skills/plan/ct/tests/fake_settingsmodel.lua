@@ -191,40 +191,19 @@ function panel:RegisterSetting(cat,obj)
     self.settings[obj]=cat
 end
 function panel:RegisterCategory(cat,group,addon)
-    if self~=SettingsPanel then self:GetCategoryList():AddCategory(cat,group,addon); return end
-    inbound.RegisterCategory(cat,group,addon)
+    if self==SettingsPanel then inbound.RegisterCategory(cat,group,addon)
+    else self:GetCategoryList():AddCategory(cat,group,addon) end
 end
-function panel:GetAllCategories()
-    if self~=SettingsPanel then return self:GetCategoryList():GetAllCategories() end
-    local roots={}
-    for _,cat in ipairs(model.allCategories) do
-        if cat.registered and not cat:HasParentCategory() then roots[#roots+1]=cat end
-    end
-    return roots
-end
+function panel:GetAllCategories() return self:GetCategoryList():GetAllCategories() end
 function panel:GetCategory(id)
     if self==SettingsPanel then return Settings.GetCategory(id) end
     return self:GetCategoryList():GetCategory(id)
 end
 function panel:SetCurrentCategory(cat)
-    local list=self:GetCategoryList()
-    if self==SettingsPanel then
-        list.currentCategory=cat
-        list.categorySet=cat:GetCategorySet()
-        local parent=cat:GetParentCategory()
-        while parent do
-            parent:SetExpanded(true)
-            parent=parent:GetParentCategory()
-        end
-    else
-        self.tabsGroup:SelectAtIndex(list:SetCurrentCategory(cat))
-    end
+    self.tabsGroup:SelectAtIndex(self:GetCategoryList():SetCurrentCategory(cat))
     self:CheckApplyButton()
 end
-function panel:GetCurrentCategory()
-    if self==SettingsPanel then return rawget(self:GetCategoryList(),"currentCategory") end
-    return self:GetCategoryList():GetCurrentCategory()
-end
+function panel:GetCurrentCategory() return self:GetCategoryList():GetCurrentCategory() end
 function panel:SetCurrentLayout(layout)
     self.currentLayout=layout
     if self==SettingsPanel then model.setLayout(layout) end

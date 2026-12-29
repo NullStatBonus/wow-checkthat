@@ -3,7 +3,7 @@
 
 Needs PyYAML and jsonschema (see requirements.txt). Run via .venv/bin/python tools/ct.py.
 """
-import argparse, base64, collections, contextlib, copy, glob, hashlib, importlib.util, io, json, math, operator, os, re, shlex, shutil, subprocess, sys, tempfile, textwrap, time, zlib
+import argparse, base64, collections, contextlib, copy, glob, hashlib, importlib.util, io, json, math, operator, os, re, shlex, shutil, subprocess, sys, tempfile, textwrap, threading, time, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:  # python -I leaves out the script's own folder
@@ -413,6 +413,7 @@ def _uses_snapshot(plan):
     return any(a.get("kind") == "snapshot" for _, a in _assertions(plan))
 
 
+# resultPause needs no revision: an older CheckThat ignores it and pauses as always, so no check is skipped.
 PLAN_REV = 6
 PLAN_NEEDS = [(2, "commands", lambda p: "commands" in p), (3, "within", _uses_within), (3, "the money, bag-free-slots, item-count or frame-text probe", _uses_new_probes),
               (4, "the bind-location or in-combat probe", _uses_rev4_probes), (4, "a call on a step that is not auto", _uses_player_call),
@@ -947,6 +948,33 @@ def card_move_warnings(plan):
                     out.append((st["id"], l.strip()))
     return out
 
+RUN_LINES, RUN_CHARS = 4, 255  # App.MAX_COPY in CheckThat/Model/App.lua, and the game's limit for a macro
+
+def run_button_warnings(plan):
+    """[(step id, why)] for a step whose commands together make no macro, so its card shows no working Run button. A step whose notes
+    say "copy only", or whose text says that there is no Run button, is left out."""
+    out = []
+    macros = {m.get("id"): m.get("text") or "" for m in plan.get("macros") or []}
+    for sec in expand_cases(plan)["sections"]:
+        for st in sec["steps"]:
+            act = st.get("action") or {}
+            kind = act.get("kind")  # the same order as App.MacroText
+            if kind == "secure-macro":
+                text = macros.get(act.get("macro"), "")
+            elif kind == "copy-slash":
+                text = act.get("text") or ""
+            else:
+                text = "" if kind == "reload" else "\n".join(act.get("commands") or [])
+            said = act.get("text") if isinstance(act.get("text"), str) else "\n".join(act.get("text") or [])
+            if "copy only" in (st.get("notes") or "").lower() or "no run button" in said.lower():
+                continue
+            lines, size = sum(1 for l in text.split("\n") if l), len(text.encode("utf-8"))
+            if lines > RUN_LINES:
+                out.append((st["id"], "%d command lines, and a Run button holds %d" % (lines, RUN_LINES)))
+            elif size > RUN_CHARS:
+                out.append((st["id"], "%d characters of commands with their line breaks, and a Run button holds %d" % (size, RUN_CHARS)))
+    return out
+
 def cleanup_warnings(plan):
     """A step cleanup with Markdown: the card shows cleanup since #247, and the game does not render Markdown."""
     return ["%s: markdown in cleanup: use native color codes (|cffffd100text|r), not backticks or **" % st.get("id")
@@ -960,6 +988,8 @@ def print_warnings(plan, toc=None):
         print("warning: " + w); n += 1
     for sid, cmd in card_move_warnings(plan):
         print("warning: %s: the Run button sends %s, which moves the card or records a result. Say so in notes (on purpose) or take it out of commands" % (sid, cmd)); n += 1
+    for sid, why in run_button_warnings(plan):
+        print("warning: %s: no Run button: %s. Split the step, or write copy only in notes when the player copies the commands" % (sid, why)); n += 1
     for sid, cmd in warnings(plan):
         print("warning: %s: command named in text but not in commands: %s" % (sid, cmd)); n += 1
     w = version_warning(plan)
@@ -1697,7 +1727,7 @@ def venv_python(venv, platform=None):
 
 
 # The numbers of docs/agent-integration.md's ct-integration block. test_ct.AgentContract checks them against that block and the code (#336).
-CONTRACT = {"doc": 11, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 10}
+CONTRACT = {"doc": 12, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 11, "ctx": 11}
 CONTRACT_URL = "https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md"
 STAMP_RE = re.compile(r"^CheckThat integration: doc (\d+), api (\d+), plan (\d+), offline (\d+), ctx (\d+)\s*$", re.M)
 
@@ -1738,6 +1768,21 @@ def tools_version():
             pass
     return None
 
+
+def tools_build():
+    """The version with the source commit, such as 1.5.0+36e86780ed2e: two toolkits of one version can differ. A build from changed files
+    ends in .modified. A bundle from before SOURCE_COMMIT, or one built without Git, says that the commit is unknown."""
+    version = tools_version() or "(unknown version)"
+    try:
+        with open(os.path.join(ROOT, "SOURCE_COMMIT"), encoding="utf-8") as f:
+            commit = f.read().strip()
+    except OSError:
+        commit = None
+        if not os.path.isfile(os.path.join(ROOT, "VERSION")):  # a checkout
+            from bundle import source_commit
+            commit = source_commit(ROOT)
+    m = re.fullmatch(r"([0-9a-f]{12})[0-9a-f]{28}( modified)?", commit or "")
+    return version + ("+" + m[1] + (".modified" if m[2] else "") if m else " (source commit unknown)")
 
 def base_python():
     """The interpreter a new environment is built from. Inside a venv (the launcher runs the per-user one) that is the base
@@ -1817,9 +1862,23 @@ def ui_source_lines(env=None):
         lines.append("  %s: %s%s" % (var, path, "" if root else " (no Blizzard_SharedXMLBase folder in it: the %s fake client ignores it)" % client))
     return lines
 
+def level10_lines():
+    """Whether offline levels 10 and 11 can run: the pinned Blizzard UI code of each client, or the command that sets it up."""
+    try:
+        import ui_source
+    except ImportError as e:
+        return ["  offline levels 10 and 11: cannot check Blizzard's UI code (%s)" % e]
+    lines = []
+    for client in CLIENT_ALIAS:
+        try:
+            lines.append("  offline levels 10 and 11, %s: Blizzard's UI code at %s" % (client, ui_source.ready([client])[client]))
+        except (ValueError, OSError) as e:
+            lines.append("  offline levels 10 and 11, %s: not ready. %s" % (client, e))
+    return lines
+
 def tools_lines(which=shutil.which, find_spec=importlib.util.find_spec, platform=None, cwd=None):
     """The tools section of ct doctor: the tools version, the Python in use and its packages, and LuaJIT, each miss with its fix."""
-    lines = ["tools: CheckThat %s at %s" % (tools_version() or "(unknown version)", ROOT), "  python: %s" % sys.executable]
+    lines = ["tools: CheckThat %s at %s" % (tools_build(), ROOT), "  python: %s" % sys.executable]
     missing = [pkg for mod, pkg in (("yaml", "PyYAML"), ("jsonschema", "jsonschema")) if find_spec(mod) is None]
     if missing:
         lines.append("  missing Python packages: %s. Run ct setup: it creates %s, which the launcher and the skills use" % (", ".join(missing), user_venv(platform=platform)))
@@ -1827,7 +1886,7 @@ def tools_lines(which=shutil.which, find_spec=importlib.util.find_spec, platform
         lines.append("  Python packages: PyYAML and jsonschema found")
     lj = which("luajit")
     lines.append("  luajit: %s" % lj if lj else "  luajit: not found. replay, replay-flow, offline, drift, test and coverage --harness need it. Install it with: %s" % luajit_hint(platform, which))
-    lines += ui_source_lines()
+    lines += ui_source_lines() + level10_lines()
     lines += ["  warning: " + w for w in stamp_warnings(cwd)]
     return lines
 
@@ -2299,7 +2358,7 @@ def nil_read_report(interface, names, manifests, build=None):
 
 
 OFFLINE_LEVEL_WARNING = ("warning: the offline block has no level, so it runs at level 1 (interface 11507, issecurevariable false). "
-                         "Add level: 9 for the newer answers: the client's real build and secure names, its own functions and "
+                         "Add level: 11 for the newer answers: the client's real build and secure names, its own functions and "
                          "frame methods, the game's load order (saved variables, login events, reload), its event list, "
                          "timers on a virtual clock (wait steps), the taint of game globals, frames that answer as the "
                          "game's do (getters, OnUpdate, combat events, addon metadata), the addon's dependencies and XML "
@@ -2356,7 +2415,7 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
         with open(path, "w", encoding="utf-8") as f:
             f.write(json.dumps(spec))
         cmd = [os.path.join(ROOT, "tools", "entry_runner.lua"), path]
-        env = None
+        env = pin = None
         if target:
             selected = target["interface"]
             cmd.extend([str(selected), target["addon"]])
@@ -2368,21 +2427,32 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
                 cmd.append(str(selected))
         if pin_ui_source:
             import ui_source
-            if block.get("level") != 9:
-                raise ValueError("--ui-source requires an offline block at level 9")
+            if (block.get("level") or 1) < 9:
+                raise ValueError("--ui-source requires an offline block at level 9, 10 or 11")
             track = toc_client(selected)
             if not track or (client and track != client):
                 raise ValueError(f"{toc_name} has no interface for {client or 'Era or Forever'}")
             pin = ui_source.verified_pins([track])[track]
             key = "CT_UI_SOURCE_" + track.upper()
             env = {**os.environ, key: os.path.realpath(os.environ[key])}
+        elif (block.get("level") or 1) >= 10:   # level 10 always runs Blizzard's own UI code
+            import ui_source
+            if not (target or client):
+                selected = next(iter(toc_interfaces(toc)), 0)
+            track = toc_client(selected)
+            if not track or (client and track != client):
+                raise ValueError("%s has no interface for %s, and offline level %s needs one" % (toc_name, client or "Era or Forever", block["level"]))
+            env = {**os.environ, "CT_UI_SOURCE_" + track.upper(): ui_source.ready([track])[track]}
+            pin = ui_source.PINS[track][1]
         r = run_luajit(cmd, ROOT, env=env)
+        if (block.get("level") or 1) >= 10:
+            ui_source.unchanged(track, env["CT_UI_SOURCE_" + track.upper()])
     try:
         res = json.loads(r.stdout)
     except ValueError:
         raise RuntimeError((r.stderr or r.stdout).strip() or "the runner printed nothing")
     if info is not None:
-        if pin_ui_source:
+        if pin:
             info["uiSourcePin"] = pin
         if target:
             info["absenceEvidence"] = res.get("absenceEvidence") or {}
@@ -2391,9 +2461,13 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
                         freshSavedReads=sorted(res.get("freshSavedReads") or {}),
                         chosenDefaults=sorted(res.get("chosenDefaults") or {}),
                         guessedKeys=as_list(res.get("guessedKeys")), handledErrors=as_list(res.get("handledErrors")))
+        if (block.get("level") or 1) >= 11:
+            info["chosenDefaults"] = sorted(res.get("chosenDefaults") or {})
+        info["windowAnswers"] = window_names(res.get("windowAnswers") or {}, info.get("chosenDefaults") or ())
         if "uiSourceProviders" in res:
             info["uiSourceProviders"] = res["uiSourceProviders"]
         info["interface"] = res.get("interface")
+        info["needsLevel10"] = as_list(res.get("needsLevel10"))
         info["nilReads"] = list((res.get("nilReads") or {}).values()) if isinstance(res.get("nilReads"), dict) else list(res.get("nilReads") or [])
         info["emptyCalls"] = as_list(res.get("emptyCalls"))
         info["warnings"] = as_list(res.get("warnings"))
@@ -2431,6 +2505,15 @@ def toc_interfaces(path):
 # The TOC suffixes each modelled client reads first (CheckThat ships _Vanilla and _Camelot).
 TOC_SUFFIXES = {"era": ("vanilla", "classic"), "forever": ("camelot",)}
 TEST_TIMEOUT = 300   # seconds for one test file on one client: a test that never ends fails instead of hanging ct test
+
+def test_timeout():
+    """TEST_TIMEOUT, or the seconds in CT_TEST_TIMEOUT."""
+    text = os.environ.get("CT_TEST_TIMEOUT")
+    if not text:
+        return TEST_TIMEOUT
+    if not re.fullmatch(r"[1-9][0-9]{0,4}", text):
+        raise ValueError("CT_TEST_TIMEOUT must be a whole number of seconds from 1 to 99999 (it is %s)" % text)
+    return int(text)
 
 def toc_client(n):
     """The client the fake client models for an interface number: Era 10000-15999, Forever 16000-19999, otherwise None."""
@@ -2484,6 +2567,8 @@ def merge_empty_calls(old, new):
             by[e["name"]] = dict(e)
         if e.get("uiSourceError"):
             by[e["name"]]["uiSourceError"] = True
+            if e.get("at"):
+                by[e["name"]].setdefault("at", e["at"])
     for row in by.values():
         if row.get("uiSourceError"):
             row.pop("args", None)
@@ -2519,7 +2604,8 @@ def empty_call_report(calls):
         return ""
     failed = [e for e in calls if e.get("uiSourceError")]
     calls = [e for e in calls if not e.get("uiSourceError")]
-    lines = ["UI source failed for %s (%dx). Check the local UI files and fixture state." % (e["name"], e["count"])
+    lines = ["UI source failed for %s (%dx)%s. Check the local UI files and fixture state."
+             % (e["name"], e["count"], " at " + e["at"] if e.get("at") else "")
              for e in failed]
     if calls:
         lines.append("answered nothing: %d game function(s) the fake client has no answer for. Mock them, or record them in game (ct recordings --suggest):" % len(calls))
@@ -2618,28 +2704,56 @@ def absence_rules(required):
                   if isinstance(case, dict) and "expectedAbsent" in case} for cl, cases in required.items()}
     if not any(rules.values()):
         return {}
-    builds, names = {}, {}
+    builds, names, members = {}, {}, {}
     for cl in CLIENT_ALIAS:
         with open(os.path.join(ROOT, "tools", "clients", cl + ".json"), encoding="utf-8") as f:
             data = json.load(f)
         builds[cl] = data["build"]
         names[cl] = set().union(*(data[key] for key in
                                   ("functions", "namespaces", "tables", "frames", "values", "strings", "fields", "keyed")))
+        members[cl] = {name for key, group in data["namespaces"].items() if key.startswith("C_") for name in group}
     # Reviewed provider exports and legacy probe, documented in docs/contracts.md (#1020).
     aliases = {"EUI_Bags": "EllesmereUIBags", "DFLProfessionJournalNS": "DFLProfessionJournal"}
+    with open(os.path.join(ROOT, "tools", "clients", "absent-names.json"), encoding="utf-8") as f:
+        absent = json.load(f)["clients"]   # make ui-source checks it against Blizzard's code
+
+    def never(cl, name):
+        """The client has the name only inside a C_ namespace, never loads the window, or numbers no tab of the window that high (#1200)."""
+        known, other = absent[cl], absent["forever" if cl == "era" else "era"]
+        if known["build"] != builds[cl] or name in known["loadable"]:
+            return False
+        tab = re.fullmatch(r"(\w+?)Tab([1-9][0-9]*)", name)
+        return (name in members[cl] or name in known["notLoaded"]
+                or tab is not None and (tab[1] in known["notLoaded"] and tab[1] in other["tabs"]
+                                        or int(tab[2]) > known["tabs"].get(tab[1], math.inf)))
     legacy = {("forever", build, "ContainerFrame_UpdateItems") for build in ("1.60.1.71427", "1.60.1.71542", "1.60.1.71619")}
-    def rule(cl, name, label):
-        row = dict(check=label, build=builds[cl], client=cl)
-        if name in names[cl]:
+    def rule(cl, name, claim):
+        claim = claim if isinstance(claim, dict) else {"check": claim}
+        row = dict(check=claim["check"], build=builds[cl], client=cl)
+        if name in names[cl] or "provider" in claim and name in absent[cl]["loadable"]:
             row["present"] = True
+        elif "provider" in claim:
+            row.update(provider=claim["provider"], source=claim["source"])
+        elif never(cl, name):
+            pass
         elif not any(name in group for group in names.values()) and (cl, builds[cl], name) not in legacy:
             row["provider"] = aliases.get(name, name)
+        else:
+            return row   # only the other client's inventory has the name: Blizzard's code can still build it here from pieces
+        row["settles"] = not row.get("present", False)
         return row
     return {cl: {key: {n: rule(cl, n, label) for n, label in probes.items()}
                  for key, probes in cases.items()} for cl, cases in rules.items() if cases}
 
 
-def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False, ui_helpers=(), gap_trace=None, checkpoints=None, surfaces=None, visual=None):
+KEPT = None  # ct check puts a list here: (folder, result) of each whole test run, so that its report needs no run of its own
+
+def default_level():
+    """The offline level of a test that names none. The runner also knows a newer one (Runner.LEVEL), which a test or CT_TEST_LEVEL asks for."""
+    with open(os.path.join(ROOT, "tools", "entry_runner.lua"), encoding="utf-8") as f:
+        return int(re.search(r"^Runner\.DEFAULT = (\d+)$", f.read(), re.M).group(1))
+
+def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False, ui_helpers=(), gap_trace=None, checkpoints=None, surfaces=None, visual=None, level=None):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
     its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
     "outputs": {(client, file): what the file wrote}, "nilReads": {client: (interface, names)}, "skipped": [files], "builds": {client: build},
@@ -2649,6 +2763,15 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         raise ValueError("test needs tools/addon_test.lua (missing): reinstall the tools")
     if jobs is not None and (not isinstance(jobs, int) or jobs < 1):
         raise ValueError("--jobs must be a whole number from 1")
+    limit = test_timeout()
+    shared = None
+    if not level and os.environ.get("CT_TEST_LEVEL"):   # for the tests that name no level
+        level = os.environ["CT_TEST_LEVEL"]
+        if not re.fullmatch("[7-9]|[1-9][0-9]", level):
+            raise ValueError("CT_TEST_LEVEL must be an offline level from 7, such as 9 (it is %s)" % level)
+        if int(level) != default_level():
+            shared = int(level)
+            print("note: CT_TEST_LEVEL=%d: tests that name no level run at offline level %d, not %d" % (shared, shared, default_level()), file=sys.stderr)
     folder = os.path.realpath(folder)
     if not os.path.isdir(folder):
         raise ValueError("%s is not a folder" % folder)
@@ -2692,6 +2815,23 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         except ValueError:
             return p
     clients = [cl for cl in CLIENT_ALIAS if cl in tocs]
+    # Level 10 always runs Blizzard's own UI code. Tests that name level 9 or lower need none, so a run without the code stops only when one needs it.
+    pinned, unpinned, pinned_lock = {}, {}, threading.Lock()
+    def pinned_source(cl):
+        import ui_source
+        with pinned_lock:   # one check for the run, whether it finds the code or not
+            if cl not in pinned and cl not in unpinned:
+                try:
+                    pinned[cl] = ui_source.ready([cl])[cl]
+                except ValueError as e:
+                    unpinned[cl] = str(e)
+            if cl in unpinned:
+                raise ValueError(unpinned[cl])
+            return pinned[cl]
+    if int(level or default_level()) >= 10:
+        for cl in clients:
+            with contextlib.suppress(ValueError):
+                pinned_source(cl)
     tasks = [(cl, path) for cl in clients for path in files]
     workers = 1 if fail_fast else test_workers(jobs, tasks, clients)
     rules = absence_rules(check_scenarios)
@@ -2713,7 +2853,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             out = os.path.join(d, "result_%d.json" % idx)
             t = tocs[cl]
             payload = {k: v for k, v in {"toc": t["toc"], "client": cl, "interface": t["interface"], "addon": t["addon"], "file": path, "out": out,
-                                         "testDir": tests_dir, "name": name, "exactName": exact_name, "recordings": recordings, "failOnError": fail_on_error,
+                                         "testDir": tests_dir, "level": level and int(level), "name": name, "exactName": exact_name, "recordings": recordings, "failOnError": fail_on_error,
                                          "forceErrors": force_errors, "trackMeasurements": track_measurements, "checkScenarios": bool(check_scenarios)}.items() if v}
             if visual:
                 payload["visual"] = visual.job(idx, cl, path, d)
@@ -2726,6 +2866,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             if cl in pins:
                 payload["uiHelpers"] = ui_helpers
                 payload["uiSource"] = os.path.realpath(os.environ["CT_UI_SOURCE_" + cl.upper()])
+            if cl in pinned:
+                payload["pinnedSource"] = pinned[cl]
             if static_snapshot:
                 payload["staticSnapshot"] = static_snapshot
             elif cl in snapshots:
@@ -2744,9 +2886,9 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             try:
                 command = [os.path.join(ROOT, "tools", "addon_test.lua"), job]
                 if visual and visual.live:
-                    r = visual.run(command, folder, payload["visual"], TEST_TIMEOUT)
+                    r = visual.run(command, folder, payload["visual"], limit)
                 else:
-                    r = run_luajit(command, folder, TEST_TIMEOUT)
+                    r = run_luajit(command, folder, limit)
                 printed = (r.stdout or "") + (r.stderr or "")
             except subprocess.TimeoutExpired as e:
                 r, printed = None, e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
@@ -2754,8 +2896,12 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 with open(out, encoding="utf-8") as f:
                     res = json.load(f)
             except (OSError, ValueError):
-                why = "ran longer than %d seconds, so it was stopped" % TEST_TIMEOUT if r is None else "the runner wrote no result"
+                why = "ran longer than %d seconds, so it was stopped" % limit if r is None else "the runner wrote no result"
                 res = {"error": why, "tests": []}
+            if res.get("needsUiSource") and "pinnedSource" not in payload:
+                pinned_source(cl)   # raises with the setup command when there is none
+                os.remove(out)      # a restart that writes nothing must not leave the first answer
+                return run_one(idx, cl, path)
             if visual:
                 visual.collect(idx, payload["visual"])
             return cl, path, res, printed
@@ -2787,10 +2933,10 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 if fail_fast and (res.get("error") or any(not t.get("ok") for t in res.get("tests") or [])):
                     break
 
-        providers = {}
+        providers, without_code, not_loaded, needs = {}, set(), {}, collections.defaultdict(set)
         skipped_scenarios, filtered_scenarios = set(), set()
         names_by_client, iface_by_client, seen_handled, guessed_by_client = {}, {}, {}, {}
-        chosen = collections.defaultdict(set)
+        chosen, windows, touched = collections.defaultdict(set), collections.defaultdict(set), {cl: set() for cl in tocs}
         unexplained = collections.defaultdict(set)
         expected, unresolved = collections.defaultdict(set), collections.defaultdict(set)
         measured = {cl: {} for cl in tocs}
@@ -2832,6 +2978,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 results.append(row)
             if res.get("chosenDefaults"):
                 chosen[cl].update(res["chosenDefaults"])
+            windows[cl].update(res.get("windowAnswers") or ())
+            touched[cl].update(res.get("touched") or ())
             if res.get("guessedKeys"):
                 guessed_by_client.setdefault(cl, set()).update(res["guessedKeys"])
             skipped_scenarios.update((cl, sid) for sid in res.get("skippedScenarios") or [])
@@ -2848,6 +2996,10 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             expected[cl].update(n for n in names if explained.get(n) is True)
             unexplained[cl].update(n for n in names if fresh.get(n) is not True and explained.get(n) is not True)
             empty[cl] = merge_empty_calls(empty.get(cl, []), as_list(res.get("emptyCalls")))
+            needs[cl].update(res.get("needsLevel10") or ())
+            if res.get("withoutUiSource"):
+                without_code.add(cl)
+            not_loaded.setdefault(cl, set()).update(as_list(res.get("uiSourceNotLoaded")))
             if "uiSourceProviders" in res:
                 count = res["uiSourceProviders"]
                 providers[cl] = min(providers.get(cl, count), count)
@@ -2872,16 +3024,24 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 nil_reads[cl] = (iface_by_client[cl], names_by_client.get(cl, set()))
             if cl in warned:
                 warned[cl].extend(restriction_warnings(chosen.get(cl, ()), (e["name"] for e in empty[cl])))
+    for cl in sorted({cl for cl, _, res, _ in completed if res.get("pinnedCode")} & pinned.keys()):
+        import ui_source
+        ui_source.unchanged(cl, pinned[cl])
+        pins = {**pins, cl: ui_source.PINS[cl][1]}
     explain_missing_libraries(folder, results)
-    return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "skippedScenarios": skipped_scenarios, "filteredScenarios": filtered_scenarios, "clients": clients,
+    got = {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "skippedScenarios": skipped_scenarios, "filteredScenarios": filtered_scenarios, "clients": clients,
             **({"gapTrace": traces} if gap_trace is not None else {}),
-            "measuredCalls": measured, "mockAnswers": mocks,
+            "measuredCalls": measured, "mockAnswers": mocks, "touched": {cl: sorted(v) for cl, v in touched.items()},
             "freshSavedReads": {cl: sorted(names - unexplained[cl] - expected[cl]) for cl, names in names_by_client.items()},
             "expectedAbsent": {cl: sorted(group - unexplained[cl]) for cl, group in expected.items() if group},
             "unverifiedAbsences": {cl: sorted(group) for cl, group in unresolved.items() if group},
-            "emptyCalls": empty, "warnings": warned, "uiSourceProviders": providers, "uiSourcePins": pins, "builds": builds, "handledErrors": handled,
+            "emptyCalls": empty, "warnings": warned, "uiSourceProviders": providers, "withoutUiSource": sorted(without_code & providers.keys()), "uiSourceNotLoaded": {cl: sorted(v) for cl, v in not_loaded.items() if v}, "needsLevel10": {cl: sorted(names) for cl, names in needs.items() if names}, "uiSourcePins": pins, "builds": builds, "handledErrors": handled, "sharedLevel": shared,
             "chosenDefaults": {cl: sorted(v) for cl, v in chosen.items()},
+            "windowAnswers": {cl: names for cl, v in windows.items() if (names := window_names(v, chosen[cl]))},
             "guessedKeys": {cl: sorted(v) for cl, v in guessed_by_client.items()}}
+    if KEPT is not None and not name:
+        KEPT.append((folder, got))
+    return got
 
 
 def known_scenario_event(item, known):
@@ -2910,10 +3070,18 @@ def scenario_requirements(path):
         for name, labels in cases.items():
             if isinstance(labels, dict) and "expectedAbsent" in labels:
                 missing = labels["expectedAbsent"]
+                def valid(claim):
+                    if isinstance(claim, dict):   # the global of an optional addon with another name than its folder (#1201)
+                        if set(claim) != {"check", "provider", "source"} or not all(isinstance(v, str) and v.strip() for v in claim.values()):
+                            return False
+                        claim["source"] = os.path.join(os.path.dirname(os.path.abspath(path)), claim["source"])
+                        if not os.path.isfile(claim["source"]):
+                            raise ValueError(f"{client} scenario {name!r}: the source of an expectedAbsent claim is not a file: {claim['source']}")
+                        claim = claim["check"]
+                    return isinstance(claim, str) and claim in labels["checks"]
                 if (not isinstance(missing, dict) or not missing or not isinstance(labels.get("checks"), list)
-                        or any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key)
-                               or not isinstance(label, str) or label not in labels["checks"]
-                               for key, label in missing.items())):
+                        or any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) or not valid(claim)
+                               for key, claim in missing.items())):
                     raise ValueError(f"{client} scenario {name!r} needs expectedAbsent to map globals to required checks")
                 if set(labels) == {"checks", "expectedAbsent"}:
                     labels = labels["checks"]
@@ -2980,6 +3148,47 @@ def restriction_warnings(*groups):
         yield "setsecurehookforbidden is unsupported. Only documented static hook bans are enforced. No dynamic ban is applied."
 
 
+# Each type of claim: its label, and the best level that an offline test can give it (docs/coverage.md, #1084).
+CLAIM_TYPES = {
+    "logic": ("logic and saved data", "HIGH"),
+    "layout": ("layout and click areas", "HIGH"),
+    "drawing": ("drawing", "PARTIAL"),
+    "events": ("event order and timing", "PARTIAL"),
+    "server": ("server answers", "PARTIAL"),
+}
+
+def assumption_lines(chosen):
+    """What a reader must know about the assumed answers of a run: the replies that follow server rules, and those that Blizzard's code asked for."""
+    texts = (("serverRules.", "these replies follow server rules from documents and emulators, not a reading of the game: "),
+             ("blizzard.", "Blizzard's own code asked for these assumed answers: "))
+    found = [(text, [n[len(prefix):] for n in chosen if n.startswith(prefix)]) for prefix, text in texts]
+    return [text + ", ".join(names) for text, names in found if names]
+
+def window_names(windows, chosen):
+    """The windowAnswers without those that already count under their own name or as blizzard.<name>, and each name once: blizzard.<name> before login.<name>."""
+    chosen, found = set(chosen), {}
+    for n in sorted(windows):
+        found.setdefault(n.split(".", 1)[1] if n.startswith(("login.", "blizzard.")) else n, n)
+    return sorted(n for name, n in found.items() if not {n, name, "blizzard." + name} & chosen)
+
+def window_lines(names):
+    """The assumed replies that only Blizzard's own window asked for, while the addon and the test used none of the data (#1202), and the assumed
+    answers that Blizzard's windows took during the login (#1186)."""
+    login = [n[6:] for n in names or [] if n.startswith("login.")]
+    replies = [n.split(".", 1)[-1] for n in names or [] if not n.startswith("login.")]
+    lines = ["only Blizzard's own window asked for these assumed replies. They do not lower the score. Do not rely on what that window shows: "
+             + ", ".join(replies)] if replies else []
+    if login:
+        lines.append(f"Blizzard's windows took {len(login)} assumed answers during the login. They do not lower the score. Before you check a "
+                     "window that shows one, set it with the clientState option of the test: " + ", ".join(login))
+    return lines
+
+def claim_levels(level, touched, mocks, chosen=()):
+    """The level of each type of claim. A type that no test touched is NOT_CHECKED."""
+    seen = {"logic", *touched, *(["server"] if mocks or any(n.startswith("serverRules.") for n in chosen) else [])}
+    return {kind: min(level, best, key=CONFIDENCE_RANK.get) if kind in seen and level != "UNTESTED" else "NOT_CHECKED"
+            for kind, (_, best) in CLAIM_TYPES.items()}
+
 def confidence_report(got, *, defaults_only=None):
     """Summarize behavioral confidence per client: UNTESTED (0 tests), LOW (failures/errors), PARTIAL (stubs/defaults/nil reads/guessed keys), or HIGH."""
     out = {}
@@ -3020,15 +3229,19 @@ def confidence_report(got, *, defaults_only=None):
             level = "HIGH"
         out[cl] = {
             "level": level, "passed": passed, "failed": failed,
+            **({"types": claim_levels(level, got["touched"].get(cl, ()), mocks, chosen)} if "touched" in got else {}),
             "scenarios": scenarios, "interactions": interactions,
             "unmodeledStubs": stubs, "typedDefaults": defaults,
             **({"expectedAbsent": absent} if absent else {}),
             **({"unverifiedAbsences": unresolved} if unresolved else {}),
             **({"uiSourceProviders": providers} if providers is not None else {}),
+            **({"withoutUiSource": True} if cl in got.get("withoutUiSource", ()) else {}),
             **({"uiSourcePin": got["uiSourcePins"][cl]} if cl in got.get("uiSourcePins", {}) else {}),
             **({"uiSourceErrors": ui_errors} if ui_errors else {}),
+            **({"uiSourceNotLoaded": got["uiSourceNotLoaded"][cl]} if (got.get("uiSourceNotLoaded") or {}).get(cl) else {}),
             **({"mockAnswers": mocks} if mocks else {}),
             **({"chosenDefaults": chosen} if chosen else {}),
+            **({"windowAnswers": got["windowAnswers"][cl]} if got.get("windowAnswers", {}).get(cl) else {}),
             "guessedKeys": guessed, "nilReads": nils, "freshSavedReads": fresh, "handledErrors": len(errs),
         }
     return out
@@ -3040,12 +3253,20 @@ def confidence_text(conf):
         chosen_txt = ", %d chosen defaults" % len(c["chosenDefaults"]) if c.get("chosenDefaults") else ""
         lines.append("  %s: %s (%d passed, %d failed%s, %d interactions, %d unmodeled stubs, %d typed defaults%s, %d guessed keys, %d nil reads, %d handled errors)" % (
             cl, c["level"], c["passed"], c["failed"], sc_txt, c.get("interactions", 0), len(c["unmodeledStubs"]), len(c["typedDefaults"]), chosen_txt, len(c.get("guessedKeys") or []), len(c["nilReads"]), c["handledErrors"]))
+        if c.get("types"):
+            lines.append("    What this result covers:")
+            for kind, level in c["types"].items():
+                hint = " (look in the browser preview, then in the game)" if kind == "drawing" else ""
+                lines.append("      %-24s %s%s" % (CLAIM_TYPES[kind][0] + ":", level.lower().replace("_", " ") if level == "NOT_CHECKED" else level, hint))
         if "uiSourcePin" in c:
             lines.append("    Blizzard UI commit: " + c["uiSourcePin"])
         if "uiSourceProviders" in c:
-            lines.append("    Minimum Blizzard UI providers installed per level 9 load: %d" % c["uiSourceProviders"])
+            lines.append("    Minimum Blizzard UI providers installed per load from level 9: %d" % c["uiSourceProviders"]
+                         + (" (some tests ran at level 9 without Blizzard's code)" if c.get("withoutUiSource") else ""))
         if c.get("uiSourceErrors"):
             lines.append("    UI source failures: " + ", ".join(c["uiSourceErrors"]))
+        if c.get("uiSourceNotLoaded"):
+            lines.append("    Blizzard UI files that did not load: " + ", ".join(c["uiSourceNotLoaded"]))
         if c["unmodeledStubs"]:
             lines.append("    unmodeled stubs: " + ", ".join(c["unmodeledStubs"][:12]) + (" ..." if len(c["unmodeledStubs"]) > 12 else ""))
         if c["typedDefaults"]:
@@ -3056,6 +3277,8 @@ def confidence_text(conf):
                 for api, counts in sorted(c["mockAnswers"].items())))
         if c.get("chosenDefaults"):
             lines.append("    chosen defaults: " + ", ".join(c["chosenDefaults"]))
+            lines += ["    " + line for line in assumption_lines(c["chosenDefaults"])]
+        lines += ["    " + line for line in window_lines(c.get("windowAnswers"))]
         if c.get("guessedKeys"):
             lines.append("    guessed keys: " + ", ".join(c["guessedKeys"][:12]) + (" ..." if len(c["guessedKeys"]) > 12 else ""))
         if c["nilReads"]:
@@ -3135,7 +3358,19 @@ def test_json(got, strict=False, strict_failures=None):
         "warnings": dict(got.get("warnings") or {}),
         "skipped": list(got.get("skipped") or []),
         "strictFailures": sf,
+        **({"sharedLevel": got["sharedLevel"]} if got.get("sharedLevel") else {}),
+        **({"needsLevel10": got["needsLevel10"]} if got.get("needsLevel10") else {}),
     }
+
+
+def level10_report(client, names):
+    """What a level 9 run used and cannot check, because it is proven to act differently with Blizzard's UI code. It changes no result."""
+    if not names:
+        return ""
+    with open(os.path.join(ROOT, "tools", "clients", "level10-needs.json"), encoding="utf-8") as f:
+        why = json.load(f)[client]
+    return "\n".join(["%s: not checked: needs level 10 (docs/level-9-gaps.md)" % client] +
+                     ["  %s: %s" % (n.replace("window ", ""), why.get(n, "")) for n in names])
 
 
 def scenario_fidelity_lines(row):
@@ -3371,9 +3606,10 @@ def drift_report(preds, runs, addon=None, title=None, version=None):
     left = [m["runId"] for m in ms if version is not None and m["targetVersion"] != version]
     stale = collections.Counter(FLAVOR.get(m["client"]) for m in ms if m["runId"] in left)
     ms = [m for m in ms if m["runId"] not in left]
-    flavors, outcomes, drift = {}, {}, []
+    flavors, outcomes, counts, drift = {}, {}, {}, []
     for fl, steps in preds.items():
         tot = hit = partial_n = failed_n = 0
+        count = dict.fromkeys(DRIFT_COUNTS, 0)
         seen_sids = set()
         for m in ms:
             if FLAVOR.get(m["client"]) != FLAVOR.get(fl, fl):
@@ -3387,6 +3623,11 @@ def drift_report(preds, runs, addon=None, title=None, version=None):
                 tot += 1
                 if s["result"] == "partial":
                     partial_n += 1
+                    count["partial"] += 1
+                else:
+                    count["predictedPass" if p["predicted"] == "pass" else "predictedFail"] += 1
+                    if p["predicted"] != actual:
+                        count["wrongPass" if actual == "fail" else "wrongFail"] += 1
                 if s["result"] == "fail":
                     failed_n += 1
                 if p["predicted"] == actual:
@@ -3395,9 +3636,47 @@ def drift_report(preds, runs, addon=None, title=None, version=None):
                     drift.append({"flavor": fl, "run": m["runId"], "step": s["id"], "predicted": p["predicted"], "actual": actual,
                                   "offline": p["offline"], "why": p["why"] or s["reason"]})
         missing_n = len(set(steps.keys()) - seen_sids)
+        count["noResult"] = missing_n
+        counts[fl] = count
         flavors[fl] = {"matched": hit, "total": tot, "score": round(hit / tot, 3) if tot else None}
         outcomes[fl] = {"partial": partial_n, "failed": failed_n, "missing": missing_n, "stale": stale[FLAVOR.get(fl, fl)]}
-    return {"flavors": flavors, "outcomes": outcomes, "drift": drift, "leftOut": left}
+    return {"flavors": flavors, "outcomes": outcomes, "counts": counts, "drift": drift, "leftOut": left}
+
+# Strict counts of one drift report (#1085). A partial result is neither a pass nor a failure here. noResult counts predicted
+# steps that no compared run judged.
+DRIFT_COUNTS = ("predictedPass", "wrongPass", "predictedFail", "wrongFail", "partial", "noResult")
+
+def drift_total(reports):
+    """Add up the counts of ct drift JSON reports for each client. Holds totals only: no addon, plan, step or run."""
+    clients = {}
+    for rep in reports:
+        if not isinstance(rep, dict) or not isinstance(rep.get("counts"), dict):
+            raise ValueError("not a ct drift JSON report with counts: write it again with this ct.py")
+        for fl, counts in rep["counts"].items():
+            if FLAVOR.get(fl, fl) not in CLIENT_ALIAS or any(type(counts.get(k)) is not int or counts[k] < 0 for k in DRIFT_COUNTS) \
+                    or any(counts["wrong" + k] > counts["predicted" + k] for k in ("Pass", "Fail")):
+                raise ValueError("the counts of a ct drift JSON report are not valid")
+            total = clients.setdefault(FLAVOR.get(fl, fl), dict.fromkeys(("reports",) + DRIFT_COUNTS, 0))
+            total["reports"] += 1
+            for key in DRIFT_COUNTS:
+                total[key] += counts[key]
+    for total in clients.values():
+        for kind in ("Pass", "Fail"):
+            n = total["predicted" + kind]
+            total["wrong%sRate" % kind] = round(total["wrong" + kind] / n, 3) if n else None
+    return {"clients": clients}
+
+def drift_total_text(rep):
+    out = []
+    for cl, t in sorted(rep["clients"].items()):
+        def rate(kind):
+            n = t["predicted" + kind]
+            return "%d of %d (%.1f%%)" % (t["wrong" + kind], n, 100 * t["wrong" + kind] / n) if n else "none compared"
+        out.append("%s: %d report(s), %d prediction(s) compared" % (cl, t["reports"], t["predictedPass"] + t["predictedFail"]))
+        out.append("  passed offline, failed in the game: " + rate("Pass"))
+        out.append("  failed offline, passed in the game: " + rate("Fail"))
+        out.append("  not compared: %d partial, %d without a live result" % (t["partial"], t["noResult"]))
+    return "\n".join(out) or "no predictions"
 
 def evidence_conflict(status):
     return status not in ("matched", "open-matched", "missing") and not status.startswith("stale-")
@@ -6521,7 +6800,7 @@ JSON_FORMAT = 1
 # from-md, sv2json and drift are stable because the shipped skills run them.
 STABLE_COMMANDS = ("init", "check", "check-plan", "verify-addon", "validate", "compile", "coverage", "replay", "offline", "replay-flow", "lines", "decode", "from-md", "sv2json",
                    "collect", "doctor", "drift", "capture-drift", "report", "show", "browse", "status", "import-results", "diff", "trend", "setup", "recordings", "test", "mutate", "slots")
-MAINTAINER_COMMANDS = ("visual", "census", "census-diff", "shapes", "values", "gaps", "behavior")
+MAINTAINER_COMMANDS = ("visual", "drift-total", "census", "census-diff", "shapes", "values", "gaps", "behavior")
 MAINTAINER_NOTE = "maintainer tool, output may change: "
 
 def report_json(runs, dest=None, with_stacks=False, with_lines=False):
@@ -7317,15 +7596,29 @@ def run_stage(argv):
             code = 2
     return code, out.getvalue()
 
+def untested(addon):
+    """The clients of the addon that no kept test run has a test for."""
+    ran = {r["client"] for folder, got in KEPT or [] if folder == os.path.realpath(addon) for r in got["results"] if r.get("name")}
+    return [client for client in addon_tocs(addon) if client not in ran]
+
 def cmd_check(a):
+    global KEPT
     if not a.report:
-        return run_check(a)
+        KEPT = []
+        try:
+            return run_check(a)
+        finally:
+            KEPT = None
     import check_report
     review = os.path.join("build", "review.json")
     def written():
         return os.stat(review).st_mtime_ns if os.path.isfile(review) else None
     before = written()
-    code = run_check(a)
+    KEPT = []
+    try:
+        code = run_check(a)
+    finally:
+        kept, KEPT = KEPT, None
     ran = getattr(a, "ran", {})  # stage: exit code
     try:
         tocs, plans = addon_tocs(a.addon), []
@@ -7333,12 +7626,13 @@ def cmd_check(a):
             for path in a.plans:
                 plan = load_yaml(path)
                 plans.append((plan, encode(merge_sections(plan)).split("!")[2]))
-        tests = None
-        if "test" in ran or "check-plan" in ran:  # those stages keep no confidence, so the tests run once more
-            with tempfile.TemporaryDirectory() as folder:
-                results = os.path.join(folder, "tests.json")
-                run_stage(["test", a.addon, "--confidence", "--format", "json", "-o", results])
-                tests = check_report.read(results)
+        tests = {"clients": [], "confidence": {}}
+        for folder, got in kept:  # a stage tests changed copies of the addon too. The first run of a client is the plain one.
+            if folder == os.path.realpath(a.addon):
+                for client, row in confidence_report(got).items():
+                    if client not in tests["confidence"]:
+                        tests["clients"].append(client)
+                        tests["confidence"][client] = row
         fresh = "check-plan" in ran and written() != before  # not the review of an earlier check
         text = check_report.page(a.addon, plans, tocs, tests, check_report.read(review) if fresh else None, latest_runs(a.dest), getattr(a, "stopped", None))
         write_out(a.report, text)
@@ -7349,16 +7643,26 @@ def cmd_check(a):
     return code
 
 def run_check(a):
-    """Run the handoff commands in order and stop at the first that fails."""
+    """Run the handoff commands in order and stop at the first that fails. With --strict a missing line or a stage that cannot run fails too."""
     addon, plans = a.addon, a.plans
+    scenarios = os.path.join(addon, "tests", "scenarios.json")
+    required = os.path.join(a.tests, "scenarios.json") if a.tests else scenarios  # for the test stage: the one beside its tests
+    test = ["test", addon] + (["--tests", a.tests] if a.tests else []) + (["--require-scenarios", required] if a.strict and os.path.isfile(required) else [])
     a.visual = a.visual or bool(a.visual_profile)
     a.ran = {}
     visual = (["--visual"] if a.visual else []) + (["--visual-profile", a.visual_profile] if a.visual_profile else [])
-    again = ["ct", "check", addon, *plans] + visual
+    again = ["ct", "check", addon, *plans] + visual + (["--tests", a.tests] if a.tests else []) + (["--strict"] if a.strict else [])
 
-    def stage(name, *commands, skip=None, note=None):
+    def stage(name, *commands, skip=None, note=None, need=False):
+        """need: with --strict a skip fails (True) or says that the stage does not apply (None)."""
+        if skip and need and a.strict:
+            print("%-13s failed   %s" % (name, skip), flush=True)
+            a.ran[name], a.stopped = 1, name
+            print("CHECK FAILED at %s. --strict lets no stage be skipped that applies to this addon." % name)
+            print("Next: fix the first error above, then run: " + shlex.join(again))
+            return 1
         if skip:
-            print("%-13s skipped  %s" % (name, skip), flush=True)
+            print("%-13s %-7s  %s" % (name, "n/a" if need is None and a.strict else "skipped", skip), flush=True)
             return 0
         start, outputs = time.monotonic(), []
         for argv in commands:
@@ -7378,10 +7682,19 @@ def run_check(a):
                 print("Next: fix the first error above, then run: " + shlex.join(fixed))
         return code
 
+    def test_stage(skip=None):
+        code = stage("test", test, skip=skip)
+        if code or skip or not a.strict:
+            return code
+        none = untested(addon)
+        return stage("test", skip="no test ran for %s, which the addon has a TOC for" % " and ".join(none), need=True) if none else 0
+
     if not plans:
-        code = stage("test", ["test", addon])
+        code = test_stage()
         if code:
             return code
+        if a.strict:
+            print("%-13s n/a      there is no plan" % "plan stages")
         print("CHECK PASSED. There is no plan yet, so nothing was checked for the game.")
         print("Next: write plans/NAME.yaml (docs/authoring-plans.md), then run: " + shlex.join(["ct", "check", addon, "plans/NAME.yaml"]))
         return 0
@@ -7397,14 +7710,13 @@ def run_check(a):
     def missing(outputs):
         n = sum(int(m) for out in outputs for m in re.findall(r"(\d+) not found", out))
         return "%d log or fact lines not found in the source (see ct lines)" % n if n else ""
-    code = stage("lines", *(["lines", p, "--addon-src", addon] for p in plans), note=missing)
+    code = stage("lines", *(["lines", p, "--addon-src", addon] + (["--strict"] if a.strict else []) for p in plans), note=missing)
     if code:
         return code
-    scenarios = os.path.join(addon, "tests", "scenarios.json")
     loaded = [load_yaml(p) for p in plans]
-    runs_tests = (os.path.isfile(scenarios) and all(os.path.isfile(os.path.splitext(p)[0] + ".review.json") for p in plans)
+    runs_tests = (not a.tests and os.path.isfile(scenarios) and all(os.path.isfile(os.path.splitext(p)[0] + ".review.json") for p in plans)
                   and (a.visual or all(p.get("ct") != 2 for p in loaded)))
-    code = stage("test", ["test", addon], skip="check-plan runs the tests" if runs_tests else None)
+    code = test_stage("check-plan runs the tests" if runs_tests else None)
     if code:
         return code
     code = stage("check-plan", ["check-plan", addon, *plans, "--out", os.path.join("build", "review.json")] + visual)
@@ -7414,12 +7726,13 @@ def run_check(a):
         with open(os.path.join("build", "review.json"), encoding="utf-8") as fh:
             covered = json.load(fh)["routes"]
         if set(addon_tocs(addon)) - set(covered):  # the plans leave out a client that the addon supports
-            code = stage("test", ["test", addon])
+            code = test_stage()
             if code:
                 return code
-    why = None
+    why, need = None, True
     try:
         tocs = addon_tocs(addon)
+        need = set(tocs) == set(CLIENT_ALIAS) or None  # an addon for one client has nothing to verify on the other
         if set(tocs) != set(CLIENT_ALIAS):
             why = "it needs a TOC for both clients"
         elif set(scenario_requirements(scenarios)) != set(CLIENT_ALIAS):
@@ -7433,7 +7746,7 @@ def run_check(a):
         for p, b in zip(plans, builds):
             commands.append(["verify-addon", addon, p, "--expect-version", version, "--offline-only",
                              "--out", os.path.splitext(b)[0] + ".verify.json"] + (["--faults", faults] if os.path.isfile(faults) else []))
-    code = stage("verify-addon", *commands, skip=why)
+    code = stage("verify-addon", *commands, skip=why, need=need)
     if code:
         return code
     cards = sum(len(s["steps"]) for p in loaded for s in expand_cases(p)["sections"])  # one card for each case
@@ -7478,6 +7791,7 @@ def main(argv=None):
     p.add_argument("--verbose", action="store_true", help="name each screenshot that matched no attempt, with the nearest step and the gap in seconds")
     p.add_argument("--all-shots", dest="all_shots", action="store_true", help="copy screenshots that matched no attempt to runs/<id>/unassigned-shots/ of the nearest run")
     p = sub.add_parser("setup", help="create the per-user Python environment with the tools' requirements (PyYAML, jsonschema) that the ct launcher and the skills use; needs Python 3 with venv and network access once")
+    p.add_argument("--ui-source", nargs="?", const="both", choices=("era", "forever", "both"), help="instead, download Blizzard's own UI code for one or both clients to a folder of this user, or verify the copy that is there (needs Git and LuaJIT, and network access once for each game version)")
     p = sub.add_parser("doctor", help="say where collect looks for saved variables, what it finds, the file times and the likely reason for a miss (reads folder listings only)"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder"); p.add_argument("--plan", help="look for the files collect --plan would copy"); p.add_argument("--tools", action="store_true", help="check only Python, its packages and LuaJIT (exit 0 when ready); saved variables are not read")
     p.add_argument("--compare-skills", metavar="DIR", help="with --tools, compare this toolkit's guides and examples with a directory containing both skills")
     p = sub.add_parser("recordings", help="turn the CTProbe saved variables (CTProbe.lua after /ctp record and /reload) into <folder>/<client>.json, the recorded calls a plan mock can name (docs/offline-and-recordings.md, Record what your addon needs)"); p.add_argument("--src", help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="folder for the recording, such as a folder in your addon's repository that the plan's offline.recordings names (default in a checkout: tools/recordings; an installed copy of the tools needs -o, because an update replaces it)"); p.add_argument("--merge", action="store_true", help="keep the calls of the existing file that this run did not record (this run wins where both have a call)"); p.add_argument("--contribute", action="store_true", help="print, between markers, the calls this run recorded that tools/recordings/<client>.json lacks or holds in another shape and that fit signatures.json, ready for a pull request (docs/harvesting.md); writes no file, so an installed copy needs no -o"); p.add_argument("--suggest", metavar="FOLDER", help="run the addon's ct tests in FOLDER and print the /ctp record lines for the game calls that answered nothing (#372); writes no file"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="with --suggest: one client only"); p.add_argument("--tests", metavar="DIR", help="with --suggest: the addon's ct tests folder, as for ct test --tests")
@@ -7545,6 +7859,7 @@ def main(argv=None):
     p = sub.add_parser("drift", help="compare what the offline block predicts (offline.predicts) with the steps of real runs, for each client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts (as for offline)"); p.add_argument("--tests", help="addon folder whose ct test suite (predicts option) is also compared"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--format", choices=("text", "json"), default="text"); p.add_argument("--expect-version", dest="expect_version", help="compare only runs of this addon version (the version of the checkout under test)"); p.add_argument("--strict", action="store_true", help="exit 1 when a prediction was wrong or no step was compared")
     p.add_argument("--require-evidence", action="store_true", help="require current, checked evidence for every prediction (needs --expect-version)")
     p = sub.add_parser("capture-drift", help="emit /ctp record commands for steps where offline predictions drifted from real runs"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons()); p.add_argument("--tests", help="addon folder whose ct test suite (predicts option) is also compared"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--expect-version", dest="expect_version"); p.add_argument("--format", choices=("text", "json"), default="text")
+    p = sub.add_parser("drift-total", help="maintainer tool, output may change: add up ct drift --format json reports and count offline passes that failed in the game, for each client"); p.add_argument("reports", nargs="+", metavar="REPORT"); p.add_argument("--format", choices=("text", "json"), default="text")
     p = sub.add_parser("mutate", help="run mutation testing against an addon's ct test suite"); p.add_argument("addon", help="addon checkout folder"); p.add_argument("--files", nargs="+", help="glob(s) to limit mutated files"); p.add_argument("--limit", type=int, default=0); p.add_argument("--seed", type=int, default=1); p.add_argument("--jobs", type=int, default=1); p.add_argument("--timeout", type=int, default=60); p.add_argument("--client", choices=("era", "forever")); p.add_argument("--format", choices=("md", "json"), default="md"); p.add_argument("--list", action="store_true", dest="list_only")
     sub.add_parser("slots", help="show how many test processes may run on this computer, its free memory and load, and which runs hold a slot (CT_SLOTS=N sets the limit, CT_SLOTS=off turns it off)")
     p = sub.add_parser("census-diff", help="maintainer tool, output may change: compare two client census JSON snapshots and report API, widget, enum, CVar, frame, and template changes"); p.add_argument("old", help="older census JSON"); p.add_argument("new", help="newer census JSON"); p.add_argument("--format", choices=("text", "json"), default="text")
@@ -7571,7 +7886,7 @@ def main(argv=None):
     ap_visual.add_argument("--name")
     ap_visual.add_argument("--baselines")
     p = sub.add_parser("init", help="write a starter test, tests/test_smoke.lua, for an addon with no ct test, and run it. It never overwrites a file"); p.add_argument("addon", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)")
-    p = sub.add_parser("check", help="run the handoff steps in order and stop at the first failure: validate, compile, lines, test, check-plan, verify-addon. It runs the addon's Lua: use addons you trust"); p.add_argument("addon", help="the addon's folder, the one with its TOC files"); p.add_argument("plans", nargs="*", help="YAML plans in handoff order. Without a plan, only the tests run"); p.add_argument("--visual", action="store_true", help="pass --visual to check-plan (ct: 2 plans need it)"); p.add_argument("--visual-profile", choices=("local", "synthetic"), help="pass --visual and this profile to check-plan: synthetic works without the game's fonts"); p.add_argument("--report", metavar="FILE", help="also write one Markdown page with the offline, browser and game results for each client"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"), help="the evidence folder for --report (see ct collect)")
+    p = sub.add_parser("check", help="run the handoff steps in order and stop at the first failure: validate, compile, lines, test, check-plan, verify-addon. It runs the addon's Lua: use addons you trust"); p.add_argument("addon", help="the addon's folder, the one with its TOC files"); p.add_argument("plans", nargs="*", help="YAML plans in handoff order. Without a plan, only the tests run"); p.add_argument("--visual", action="store_true", help="pass --visual to check-plan (ct: 2 plans need it)"); p.add_argument("--visual-profile", choices=("local", "synthetic"), help="pass --visual and this profile to check-plan: synthetic works without the game's fonts"); p.add_argument("--strict", action="store_true", help="for CI: also fail on a log line or fact key that the source lacks, a missing required scenario, and a skipped stage that applies to the addon"); p.add_argument("--tests", metavar="DIR", help="folder of the ct tests when it is not ADDON/tests. check-plan and verify-addon read only ADDON/tests"); p.add_argument("--report", metavar="FILE", help="also write one Markdown page with the offline, browser and game results for each client"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"), help="the evidence folder for --report (see ct collect)")
     ap.format_help = lambda: grouped_help(sub)
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv and not argv[0].startswith("-") and argv[0] not in sub.choices:
@@ -7597,6 +7912,12 @@ def main(argv=None):
         print(w, file=sys.stderr)
 
     if a.cmd == "setup":
+        if a.ui_source:
+            import ui_source
+            try:
+                return ui_source.main(["--prepare", a.ui_source])
+            except (ValueError, OSError, subprocess.CalledProcessError) as e:
+                print("error:", e, file=sys.stderr); return 2
         return cmd_setup()
     if a.cmd == "validate":
         plan = load_yaml(a.plan)
@@ -7746,6 +8067,10 @@ def main(argv=None):
                 warnings += [w for w in info.get("warnings") or [] if w not in warnings]
                 er = empty_call_report(info.get("emptyCalls") or [])
                 empty_report += ("%s: %s" % (cl, er)) if er and len(clients) > 1 else er
+                for line in assumption_lines(info.get("chosenDefaults") or []) + window_lines(info.get("windowAnswers")):
+                    empty_report += (cl + ": " if cl and len(clients) > 1 else "") + line + "\n"
+                if info.get("needsLevel10"):
+                    empty_report += level10_report(toc_client(info["interface"]), info["needsLevel10"]) + "\n"
         except (ValueError, RuntimeError) as e:
             print("error:", e, file=sys.stderr); return 2
         bad = sum(i["result"] == "fail" for i in items)
@@ -7869,6 +8194,8 @@ def main(argv=None):
                     payload["format"] = 9
                 if any(row.get("expectedAbsent") or row.get("fidelity", {}).get("unverifiedAbsences") for row in got["results"]):
                     payload["format"] = 10
+                if conf:
+                    payload["format"] = 11
                 if gates:
                     payload.update(ok=False, gateFailures=gates)
                 out_text = json.dumps(payload, indent=1, sort_keys=True) + "\n"
@@ -7904,6 +8231,8 @@ def main(argv=None):
                 er = empty_call_report(got["emptyCalls"].get(cl, []))
                 if er:
                     lines.append(("%s: %s" % (cl, er)).rstrip("\n"))
+                if cl in got["needsLevel10"]:
+                    lines.append(level10_report(cl, got["needsLevel10"][cl]))
             if got["skipped"]:
                 lines.append("skipped %d file(s) that do not call ct.test: %s" % (len(got["skipped"]), ", ".join(got["skipped"][:5]) + (", ..." if len(got["skipped"]) > 5 else "")))
             for msg in strict_failures:
@@ -8051,6 +8380,17 @@ def main(argv=None):
         if a.require_evidence and not rep["evidence"]["complete"]:
             return 1
         return 1 if a.strict and (rep["drift"] or not any(s["total"] for s in rep["flavors"].values())) else 0
+    if a.cmd == "drift-total":
+        try:
+            reports = []
+            for name in a.reports:
+                with open(name, encoding="utf-8") as f:
+                    reports.append(json.load(f))
+            rep = drift_total(reports)
+        except (ValueError, OSError, KeyError, TypeError) as e:
+            print("error:", e, file=sys.stderr); return 2
+        print(json.dumps(dict(rep, format=JSON_FORMAT), indent=1) if a.format == "json" else drift_total_text(rep))
+        return 0
     if a.cmd == "capture-drift":
         plan = load_yaml(a.plan)
         empty_calls, nil_reads = {}, {}
@@ -8190,7 +8530,7 @@ def next_step(argv, code):
     first = getattr(a, "folder", None) or getattr(a, "plan", None) or "."
     again = shlex.join(["ct"] + list(argv))
     done = {
-        "setup": "ct doctor --tools",
+        "setup": "add the CT_UI_SOURCE lines above to ~/.checkthat.env, then run: ct doctor --tools" if getattr(a, "ui_source", None) else "ct doctor --tools",
         "validate": "ct check ADDON_FOLDER " + shlex.quote(first),
         "lines": "ct check ADDON_FOLDER " + shlex.quote(first),
         "test": shlex.join(["ct", "check", first]),
@@ -8211,6 +8551,7 @@ def next_step(argv, code):
 
 
 if __name__ == "__main__":
+    sys.modules["ct"] = sys.modules["__main__"]  # plan_check and the other tools import ct: one module, so one KEPT
     code = main()
     hint = next_step(sys.argv[1:], code)
     if hint:

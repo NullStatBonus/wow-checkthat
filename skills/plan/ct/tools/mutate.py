@@ -12,7 +12,7 @@ apart as timed out (a hang the mutant caused, or a machine too slow for the time
 score (killed / killed + survived) and lists the survivors and the timeouts by file and line.
 
 The run is on demand and takes about 2 seconds per mutant, so --limit picks a seeded random sample of N mutants (the same
-seed gives the same sample). Run `make build` first: some tests read build/*.ct. Mutants that are equal to the original
+seed gives the same sample). Run `make build` first: some tests read build/plans/*.ct. Mutants that are equal to the original
 program (a comment, a string) are avoided by masking strings and comments before matching; a few equivalent mutants still
 survive, so read the list before adding a test for each.
 """
@@ -398,7 +398,7 @@ def changed_lua_files(root, base_ref):
 
 
 def export_ref(root, ref, dest):
-    """Extract a git ref into dest and copy build/ from root if present (tests read build/*.ct)."""
+    """Extract a git ref into dest and copy build/ from root if present (tests read build/plans/*.ct)."""
     import io, tarfile
     r = subprocess.run(["git", "archive", ref], cwd=root, capture_output=True)
     if r.returncode != 0:

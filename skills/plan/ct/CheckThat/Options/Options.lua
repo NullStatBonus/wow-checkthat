@@ -50,6 +50,8 @@ end
 
 local registry, window, launcher, provider, minor, profiles, shell
 function Options.Notify(profileChanged)
+    local themes = ns.Settings.Themes()
+    if profileChanged and themes then themes.Refresh() end
     if registry then registry.Notify(APP) end
     -- Native pages have no registry binding for the window header.
     if profileChanged and window then window.Refresh() end
@@ -339,17 +341,17 @@ end
 
 local function slider(group, key, name, desc)
     local k = ns.Settings.keys[key]
-    return add(group, key, { type = "range", width = 1.5, name = name, desc = desc, min = k.min, max = k.max, step = 1,
+    return add(group, key, { type = "range", width = 1.5, name = name, desc = desc, min = k.min, max = k.max, step = 5,
         get = function() return ns.Settings.Get(key) end,
         set = function(_, v) ns.Settings.Set(key, v) end })
 end
 
 function Options.Appearance(order)
     local g = page(L["Appearance"], order)
-    introduction(g, L["Checklist card"], L["Set size, opacity and position here. The card background is black."])
+    introduction(g, L["Checklist card"], L["Set size, opacity and position here. The background color follows the theme."])
     add(g, "h_look", { type = "header", name = L["Size and opacity"] })
-    slider(g, "card.scale", L["Scale"], L["Resize the card from 50 to 200 percent."])
-    slider(g, "card.background-opacity", L["Background opacity"], L["The background is pure black. At 0 no background or border is drawn."])
+    slider(g, "card.scale", L["Size"], L["Resize the card from 25 to 250 percent."])
+    slider(g, "card.background-opacity", L["Background opacity"], L["At 0 no background or border is drawn."])
     slider(g, "card.text-opacity", L["Text opacity"], L["Dim the card text."])
     gap(g, "g1")
     add(g, "h_pos", { type = "header", name = L["Position"] })
@@ -362,7 +364,7 @@ function Options.Appearance(order)
     gap(g, "g2")
     add(g, "h_sound", { type = "header", name = L["Sound"] })
     add(g, "card.sound", { type = "toggle", width = "full", name = L["Play result sounds"],
-        desc = L["A short sound when a step gets its result, also while the card is hidden. The game's sound effects volume applies."],
+        desc = L["A short sound when a step gets its result, also while the card is hidden."],
         get = function() return ns.Settings.Get("card.sound") end,
         set = function(_, v) ns.Settings.Set("card.sound", v) end })
     return g
@@ -372,7 +374,7 @@ function Options.Advanced(order)
     local g = page(L["Advanced"], order)
     introduction(g, L["Runs, macro and troubleshooting"], L["Set how many runs to keep, the CT macro and the self-check, or collect a problem report. Choose a profile in Profiles."])
     add(g, "h_store", { type = "header", name = L["Stored runs"] })
-    note(g, "storeHelp", grey(L["Set how many runs to keep. When you start a run, CheckThat deletes the oldest runs above this number. The current run of each character always stays."]))
+    note(g, "storeHelp", grey(L["When you start a run, CheckThat deletes the oldest runs above this number. The current run of each character always stays."]))
     add(g, "runLimit", { type = "range", width = 1.5, name = L["Runs to keep"],
         min = ns.App.RUN_LIMIT.min, max = ns.App.RUN_LIMIT.max, step = 1,
         get = function() return ns.App.db and ns.App.RunLimit() or ns.App.RUN_LIMIT.default end,
@@ -392,7 +394,7 @@ function Options.Advanced(order)
             if ns.Card then ns.Card.FollowMacro(true); ns.Card.Refresh() end
         end,
     })
-    note(g, "macroFollowHelp", grey(L["CheckThat rewrites the CT macro with the commands of the current step. Put the macro on a bar and bind a key to it. The macro never records a result. You still press a result key. It changes only out of combat."]))
+    note(g, "macroFollowHelp", grey(L["Out of combat, CheckThat rewrites the CT macro with the commands of the current step. The macro never records a result, so you still press a result key."]))
     gap(g, "g2")
     add(g, "h_selfcheck", { type = "header", name = L["Self-check"] })
     add(g, "loginCheck", {
@@ -400,7 +402,7 @@ function Options.Advanced(order)
         get = function() return profile().loginCheck end,
         set = function(_, value) profile().loginCheck = value and true or false; ns.App.Log("loginCheck " .. (value and "on" or "off")) end,
     })
-    note(g, "loginCheckHelp", grey(L["After login and out of combat, CheckThat runs the self-checks that your imported plans name. It prints one line in chat. This runs code from other addons, so leave it off unless you test them. It takes effect at the next login."]))
+    note(g, "loginCheckHelp", grey(L["After login, CheckThat runs the self-checks that your imported plans name and prints one line in chat. This runs code from other addons, so leave it off unless you test them."]))
     gap(g, "g3")
     add(g, "h_debug", { type = "header", name = L["Recording"] })
     add(g, "debug", {
@@ -408,7 +410,7 @@ function Options.Advanced(order)
         get = function() return profile().debug end,
         set = function(_, value) profile().debug = value and true or false; ns.App.Log("debug " .. (value and "on" or "off")) end,
     })
-    note(g, "debugHelp", grey(L["Turn recording on. Repeat the problem. Open the report. Press Ctrl+A, then Ctrl+C to copy it. Turn recording off."]))
+    note(g, "debugHelp", grey(L["Turn recording on, repeat the problem and open the report. Press Ctrl+A, then Ctrl+C to copy it."]))
     add(g, "h_report", { type = "header", name = L["Debug report"] })
     note(g, "reportHelp", grey(L["Review the recorded events before sharing them."]))
     add(g, "h_clear", { type = "header", name = L["Clear"] })
@@ -419,16 +421,6 @@ function Options.Advanced(order)
     return g
 end
 
-function Options.Commands()
-    return {
-        { "ct", "/ct", L["Open the checklist."] },
-        { "import", "/ct import", L["Paste a plan string."] },
-        { "start", "/ct start <addon>", L["Start a run for an imported plan."] },
-        { "debug", "/ct debug on", L["Record diagnostics while you repeat a problem."] },
-        { "log", "/ct log", L["Copy the debug report to share it."] },
-    }
-end
-
 function Options.About(order)
     local g = page(L["About"], order)
     add(g, "title", { type = "description", fontSize = "large", width = "full", name = L["CheckThat"] })
@@ -437,16 +429,15 @@ function Options.About(order)
     text(g, "what", L["Guide a test run and record evidence for review."])
     gap(g, "g1")
     add(g, "h_cmds", { type = "header", name = L["Commands"] })
-    local commands = Options.Commands()
-    for _, c in ipairs(commands) do
-        text(g, "cmd_" .. c[1], L["|cffdddddd%s|r  %s"]:format(c[2], grey(c[3])))
+    local commands, topics = ns.Slash.Commands()
+    for i, c in ipairs(commands) do
+        text(g, "cmd_" .. i, L["|cffdddddd%s|r  %s"]:format(c[1], grey(c[2])))
     end
     gap(g, "helpGap")
     add(g, "h_help", { type = "header", name = L["Find the right command"] })
-    text(g, "helpAppearance", L["/ct help appearance - card settings and valid values."])
-    text(g, "helpRuns", L["/ct help runs - importing plans, verdicts and exports."])
-    text(g, "helpDiagnostics", L["/ct help diagnostics - recording, copying and clearing diagnostic reports."])
-    note(g, "commandHelp", grey(L["Use /ct status to check settings. Use /ct get <key> to read a value. Use /ct set <key> <value> to change it."]))
+    for i, c in ipairs(topics) do
+        text(g, "topic_" .. i, L["|cffdddddd%s|r  %s"]:format(c[1], grey(c[2])))
+    end
     return g
 end
 
@@ -494,6 +485,9 @@ local function formPage(lib, id, title, tab, keys)
                 item = {create=ns.SettingsUI.CategoryRows(lib,args,id=="plans")}
             elseif key=="list" then
                 item = {description=L["No plans are imported. Select Import a plan below."], visible=function() return not next(ns.App.db.plans) end}
+            elseif key=="runLimit" then
+                item = {kind="range",exact=true,title=widget.name,min=widget.min,max=widget.max,step=widget.step,
+                    get=widget.get,set=function(value) widget.set(nil,value) end}
             elseif widget.confirm then
                 item.target = id == "plans" and function() return ns.App.db.plans[ns.App.PendingPlan()] end
                     or function() return ns.App.db.runs[Options.state.run] end
@@ -538,8 +532,9 @@ local function buildWindow(lib)
         elseif id == "appearance" or id == "about" then
             local ui = ns.SettingsUI
             local tabs = id == "appearance" and {
-                { id = "card", title = L["Card"], render = ui.Appearance(lib) },
-                { id = "sound", title = L["Sound"], render = ui.Appearance(lib, true) },
+                assert(ns.Settings.Themes().SettingsTab({ strings = L })),
+                { id = "card", title = L["Card"], render = ui.Card(lib) },
+                { id = "sound", title = L["Sound"], render = ui.Sound(lib) },
             } or {
                 { id = "about", title = L["About"], render = ui.About(lib) },
                 { id = "cli", title = L["CLI"], render = ui.CLI(lib) },
@@ -550,7 +545,7 @@ local function buildWindow(lib)
         end
         if page then
             if id == "home" or id == "plans" then page.group = L["Setup"]
-            elseif id == "appearance" then page.group, page.help = L["Display"], L["Adjust the checklist card and result sounds."]
+            elseif id == "appearance" then page.group, page.help = L["Display"], L["Choose a theme, the look of the card and the result sounds."]
             elseif id == "advanced" then page.help = L["Manage saved runs, macro behavior and troubleshooting."]
             elseif id == "about" then page.help = L["Check the addon version, library providers and available commands."] end
             pages[#pages+1] = page
@@ -561,7 +556,7 @@ local function buildWindow(lib)
         native = true, app = APP, title = L["CheckThat"], icon = "Interface\\AddOns\\CheckThat\\Media\\icon.tga",
         addonTitle = L["Addon"],
         formLayout = { headings = "rule", actions = "flow", maxWidth = 600 },
-        personalProfiles = true, popupRgb = {0, 0, 0},
+        personalProfiles = true, style = ns.Settings.Style(), closeStyle = ns.CloseStyle(lib),
         scope = function()
             local name = ns.Settings.ProfileName()
             local db = ns.addon.db
@@ -584,7 +579,7 @@ local function buildWindow(lib)
 end
 
 local function settingsWindow()
-    local lib, revision = ns.LTTProvider(18, "NewSettingsWindow", "NewFormPage", "NewSettingsRegistry", "NewTabbedPage")
+    local lib, revision = ns.LTTProvider(21, "NewSettingsWindow", "NewFormPage", "NewSettingsRegistry", "NewTabbedPage", "NewThemes", "NewLookSettings")
     if window and (provider ~= lib or minor ~= revision or profiles ~= lib.NewProfilesPage or shell ~= lib.NewSettingsWindow) then
         window.Close()
         if launcher then launcher.Release() end
@@ -627,7 +622,7 @@ end
 
 ns.Start(function(addon)
     for _, event in ipairs({ "OnProfileCopied", "OnProfileReset", "OnProfileDeleted" }) do
-        addon.db.RegisterCallback(Options, event, function() Options.Notify() end)
+        addon.db.RegisterCallback(Options, event, function() Options.Notify(true) end)
     end
     settingsWindow()
 end)

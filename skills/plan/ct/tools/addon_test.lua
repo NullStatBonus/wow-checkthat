@@ -1,5 +1,5 @@
 -- The Lua side of ct test (#273): runs one test file of an addon against one TOC. Each test is a fresh load of the addon in the
--- fake client at the newest offline level, with one hook step that calls the test function with ctx (docs/addon-tests.md).
+-- fake client at the default offline level (Runner.DEFAULT), with one hook step that calls the test function with ctx (docs/addon-tests.md).
 --
 --   luajit tools/addon_test.lua JOB.json
 --   JOB: { "toc": path, "file": path, "out": path, "client": "era"|"forever"?, "interface": n?, "addon": name?, "testDir": path?, "name": text?,
@@ -25,9 +25,9 @@ package.loaded["checkthat.staticSnapshot"] = job.staticSnapshot
 package.loaded["checkthat.bundledSnapshot"] = job.bundledSnapshot
 
 local OPTIONS = { mocks = true, savedVariables = true, checkThat = true, clients = true, uncachedItems = true, character = true, perCharacter = true,
-    level = true, state = true, failOnError = true, predicts = true, delayedServer = true, scenario = true, optionalDeps = true, savedVariablesFile = true }
+    level = true, state = true, failOnError = true, predicts = true, delayedServer = true, scenario = true, optionalDeps = true, savedVariablesFile = true, server = true, secrets = true, clientState = true }
 local CLIENTS = { era = true, forever = true }
-local LOAD_ORDER = { early = true, late = true, missing = true } -- when CheckThat's global is there (docs/addon-tests.md)
+local LOAD_ORDER = { early = true, late = true, missing = true, installed = true } -- when CheckThat's global is there (docs/addon-tests.md)
 local tests = {}
 -- savedVariablesFile: each file is read once, so tests that name it agree even when it changes during the run.
 local SavedFile = dofile(here .. "/tools/saved_file.lua")
@@ -37,25 +37,38 @@ local function readSaved(name, path)
     if savedFiles[path] then return savedFiles[path] end
     local full = path
     if not (path:match("^[/\\]") or path:match("^%a:")) then full = (job.file:match("^(.*)[/\\][^/\\]*$") or ".") .. "/" .. path end -- beside the test file
-    local h, why = io.open(full, "rb")
+    local h, why, code = io.open(full, "rb")
+    if not h and code == 2 then -- ENOENT: any other error is reported
+        -- The file is gone and its .bak copy is there: Forever loads the copy and Era starts without saved data (measured, #1086).
+        local copy = io.open(full .. ".bak", "rb")
+        if copy and job.client == "forever" then h = copy
+        elseif copy then
+            copy:close()
+            savedFiles[path] = { vars = {}, text = "" }
+            return savedFiles[path]
+        end
+    end
     if not h then error(("ct.test %q: savedVariablesFile: %s"):format(name, tostring(why)), 3) end
     local text = h:read("*a")
     h:close()
     local vars, bad = SavedFile.read(text)
-    if not vars then error(("ct.test %q: savedVariablesFile %s, %s. What the game does with a damaged file is not measured."):format(name, path, bad), 3) end
-    savedFiles[path] = { vars = vars, text = text }
+    -- A file that is not valid Lua loads nothing, also when a good .bak copy is there (measured, #1086, both clients). The text is only
+    -- compiled as source, never run. A file that compiles holds something the game never writes, such as code: that is refused.
+    if not vars and loadstring(text, "=saved", "t") then error(("ct.test %q: savedVariablesFile %s, %s. The game never writes such a file."):format(name, path, bad), 3) end
+    savedFiles[path] = { vars = vars or {}, text = text, damaged = not vars and (path .. ", " .. bad) or nil }
     return savedFiles[path]
 end
 -- The test file's `...`: fields are only added, never removed or changed in meaning.
 -- client and interface say which client this run of the file is for, so a file can pick its mocks before it registers tests.
-local ct = { API = 10, client = job.client, interface = job.interface } -- 10: savedVariablesFile, ctx.quit, ctx.crash and ctx.savedText; 9: optional ctx.capture; 8: castResult; 7: scenario, delayedServer, ctx.settle, behavioral coverage; 6: ctx behavioral primitives; 5: predicts option; 4: failOnError; 3: ctx.character/state; 2: ctx.addonSent/level
+local ct = { API = 11, client = job.client, interface = job.interface } -- 11: server and ctx.server, secrets and ctx.secretAnswers, clientState; 10: savedVariablesFile, ctx.quit, ctx.crash and ctx.savedText; 9: optional ctx.capture; 8: castResult; 7: scenario, delayedServer, ctx.settle, behavioral coverage; 6: ctx behavioral primitives; 5: predicts option; 4: failOnError; 3: ctx.character/state; 2: ctx.addonSent/level
+local serverProblem = assert(loadfile(here .. "/tests/fake_server.lua"))().problem
 function ct.test(name, options, fn)
     if fn == nil then fn, options = options, nil end
     if type(name) ~= "string" or name == "" then error("ct.test: the first value is the test's name", 2) end
     if type(fn) ~= "function" then error(("ct.test %q: the last value is the test function"):format(name), 2) end
     if options ~= nil and type(options) ~= "table" then error(("ct.test %q: the options are a table"):format(name), 2) end
     for k in pairs(options or {}) do
-        if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError, predicts, delayedServer, scenario or savedVariablesFile)"):format(name, tostring(k)), 2) end
+        if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError, predicts, delayedServer, scenario, savedVariablesFile, server, secrets or clientState)"):format(name, tostring(k)), 2) end
     end
     local order = (options or {}).checkThat
     if type(order) == "table" then -- { api = n }: CheckThat's API as an older version had it (#339)
@@ -65,9 +78,9 @@ function ct.test(name, options, fn)
             error(("ct.test %q: checkThat = { api = n } takes only api, a whole number from 1"):format(name), 2)
         end
     elseif order ~= nil and not LOAD_ORDER[order] then
-        error(("ct.test %q: checkThat is \"early\", \"late\", \"missing\" or { api = n }, got %s"):format(name, tostring(order)), 2)
+        error(("ct.test %q: checkThat is \"early\", \"late\", \"missing\", \"installed\" or { api = n }, got %s"):format(name, tostring(order)), 2)
     end
-    local lvl = (options or {}).level -- an older offline level a test keeps (ct test runs the newest by default)
+    local lvl = (options or {}).level -- the offline level of this test, when it is not the default
     if lvl ~= nil and (type(lvl) ~= "number" or lvl % 1 ~= 0 or lvl < 7 or lvl > Runner.LEVEL) then
         error(("ct.test %q: level is a whole number from 7 to %d"):format(name, Runner.LEVEL), 2)
     end
@@ -97,6 +110,18 @@ function ct.test(name, options, fn)
     if ds ~= nil and type(ds) ~= "boolean" then
         error(("ct.test %q: delayedServer is true or false"):format(name), 2)
     end
+    local server = (options or {}).server
+    local serverErr = server ~= nil and serverProblem(server)
+    if serverErr then error(("ct.test %q: %s"):format(name, serverErr), 2) end
+    local secrets = (options or {}).secrets
+    if secrets ~= nil and type(secrets) ~= "boolean" then error(("ct.test %q: secrets is true or false"):format(name), 2) end
+    if secrets and (lvl or job.level or Runner.DEFAULT) < 9 then error(("ct.test %q: secrets needs offline level 9"):format(name), 2) end
+    local areas = (options or {}).clientState
+    if areas ~= nil and type(areas) ~= "table" then error(("ct.test %q: clientState is a table of ctx.state areas, such as { gameRules = { ... } }"):format(name), 2) end
+    for _, k in ipairs({ "incomingChat", "incomingAddon", "incomingReportResult" }) do
+        if areas and areas[k] ~= nil then error(("ct.test %q: clientState fires no events, so it cannot take %s. Use ctx.state in the test"):format(name, k), 2) end
+    end
+    if areas and (lvl or job.level or Runner.DEFAULT) < 9 then error(("ct.test %q: clientState needs offline level 9"):format(name), 2) end
     local sc = (options or {}).scenario
     if sc ~= nil and (type(sc) ~= "string" or sc == "") then
         error(("ct.test %q: scenario is a non-empty string"):format(name), 2)
@@ -108,16 +133,16 @@ function ct.test(name, options, fn)
     local from, files = (options or {}).savedVariablesFile, nil
     if from ~= nil then
         if options.savedVariables ~= nil then error(("ct.test %q: use savedVariables or savedVariablesFile, not both"):format(name), 2) end
-        if lvl ~= nil and lvl < 9 then error(("ct.test %q: savedVariablesFile needs offline level 9"):format(name), 2) end
+        if (lvl or job.level or Runner.DEFAULT) < 9 then error(("ct.test %q: savedVariablesFile needs offline level 9"):format(name), 2) end
         if type(from) ~= "table" then from = { account = from } end
         for k in pairs(from) do if k ~= "account" and k ~= "character" then error(("ct.test %q: savedVariablesFile takes account and character, got %s"):format(name, tostring(k)), 2) end end
         files = { account = from.account ~= nil and readSaved(name, from.account) or nil, character = from.character ~= nil and readSaved(name, from.character) or nil }
         if not next(files) then error(("ct.test %q: savedVariablesFile is a path, or { account = path, character = path }"):format(name), 2) end
     end
-    tests[#tests + 1] = { name = name, options = options or {}, fn = fn, savedFiles = files }
+    tests[#tests + 1] = { name = name, options = options or {}, fn = fn, savedFiles = files, level = lvl or job.level or Runner.DEFAULT }
 end
 
-local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, handledErrors = {}, guessedKeys = {}, chosenDefaults = {}, mockAnswers = {}, warnings = {}, skippedScenarios = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
+local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, handledErrors = {}, guessedKeys = {}, chosenDefaults = {}, windowAnswers = {}, mockAnswers = {}, touched = {}, warnings = {}, skippedScenarios = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
 if job.checkScenarios or job.trackMeasurements then out.measuredCalls = {} end
 local trace
 if job.gapTrace then
@@ -140,6 +165,7 @@ local function scenarioCalls(calls, run)
         evidence[key] = names
         names[#names + 1] = name
     end
+    for api in pairs(calls.windowAnswers) do out.windowAnswers[api] = true end
     for api in pairs(calls.chosenDefaults) do
         out.chosenDefaults[api] = true
         add("chosenDefaults", api)
@@ -180,7 +206,14 @@ if factory then
         local receiver = fn
         if kind == "method" then fn = receiver[field] end
         if fn == nil and kind == "method" then error(("attempt to call method '%s' (a nil value)"):format(tostring(field)), 2) end
-        if callbacks.observe then fn = callbacks.observe(fn, field, kind) end
+        -- The observer calls type and other globals. A test can replace one with its own function, whose calls come back here (#1225).
+        if callbacks.observe and not callbacks.busy then
+            callbacks.busy = true
+            local fine, seen = pcall(callbacks.observe, fn, field, kind)
+            callbacks.busy = false
+            if not fine then error(seen, 0) end
+            fn = seen
+        end
         if kind == "method" then return function(...) return fn(receiver, ...) end end
         return fn
     end)
@@ -195,22 +228,37 @@ end
 if not ok then out.error = "the test file raised " .. tostring(err); finish(1) end
 if #tests == 0 then out.error = "the test file registers no test (ct.test)"; finish(1) end
 
--- Collecting after a test does the collector's work at the cheapest time, so let it start later while a test runs.
-collectgarbage("setpause", 300)
-local HEAP_KB = 200 * 1024
-local seen, failed, empty, warned, seenHandled, seenGuessed = {}, false, {}, {}, {}, {}
-local expected = {}
-local Fork = dofile(here .. "/tools/fork_tests.lua")
-local CARRIED = { "ok", "steps", "interface", "build", "uiSourceProviders", "nilReads", "freshSavedReads", "absenceEvidence", "emptyCalls",
-    "handledErrors", "guessedKeys", "interactions", "warnings" }
-local shared, carries, roots = {}, false, {}
-for i, t in ipairs(tests) do roots[2 * i - 1], roots[2 * i] = t.fn, t.options end
-for _, value in ipairs(made) do roots[#roots + 1] = value end
+-- The level is set when the test registers. Level 10 reads only the folder that tools/ct.py checked, never a variable.
+local function pinnedSource(t)
+    if t.level < 10 then return job.uiSource end
+    return job.pinnedSource or false
+end
 local function selected(t)
     local forClient = not (t.options.clients and job.client)
     for _, client in ipairs(t.options.clients or {}) do if client == job.client then forClient = true end end
     return forClient and (not job.name or t.name == job.name or (not job.exactName and t.name:find(job.name, 1, true) ~= nil))
 end
+-- Level 10 needs Blizzard's own UI code (#1129). tools/ct.py finds it and starts this file again, or stops the run.
+if not job.pinnedSource then
+    for _, t in ipairs(tests) do
+        if selected(t) and t.level >= 10 and t.level <= Runner.LEVEL then
+            out.needsUiSource, out.error = true, Runner.needsSource(job.client, t.level)
+            finish(1)
+        end
+    end
+end
+
+-- Collecting after a test does the collector's work at the cheapest time, so let it start later while a test runs.
+collectgarbage("setpause", 300)
+local HEAP_KB = 200 * 1024
+local seen, failed, empty, warned, seenHandled, seenGuessed = {}, false, {}, {}, {}, {}
+local expected, notLoaded = {}, {}
+local Fork = dofile(here .. "/tools/fork_tests.lua")
+local CARRIED = { "ok", "level", "steps", "interface", "build", "uiSourceProviders", "uiSourceNotLoaded", "nilReads", "freshSavedReads", "absenceEvidence", "emptyCalls",
+    "handledErrors", "guessedKeys", "interactions", "warnings", "needsLevel10" }
+local shared, carries, roots = {}, false, {}
+for i, t in ipairs(tests) do roots[2 * i - 1], roots[2 * i] = t.fn, t.options end
+for _, value in ipairs(made) do roots[#roots + 1] = value end
 -- Equal options give equal loads. A function is equal only to itself.
 local function groupKey(v)
     if type(v) == "string" then return "string:" .. #v .. ":" .. v end -- the length keeps two fixtures from giving one key
@@ -224,6 +272,46 @@ local function groupSize(index)
     local key, n = groupKey(tests[index].options), 0
     for j = index, #tests do if selected(tests[j]) and groupKey(tests[j].options) == key then n = n + 1 end end
     return n
+end
+-- The types of claim a test's source touches (#1084). Read from the text: a wrapper on a widget method would change the addon under test.
+local CLAIMS = {}
+local function claims(kind, prefix, names) for n in names:gmatch("%S+") do CLAIMS[#CLAIMS + 1] = { kind, prefix .. n .. "%s*%(" } end end
+claims("layout", ":%s*", [[GetWidth GetHeight GetSize GetLeft GetRight GetTop GetBottom GetCenter GetRect GetScaledRect GetBoundsRect
+    GetPoint GetPointByName GetStringWidth GetStringHeight GetUnboundedStringWidth GetWrappedWidth GetHitRectInsets IsMouseOver]])
+claims("layout", "ctx%.", "moveCursor")
+claims("drawing", ":%s*", [[GetTextColor GetShadowColor GetShadowOffset GetFont GetFontObject GetTexture GetAtlas GetTexCoord GetVertexColor
+    GetBlendMode GetDrawLayer GetAlpha GetEffectiveAlpha GetBackdrop GetBackdropColor GetBackdropBorderColor GetStatusBarColor
+    GetStatusBarTexture IsDesaturated]])
+claims("events", "ctx%.", "fire advance settle combat")
+claims("server", "ctx%.", "settle")
+claims("server", "ctx%.server%.", "plan act log")
+CLAIMS[#CLAIMS + 1] = { "server", "ctx%.state%s*%(%s*[^%s%)]" } -- ctx.state() only reads
+local sources = {}
+local function sourceLines(path)
+    if not sources[path] then
+        local lines, f = {}, io.open(path, "r")
+        if f then for line in f:lines() do lines[#lines + 1] = (line:gsub("%-%-.*", "")) end; f:close() end
+        sources[path] = lines
+    end
+    return sources[path]
+end
+local function touch(text)
+    for _, c in ipairs(CLAIMS) do if text:find(c[2]) then out.touched[c[1]] = true end end
+end
+local sharedRead
+local function touchTest(t)
+    local info = debug.getinfo(t.fn, "S")
+    touch(table.concat(sourceLines(info.source:sub(2)), "\n", info.linedefined, math.min(info.lastlinedefined, #sourceLines(info.source:sub(2)))))
+    if sharedRead then return end
+    sharedRead = true
+    -- The rest of the test file holds the helpers. A test that did not run stays out.
+    local inTest, rest = {}, {}
+    for _, other in ipairs(tests) do
+        local o = debug.getinfo(other.fn, "S")
+        if o.source:sub(2) == job.file then for n = o.linedefined, o.lastlinedefined do inTest[n] = true end end
+    end
+    for n, line in ipairs(sourceLines(job.file)) do if not inTest[n] then rest[#rest + 1] = line end end
+    touch(table.concat(rest, "\n"))
 end
 local function addCounts(into, from)
     for key, value in pairs(from) do
@@ -250,12 +338,12 @@ for index, t in ipairs(tests) do
         end
     end
     if forClient and named then
-        local spec = { toc = job.toc, uiHelpers = job.uiHelpers, level = t.options.level or Runner.LEVEL, mocks = t.options.mocks, savedVariables = t.options.savedVariables, savedFiles = t.savedFiles,
-            uncachedItems = t.options.uncachedItems, state = t.options.state, character = t.options.character, perCharacter = t.options.perCharacter,
-            delayedServer = t.options.delayedServer, recordings = job.recordings, steps = { { hook = "test" } } }
+        local spec = { toc = job.toc, uiHelpers = job.uiHelpers, level = t.level, mocks = t.options.mocks, savedVariables = t.options.savedVariables, savedFiles = t.savedFiles,
+            uncachedItems = t.options.uncachedItems, state = t.options.state, clientState = t.options.clientState, character = t.options.character, perCharacter = t.options.perCharacter,
+            delayedServer = t.options.delayedServer, server = t.options.server, secrets = t.options.secrets, recordings = job.recordings, steps = { { hook = "test" } } }
         local foe = t.options.failOnError
         if job.forceErrors then foe = true elseif foe == nil then foe = job.failOnError end
-        foe = foe and true or false
+        if foe ~= nil then foe = foe and true or false end -- unset stays unset: level 10 has its own default (#1154)
         local optDeps = t.options.optionalDeps
         if optDeps == nil then optDeps = job.optionalDeps end
         if optDeps == nil then optDeps = true end
@@ -263,11 +351,11 @@ for index, t in ipairs(tests) do
         spec.absenceRules = checks and job.absenceRules and job.absenceRules[t.options.scenario]
         local sequence = job.eventSequences and job.eventSequences[t.options.scenario]
         local matched = sequence and {}
-        local calls = checks and { measuredCalls = {}, chosenDefaults = {}, mockAnswers = {} } or out
+        local calls = checks and { measuredCalls = {}, chosenDefaults = {}, windowAnswers = {}, mockAnswers = {} } or out
         local review = job.checkpoints and job.checkpoints[t.options.scenario]
         local observer = review and dofile(here .. "/tools/plan_observer.lua")(here, review)
         local visual = job.visual and (not job.visual.verify or review) and assert(loadfile(here .. "/tools/visual/capture.lua"))(here, Json, job.visual, t.name, review, t.options.scenario)
-        local options = { visual = visual, prepare = visual and visual.prepare, uiSource = job.uiSource, eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
+        local options = { visual = visual, prepare = visual and visual.prepare, uiSource = pinnedSource(t), eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, windowAnswers = calls.windowAnswers, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early", observer = observer,
             testCallbacks = callbacks, gapTrace = trace, testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true }
         local plain = Fork.available and not (checks or observer or visual or trace or sequence)
@@ -279,7 +367,7 @@ for index, t in ipairs(tests) do
                 if selected(tests[j]) and groupKey(tests[j].options) == key then group[#group + 1] = tests[j] end
             end
             if #group > 1 then
-                local own = { chosenDefaults = {}, mockAnswers = {}, measuredCalls = calls.measuredCalls and {} }
+                local own = { chosenDefaults = {}, windowAnswers = {}, mockAnswers = {}, measuredCalls = calls.measuredCalls and {} }
                 for k, v in pairs(own) do options[k] = v end
                 local done = Fork.run(group, job.out .. ".fork", function(forkPoint)
                     options.forkPoint = forkPoint
@@ -318,10 +406,17 @@ for index, t in ipairs(tests) do
         else
             out.interface = out.interface or r.interface
             out.build = out.build or r.build
+            if r.level >= 10 then out.pinnedCode = true end -- the level that ran, not the one the test asked for
             if (job.uiSource or (job.sourceScenarios and job.sourceScenarios[t.options.scenario])) and not r.uiSourceProviders then
                 out.uiSourceProviders = 0
-            elseif r.uiSourceProviders then
+            elseif not r.uiSourceProviders then
+                out.withoutUiSource = true
+            else
                 out.uiSourceProviders = math.min(out.uiSourceProviders or r.uiSourceProviders, r.uiSourceProviders)
+            end
+            for _, id in ipairs(r.uiSourceNotLoaded or {}) do
+                out.uiSourceNotLoaded = out.uiSourceNotLoaded or {}
+                if not notLoaded[id] then notLoaded[id] = true; table.insert(out.uiSourceNotLoaded, id) end
             end
             for _, n in ipairs(r.nilReads or {}) do
                 seen[n] = seen[n] ~= false and r.freshSavedReads[n] == true
@@ -342,7 +437,7 @@ for index, t in ipairs(tests) do
                 end
                 if e.uiSourceError then
                     local row = empty[e.name]
-                    row.uiSourceError, row.args, row.defaulted = true, nil, nil
+                    row.uiSourceError, row.args, row.defaulted, row.at = true, nil, nil, row.at or e.at
                 end
             end
             if job.forceErrors or t.options.failOnError ~= false then
@@ -351,9 +446,9 @@ for index, t in ipairs(tests) do
                     if not seenHandled[key] then
                         seenHandled[key] = true
                         local entry = { message = e.message, stack = e.stack }
-                        if foe then entry.failedTest = true end
+                        if foe or e.failedTest then entry.failedTest = true end
                         out.handledErrors[#out.handledErrors + 1] = entry
-                    elseif foe then
+                    elseif foe or e.failedTest then
                         for _, prev in ipairs(out.handledErrors) do
                             if prev.message == e.message and prev.stack == e.stack then prev.failedTest = true; break end
                         end
@@ -361,6 +456,7 @@ for index, t in ipairs(tests) do
                 end
             end
             for _, gk in ipairs(r.guessedKeys or {}) do seenGuessed[gk] = true end
+            for _, name in ipairs(r.needsLevel10 or {}) do out.needsLevel10 = out.needsLevel10 or {}; out.needsLevel10[name] = true end
             res.interactions = r.interactions or 0
             for _, w in ipairs(r.warnings or {}) do if not warned[w] then warned[w] = true; out.warnings[#out.warnings + 1] = w end end
             res.ok = r.ok
@@ -381,6 +477,7 @@ for index, t in ipairs(tests) do
             end
         end
         if not res.ok then failed = true end
+        touchTest(t)
         out.tests[#out.tests + 1] = res
         -- A finished client is garbage. Collected here, the heap stays near one client however many tests the file holds.
         if collectgarbage("count") > HEAP_KB then collectgarbage("collect") end

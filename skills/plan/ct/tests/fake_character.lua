@@ -301,13 +301,20 @@ local function mirrorInfo(m)
     return m.timer, m.initial or m.value or 0, m.maxvalue or m.max or 0, m.scale or -1, m.paused or 0, m.label or m.timer
 end
 
-local function chatPayload(client, text, channel, index, line)
+local function chatPayload(st, client, text, channel, index, line)
     local c, msg = channel or {}, line or {}
     local title = line and index and (index .. ". " .. c.name) or c.name or ""
     local payload = { text, msg.name or "", msg.language or "", title, msg.playerName2 or "", "", c.zoneChannelID or 0,
         index or 0, c.name or "", msg.languageID or 0, msg.lineID or c.lineID or 0, msg.guid or "", msg.bnSenderID or 0,
         false, false, false, false }
-    if client == "forever" then payload[18] = copy(msg.discordInfo or c.discordInfo or {}) end
+    if client == "forever" then
+        -- DiscordChatInfo has no field that can be nil (ConstantsDocumentation), and Blizzard's chat takes any user ID but 0 as a Discord user.
+        local info = copy(msg.discordInfo or c.discordInfo or {})
+        for key, value in pairs(st.level10 and { userID = 0, globalName = "", type = 0, lastOnlineGUID = "", lastOnlineName = "", hasAttachment = false, hasPoll = false } or {}) do
+            if info[key] == nil then info[key] = value end
+        end
+        payload[18] = info
+    end
     return unpack(payload)
 end
 
@@ -535,11 +542,11 @@ return function(env)
     end
 
     -- ===== records =====
-    -- I20: Forever Mage and Rogue link fields match their recorded first specialization IDs.
+    -- The link fields of Forever match the first specialization of the class. Other classes are not measured (gap I20).
     function env.itemLink(id, name, quality)
         local colour = client == "forever" and ("nIQ%d:"):format(quality) or (QUAL[quality] or QUAL[1])
         local playerLevel = (S and S.player and S.player.level) or level
-        local spec = S and S.player and S.player.class == "ROGUE" and 1488 or 1482
+        local spec = S and S.player and ({ HUNTER = 1485, ROGUE = 1488, SHAMAN = 1489 })[S.player.class] or 1482
         return ("|c%s|Hitem:%d::::::::%d%s|h[%s]|h|r"):format(colour, id, playerLevel,
             client == "forever" and (":" .. spec .. ":::::::::") or "::::::::::", name)
     end
@@ -810,6 +817,22 @@ return function(env)
     end
 
     -- ===== units =====
+    -- Whether a unit token without a record is a unit that is not there, and not a unit that this file does not model (a vehicle, a name,
+    -- the pet of a group member, an opponent in a match of the test).
+    function st.unitAbsent(u)
+        u = lower(u)
+        if not u or unitRec(u) then return false end
+        if u:match("^.+target$") then
+            local base = u:match("^(.+)target$")
+            return unitRec(base) ~= nil or st.unitAbsent(base)
+        end
+        local kind, n = u:match("^(%a+)pet(%d+)$")
+        if kind then u = kind .. n; if unitRec(u) then return false end end
+        if S.group and S.group.type == "raid" and u:match("^party") then return false end -- the subgroup of the player, not modeled
+        if u:match("^arena%d$") then return not (S.pvp and S.pvp.match) end
+        return UNIT_AREAS[u] ~= nil or u:match("^boss%d$") ~= nil or u:match("^party%d$") ~= nil or u:match("^raid%d%d?$") ~= nil
+            or u:match("^nameplate%d+$") ~= nil
+    end
     local function onUnit(path, fn, absent, wrap)
         -- CTProbe: these single-result queries return one nil for an absent unit.
         local single = path == "UnitGUID" or path == "UnitSex" or path == "UnitPhaseReason"
@@ -819,6 +842,12 @@ return function(env)
             local r = unitRec(u)
             if r then return fn(r, u, ...) end
             if absent ~= nil then return absent end
+            -- Level 10: read on both clients for absent units (target, focus, mouseover, party1). UnitThreatSituation gives one nil, and the
+            -- other two give nothing.
+            if st.level10 and (path == "UnitThreatSituation" or path == "UnitPowerType" or path == "GetUnitPowerBarInfo") and st.unitAbsent(u) then
+                if single then return nil end
+                return
+            end
             if single then
                 if before then return (before(u, ...)) end
                 return nil
@@ -835,7 +864,7 @@ return function(env)
     local function realm(name) return (lower(name) or ""):gsub("[%s%-']", "") end
     d.UnitIsUnit = function(a, b, ...)
         if type(a) == "number" and type(b) == "number" and select("#", ...) == 0
-            and st.measuredMiss and st.measuredMiss("UnitIsUnit", a, b) then return end
+            and (client == "forever" and a ~= b or st.measuredMiss and st.measuredMiss("UnitIsUnit", a, b)) then return end
         if same(a, b) then return true end
         -- READY_CHECK carries the initiator's group name instead of a unit
         -- token. Preserve token resolution and reject a different realm.
@@ -857,6 +886,7 @@ return function(env)
         if sex == 1 then return values.None end
         return nil
     end
+    assert(env.loadfile(env.root .. "/tests/fake_secret_frames.lua"))()(st, client, env.root, SECRET_VALUES, makeSecret)
     def("issecretvalue", function(_, v) return SECRET_VALUES[v] ~= nil end)
     -- Addon tables retain their metatables. Only stock aura maps intercept ordinary indexing.
     do
@@ -999,23 +1029,32 @@ return function(env)
         if type(curve) == "table" and type(curve.Evaluate) == "function" then return curve:Evaluate(pct) end
         return pct
     end -- a ratio: measured, Era 1.15.9 (gap U4)
-    def("UnitPower", function(before, u, kind)
-        local r = unitRec(u)
-        if not r then return 0 end
-        r = resource(r, kind)
-        local v = r and r.power or 0
-        return isSecRestricted(client, S, "power") and makeSecret(v) or v
-    end)
-    def("UnitPowerMax", function(before, u, kind)
-        local r = resource(unitRec(u), kind)
-        return r and r.maxPower or 0
-    end)
-    onUnit("UnitPowerPercent", function(r, _, kind, unmodified, curve)
-        r = resource(r, kind)
-        local ratio = r and r.maxPower > 0 and r.power / r.maxPower or 0
-        if curve then return curve:Evaluate(ratio) end
-        return ratio
-    end, 0)
+    do
+        -- At level 10 a rogue and a druid have up to 5 combo points (MAX_COMBO_POINTS), the ones that GetComboPoints counts on the target.
+        -- Level 9 keeps its released answer, 0.
+        local function power(r, kind)
+            local own = resource(r, kind)
+            if own or not st.level10 or kind ~= 4 or not (r and r.player) or r.class ~= "ROGUE" and r.class ~= "DRUID" then return own end
+            return { power = d.GetComboPoints("player", "target"), maxPower = 5 }
+        end
+        def("UnitPower", function(before, u, kind)
+            local r = unitRec(u)
+            if not r then return 0 end
+            r = power(r, kind)
+            local v = r and r.power or 0
+            return isSecRestricted(client, S, "power") and makeSecret(v) or v
+        end)
+        def("UnitPowerMax", function(before, u, kind)
+            local r = power(unitRec(u), kind)
+            return r and r.maxPower or 0
+        end)
+        onUnit("UnitPowerPercent", function(r, _, kind, unmodified, curve)
+            r = power(r, kind)
+            local ratio = r and r.maxPower > 0 and r.power / r.maxPower or 0
+            if curve then return curve:Evaluate(ratio) end
+            return ratio
+        end, 0)
+    end
     onUnit("UnitPowerType", function(r, _, index)
         if index and index ~= 0 then return end
         local id, token = powerOf(r)
@@ -1024,7 +1063,7 @@ return function(env)
     onUnit("UnitIsDead", function(r) return r.dead and true or false end, false)
     onUnit("UnitIsGhost", function(r) return r.ghost and true or false end, false)
     onUnit("UnitIsDeadOrGhost", function(r) return (r.dead or r.ghost) and true or false end, false)
-    onUnit("UnitAffectingCombat", function(r, u) if lower(u) == "player" then return st.combat or r.combat and true or false end; return r.combat and true or false end, false)
+    onUnit("UnitAffectingCombat", function(r, u) if lower(u) == "player" then return st.combat or st.enteringCombat or r.combat and true or false end; return r.combat and true or false end, false)
     onUnit("UnitIsConnected", function(r) return r.connected ~= false end, false)
     onUnit("UnitIsAFK", function(r) return r.afk and true or false end, false)
     onUnit("UnitIsPVP", function(r) return r.pvp and true or false end, false)
@@ -1036,7 +1075,12 @@ return function(env)
     end, false)
     onUnit("UnitInVehicleHidesPetFrame", function(r) return r.vehicle == true and r.vehicleHidesPet == true end, false)
     onUnit("UnitTargetsVehicleInRaidUI", function(r) return r.vehicle == true and r.targetsVehicleInRaidUI == true end, false)
-    d.PetUsesPetFrame = function() return S.pet ~= nil and S.pet.usesPetFrame == true end
+    -- At level 10 the game's own pet frame asks this, and it shows a normal pet. Level 9 keeps its released answer.
+    d.PetUsesPetFrame = function()
+        if not S.pet then return false end
+        if S.pet.usesPetFrame == nil then return st.level10 end
+        return S.pet.usesPetFrame == true
+    end
     onUnit("IsUnitModelReadyForUI", function(r, unit)
         if same(unit, "player") then r = S.player end
         return r.modelReady ~= false and r.connected ~= false and not r.outOfPhase
@@ -1051,7 +1095,7 @@ return function(env)
             return r.alliedRace == true, r.heritageArmorUnlocked == true
         end
     end
-    onUnit("UnitPlayerControlled", function(r) return r.player and true or false end, false)
+    onUnit("UnitPlayerControlled", function(r) return (r.player or r == S.pet) and true or false end, false)
     onUnit("UnitClassification", function(r) return r.classification or "normal" end)
     onUnit("UnitCreatureType", function(r)
         local name = r.creatureType or (r.player and "Humanoid" or nil)
@@ -1177,7 +1221,10 @@ return function(env)
     -- (unmeasured, chosen; matches UnitNameUnmodified gap U7): Forever returns the normalized realm for the player; Era returns nil.
     def("UnitName", function(before, u)
         local r = unitRec(u)
-        if not r then return nil end
+        if not r then
+            if st.level10 then return nil, nil end -- two values (measured on both clients with a word that is no unit, #1108)
+            return nil
+        end
         if lower(u) == "player" then
             if client == "forever" then return r.name, r.realm or "Realm" end
             return r.name, nil
@@ -1324,7 +1371,7 @@ return function(env)
     -- UnitPopup keeps client loot-spec capability separate from the active specialization.
     d.HasLootSpecializations = function() return (S.talents or {}).hasLootSpecializations == true end
     d.GetInspectSpecialization = function(u) local r = unitRec(u); return r and r.specID or 0 end
-    d.HasPetUI = function() local r = S.pet; return r ~= nil and true or false, r and r.canRename and true or false end
+    d.HasPetUI = function() local r = S.pet; return r ~= nil and true or false, r and (r.canRename or d.UnitClassBase and select(2, _G.UnitClass("player")) == "HUNTER") and true or false end
     d.IsInInstance = function() local i = S.instance; if not i then return false, "none" end; return true, i.type or "party" end
     d.GetInstanceInfo = function()
         local i = S.instance
@@ -1397,7 +1444,7 @@ return function(env)
             _G.SetPortraitToTexture(texture, d.GetInventoryItemTexture(unit, slot))
         end
     end
-    d.GetInventoryItemCount = function(u, slot) local i = worn(u, slot); return i and i.count or 0 end
+    d.GetInventoryItemCount = function(u, slot) local i = worn(u, slot); return i and i.count or (slot == nil or lower(u) == "player") and 1 or 0 end -- 1 for an empty slot too (measured)
     d.GetInventoryItemQuality = function(u, slot) local i = worn(u, slot); return i and i.quality end
     d.GetInventoryItemBroken = function(u, slot)
         local i = worn(u, slot)
@@ -1431,10 +1478,15 @@ return function(env)
     local function cool(rec) if rec then return rec.start, rec.duration end; return 0, 0 end
     local function cdOf(kind, key)
         local c = S.cooldowns[kind]; local r = c and c[key]
-        if not r then return 0, 0, 1, 1 end
+        if kind == "spells" and st.globalCooldown then
+            if r and r.server and now() >= r.start + r.duration then r = nil end
+            r = st.globalCooldown(key, r)
+        end
+        local on = kind ~= "actions" and 1 or true -- GetActionCooldown answers a boolean (measured on Era and Forever)
+        if not r then return 0, 0, on, 1 end
         local dur = r.duration or 0
         local start = r.start or (r.remaining and (now() - (dur - r.remaining)) or 0)
-        return start, dur, 1, r.modRate or 1
+        return start, dur, on, r.modRate or 1
     end
     d.GetInventoryItemCooldown = function(u, slot)
         local key = lower(u) == "player" and tonumber(slot) or nil
@@ -1445,6 +1497,11 @@ return function(env)
         return a, b, enabled
     end
     d.GetInventorySlotInfo = function(name)
+        local slot = st.level10 and type(name) == "string" and name:upper() or ""
+        local bag = slot == "REAGENTBAG0SLOT" and client == "forever" and 4 or tonumber(slot:match("^BAG([0-3])SLOT$"))
+        if bag then -- the slots of the bag bar (their ids are chosen, gap R8: C_Container.ContainerIDToInventoryID gives the same)
+            return _G.C_Container.ContainerIDToInventoryID(bag + 1), "Interface\\PaperDoll\\UI-PaperDoll-Slot-Bag", false
+        end
         local id = SLOT_NAMES[type(name) == "string" and name:upper() or ""]
         -- Forever 71427 accepts string and numeric names even when no slot matches.
         if not id and client == "forever" and (type(name) == "string" or type(name) == "number") then return end
@@ -1580,15 +1637,15 @@ return function(env)
         return (it.classID or class) == 2 and (it.subClassID or sub) == 19
     end
     d["C_PaperDollInfo.GetInventorySlotInfo"] = function(name)
-        if SLOT_NAMES[name:upper()] then return d.GetInventorySlotInfo(name) end
+        if type(name) == "string" then return d.GetInventorySlotInfo(name) end
     end
     d.IsInventoryItemProfessionBag = function(unit, slot)
         local bag = unit == "player" and slot > 19 and S.bags[slot - 19]
         return bag and (bag.bagType or 0) ~= 0 or false
     end
     d.GetRepairAllCost = function()
-        -- Forever 71427 I3: damaged gear, open merchant without repairs, one zero.
-        if client == "forever" and S.merchant and not S.merchant.canRepair then return 0 end
+        -- One zero away from a repair vendor, also with damaged gear (I3 on Forever 71427; on Era 71313 the same gear cost 33 at the vendor).
+        if not (S.merchant and S.merchant.canRepair) then return 0 end
         local quote = S.merchant and S.merchant.repairAllCost
         if quote ~= nil then return quote, quote > 0 end
         local cost, estimated = 0, false
@@ -1599,8 +1656,7 @@ return function(env)
             end
         end
         if estimated and st.onChosen then st.onChosen("GetRepairAllCost") end
-        -- Measured (CTProbe gaps, Era 1.15.9.71313 and Forever 1.60.1.71309, gap I3): away from a repair vendor one value; at one, two, and the second is true only when something costs money.
-        if not (S.merchant and S.merchant.canRepair) then return cost end
+        -- Measured (CTProbe gaps, Era 1.15.9.71313 and Forever 1.60.1.71309, gap I3): at a repair vendor two values; the second is true only when something costs money.
         return cost, cost > 0
     end
 
@@ -1764,7 +1820,7 @@ return function(env)
     d["C_Spell.GetSpellCooldown"] = function(s)
         local k = spellKey(s); if k == nil or pastData(k) or st.missingSpell(k) then return end
         local a, b, c, m = cdOf("spells", k)
-        return { startTime = a, duration = b, isEnabled = c == 1, modRate = m }
+        return { startTime = a, duration = b, isEnabled = c == 1, isActive = b > 0, modRate = m }
     end
     d.GetItemCooldown = function(i) if i == nil then return end; local a, b = cdOf("items", tonumber(i)); return a, b, pastData(tonumber(i)) and 0 or 1 end
     function env.findCarriedItem(token)
@@ -1923,10 +1979,16 @@ return function(env)
     d.UnitDebuff = function(u, i, f) return tuple(pick(u, i, (f or "") .. " HARMFUL")) end
     d["C_UnitAuras.GetAuraDataByIndex"] = function(u, i, f) return auraData(u, pick(u, i, f, "helpful")) end
     d["C_UnitAuras.GetBuffDataByIndex"] = function(u, i, f) return auraData(u, pick(u, i, (f or "") .. " HELPFUL")) end
-    d["C_UnitAuras.GetDebuffDataByIndex"] = function(u, i, f) return auraData(u, pick(u, i, (f or "") .. " HARMFUL")) end
+    d["C_UnitAuras.GetDebuffDataByIndex"] = function(u, i, f) -- nothing for the opposite filter (measured)
+        if type(f) == "string" and f:find("HELPFUL") then return nil end
+        return auraData(u, pick(u, i, (f or "") .. " HARMFUL"))
+    end
     local function slots(u, f, max, token)
         local out, list = {}, auraList(u)
         if max and max <= 0 then return out end
+        -- No aura without HELPFUL or HARMFUL in the filter (measured for an absent filter, "1", "pet" and "target").
+        local upper = type(f) == "string" and f:upper() or ""
+        if not upper:find("HELPFUL", 1, true) and not upper:find("HARMFUL", 1, true) then return out end
         -- The next matching fixture slot is our opaque continuation token.
         if token ~= nil and (type(token) ~= "number" or token < 1 or token % 1 ~= 0) then return out end
         for i = token or 1, #list do
@@ -2280,7 +2342,10 @@ return function(env)
         end
         return info
     end
-    d.GetQuestLogIndexByID = function(id) return questRow((byId(id))) or 0 end
+    d.GetQuestLogIndexByID = function(id)
+        if client == "era" and id == 0 then return (_G.GetNumQuestLogEntries()) + 1 end -- the first empty row (measured)
+        return questRow((byId(id))) or 0
+    end
     d["C_QuestLog.GetLogIndexForQuestID"] = function(id) return questRow((byId(id))) end
     d["C_QuestLog.GetTitleForQuestID"] = function(id) local _, q = byId(id); return q and q.title end
     d["C_QuestLog.IsOnQuest"] = function(id) return (byId(id)) ~= nil end
@@ -2369,6 +2434,8 @@ return function(env)
             end
             table.sort(out, closer)
             table.sort(others, closer)
+        elseif client == "era" and not order and not S.quests.watchMap then -- the row further down comes first, before anybody sorts (measured)
+            table.sort(out, function(i, j) return i > j end)
         end
         for _, i in ipairs(others) do out[#out + 1] = i end
         if not order then return out end
@@ -2510,7 +2577,7 @@ return function(env)
             flags[1] == true, flags[2] == true, flags[3] == true
     end
     d.GetQuestIndexForWatch = function(n) return questRow(watched()[n]) end
-    d.IsQuestWatched = function(i) local q = logEntry(i); if q then return not q.header and q.watched and true or false end end
+    d.IsQuestWatched = function(i) local q = logEntry(i); if q then local on = not q.header and q.watched and true or false; if on or client == "forever" then return on end end end -- Era: nothing for a quest that is not watched (measured)
     if client == "era" then
         d.IsQuestHardWatched = function(i)
             local q = logEntry(i)
@@ -2519,9 +2586,8 @@ return function(env)
     end
     d.GetQuestLogSelectedID = function() local q = S.quests[S.quests.selected]; return q and q.id end
     d.GetQuestLogSelection = function() return questRow(S.quests.selected) or 0 end
-    d.GetQuestLink = function(id) -- Era takes the log index, the current client the quest id
-        local q = logEntry(id)
-        if not (q and q.id) then local _; _, q = byId(id) end
+    d.GetQuestLink = function(id) -- the quest ID (Era's WatchFrame.lua; the probe's log index 2 answered nothing)
+        local _, q = byId(id)
         if q and q.id then return ("|cffffff00|Hquest:%d:%d|h[%s]|h|r"):format(q.id, q.level or level, q.title) end
     end
     d.GetQuestLogSpecialItemInfo = function(i)
@@ -2673,7 +2739,7 @@ return function(env)
     end
     local talentPoints = {}
     function talentPoints.spent(t) local n = 0; for _, x in ipairs(t.talents or {}) do n = n + (x.rank or 0) end; return n end
-    function talentPoints.highestTree(tabs)
+    function talentPoints.highestTree(tabs) -- for the role of a talent group. The specialization itself is always 1 (GetPrimaryTalentTree)
         local best, bestN = nil, 0
         for i, tab in ipairs(tabs or {}) do
             local n = talentPoints.spent(tab)
@@ -2810,7 +2876,7 @@ return function(env)
         local talent = spec and spec.talents and spec.talents[talentIndex]
         return env.inferredTuple("GetInspectTalent", talent and talent.inspectResult, ...)
     end
-    d.GetTalentLink = function(i, j) local t = tab(i); local x = t and t.talents and t.talents[j]; if x and x.id then return ("|cff4e96f7|Htalent:%d:%d|h[%s]|h|r"):format(x.id, x.rank or 0, talentName(x)) end end
+    d.GetTalentLink = function(i, j) local t = tab(i); local x = t and t.talents and t.talents[j]; if x and x.id then return ("|cff4e96f7|Htalent:%d:%d|h[%s]|h|r"):format(x.id, (x.rank or 0) - 1, talentName(x)) end end -- -1 without a point (measured by length)
     d.GetUnspentTalentPoints = function(inspect, pet, group)
         if inspect then return 0 end
         local _, t = trees(pet, group)
@@ -2913,6 +2979,7 @@ return function(env)
     d.ConfirmTalentWipe = function()
         local t = S.talents
         if not d.CheckTalentMasterDist() or not t.wipePending then return end
+        st.server.catchUp()
         local cost = t.wipeCost or 0
         if cost < 0 or cost > S.money then return end
         local refund = 0
@@ -2971,7 +3038,7 @@ return function(env)
         local a = action(slot)
         if not a then return end
         if a.type == "item" and not a.subType then return a.type, a.id end
-        return a.type, a.id, a.subType or ""
+        return a.type, a.id, a.subType or a.type == "spell" and "spell" or ""
     end
     d.HasAction = function(slot) return action(slot) ~= nil end
     d.GetActionTexture = function(slot)
@@ -2985,7 +3052,10 @@ return function(env)
     d.GetActionText = function(slot) local a = action(slot); return a and a.type == "macro" and a.text or (a and a.text) or nil end
     d.GetActionCount = function(slot) local a = action(slot); if not a then return 0 end; if a.type == "item" then return count(a.id) end; return a.count or 0 end
     d.IsUsableAction = function(slot) local a = action(slot); if not a then return false, false end; return a.usable ~= false, a.noMana and true or false end
-    d.GetActionCharges = function(slot) local a = action(slot); if a and a.charges then return a.charges, a.maxCharges or a.charges, 0, 0, 1 end end
+    d.GetActionCharges = function(slot) -- Deprecated_ActionBar.lua: the fields of the table form, also for an empty slot
+        local info = _G.C_ActionBar.GetActionCharges(slot)
+        if info then return info.currentCharges, info.maxCharges, info.cooldownStartTime, info.cooldownDuration, info.chargeModRate end
+    end
 
     -- Blizzard_DeprecatedActionBar/Deprecated_ActionBar.lua delegates these global queries to C_ActionBar.
     d["C_ActionBar.GetActionText"] = function(slot)
@@ -3050,8 +3120,7 @@ return function(env)
             return findSlots(S.pet and S.pet.actions, set, function(a) return a.actionID == id end)
         end)
         d["C_ActionBar.GetActionLossOfControlCooldown"] = function(slot)
-            if not action(slot) then return end
-            local info = _G.C_ActionBar.GetActionLossOfControlCooldownInfo(slot)
+            local info = _G.C_ActionBar.GetActionLossOfControlCooldownInfo(slot) -- a table for an empty slot too (measured)
             if info then return info.startTime, info.duration end
         end
         d.GetActionLossOfControlCooldown = d["C_ActionBar.GetActionLossOfControlCooldown"]
@@ -3791,8 +3860,8 @@ return function(env)
             if row then out[i] = row.index or i end
         end
         -- Camelot RefreshRightTabs consumes two primary and five secondary positions.
-        if next(out) then return unpack(out, 1, #PROF_KEYS) end
-        if client == "forever" then return nil, nil, nil, nil, nil end
+        if next(out) then return unpack(out, 1, client == "forever" and 7 or #PROF_KEYS) end
+        if client == "forever" then return nil, nil, nil, nil, nil, nil, nil end -- seven positions (measured)
     end
     d.GetProfessionInfo = function(i)
         local r
@@ -3837,7 +3906,10 @@ return function(env)
         return rows
     end
     d.GetNumTradeSkills = function() return #recipes() end
-    d.GetTradeSkillLine = function() return S.tradeskill.name, S.tradeskill.rank or 0, S.tradeskill.max or 0 end
+    d.GetTradeSkillLine = function()
+        if S.tradeskill.name == nil and client == "era" then return "UNKNOWN", 0, 0 end -- no open window (measured)
+        return S.tradeskill.name, S.tradeskill.rank or 0, S.tradeskill.max or 0
+    end
     d.GetTradeSkillInfo = function(i)
         local r = recipes()[i]
         if r then return r.name, r.header and "header" or (r.difficulty or "optimal"), r.available or 0, r.expanded and true or false end
@@ -3894,17 +3966,17 @@ return function(env)
     -- API SendSystemMessage and SlashCommands.lua's /ignore friend branch.
     d.SendSystemMessage = function(text)
         assert(type(text) == "string", "SendSystemMessage: expected text")
-        fire("CHAT_MSG_SYSTEM", chatPayload(client, text))
+        fire("CHAT_MSG_SYSTEM", chatPayload(st, client, text))
     end
     -- /ginfo prints the guild name and creation statistics in system chat.
     d.GuildInfo = function()
         local g = S.guild
         if not g then return end
-        fire("CHAT_MSG_SYSTEM", chatPayload(client, GUILD_NAME_TEMPLATE:format(g.name)))
+        fire("CHAT_MSG_SYSTEM", chatPayload(st, client, GUILD_NAME_TEMPLATE:format(g.name)))
         local date = g.creationDate
         if date then
             local text = GUILD_INFO_TEMPLATE:format(date[1], date[2], date[3], #members(), g.accountCount)
-            fire("CHAT_MSG_SYSTEM", chatPayload(client, text))
+            fire("CHAT_MSG_SYSTEM", chatPayload(st, client, text))
         end
     end
     -- Measured (Era 1.15.9.71313 and Forever 1.60.1.71309, gap M15): a character in no guild gets two values, 0 and 0, not three.
@@ -4782,6 +4854,7 @@ return function(env)
         if type(f) ~= "function" then return nil end
         local ok, v = pcall(f, name)
         if ok then return v end
+        return nil
     end
     local function physical()
         local s = S.screen or {}
@@ -4900,7 +4973,12 @@ return function(env)
         if before then return before() end
     end
     def("GetZoneText", function(before) return zoneText(before) end)
-    def("GetRealZoneText", function(before) return zoneText(before) end)
+    -- With an instance map ID: the continents' names, and empty text for an ID that is no such map (measured for 0, 1, 2 and 1414).
+    def("GetRealZoneText", function(before, map)
+        if map == nil then return zoneText(before) end
+        local continent = _G.C_Map.GetMapInfo(map == 0 and 1415 or map == 1 and 1414 or -1)
+        return continent and continent.name or ""
+    end)
     -- Camelot FriendsFrame uses this for the zone term in its default /who search.
     d.GetAreaText = function() return _G.GetZoneText() end
     def("GetSubZoneText", function(before) local l = loc(); if l.subzone ~= nil then return l.subzone end; if before then return before() end end)
@@ -4927,8 +5005,10 @@ return function(env)
             local inst, x, y = worldPos()
             if inst ~= nil then return x, y, 0, inst end
         end
-        -- Both pins keep all four fields for an absent unit.
-        if not unitRec(u) then return nil, nil, nil, client == "forever" and 0 or nil end
+        -- Both pins keep all four fields for a unit with no position. The last is 0 for the pet, and on Forever for an absent unit.
+        local r = unitRec(u)
+        if not r then return nil, nil, nil, client == "forever" and 0 or nil end
+        if r == S.pet then return nil, nil, nil, 0 end
         if before then return before(u) end
     end)
     local function project(map, inst, wx, wy)
@@ -4997,7 +5077,8 @@ return function(env)
         end
         d.GetCorpseRecoveryDelay = function()
             local c = loc().corpse
-            return c and c.recoverAt and math.max(0, c.recoverAt - now()) or 0
+            local at = math.max(c and c.recoverAt or 0, c and S.player.reclaimAt or 0) -- a test can move the corpse, not the wait
+            return at > 0 and math.max(0, at - now()) or 0
         end
         d["C_DeathInfo.GetCorpseMapPosition"] = function(id)
             local c = loc().corpse
@@ -5350,20 +5431,46 @@ return function(env)
         d.CloseTaxiMap = function()
             if loc().taxiMapID then S.location.taxiMapID = nil; fire("TAXIMAP_CLOSED") end
         end
+        local takeOff
+        -- In the air no flight master is in reach. The Forever rule says so in words, the Era rule says nothing.
+        local TAXI = { ["flight-master-unreachable"] = client == "forever" and "ERR_TAXITOOFARAWAY" or false, ["not-visited"] = "ERR_TAXINOTVISITED",
+            busy = "ERR_TAXIPLAYERBUSY", ["not-enough-money"] = "ERR_TAXINOTENOUGHMONEY" }
+        st.server.define("taxi", { -- tools/server-rules/gossip.md, Flight
+            failures = { ["flight-master-unreachable"] = true, ["not-visited"] = true, busy = true, ["not-enough-money"] = true },
+            done = "flying", dead = "flight-master-unreachable",
+            stage = function(v, p)
+                if p.location ~= loc() or p.location.taxi or st.server.kit.pending("taxi") > 0 then return "flight-master-unreachable" end
+                if S.player.combat then return "busy" end
+                return st.server.kit.pay(v, p.node.cost)
+            end,
+            events = function(p) takeOff(p) end,
+            failed = function(_, result) st.server.sayError(TAXI[result]) end,
+        })
         d.TakeTaxiNode = function(slot)
+            st.server.catchUp()
             local l, r, path = loc(), node(slot), route(slot)
             if l.taxi or #path < 2 or path[#path] ~= slot or d.TaxiNodeGetType(path[1]) ~= "CURRENT" then return end
-            if not r.cost or r.cost < 0 or r.cost > S.money - d.GetPlayerTradeMoney() - d.GetCursorMoney() then return end
+            if not r.cost or r.cost < 0 then return end
+            if not st.server.on and r.cost > S.money - d.GetPlayerTradeMoney() - d.GetCursorMoney() then return end
             local stops = {}
             for i = 2, #path do
                 local stop = node(path[i])
                 if not stop then return end
                 stops[#stops + 1] = stop
             end
-            local map = l.taxiMapID
-            S.money, l.taxi, l.taxiEarlyLanding, l.taxiMapID = S.money - r.cost, true, nil, nil
-            if r.cost > 0 then fire("PLAYER_MONEY") end
-            fire("TAXIMAP_CLOSED")
+            if st.server.on then
+                st.server.send("taxi", { location = l, node = r, stops = stops, map = l.taxiMapID }, { slot = slot })
+                return
+            end
+            S.money = S.money - r.cost
+            takeOff({ location = l, node = r, stops = stops, map = l.taxiMapID })
+        end
+        function takeOff(p)
+            local l, r, stops, map = p.location, p.node, p.stops, p.map
+            local open = l.taxiMapID
+            l.taxi, l.taxiEarlyLanding, l.taxiMapID = true, nil, nil
+            if not st.server.on and r.cost > 0 then fire("PLAYER_MONEY") end
+            if open then fire("TAXIMAP_CLOSED") end
             fire("PLAYER_CONTROL_LOST")
             if not r.legSeconds then return end
             for i, stop in ipairs(stops) do
@@ -5411,14 +5518,17 @@ return function(env)
     end)
     -- Attributes and defense (wiki: API UnitStat, UnitDefense): the stats area's attributes ([statID] = value) and defense.
     def("UnitStat", function(before, u, id)
-        local a = S.stats and S.stats.attributes
-        local v = lower(u) == "player" and a and a[tonumber(id)]
+        local r, k = unitRec(u)
+        local stats = k == "player" and S.stats or r and r.stats
+        local v = stats and stats.attributes and stats.attributes[tonumber(id)]
         if type(v) == "table" then return unpack(v, 1, 4) end
         if v then return v, v, 0, 0 end
         if before then return before(u, id) end
     end)
     def("UnitDefense", function(before, u)
-        local v = lower(u) == "player" and S.stats and S.stats.defense
+        local r, k = unitRec(u)
+        local stats = k == "player" and S.stats or r and r.stats
+        local v = stats and stats.defense
         if type(v) == "number" then return v, 0 end
         if v then return v[1], v[2] or 0 end
         if before then return before(u) end
@@ -5608,7 +5718,7 @@ return function(env)
     end
     def("C_Item.GetItemMaxStackSizeByID", function(_, item)
         local id = _G.C_Item.GetItemIDForItemInfo(item)
-        if not id or not _G.C_Item.IsItemDataCachedByID(id) then return nil end
+        if not id or id == 0 or not _G.C_Item.IsItemDataCachedByID(id) then return nil end
         local it = knownItem(id)
         return it and it.maxStack
     end)
@@ -6114,23 +6224,7 @@ return function(env)
     -- Each function below answers from st.character (the areas casting, questgiver, craft, lootRolls, pvp, bindings, channels, bnet, mirror,
     -- macros and the player/stats/pet fields), from the census (class names, global strings) or from a rule Blizzard's source or the wiki gives.
     -- The signatures cite the wiki (API <name>). A value no state, census or rule gives stays nil: the test sets it with ctx.character.
-    st.serverQueue = st.serverQueue or {}
-    function st.settleServer()
-        local ran = 0
-        while #st.serverQueue > 0 do
-            local fn = table.remove(st.serverQueue, 1)
-            ran = ran + 1
-            fn()
-        end
-        return ran
-    end
-    local function runOrQueue(fn)
-        if st.delayedServer then
-            st.serverQueue[#st.serverQueue + 1] = fn
-        else
-            fn()
-        end
-    end
+    local runOrQueue = st.server.change
     -- ActionBarFrameDocumentation and Deprecated_ActionBar.lua on both clients. The numbered page is independent
     -- of the special indices selected by ActionBarController. Their values are fixture data, not portable constants.
     do
@@ -6346,7 +6440,7 @@ return function(env)
     end
     onUnit("UnitGetTotalAbsorbs", function(r) return r.absorb or 0 end, 0)
     onUnit("UnitGetTotalHealAbsorbs", function(r) return r.healAbsorb or 0 end, 0)
-    onUnit("UnitStagger", function(r) return r.stagger end)
+    onUnit("UnitStagger", function(r, u) return r.stagger or (r == S.pet or u == "player") and 0 or nil end) -- 0 measured for both
     -- PartyInfoDocumentation and CompactUnitFrame: unanswered members become notready when the check expires.
     local function finishReady(g)
         if S.group ~= g or not g.readyUntil then return end
@@ -6392,7 +6486,12 @@ return function(env)
     -- CheckInteractDistance: 1 inspect 28 yd, 2 trade 11.11, 3 duel 9.9, 4 follow 28) and the squared distance (wiki: API UnitDistanceSquared).
     d.UnitInRange = function(u)
         local r, k = unitRec(u)
-        if k == "player" then return true, true end
+        if client == "forever" then -- both values are hidden from addons, in and out of a group and for a unit that is not there (measured)
+            local known = r and (k == "player" or entryOf(u)) and true or false
+            if st.blizzardCaller and st.blizzardCaller() then return known and not r.outOfRange, known end -- the game's own raid frames read them
+            return d.secretwrap(known and not r.outOfRange, known)
+        end
+        if k == "player" then local grouped = client == "forever" or _G.IsInGroup and _G.IsInGroup() or false; return grouped, grouped end -- false without a group (measured on Era)
         if r and entryOf(u) then return not r.outOfRange, true end
         return false, false
     end
@@ -6429,6 +6528,7 @@ return function(env)
     d.UnitDistanceSquared = function(u)
         local r = unitRec(u)
         if not r then return 0, false end
+        if r == S.pet and r.distance == nil then return 0, false end -- measured
         local yd = r.distance or 0
         return yd * yd, true
     end
@@ -6461,6 +6561,14 @@ return function(env)
             local t = mobThreat(r, mob)
             return t and t.percentageOfLead
         end)
+        if client == "era" then -- 0 for a mob that is there, also when the unit is not there (measured)
+            local lead = d.UnitThreatPercentageOfLead
+            d.UnitThreatPercentageOfLead = function(u, mob)
+                local n = lead(u, mob)
+                if n == nil and unitRec(mob) then return 0 end
+                return n
+            end
+        end
         d.UnitDetailedThreatSituation = function(u, mob)
             local r = unitRec(u)
             local t = r and r.threatDetail
@@ -6471,7 +6579,7 @@ return function(env)
             end
             return t.tanking and true or false, t.status or 0, t.scaledPct or 0, t.rawPct or 0, t.value or 0
         end
-        local THREAT = { [0] = { 0.69, 0.69, 0.69 }, { 1, 1, 0.47 }, { 1, 0.6, 0 }, { 1, 0, 0 } } -- wiki: API GetThreatStatusColor
+        local THREAT = { [0] = { 0.69019609689713, 0.69019609689713, 0.69019609689713 }, { 1, 1, 0.46666669845581 }, { 1, 0.60000002384186, 0 }, { 1, 0, 0 } } -- 0 to 2 measured (single precision), 3 from the wiki
         d.GetThreatStatusColor = function(status) local c = THREAT[tonumber(status) or -1]; if c then return c[1], c[2], c[3] end end
     end
     -- Group assignments and roles (wiki: API GetPartyAssignment, UnitSetRole, InitiateRolePoll)
@@ -7645,6 +7753,11 @@ return function(env)
             resetAcceptance()
             fire("TRADE_PLAYER_ITEM_CHANGED", slot)
         end
+        assert(env.loadfile(env.root .. "/tests/fake_trade.lua"))()(st, client, d,
+            { state = function() return S end, fire = fire, setCursor = setCursor, cursorSource = cursorSource, spendable = spendable, unitRec = unitRec, same = same })
+        assert(env.loadfile(env.root .. "/tests/fake_group.lua"))()(st, client, d,
+            { state = function() return S end, fire = fire, unitRec = unitRec, roster = groupRoster, startReady = startReady, finishReady = finishReady })
+        assert(env.loadfile(env.root .. "/tests/fake_guild.lua"))()(st, client, d, { state = function() return S end, fire = fire, unitRec = unitRec })
     end
     do
         local function confirmDeletion(item, guid)
@@ -8038,6 +8151,7 @@ return function(env)
             local field = turn and "turning" or "moving"
             if (owner[field] == true) == active then return end
             owner[field] = active
+            if active and not turn and st.server.on and st.stopTimedCast then st.stopTimedCast() end
             fire((active and "PLAYER_STARTED_" or "PLAYER_STOPPED_") .. field:upper())
         end
         for _, name in ipairs({"MoveForward","MoveBackward","StrafeLeft","StrafeRight","MoveAndSteer","TurnLeft","TurnRight","PitchUp","PitchDown"}) do
@@ -8434,7 +8548,8 @@ return function(env)
             return indefinite or left > 0, left, indefinite
         end
         d.CannotBeResurrected = function() return S.player.cannotBeResurrected == true end
-        local function revive(health)
+        -- tell = false: the caller fires the events.
+        local function revive(health, tell)
             local p = S.player
             if d.CannotBeResurrected() then return end
             local ghost, choices = p.ghost, p.selfResurrectOptions
@@ -8443,6 +8558,7 @@ return function(env)
             local inRange = p.areaHealAt ~= nil
             p.areaHealAt, p.areaHealPending = nil, nil
             loc().corpse, loc().deathRelease = nil, nil
+            if tell == false then return end
             if inRange then fire("AREA_SPIRIT_HEALER_OUT_OF_RANGE") end
             fire(ghost and "PLAYER_UNGHOST" or "PLAYER_ALIVE")
             fire("UNIT_HEALTH", "player")
@@ -8484,9 +8600,14 @@ return function(env)
         d.TimeoutResurrect = d.DeclineResurrect
         d.AcceptResurrect = function()
             local row = offer()
+            if row and st.server.on then st.server.send("resurrect", { offer = row }, { by = row.name }) return end
             if row and (not (row.timer or row.sickness) or d.GetCorpseRecoveryDelay() == 0) then revive() end
         end
         d.RetrieveCorpse = function()
+            if st.server.on then
+                if S.player.ghost then st.server.send("corpse", {}, {}) end
+                return
+            end
             if S.player.ghost and loc().corpse and d.GetCorpseRecoveryDelay() == 0 then revive() end
         end
         -- GameDialogDefsUtil rechecks the complete choice just before use.
@@ -8503,10 +8624,205 @@ return function(env)
                 end
             end
         end
+        -- Death, release and the way back (tools/server-rules/combat.md). The refusals say nothing in the game.
+        st.server.define("death", {
+            failures = { ["already-dead"] = true },
+            done = "died",
+            at = "PLAYER_DEAD",
+            world = function(args)
+                if type(args) ~= "table" then error("a death is a table such as { by = \"creature\" }", 0) end
+                for k in pairs(args) do if k ~= "by" then error("a death has an unknown key " .. tostring(k) .. " (by)", 0) end end
+                if args.by ~= nil and args.by ~= "creature" and args.by ~= "player" then error("a death is by \"creature\" or \"player\"", 0) end
+                return { by = args.by or "creature" }
+            end,
+            stage = function(_, p)
+                if st.server.kit.life() ~= "alive" then return "already-dead" end
+                p.life, p.casting = "dead", false
+            end,
+            start = function() st.releaseLater() end,
+            commit = function(p)
+                local world, me = st.server.mine, S.player
+                me.dead, me.ghost, me.health, me.resurrectOffer = true, false, 0, nil
+                -- The wait at the corpse: 30 s, then 60 s and 120 s when the deaths follow each other. Each death adds 5 minutes, up to 15.
+                local left = math.max(0, (world.deathsUntil or 0) - now())
+                p.duel = st.duelDies()
+                p.wait = ({ 30, 60, 120 })[math.min(3, math.ceil(left / 300) + 1)]
+                world.reclaimWait, world.deathsUntil = p.wait, now() + math.min(900, left + 300)
+                -- The server releases a player who waits for 6 minutes. Not in an instance.
+                if not d.IsInInstance() then
+                    me.releaseAt, world.releaseAt = now() + 360, now() + 360
+                    st.releaseLater()
+                end
+                if p.by ~= "creature" then return end
+                for _, it in pairs(S.equipment) do
+                    if it.maxDurability and it.maxDurability > 0 then
+                        it.durability = math.max(0, (it.durability or it.maxDurability) - math.max(1, math.floor(it.maxDurability / 10)))
+                        p.worn = true
+                    end
+                end
+            end,
+            over = function() return not S.player.dead end,
+            events = function(p)
+                fire("UNIT_HEALTH", "player")
+                if client == "era" then fire("UNIT_HEALTH_FREQUENT", "player") end
+                if S.casting and S.casting.player then d.SpellStopCasting() end
+                if S.loot then d.CloseLoot() end
+                st.tellDeath(fire)
+                if p.duel then fire("DUEL_FINISHED") end
+                if p.worn then fire("UPDATE_INVENTORY_DURABILITY") end
+            end,
+        })
+        -- A reload or another character does not stop the clock of the server.
+        function st.releaseLater()
+            local mine = st.server.mine
+            local due = mine.releaseAt
+            if not due then return end
+            _G.C_Timer.After(math.max(0, due - now()), function()
+                if st.server.mine ~= mine or mine.releaseAt ~= due then return end
+                mine.releaseAt = nil
+                if S.player.releaseAt == due and st.server.kit.life() == "dead" then st.server.send("release", {}, {}, "server") end
+            end)
+        end
+        st.server.define("release", {
+            failures = { ["not-dead"] = true, ["no-release"] = true },
+            done = "released",
+            at = "PLAYER_ALIVE",
+            stage = function(_, p)
+                if st.server.kit.life() ~= "dead" then return "not-dead" end
+                if d.HasNoReleaseAura() then return "no-release" end
+                p.life = "ghost"
+            end,
+            commit = function()
+                local me, here = S.player, loc()
+                me.dead, me.ghost, me.health = false, true, 1
+                me.reclaimAt = now() + (st.server.mine.reclaimWait or 30)
+                -- The corpse stays, and the ghost goes to a graveyard. A test that placed the corpse itself keeps its own.
+                if not here.corpse then
+                    here.corpse = { mapID = here.mapID, x = here.x, y = here.y, inRange = false, recoverAt = me.reclaimAt }
+                end
+            end,
+            events = function()
+                fire("PLAYER_ALIVE")
+                fire("PLAYER_FLAGS_CHANGED", "player")
+                fire("UNIT_HEALTH", "player")
+                if client == "era" then fire("UNIT_HEALTH_FREQUENT", "player") end
+            end,
+        })
+        st.server.define("corpse", {
+            failures = { ["not-a-ghost"] = true, ["no-corpse"] = true, ["too-soon"] = true, ["too-far"] = true, ["cannot-revive"] = true },
+            done = "revived",
+            at = "PLAYER_UNGHOST",
+            stage = function(_, p)
+                local corpse = loc().corpse
+                if st.server.kit.life() ~= "ghost" then return "not-a-ghost" end
+                if d.CannotBeResurrected() then return "cannot-revive" end
+                if not corpse then return "no-corpse" end
+                if d.GetCorpseRecoveryDelay() > 0 then return "too-soon" end
+                if corpse.inRange == false then return "too-far" end
+                p.life = "alive"
+            end,
+            commit = function(p) st.revived(p, nil, 0.5) end,
+            events = function(p) st.tellLife(p) end,
+        })
+        -- Back to life. health is a number or half. energy is the share of the energy that comes back. Rage is gone, and mana is half unless mana says how much.
+        function st.revived(p, health, energy, mana)
+            local me = S.player
+            local kind, token = powerOf(me)
+            local most = me.maxPower or 100
+            p.ghost, p.choices, p.near, p.token = me.ghost, me.selfResurrectOptions ~= nil, me.areaHealAt ~= nil, token
+            revive(health or math.floor((me.maxHealth or 100) / 2), false)
+            me.power = kind == 1 and 0 or kind == 3 and math.floor(most * energy) or kind == 0 and math.min(most, mana or math.floor(most / 2)) or me.power
+            me.reclaimAt, me.releaseAt = nil, nil
+        end
+        function st.tellLife(p)
+            local ghost = p.ghost
+            if p.near then fire("AREA_SPIRIT_HEALER_OUT_OF_RANGE") end
+            fire("UNIT_POWER_UPDATE", "player", p.token)
+            if ghost then fire("PLAYER_FLAGS_CHANGED", "player") end
+            fire(ghost and "PLAYER_UNGHOST" or "PLAYER_ALIVE")
+            fire("UNIT_HEALTH", "player")
+            if client == "era" then fire("UNIT_HEALTH_FREQUENT", "player") end
+            if p.choices then fire("SELF_RES_SPELL_CHANGED") end
+        end
+        st.server.define("offer", {
+            failures = { ["not-dead"] = true, ["already-offered"] = true }, done = "offered", at = "RESURRECT_REQUEST",
+            world = function(args)
+                if type(args) ~= "table" or type(args.name) ~= "string" or args.name == "" then error("an offer is a table such as { name = \"Ann\", health = 40 }", 0) end
+                for k, v in pairs(args) do if k ~= "name" and (k ~= "health" and k ~= "mana" or type(v) ~= "number" or v < 1) then error("an offer takes name, health and mana", 0) end end
+                return { name = args.name, health = args.health, mana = args.mana }
+            end,
+            stage = function()
+                if st.server.kit.life() == "alive" then return "not-dead" end
+                if S.player.resurrectOffer or st.server.kit.pending("offer") > 0 then return "already-offered" end
+            end,
+            commit = function(p) S.player.resurrectOffer = { name = p.name, health = p.health, mana = p.mana } end,
+            events = function(p) fire("RESURRECT_REQUEST", p.name) end,
+        })
+        st.server.define("resurrect", {
+            failures = { ["no-offer"] = true, ["cannot-revive"] = true }, done = "revived", at = "UNIT_HEALTH",
+            stage = function(_, p)
+                if st.server.kit.life() == "alive" or S.player.resurrectOffer ~= p.offer then return "no-offer" end
+                if d.CannotBeResurrected() then return "cannot-revive" end
+                p.life = "alive"
+            end,
+            commit = function(p) st.revived(p, p.offer.health, 1, p.offer.mana) end,
+            events = function(p) st.tellLife(p) end,
+        })
+        st.server.define("healer", {
+            failures = { ["not-a-ghost"] = true, ["healer-unreachable"] = true, ["cannot-revive"] = true }, done = "revived", at = "PLAYER_UNGHOST",
+            stage = function(_, p)
+                local at = S.interaction
+                if st.server.kit.life() ~= "ghost" then return "not-a-ghost" end
+                if d.CannotBeResurrected() then return "cannot-revive" end
+                if not at or at.closed or at.valid == false or at.type ~= _G.Enum.PlayerInteractionType.SpiritHealer then return "healer-unreachable" end
+                p.life = "alive"
+            end,
+            commit = function(p)
+                local me = S.player
+                st.revived(p, nil, 0.5)
+                local function wear(it)
+                    if type(it) == "table" and (it.maxDurability or 0) > 0 then
+                        it.durability = math.max(0, (it.durability or it.maxDurability) - math.max(1, math.floor(it.maxDurability / 4)))
+                        p.worn = true
+                    end
+                end
+                for _, it in pairs(S.equipment) do wear(it) end
+                for _, bag in pairs(S.bags or {}) do for _, it in pairs(type(bag) == "table" and bag.slots or {}) do wear(it) end end
+                -- The sickness: none below level 11, then one minute for each level above 10, at most 10.
+                local minutes = math.min(10, (me.level or level) - 10)
+                if minutes > 0 then
+                    S.auras.player = S.auras.player or {}
+                    for i = #S.auras.player, 1, -1 do if S.auras.player[i].spellId == 15007 then table.remove(S.auras.player, i) end end
+                    local id = 0
+                    for _, list in pairs(S.auras) do for _, a in ipairs(list) do id = math.max(id, a.instanceID or 0) end end
+                    p.sick = { instanceID = id + 1, spellId = 15007, name = "Resurrection Sickness", harmful = true, duration = minutes * 60, expires = now() + minutes * 60 }
+                    table.insert(S.auras.player, p.sick)
+                end
+            end,
+            events = function(p)
+                st.tellLife(p)
+                if p.sick then fire("UNIT_AURA", "player", { isFullUpdate = true }) end
+                if p.worn then fire("UPDATE_INVENTORY_DURABILITY") end
+            end,
+        })
+    end
+    -- What the client tells of the player's death.
+    function st.tellDeath(ev)
+        local guid = d.UnitGUID("player")
+        if st.recordCombatLog and _G.CombatLogGetCurrentEventInfo and not _G.C_CombatLog.IsCombatLogRestricted() then
+            local flags = _G.Enum.CombatLogObject
+            local mine = flags.AffiliationMine + flags.ReactionFriendly + flags.ControlPlayer + flags.TypePlayer
+            st.combatLog = { now(), "UNIT_DIED", false, nil, nil, flags.None, 0, guid, d.UnitName("player"), mine, 0, n = 11 }
+            st.recordCombatLog(st.combatLog, ev)
+            ev("COMBAT_LOG_EVENT_UNFILTERED")
+        end
+        ev("UNIT_DIED", guid)
+        ev("PLAYER_DEAD")
     end
     d.RepopMe = function()
         if not S.player.dead or d.HasNoReleaseAura() then return end
         if _G.C_InstanceEncounter.IsEncounterSuppressingRelease() then return end
+        if st.server.on then return st.server.send("release", {}, {}) end
         S.player.dead, S.player.ghost = false, true
         fire("PLAYER_ALIVE") -- Release Spirit fires PLAYER_ALIVE
     end
@@ -8685,8 +9001,22 @@ return function(env)
         if cost == nil then return nil end
         return not not cost
     end
+    function purchase.item(row, qty)
+        local it = itemOf({ id = row.id or row.itemID or 0, name = row.name, quality = row.quality, texture = row.texture, count = qty })
+        if row.sellPrice ~= nil then it.sellPrice = row.sellPrice end
+        if it.sellPrice == nil then
+            -- Preserve the old estimate. Attribute it only when a sale query uses it.
+            it.sellPrice = math.floor((tonumber(row.price) or 0) / 4)
+            it.estimatedSellPrice = true
+        end
+        return it
+    end
     function purchase.buy(index, quantity, targetBag, targetSlot, cursor)
         local row = merchantRow(index)
+        if st.server.on then
+            if row and not (cursor and cursor.row ~= row) then purchase.request(index, row, quantity, targetBag, targetSlot, cursor) end
+            return
+        end
         if not row or row.isPurchasable == false or row.numAvailable == 0 or (cursor and cursor.row ~= row) then return end
         local qty = tonumber(quantity) or 1
         if qty < 1 or qty % 1 ~= 0 then return end
@@ -8707,13 +9037,7 @@ return function(env)
                     for slot = targetSlot or 1, targetSlot or b.size do
                         local old = b.slots[slot]
                         if not old or debits[old] == old.count then
-                            local it = itemOf({ id = row.id or row.itemID or 0, name = row.name, quality = row.quality, texture = row.texture, count = qty })
-                            if row.sellPrice ~= nil then it.sellPrice = row.sellPrice end
-                            if it.sellPrice == nil then
-                                -- Preserve the old estimate. Attribute it only when a sale query uses it.
-                                it.sellPrice = math.floor((tonumber(row.price) or 0) / 4)
-                                it.estimatedSellPrice = true
-                            end
+                            local it = purchase.item(row, qty)
                             if next(debits) then purchase.charge(debits, bag) end
                             b.slots[slot] = it
                             S.money = S.money - cost
@@ -8729,6 +9053,486 @@ return function(env)
             end
             fire("UI_ERROR_MESSAGE", 0, "Inventory is full.")
         end)
+    end
+    -- The purchase on the shared server (tests/fake_server.lua), from tools/server-rules/vendor.md. The order of the events is assumed there.
+    do
+        local srv = st.server
+        local ERRORS = { -- the error the client shows for each result
+            ["vendor-unreachable"] = "ERR_VENDOR_TOO_FAR", ["not-sold-here"] = "ERR_ITEM_NOT_FOUND", ["sold-out"] = "ERR_VENDOR_SOLD_OUT",
+            ["reputation-too-low"] = "ERR_VENDOR_HATES_YOU", ["bad-quantity"] = "ERR_CANT_BUY_QUANTITY",
+            ["not-enough-tokens"] = "ERR_VENDOR_MISSING_TURNINS", ["not-enough-money"] = "ERR_NOT_ENOUGH_MONEY", ["cannot-store"] = "ERR_INV_FULL",
+            ["player-dead"] = false,
+        }
+        local function itemID(row) return row.id or row.itemID end
+        -- One vendor's stock of one item, for every player. It fills up again only when somebody looks or buys. The spare part of an interval
+        -- is lost then, and a purchase starts the interval again (the sheet, Limited stock).
+        local function stockOf(row, vendor)
+            local all = srv.world.stock
+            all[vendor] = all[vendor] or {}
+            local s = all[vendor][itemID(row) or row.name or 0]
+            if not s then
+                local left = row.numAvailable
+                if left and left < 0 then left = nil end -- unlimited
+                s = { left = left, most = row.maxAvailable or left, every = row.restock, batch = math.max(1, tonumber(row.quantity) or 1), from = st.now, version = 0 }
+                all[vendor][itemID(row) or row.name or 0] = s
+            end
+            if s.left and s.every and s.every > 0 and s.left < s.most then
+                local times = math.floor((st.now - s.from) / s.every + 1e-9)
+                if times > 0 then s.left, s.from, s.version = math.min(s.most, s.left + times * s.batch), st.now, s.version + 1 end
+            end
+            return s
+        end
+        local function take(s, count) if s.left then s.left, s.from, s.version = s.left - count, st.now, s.version + 1 end end
+        local function vendorName() return S.merchant and (S.merchant.guid or S.merchant.name) or "vendor" end
+        -- The list the server sends when the merchant opens.
+        function purchase.refresh()
+            if not S.merchant then return end
+            srv.world.lastVendor = vendorName()
+            for _, row in ipairs(S.merchant.items or {}) do
+                local s = stockOf(row, vendorName())
+                if s.left then row.numAvailable, row.stockVersion = s.left, s.version end
+            end
+        end
+        -- An older reply never shows older stock.
+        local function showStock(p, left, version)
+            if not left or not S.merchant or vendorName() ~= p.vendor then return end
+            for _, row in ipairs(S.merchant.items or {}) do
+                if itemID(row) == itemID(p.row) and (row.stockVersion or 0) < version then row.numAvailable, row.stockVersion = left, version end
+            end
+            fire("MERCHANT_UPDATE")
+        end
+
+        -- A view is what the player has with some changes on top: slots, money and spent currencies (by ID or name). worn and attached hold what
+        -- left the equipment and the open mail draft. did records the changes, so the same ones can be made again on another view.
+        local function newView() return { changes = {}, money = S.money, spent = {}, worn = {}, attached = {} } end
+        local function look(v, bag, slot)
+            local staged = v.changes[bag] and v.changes[bag][slot]
+            if staged ~= nil then return staged or nil end
+            return slotItem(bag, slot)
+        end
+        local function stage(v, bag, slot, item)
+            v.changes[bag] = v.changes[bag] or {}
+            v.changes[bag][slot] = item or false
+        end
+        local function bagIDs()
+            local out = {}
+            for bag in pairs(S.bags) do out[#out + 1] = bag end
+            table.sort(out, function(a, b) local x, y = a < 0 and 1000 - a or a, b < 0 and 1000 - b or b; return x < y end)
+            return out
+        end
+        -- Takes count of an item out of a view: first that very item (or the stack in its slot at), then others with its ID, and a stack that lies in the
+        -- send form last. free(bag, slot, item) limits it to some slots.
+        -- Without free it also looks in the bank, the equipment and the mail draft, where the player can have put it. Returns how many are missing.
+        local function remove(v, id, count, item, free, at)
+            local need = count
+            for pass = item and 1 or 2, 3 do
+                for _, bag in ipairs(bagIDs()) do
+                    for slot = 1, S.bags[bag].size or 0 do
+                        local it = need > 0 and look(v, bag, slot)
+                        local very = it and (it == item or at and at[1] == bag and at[2] == slot and it.id == id)
+                        if it and (very or it.id == id and (pass == 2 and not it.locked or pass == 3)) and (not free or free(bag, slot, it)) then
+                            local n = math.min(need, it.count)
+                            local rest = n < it.count and copy(it) or nil
+                            if rest then rest.count = it.count - n end
+                            stage(v, bag, slot, rest)
+                            need = need - n
+                        end
+                    end
+                end
+                if pass == 1 and need > 0 then
+                    for slot, it in pairs(S.equipment) do
+                        if it == item and not v.worn[slot] then v.worn[slot], need = true, 0 end
+                    end
+                    local draft = S.mail and S.mail.draft
+                    for slot, how in pairs(draft and draft.bagAttachments or {}) do
+                        local it = how == true and draft.items[slot] -- a locked one is still in its bag
+                        local left = it and it.id == id and it.count - (v.attached[it] or 0) or 0
+                        local n = math.min(need, left)
+                        if n > 0 then v.attached[it], need = (v.attached[it] or 0) + n, need - n end
+                    end
+                end
+            end
+            if v.did and need < count then table.insert(v.did.took, { id = id, count = count - need, item = item, at = at }) end
+            return need
+        end
+        -- Takes money from a view. Returns the reason when there is too little.
+        local function pay(v, cost)
+            -- The server does not hold back money on offer in a trade. The accept checks it again.
+            local offer = srv.on and d.GetPlayerTradeMoney() or 0
+            if spendable() + offer - (S.money - v.money) < cost then return "not-enough-money" end
+            v.money = v.money - cost
+        end
+        -- Takes the price from a view. Returns the reason when it cannot.
+        local function charge(v, p)
+            local row, held = p.row, S.cursor and S.cursor.from
+            if hasExtendedCost(row) then
+                if not row.costs or #row.costs == 0 then return "not-enough-tokens" end
+                for _, line in ipairs(row.costs) do
+                    if not copper(line.count) or line.count == 0 then return "not-enough-tokens" end
+                    local need = line.count * p.bundles
+                    local link = type(line.link) == "string" and line.link or ""
+                    local currency = line.currencyID or tonumber(link:match("currency:(%d+)"))
+                    if currency or line.currencyName then
+                        for _, c in ipairs(S.currencies.list or {}) do
+                            if not c.header and (currency and currency == c.id or not currency and line.currencyName == c.name) then
+                                local key = c.id or c.name
+                                if (v.spent[key] or 0) + need > (c.count or 0) then return "not-enough-tokens" end
+                                v.spent[key] = (v.spent[key] or 0) + need
+                                v.did.spent[key] = (v.did.spent[key] or 0) + need
+                                need = 0
+                                break
+                            end
+                        end
+                    else
+                        local id = line.id or line.itemID or tonumber(link:match("item:(%d+)"))
+                        if id then
+                            need = remove(v, id, need, nil, function(bag, slot, it)
+                                return bag >= 0 and bag <= 4 and not it.locked and not (held and held.bag == bag and held.slot == slot)
+                            end)
+                        end
+                    end
+                    if need > 0 then return "not-enough-tokens" end
+                end
+            end
+            return pay(v, p.cost)
+        end
+        -- Puts an item into a view, in one slot or where there is room. Returns false and leaves the view as it was when there is no room.
+        -- In a view with waiting the item was given already: it goes where there is room, or waits whole.
+        local function give(v, it, bag, at)
+            local before, whole = {}, copy(it)
+            for id, slots in pairs(v.changes) do
+                before[id] = {}
+                for slot, item in pairs(slots) do before[id][slot] = item end
+            end
+            it = copy(it)
+            it.locked, whole.locked = nil, nil -- the lock of the send form does not follow an item that was sold and came back
+            local done = true
+            if bag then
+                local b = bagOf(bag)
+                done = b ~= nil and (b.bagType or 0) == 0 and at <= b.size and not look(v, bag, at)
+                if done then
+                    local first = copy(it)
+                    first.count = math.min(it.count, it.maxStack or it.count)
+                    stage(v, bag, at, first)
+                    it.count = it.count - first.count
+                elseif v.waiting then
+                    done = true -- something else is in that slot now
+                end
+            end
+            if done and it.count > 0 then
+                srv.staging = true
+                done = purchase.place(v.changes, it)
+                srv.staging = nil
+            end
+            if not done then
+                v.changes = before
+                if v.waiting then v.waiting[#v.waiting + 1] = whole; return true end
+                return false
+            end
+            if v.did then
+                local into = {} -- the bags it went to
+                for id = 0, 4 do
+                    for slot, item in pairs(v.changes[id] or {}) do if not before[id] or before[id][slot] ~= item then into[#into + 1] = id break end end
+                end
+                table.insert(v.did.gave, { item = whole, bag = bag, slot = at, into = into })
+            end
+            return true
+        end
+        -- What the client hears of the items that a request gave: one push for each bag, and with text a line in the chat for each item.
+        local function pushed(p, one, many)
+            for _, g in ipairs(p.gave) do
+                for _, bag in ipairs(g.into) do fire("ITEM_PUSH", bag == 0 and 0 or _G.C_Container.ContainerIDToInventoryID(bag), g.item.texture) end
+                local name = g.item.link or g.item.name or ""
+                fire("CHAT_MSG_LOOT", chatPayload(st, client, g.item.count > 1 and many:format(name, g.item.count) or one:format(name)))
+            end
+        end
+        -- How many requests of this kind the server did and the client does not show yet. test narrows it.
+        local function pending(kind, test)
+            local n = 0
+            for _, debt in ipairs(srv.owed) do
+                if debt.kind == kind and not debt.charged and (not test or test(debt.p)) then n = n + 1 end
+            end
+            return n
+        end
+        -- What the client answers only inside an event (see CloseLoot), for an event that is told later.
+        local function inside()
+            local flag = S.closingClearedSlot
+            return flag and function(fn)
+                local previous = S.closingClearedSlot
+                S.closingClearedSlot = flag
+                local ok, err = pcall(fn)
+                S.closingClearedSlot = previous
+                if not ok then error(err, 0) end
+            end
+        end
+        srv.kit = { inside = inside, look = look, give = give, pay = pay, remove = remove, pending = pending, pushed = pushed }
+        -- Each change that the server made and the client does not show yet, oldest first.
+        function srv.kit.each(fn)
+            local seen = {}
+            for _, debt in ipairs(srv.owed) do
+                if not debt.charged and not seen[debt.p] then seen[debt.p] = true; fn(debt.p) end
+            end
+        end
+        -- What the server knows of the player: "alive", "dead" or "ghost", and the cast that runs. An accepted request says so in p.life and p.casting.
+        function srv.kit.life()
+            local life = S.player.dead and "dead" or S.player.ghost and "ghost" or "alive"
+            srv.kit.each(function(p) life = p.life or life end)
+            return life
+        end
+        function srv.kit.casting()
+            local cast = S.casting and S.casting.player or nil
+            if cast and cast.channel then cast = nil end
+            srv.kit.each(function(p) if p.casting ~= nil then cast = p.casting or nil end end)
+            return cast
+        end
+        -- Makes the changes of one accepted request on a view. It never refuses: the server decided already.
+        local function apply(v, effect)
+            for _, t in ipairs(effect.took) do remove(v, t.id, t.count, t.item, nil, t.at) end
+            v.money = math.max(0, v.money + effect.money)
+            for key, n in pairs(effect.spent) do v.spent[key] = (v.spent[key] or 0) + n end
+            for _, g in ipairs(effect.gave) do give(v, g.item, g.bag, g.slot) end
+        end
+        -- What the player has when each change that the server made has arrived.
+        function srv.truth()
+            local v = newView()
+            v.waiting = {}
+            for _, debt in ipairs(srv.owed) do
+                if not debt.charged then apply(v, debt.effect) end
+                for _, item in ipairs(debt.waiting or {}) do give(v, item) end
+            end
+            v.waiting = nil
+            return v
+        end
+        -- What the player holds can have changed under the cursor.
+        local function checkCursor()
+            local c = S.cursor
+            if not c then return end
+            if c.type == "money" then
+                if spendable() < 0 then setCursor(nil) end
+            elseif c.from and c.from.bag and not c.from.guildTab then
+                local it = slotItem(c.from.bag, c.from.slot)
+                if not it or it.id ~= c.id or (c.split or 0) > it.count then setCursor(nil) end
+            elseif c.from and c.from.equip and not S.equipment[c.from.equip] and c.from.equip <= 19 then
+                setCursor(nil)
+            end
+        end
+        function srv.applyDebt(debt)
+            local v, p, first = newView(), debt.p, not debt.charged
+            v.waiting = {}
+            -- The server sends the total, not the difference. So money that an older request still waits for comes with it.
+            if first and debt.effect.money ~= 0 then
+                for _, older in ipairs(srv.owed) do
+                    if older.number < debt.number and not older.charged then v.money, older.effect.money = v.money + older.effect.money, 0 end
+                end
+            end
+            -- The server took a thing that an older request still brings. So that thing comes first.
+            for _, t in ipairs(first and debt.effect.took or {}) do
+                for _, older in ipairs(srv.owed) do
+                    if older.number < debt.number and not older.charged then
+                        local later = {}
+                        for _, g in ipairs(older.effect.gave) do
+                            if g.item.id == t.id then give(v, g.item, g.bag, g.slot) else later[#later + 1] = g end
+                        end
+                        older.effect.gave = later
+                    end
+                end
+            end
+            if first then apply(v, debt.effect) else for _, item in ipairs(debt.waiting) do give(v, item) end end
+            debt.waiting, debt.charged = v.waiting, true
+            local money, detached = v.money ~= S.money, false
+            purchase.commit(v.changes)
+            S.money = v.money
+            for slot in pairs(v.worn) do S.equipment[slot] = nil end
+            for it, n in pairs(v.attached) do
+                local draft = S.mail.draft
+                for slot, x in pairs(draft.items) do
+                    if x == it then
+                        x.count, detached = x.count - n, true
+                        if x.count == 0 then draft.items[slot], draft.bagAttachments[slot] = nil, nil end
+                        break
+                    end
+                end
+            end
+            local spent = {}
+            for _, c in ipairs(S.currencies.list or {}) do
+                local n = v.spent[c.id or c.name]
+                if n and not c.header then c.count = math.max(0, (c.count or 0) - n); spent[#spent + 1] = { c, n } end
+            end
+            if not srv.on and S.trade and (S.trade.playerMoney or 0) > S.money then S.trade.playerMoney = S.money end
+            local parts = first and debt.flow.parts or {}
+            if first and debt.flow.commit then debt.flow.commit(p) end
+            for _, part in ipairs(parts) do part.commit(p) end
+            if st.rebindAttached() then detached = true end -- the server took a stack, or a part of it, that lies in the send form
+            checkCursor()
+            if first and debt.flow.announce then debt.flow.announce(p) end
+            if money then fire("PLAYER_MONEY") end
+            for _, x in ipairs(spent) do fire("CURRENCY_DISPLAY_UPDATE", x[1].id, x[1].count, -x[2]) end
+            for slot in pairs(v.worn) do fire("PLAYER_EQUIPMENT_CHANGED", slot, true) end
+            if detached then fire("MAIL_SEND_INFO_UPDATE") end
+            purchase.events(v.changes)
+            for _, part in ipairs(parts) do part.events(p) end
+            if first and debt.flow.events then debt.flow.events(p) end
+            return #debt.waiting == 0
+        end
+        -- Rows, letters and loot that are gone for good once the server gave them away. The client can show them a little longer.
+        srv.gone = setmetatable({}, { __mode = "k" })
+        -- The error text of a failed request. key is the name of the client's text, or false for a silent failure.
+        function srv.sayError(key)
+            if key then fire("UI_ERROR_MESSAGE", _G["LE_GAME_" .. key] or 0, _G[key] or key) end
+        end
+        local failures = {}
+        for name in pairs(ERRORS) do failures[name] = true end
+        srv.define("buy", {
+            at = "MERCHANT_UPDATE",
+            failures = failures,
+            done = "bought",
+            start = purchase.refresh,
+            check = function(p)
+                local stock = stockOf(p.row, p.vendor)
+                p.left, p.version = stock.left == 0 and 0 or nil, stock.version
+                if S.player.dead or S.player.ghost then return "player-dead" end
+                if stock.left and stock.left < p.qty then return "sold-out" end
+                if p.row.isPurchasable == false then return "reputation-too-low" end
+                if client == "forever" and hasExtendedCost(p.row) and p.qty % p.batch ~= 0 then return "bad-quantity" end
+            end,
+            stage = function(v, p)
+                local reason = charge(v, p)
+                if reason then return reason end
+                local it = purchase.item(p.row, p.qty)
+                it.maxStack = p.maxStack or it.maxStack
+                if not give(v, it, p.bag, p.slot) then return "cannot-store" end
+            end,
+            accepted = function(p)
+                local stock = stockOf(p.row, p.vendor)
+                take(stock, p.qty)
+                p.left, p.version = stock.left, stock.version
+            end,
+            say = function(p)
+                if p.cursor and S.cursor == p.cursor then setCursor(nil) end
+                local it = purchase.item(p.row, p.qty)
+                local name = it.link or it.name or ""
+                local text = p.qty > 1 and _G.LOOT_ITEM_PUSHED_SELF_MULTIPLE:format(name, p.qty) or _G.LOOT_ITEM_PUSHED_SELF:format(name)
+                fire("CHAT_MSG_LOOT", chatPayload(st, client, text))
+            end,
+            shown = function(p) showStock(p, p.left, p.version) end,
+            failed = function(p, result)
+                if p.cursor and S.cursor == p.cursor then setCursor(nil) end
+                srv.sayError(ERRORS[result])
+                if result == "sold-out" then showStock(p, p.left, p.version) end
+            end,
+            other = function(args)
+                for k in pairs(args) do
+                    if k ~= "item" and k ~= "count" and k ~= "vendor" then error("buy has an unknown key " .. tostring(k) .. " (item, count or vendor)", 0) end
+                end
+                if type(args.item) ~= "number" then error("buy needs item, the item's ID", 0) end
+                if args.count == nil then args.count = 1 end
+                if type(args.count) ~= "number" or args.count < 1 or args.count % 1 ~= 0 then error("buy needs a count that is a whole number from 1", 0) end
+                local vendor = args.vendor or srv.world.lastVendor
+                local shelf = srv.world.stock[vendor]
+                if not shelf then error("open the vendor first (ctx.character with merchant), so the server knows its items", 0) end
+                if not shelf[args.item] then return "not-sold-here" end
+                local stock = stockOf({ id = args.item }, vendor)
+                if stock.left and stock.left < args.count then return "sold-out" end
+                take(stock, args.count)
+                return "bought"
+            end,
+        })
+        -- Selling. The item leaves its slot and goes to the end of the buy-back list. No count means all that the server holds in that slot.
+        local SELL = { ["vendor-unreachable"] = "ERR_VENDOR_TOO_FAR", ["vendor-will-not-buy"] = "ERR_VENDOR_DOESNT_BUY",
+            ["item-gone"] = "ERR_ITEM_NOT_FOUND", ["no-value"] = "ERR_VENDOR_NOT_INTERESTED" }
+        srv.define("sell", {
+            at = "MERCHANT_UPDATE",
+            failures = { ["vendor-unreachable"] = true, ["vendor-will-not-buy"] = true, ["item-gone"] = true, ["no-value"] = true },
+            done = "sold", dead = "vendor-unreachable",
+            stage = function(v, p)
+                local it = look(v, p.bag, p.slot)
+                if not it or it.id ~= p.item.id then
+                    it = nil -- the player moved it after the click
+                    for bag, b in pairs(S.bags) do for slot = 1, b.size or 0 do if look(v, bag, slot) == p.item then it = p.item end end end
+                    for slot, worn in pairs(S.equipment) do if worn == p.item and not v.worn[slot] then it = worn end end
+                end
+                local n = it and (p.count or it.count)
+                if not it or n > it.count then return "item-gone" end
+                if (it.sellPrice or 0) <= 0 then return "no-value" end
+                p.sold = copy(it) -- the player can still split or merge the one in the bags
+                p.sold.count, p.price = n, it.sellPrice * n
+                remove(v, it.id, n, it)
+                v.money = v.money + p.price
+            end,
+            commit = function(p)
+                if p.cursor and S.cursor == p.cursor then setCursor(nil) end
+                if p.endTradeTimer then p.sold.tradeable = false end
+                if not S.merchant then return end
+                S.merchant.buyback = S.merchant.buyback or {}
+                local rows = S.merchant.buyback
+                rows[#rows + 1] = { item = p.sold, price = p.price }
+                if #rows > (_G.BUYBACK_ITEMS_PER_PAGE or 12) then table.remove(rows, 1) end
+            end,
+            events = function() if S.merchant then fire("MERCHANT_UPDATE") end end,
+            failed = function(p, result)
+                if p.cursor and S.cursor == p.cursor then setCursor(nil) end
+                srv.sayError(SELL[result])
+            end,
+        })
+        local BUYBACK = { ["vendor-unreachable"] = "ERR_VENDOR_TOO_FAR", ["empty-slot"] = "ERR_ITEM_NOT_FOUND",
+            ["not-enough-money"] = "ERR_NOT_ENOUGH_MONEY", ["cannot-store"] = "ERR_INV_FULL" }
+        srv.define("buyback", {
+            at = "MERCHANT_UPDATE",
+            failures = { ["vendor-unreachable"] = true, ["empty-slot"] = true, ["not-enough-money"] = true, ["cannot-store"] = true },
+            done = "bought", dead = "vendor-unreachable",
+            stage = function(v, p)
+                if srv.gone[p.row] then return "empty-slot" end
+                local reason = pay(v, p.row.price)
+                if reason then return reason end
+                if not give(v, p.row.item) then return "cannot-store" end
+            end,
+            accepted = function(p) srv.gone[p.row] = true end,
+            commit = function(p)
+                local rows = S.merchant and S.merchant.buyback or {}
+                for i, row in ipairs(rows) do if row == p.row then table.remove(rows, i) break end end
+            end,
+            events = function() if S.merchant then fire("MERCHANT_UPDATE") end end,
+            failed = function(_, result) srv.sayError(BUYBACK[result]) end,
+        })
+        -- Repair all. The Era rule repairs each item the player can pay for, the Forever rule all or nothing. Too little money says nothing.
+        srv.define("repair", {
+            failures = { ["vendor-unreachable"] = true, ["not-enough-money"] = true, ["nothing-to-repair"] = true },
+            done = "repaired", dead = "vendor-unreachable",
+            stage = function(v, p)
+                local rows, total = {}, 0
+                for slot, it in pairs(S.equipment) do
+                    if it.maxDurability and it.durability and it.durability < it.maxDurability
+                        and pending("repair", function(q) for _, x in ipairs(q.fix) do if x == it then return true end end end) == 0 then
+                        rows[#rows + 1] = { slot = slot, item = it, cost = (it.maxDurability - it.durability) * (it.repairCost or 10) }
+                        total = total + rows[#rows].cost
+                    end
+                end
+                if #rows == 0 then return "nothing-to-repair" end
+                table.sort(rows, function(a, b) return a.slot < b.slot end)
+                p.fix = {}
+                local all = client == "forever" or p.quote
+                if all and pay(v, p.quote or total) then return "not-enough-money" end
+                for _, r in ipairs(rows) do if all or not pay(v, r.cost) then p.fix[#p.fix + 1] = r.item end end
+                if #p.fix == 0 then return "not-enough-money" end
+            end,
+            commit = function(p)
+                for _, it in ipairs(p.fix) do it.durability, it.alertStatus, it.pendingAlertStatus = it.maxDurability, nil, nil end
+                if S.merchant then S.merchant.repairAllCost = nil end
+            end,
+            events = function()
+                fire("UPDATE_INVENTORY_ALERTS")
+                fire("UPDATE_INVENTORY_DURABILITY")
+                if S.merchant then fire("MERCHANT_UPDATE") end
+            end,
+        })
+        function purchase.request(index, row, quantity, bag, slot, cursor)
+            local batch = math.max(1, tonumber(row.quantity) or 1)
+            local qty = quantity == nil and batch or tonumber(quantity)
+            if not qty or qty < 1 or qty % 1 ~= 0 then return end
+            local p = { row = copy(row), qty = qty, batch = batch, bundles = math.ceil(qty / batch), cost = math.ceil((tonumber(row.price) or 0) * qty / batch),
+                maxStack = d.GetMerchantItemMaxStack(index), vendor = vendorName(), bag = bag, slot = slot, cursor = cursor }
+            srv.send("buy", p, { index = index, item = itemID(row), count = qty })
+        end
     end
     d.BuyMerchantItem = function(index, quantity) purchase.buy(index, quantity) end
     local function dropMerchant(bag, slot)
@@ -8764,6 +9568,7 @@ return function(env)
             if not b then return false end
             local limit = d.GetGuildBankWithdrawMoney()
             if action == "deposit" then
+                st.server.catchUp()
                 if amount > spendable() then return false end
                 S.money, b.money = S.money - amount, (b.money or 0) + amount
             else
@@ -8791,6 +9596,11 @@ return function(env)
         d.RepairAllItems = function(useGuild)
             local cost, can = d.GetRepairAllCost()
             if not can or cost <= 0 then return end
+            if st.server.on and not useGuild then
+                st.server.send("repair", { quote = S.merchant.repairAllCost }, { cost = cost })
+                return
+            end
+            st.server.catchUp()
             if useGuild then
                 if not transfer("repair", cost) then return end
             elseif (S.money or 0) < cost then return end
@@ -9021,7 +9831,8 @@ return function(env)
     end
     for path, key in pairs({ GetRangedCritChance = "rangedCrit", GetHaste = "haste", GetArmorPenetration = "armorPenetration", GetSpellPenetration = "spellPenetration",
         GetShieldBlock = "shieldBlock", GetLifesteal = "lifesteal", GetVersatilityBonus = "versatility", UnitSpellHaste = "spellHaste" }) do
-        d[path] = function() return statv(key) end
+        local idle = key == "shieldBlock" and 1 or 0 -- 1 without a shield (measured on both clients)
+        d[path] = function() return statv(key, nil, idle) end
     end
     -- a list of numbers a stat holds: expertise = { main, off, ranged }
     local function listStat(path, key, n, perUnit)
@@ -9040,6 +9851,8 @@ return function(env)
             end
             local out = {}
             for i = 1, n do out[i] = type(v) == "table" and v[i] or (i == 1 and type(v) == "number" and v) or 0 end
+            if key == "masteryEffect" and client == "era" and v == nil then out[2] = 1 end -- measured
+            if key == "rangedDamage" and client == "forever" and type(v) ~= "table" then out[6] = 1 end -- the damage factor, also for no unit (measured)
             return unpack(out, 1, n)
         end
     end
@@ -9227,6 +10040,7 @@ return function(env)
         d.ConfirmPetUnlearn = function()
             local p = S.pet
             if not p or not p.unlearnPending or not d.CheckTalentMasterDist() then return end
+            st.server.catchUp()
             local cost = p.unlearnCost or 0
             if type(cost) ~= "number" or cost % 1 ~= 0 or cost < 0 or cost > S.money then return end
             p.unlearnPending, p.spells, p.usedPoints = false, 0, 0
@@ -9448,8 +10262,10 @@ return function(env)
         preferences("GroupBuffVisualAlerts", "GROUP_BUFF_VISUAL_ALERTS_CHANGED", true)
     end
     d.GetSpellLink = function(spell)
+        if spell == nil then return end
         local s = bookSpell(spell)
-        if s then return ("|cff71d5ff|Hspell:%d:0|h[%s]|h|r"):format(s.id, s.name), s.id end
+        if client == "era" then return s and not st.missingSpell(s.id) and s.name or "", nil end -- Era has no spell links (measured)
+        if s then return st.spellLink(s.id, s), s.id end
     end
     d.GetSpellSubtext = function(spell)
         if spell == nil then return end
@@ -9493,8 +10309,9 @@ return function(env)
     d.IsUsableSpell = function(spell)
         if spell == nil then return end
         local id = spellFrom(spell)
-        if not id or not knows(id) then return false, false end
-        return st.spellUsability(bookSpell(id))
+        local s = id and bookSpell(id)
+        if not s or st.missingSpell(id) then return false, false end -- a spell that the character does not know is usable (measured on Era)
+        return st.spellUsability(s)
     end
     -- SecureTemplates and SlashCommands issue casts by slot, name or ID.
     -- A targeted spell waits for an eligible unit, item or quest. Cast duration is in ms on
@@ -9525,11 +10342,16 @@ return function(env)
             return id
         end
         st.finishSpellTarget = targeting
+        -- The cast time that the test gave the spell, else at level 10 the published one, as GetSpellInfo answers (#1220).
+        function st.castTimeOf(s)
+            return s.castTime or st.level10 and st.publishedSpell and s.id and st.publishedSpell(s.id) or 0
+        end
         local function beginCast(caster, s, unit, id)
             local r = unitRec(unit)
             id = id or nextCastID(s)
             if caster == "player" then fire("UNIT_SPELLCAST_SENT", caster, r and r.name or "", id, s.id) end
-            if not s.castTime or s.castTime <= 0 then
+            local castTime = st.castTimeOf(s)
+            if castTime <= 0 then
                 if caster == "player" then
                     fire("UNIT_SPELLCAST_SUCCEEDED", caster, id, s.id, nil)
                 else
@@ -9538,12 +10360,264 @@ return function(env)
                 return
             end
             S.casting = S.casting or {}
-            S.casting[caster] = { name = s.name, spellID = s.id, castID = id, startTime = now(), duration = s.castTime / 1000,
+            S.casting[caster] = { name = s.name, spellID = s.id, castID = id, startTime = now(), duration = castTime / 1000,
                 texture = s.icon, target = unit, targetName = r and r.name, targetClass = r and r.class, channel = s.channel }
             fire(s.channel and "UNIT_SPELLCAST_CHANNEL_START" or "UNIT_SPELLCAST_START", caster, id, s.id)
         end
+        -- Casts on the shared server (tools/server-rules/spells.md). An instant cast is "cast". A cast with a cast time is "caststart", then "castend".
+        -- Forever 1.60.1.71619 refuses a cast on cooldown or out of range in the frame of the call, without UNIT_SPELLCAST_SENT.
+        local function sayCast(id, s, text)
+            fire("UNIT_SPELLCAST_FAILED", "player", id, s.id)
+            fire("CURRENT_SPELL_CAST_CHANGED", false)
+            if text == "ERR_OUT_OF_MANA" then text = "ERR_OUT_OF_" .. (select(2, powerOf(S.player)) or "MANA") end
+            text = (_G[text] or _G.ERR_OUT_OF_MANA):gsub("%%s", function() return s.needs or s.needsForm and (forms()[s.needsForm] or {}).name or "" end)
+            local kind
+            for _, name in ipairs({ "ERR_ABILITY_COOLDOWN", "ERR_OUT_OF_MANA", "ERR_OUT_OF_RAGE", "ERR_OUT_OF_ENERGY" }) do if _G[name] == text then kind = _G["LE_GAME_" .. name] end end
+            fire("UI_ERROR_MESSAGE", kind or _G.LE_GAME_ERR_SPELL_FAILED_S or 0, text)
+        end
+        local REFUSED = { ["out-of-range"] = "SPELL_FAILED_OUT_OF_RANGE", ["line-of-sight"] = "SPELL_FAILED_LINE_OF_SIGHT", ["not-facing"] = "SPELL_FAILED_UNIT_NOT_INFRONT",
+            ["bad-target"] = "SPELL_FAILED_BAD_TARGETS", ["no-power"] = "ERR_OUT_OF_MANA", ["not-ready"] = "ERR_ABILITY_COOLDOWN", moving = "SPELL_FAILED_MOVING",
+            ["cast-in-progress"] = "SPELL_FAILED_SPELL_IN_PROGRESS", ["caster-dead"] = "SPELL_FAILED_CASTER_DEAD" }
+        for name, text in pairs({ ["spell-disabled"] = "SPELL_UNAVAILABLE", ["not-standing"] = "NOT_STANDING", ["in-combat"] = "AFFECTING_COMBAT", ["wrong-stance"] = "ONLY_SHAPESHIFT",
+            ["not-stealthed"] = "ONLY_STEALTHED", ["only-above-water"] = "ONLY_ABOVEWATER", ["only-underwater"] = "ONLY_UNDERWATER", ["only-outdoors"] = "ONLY_OUTDOORS",
+            ["only-indoors"] = "ONLY_INDOORS", ["caster-state"] = "CASTER_AURASTATE", ["stronger-buff"] = "AURA_BOUNCED", ["target-not-dead"] = "TARGET_NOT_DEAD",
+            tapped = "CANT_CAST_ON_TAPPED", ["on-taxi"] = "NOT_ON_TAXI", ["wrong-weapon"] = "EQUIPPED_ITEM_CLASS", ["no-reagents"] = "REAGENTS", ["too-close"] = "TOO_CLOSE",
+            ["no-combo-points"] = "NO_COMBO_POINTS", ["nothing-to-dispel"] = "NOTHING_TO_DISPEL", stunned = "STUNNED", confused = "CONFUSED", fleeing = "FLEEING",
+            charmed = "CHARMED", silenced = "SILENCED", pacified = "PACIFIED" }) do REFUSED[name] = "SPELL_FAILED_" .. text end
+        -- The global cooldown shows on each spell that has one (spell.gcd, in seconds) while it is longer than the cooldown of the spell itself.
+        function st.globalCooldown(key, r)
+            local g = st.server.on and st.server.mine.gcd
+            if not g or now() >= g.start + g.duration then return r end
+            local s = bookSpell(key)
+            if not s or not s.gcd or r and (r.start or now()) + (r.duration or 0) > g.start + g.duration then return r end
+            return g
+        end
+        -- Walking stops a cast that has a cast time. The global cooldown comes back.
+        function st.stopTimedCast()
+            local c = S.casting and S.casting.player
+            if c and not c.channel then d.SpellStopCasting() end
+        end
+        local function onCooldown(s)
+            local start, duration = d.GetSpellCooldown(s.id)
+            return (duration or 0) > 0 and now() < start + duration
+        end
+        -- The cost of the player's own power, and what is left with the casts that the server did already.
+        local function powerCost(s)
+            local kind = powerOf(S.player)
+            for _, c in ipairs(S.player.spellCosts and S.player.spellCosts[s.id] or {}) do if (c.type or 0) == kind then return c.cost or 0 end end
+            return 0
+        end
+        local function owedCasts(fn) return st.server.kit.pending("cast", fn) + st.server.kit.pending("castend", fn) end
+        -- The power that the server has for the player. A character without a power has all of it, as UnitPower says.
+        local function powerLeft()
+            local left = S.player.power or S.player.maxPower or 100
+            owedCasts(function(x) left = left - powerCost(x.spell); return false end)
+            return left
+        end
+        -- The target is a unit, not the word "target": the player can select another one during the cast. A unit that no word names is still there.
+        local function badTarget(p)
+            if not p.unit then return false end
+            local unit = p.unit
+            if p.guid and d.UnitGUID(unit) ~= p.guid then unit = d.UnitTokenFromGUID and d.UnitTokenFromGUID(p.guid) end
+            return unit ~= nil and not acceptsTarget(p.spell, unit)
+        end
+        -- Each check returns true when it refuses. A spell says what it needs: needsStanding, outOfCombat, needsForm, needsStealth.
+        local CHECKS = {
+            ["cast-in-progress"] = function() return st.server.kit.casting() ~= nil end,
+            moving = function(s) return st.castTimeOf(s) > 0 and S.player.moving end,
+            ["not-standing"] = function(s) return s.needsStanding and S.player.sitting end,
+            ["not-ready"] = function(s)
+                return onCooldown(s) or owedCasts(function(x) return s.cooldown and x.spell.id == s.id or s.gcd and x.spell.gcd and not x.cast end) > 0
+            end,
+            ["caster-dead"] = function() return st.server.kit.life() ~= "alive" end,
+            ["in-combat"] = function(s) return s.outOfCombat and S.player.combat end,
+            ["wrong-stance"] = function(s) return s.needsForm and d.GetShapeshiftForm() ~= s.needsForm end,
+            ["not-stealthed"] = function(s) return s.needsStealth and not S.player.stealthed end,
+            ["bad-target"] = function(_, p) return badTarget(p) end,
+            ["on-taxi"] = function() return loc().taxi end,
+            ["no-power"] = function(s) return powerLeft() < powerCost(s) end,
+        }
+        -- The order of the checks: tools/server-rules/spells.md, A and B. Only Forever refuses a cast at its start because the player walks.
+        local SEQUENCE = client == "era"
+            and { "cast-in-progress", "not-standing", "not-ready", "caster-dead", "in-combat", "wrong-stance", "not-stealthed", "bad-target", "on-taxi", "no-power" }
+            or { "cast-in-progress", "moving", "caster-dead", "not-standing", "not-ready", "wrong-stance", "not-stealthed", "in-combat", "bad-target", "on-taxi", "no-power" }
+        local function checkCast(p)
+            for _, name in ipairs(SEQUENCE) do if CHECKS[name](p.spell, p) then return name end end
+        end
+        local function startGCD(s, cast) if s.gcd then st.server.mine.gcd = { start = now(), duration = s.gcd, cast = cast } end end
+        -- A cast that stops gives back the global cooldown that it started, not the one of another spell.
+        function st.returnGCD(cast)
+            local mine = st.server.mine
+            if mine.gcd and mine.gcd.cast == cast then mine.gcd = nil end
+        end
+        local function spend(s)
+            local cost = powerCost(s)
+            if cost > 0 then S.player.power = math.max(0, (S.player.power or S.player.maxPower or 100) - cost) end
+            if s.cooldown and s.cooldown > 0 then
+                S.cooldowns.spells = S.cooldowns.spells or {}
+                S.cooldowns.spells[s.id] = { start = now(), duration = s.cooldown, server = true }
+            end
+            return cost > 0
+        end
+        local function sayCooldown(s) fire("ACTIONBAR_UPDATE_COOLDOWN"); fire("SPELL_UPDATE_COOLDOWN", s.id) end
+        local function sayPower(p) if p.paid then local _, token = powerOf(S.player); fire("UNIT_POWER_UPDATE", "player", token) end end
+        local function saySent(p) fire("UNIT_SPELLCAST_SENT", "player", p.name, p.id, p.spell.id) end
+        local function refused(p, result) saySent(p); sayCast(p.id, p.spell, REFUSED[result]) end
+        local failures = {}
+        for name in pairs(REFUSED) do failures[name] = true end
+        st.server.define("cast", {
+            failures = failures, done = "cast", at = "UNIT_SPELLCAST_SUCCEEDED", stage = function(_, p) return checkCast(p) end,
+            commit = function(p) p.paid = spend(p.spell); startGCD(p.spell) end,
+            events = function(p)
+                saySent(p)
+                fire("UNIT_SPELLCAST_SUCCEEDED", "player", p.id, p.spell.id, nil)
+                fire("CURRENT_SPELL_CAST_CHANGED", false)
+                sayPower(p); sayCooldown(p.spell)
+            end,
+            failed = refused,
+        })
+        st.server.define("caststart", {
+            failures = failures, done = "started", at = "UNIT_SPELLCAST_START", stage = function(_, p) return checkCast(p) end,
+            -- The server runs the cast time. A lost reply does not stop it.
+            accepted = function(p)
+                local s = p.spell
+                p.cast = { name = s.name, spellID = s.id, castID = p.id, duration = st.castTimeOf(s) / 1000, texture = s.icon,
+                    target = p.unit, targetName = p.name ~= "" and p.name or nil, targetClass = p.class, due = st.server.clock() + st.castTimeOf(s) / 1000 }
+                p.cast.startTime, p.casting = st.server.clock(), p.cast
+                st.server.send("castend", { spell = s, id = p.id, unit = p.unit, guid = p.guid, cast = p.cast }, { spell = s.id }, "server")
+            end,
+            commit = function(p)
+                S.casting = S.casting or {}
+                p.cast.startTime = now()
+                S.casting.player = p.cast
+                startGCD(p.spell, p.cast)
+            end,
+            shown = function() if S.player.moving then st.stopTimedCast() end end, -- Era starts the cast of a walking player, and stops it
+            events = function(p)
+                saySent(p)
+                fire("UNIT_SPELLCAST_START", "player", p.id, p.spell.id)
+                fire("CURRENT_SPELL_CAST_CHANGED", false)
+                sayCooldown(p.spell)
+            end,
+            failed = refused,
+        })
+        -- The end of the cast time. The server checks the target and the power again, and only now takes the power.
+        st.server.define("castend", {
+            failures = { stopped = true, moving = true, ["line-of-sight"] = true, ["bad-target"] = true, ["no-power"] = true },
+            done = "cast", at = "UNIT_SPELLCAST_SUCCEEDED",
+            wait = function(p) return math.max(0, p.cast.due - st.server.clock()) end,
+            stage = function(_, p)
+                if st.server.kit.casting() ~= p.cast then return "stopped" end
+                if p.cast.due > st.server.clock() + 1e-6 then -- damage pushed the end back
+                    st.server.send("castend", { spell = p.spell, id = p.id, unit = p.unit, guid = p.guid, cast = p.cast }, { spell = p.spell.id }, "server")
+                    return "delayed"
+                end
+                if badTarget(p) then return "bad-target" end
+                if powerLeft() < powerCost(p.spell) then return "no-power" end
+                p.casting = false
+            end,
+            commit = function(p)
+                p.shown = S.casting ~= nil and S.casting.player == p.cast -- not after a stop that came too late
+                if p.shown then S.casting.player = nil end
+                p.paid = spend(p.spell)
+            end,
+            events = function(p)
+                fire("UNIT_SPELLCAST_SUCCEEDED", "player", p.id, p.spell.id, nil)
+                if p.shown then castStop(fire, "player", p.cast) end
+                fire("CURRENT_SPELL_CAST_CHANGED", false)
+                sayPower(p); sayCooldown(p.spell)
+            end,
+            failed = function(p, result)
+                if result == "delayed" or not S.casting or S.casting.player ~= p.cast then return end
+                S.casting.player = nil
+                st.returnGCD(p.cast)
+                fire("UNIT_SPELLCAST_INTERRUPTED", "player", p.id, p.spell.id, nil)
+                castStop(fire, "player", p.cast, true)
+                if REFUSED[result] then fire("UI_ERROR_MESSAGE", _G.LE_GAME_ERR_SPELL_FAILED_S or 0, _G[REFUSED[result]] or result) end
+            end,
+        })
+        st.server.define("interrupt", {
+            failures = { ["not-casting"] = true }, done = "interrupted", at = "UNIT_SPELLCAST_INTERRUPTED",
+            world = function(args)
+                if type(args) ~= "table" then error("an interrupt is a table such as { by = guid }", 0) end
+                for k, v in pairs(args) do if k ~= "by" or type(v) ~= "string" or v == "" then error("an interrupt takes by, the GUID of the unit that interrupts", 0) end end
+                return { by = args.by }
+            end,
+            stage = function(_, p)
+                p.cast = st.server.kit.casting()
+                if not p.cast then return "not-casting" end
+                p.casting = false
+            end,
+            commit = function(p)
+                if S.casting and S.casting.player == p.cast then S.casting.player = nil end
+                st.returnGCD(p.cast)
+            end,
+            events = function(p)
+                fire("UNIT_SPELLCAST_INTERRUPTED", "player", p.cast.castID, p.cast.spellID, p.by)
+                castStop(fire, "player", p.cast, true)
+            end,
+        })
+        -- Damage that the player takes, and a swing of the player. Both take only { damage = n }, and leave at least 1 health: a death is a flow of its own.
+        local function damage(what)
+            return function(args)
+                if type(args) ~= "table" or type(args.damage) ~= "number" or args.damage < 0 then error(what .. " is a table such as { damage = 10 }", 0) end
+                for k in pairs(args) do if k ~= "damage" then error(what .. " has an unknown key " .. tostring(k) .. " (damage)", 0) end end
+                return { damage = args.damage }
+            end
+        end
+        st.server.define("hit", {
+            failures = { ["already-dead"] = true }, done = "hit", at = "UNIT_HEALTH", world = damage("a hit"),
+            stage = function(_, p)
+                if st.server.kit.life() ~= "alive" then return "already-dead" end
+                local c = st.server.kit.casting()
+                if not c then return end
+                -- Era: 1.0 s, then 0.8, 0.6, 0.4 and 0.2 s. Forever: 0.5 s. What is left never exceeds the cast time.
+                c.due, c.hits = c.due or c.startTime + c.duration, (c.hits or 0) + 1
+                p.more = math.min(st.server.clock() - (c.due - c.duration), client == "era" and math.max(0.2, 1.2 - 0.2 * c.hits) or 0.5)
+                if p.more > 0 then c.due, p.cast = c.due + p.more, c end
+            end,
+            commit = function(p)
+                S.player.health = math.max(1, (S.player.health or S.player.maxHealth or 1) - p.damage)
+                if p.cast then p.cast.startTime = p.cast.startTime + p.more end
+            end,
+            events = function(p)
+                if p.cast then fire("UNIT_SPELLCAST_DELAYED", "player", p.cast.castID, p.cast.spellID) end
+                fire("UNIT_HEALTH", "player")
+                if client == "era" then fire("UNIT_HEALTH_FREQUENT", "player") end
+            end,
+        })
+        local SWING = { ["not-in-range"] = "ERR_BADATTACKPOS", ["not-facing"] = "ERR_BADATTACKFACING", ["attack-dead"] = "ERR_ATTACK_DEAD", ["cannot-attack"] = "ERR_ATTACK_PACIFIED" }
+        st.server.define("swing", {
+            failures = { ["not-attacking"] = true, casting = true, ["not-in-range"] = true, ["not-facing"] = true, ["attack-dead"] = true, ["cannot-attack"] = true },
+            done = "hit", at = "UNIT_HEALTH", world = damage("a swing"),
+            stage = function()
+                local target = unitRec("target")
+                if not S.player.meleeTargetGUID and not d.IsCurrentSpell(6603) then return "not-attacking" end
+                if st.server.kit.casting() or castingNow("player") then return "casting" end
+                if st.server.kit.life() ~= "alive" or not target or target.dead then return "attack-dead" end
+            end,
+            commit = function(p)
+                local target = unitRec("target")
+                st.server.mine.swingError = nil
+                if target then target.health = math.max(1, (target.health or 1) - p.damage) end
+            end,
+            events = function() fire("UNIT_HEALTH", "target") end,
+            -- The swing waits and tries again. The error comes once.
+            failed = function(_, result)
+                local text, world = SWING[result], st.server.mine
+                if result == "attack-dead" then d.StopAttack() end
+                if not text or world.swingError == result then return end
+                world.swingError = result
+                fire("UI_ERROR_MESSAGE", _G["LE_GAME_" .. text] or 0, _G[text])
+            end,
+        })
         local function cast(s, unit)
-            if not s or not d.IsUsableSpell(s.id) or castingNow("player") then return end
+            if s and knows(s.id) and st.server.on and not s.passive then
+                local text = castingNow("player") and "SPELL_FAILED_SPELL_IN_PROGRESS" or onCooldown(s) and "ERR_ABILITY_COOLDOWN"
+                    or (s.noMana or (S.player.power or S.player.maxPower or 100) < powerCost(s)) and "ERR_OUT_OF_MANA"
+                if text then return sayCast(nextCastID(s), s, text) end
+            end
+            if not s or not knows(s.id) or not d.IsUsableSpell(s.id) or castingNow("player") then return end -- an unlearned spell can be usable
             if needsNonUnitTarget(s) or (s.groundTarget and not unit) then targeting(s); return end
             if s.harmful or s.helpful or s.requiresTarget then
                 unit = unit or "target"
@@ -9551,6 +10625,10 @@ return function(env)
             end
             local placing = s == S.pendingSpell
             local id = targeting(nil, not placing)
+            if st.server.on and not s.channel then
+                local r, timed = unitRec(unit), st.castTimeOf(s) > 0
+                return st.server.send(timed and "caststart" or "cast", { spell = s, unit = unit, guid = unit and d.UnitGUID(unit), id = placing and id or nextCastID(s), name = r and r.name or "", class = r and r.class }, { spell = s.id, unit = unit })
+            end
             beginCast("player", s, unit, placing and id or nil)
         end
         -- Shared/PetActionBar.lua passes a pet slot. SecureTemplates can also supply a unit.
@@ -9684,6 +10762,7 @@ return function(env)
             local c = castingNow("player")
             if not c then return false end
             if S.casting and S.casting.player == c then S.casting.player = nil else S.player.cast = nil end
+            if st.server.on then st.returnGCD(c) end
             castStop(fire, "player", c, true)
             return true
         end
@@ -9716,13 +10795,20 @@ return function(env)
             return s ~= nil and s.hidden == true
         end
         d.GetSpellTradeSkillLink = function(x) local s = bookSpell(x); return s and s.tradeSkillLink end
+        -- Level 10: a spell without a range in the test takes the answer that the game gave for its ID (SpellHasRange, #1220).
+        function st.spellReaches(s)
+            if not s then return false end
+            if s.hasRange ~= nil or s.maxRange ~= nil or not st.level10 then return s.hasRange == true or (s.maxRange or 0) > 0 end
+            local ask = _G.C_Spell and _G.C_Spell.SpellHasRange or _G.SpellHasRange
+            return ask ~= nil and ask(s.id or s.spellID) == true
+        end
         d.ActionHasRange = function(slot)
             local a = action(slot)
             if not a then return false end
             if a.hasRange ~= nil then return a.hasRange end
             if a.inRange ~= nil then return true end
             local s = a.type == "spell" and bookSpell(a.id)
-            return s and (s.hasRange == true or (s.maxRange or 0) > 0) or false
+            return st.spellReaches(s)
         end
         d["C_ActionBar.HasRangeRequirements"] = d.ActionHasRange
         d["C_ActionBar.GetProfessionQualityInfo"] = function(slot)
@@ -9741,7 +10827,7 @@ return function(env)
         d["C_AssistedCombat.GetActionSpell"] = function() return (S.player.assistedCombat or {}).actionSpell end
         d["C_AssistedCombat.GetRotationSpells"] = function() return copy((S.player.assistedCombat or {}).rotation or {}) end
     end
-    d.FindSpellBookSlotBySpellID = function(id) return (slotFor(id)) end
+    d.FindSpellBookSlotBySpellID = function(id, pet) if pet then return nil end; return (slotFor(id)) end
     d.GetSpellCharges = function(spell)
         local id = spellFrom(spell)
         local c = id and S.cooldowns.charges and S.cooldowns.charges[id]
@@ -9752,11 +10838,9 @@ return function(env)
     -- ===== talent groups (wiki: API GetNumTalentGroups, GetActiveTalentGroup; one group unless the state says more) =====
     -- The talent groups (talents.groups, talents.activeGroup) are the spec groups of st.capi (tests/fake_capi.lua), one store: api.set passes them on.
     d.GetPrimaryTalentTree = function(inspect, pet, group)
-        if inspect then return end
-        local tabs, state = trees(pet, group)
-        if not state then return end
-        if state.primaryTree then return state.primaryTree end
-        return talentPoints.highestTree(tabs)
+        local _, state = trees(pet, group)
+        if not inspect and state and state.primaryTree then return state.primaryTree end
+        return 1 -- without points and with the only point in the second tab, also for an inspected unit (measured)
     end
     if client == "era" then
         -- The pinned Cata TalentUI uses the preview tree before committing the active group.
@@ -9808,7 +10892,7 @@ return function(env)
         local q = listOf("available")[tonumber(i) or 0]
         if q then return q.trivial and true or false, q.frequency or 0, q.repeatable and true or false, q.legendary and true or false, q.id end
     end
-    d.GetActiveQuestID = function(i) local q = listOf("active")[tonumber(i) or 0]; return q and q.id end
+    d.GetActiveQuestID = function(i) local q = listOf("active")[tonumber(i) or 0]; return q and q.id or 0 end -- 0 without a quest (measured)
     d.SelectAvailableQuest = function(i)
         local q = listOf("available")[tonumber(i) or 0]
         if q then giver().current = q; fire("QUEST_DETAIL") end
@@ -9857,9 +10941,14 @@ return function(env)
             end
         end
         -- QuestMapFrame refreshes the map icons after changing the POI map.
+        local refreshingPOIs = false
         d.QuestPOIUpdateIcons = function()
             if _G.ClearCachedQuestsForPlayer then _G.ClearCachedQuestsForPlayer() end
+            -- Blizzard's quest map asks for a refresh from this event. When the game fires it again is unmeasured: chosen, not inside itself (gap R13).
+            if refreshingPOIs and st.level10 then return end
+            refreshingPOIs = true
             fire("QUEST_POI_UPDATE")
+            refreshingPOIs = false
         end
         if client == "forever" then
             -- QuestItemUseDocumentation. A range entry also marks a compatible item.
@@ -10614,23 +11703,91 @@ return function(env)
         d.AddQuestWatch = function(i) setQuestWatch(i, true) end
         d.RemoveQuestWatch = function(i) setQuestWatch(i, false) end
     end
+    do
+    local acceptQuest
+    local function questKey(q) return q.id or q.title or q end
+    -- The quest log as the server has it: { [key] = quest }, how many, and the finished ones.
+    local function serverLog()
+        local log, count, finished = {}, 0, {}
+        for id in pairs(S.quests.completed or {}) do finished[id] = true end
+        for _, q in ipairs(S.quests) do if not q.header then log[questKey(q)], count = q, count + 1 end end
+        for _, debt in ipairs(st.server.owed) do
+            local q = not debt.charged and debt.p.quest
+            local key = q and questKey(q)
+            if q and debt.kind == "questaccept" then log[key], count = q, count + 1
+            elseif q and (debt.kind == "questabandon" or debt.kind == "questreward") then
+                log[key], count = nil, count - 1
+                if debt.kind == "questreward" then finished[key] = true end
+            end
+        end
+        return log, count, finished
+    end
+    st.server.questLog, st.server.questKey = serverLog, questKey
+    local ACCEPT = { ["log-full"] = "ERR_QUEST_LOG_FULL", ["already-on"] = "ERR_QUEST_ALREADY_ON", prereq = "ERR_QUEST_NEED_PREREQS",
+        ["cannot-store"] = "ERR_INV_FULL" }
+    st.server.define("questaccept", { -- tools/server-rules/quest.md, Accept
+        failures = { ["not-offered"] = true, ["out-of-reach"] = true, ["already-on"] = true, prereq = true, ["log-full"] = true, ["cannot-store"] = true },
+        done = "accepted", dead = "out-of-reach",
+        stage = function(v, p)
+            local q = p.quest
+            local log, count, finished = serverLog()
+            p.finished = finished[questKey(q)] and not q.repeatable and not q.daily
+            if log[questKey(q)] or p.finished then return "already-on" end
+            if q.requiredLevel and (S.player.level or level) < q.requiredLevel then return "prereq" end
+            if count >= (_G.C_QuestLog.GetMaxNumQuestsCanAccept() or 20) then return "log-full" end
+            if q.startItem and not st.server.kit.give(v, itemOf(q.startItem)) then return "cannot-store" end
+        end,
+        events = function(p) acceptQuest(p.quest, p.giver, p.asked) end,
+        failed = function(p, result)
+            st.server.sayError(p.finished and client == "forever" and "ERR_QUEST_ALREADY_DONE" or ACCEPT[result])
+            if not p.asked then fire("QUEST_FINISHED") end
+        end,
+    })
+    st.server.define("questabandon", {
+        failures = { ["not-on-quest"] = true },
+        done = "abandoned",
+        stage = function(v, p)
+            local q = serverLog()[questKey(p.quest)]
+            if not q then return "not-on-quest" end
+            -- The item that came with the quest goes, and so do the items that the quest names as lost.
+            if q.startItem then st.server.kit.remove(v, q.startItem.id, q.startItem.count or 1) end
+            for _, id in ipairs(type(q.abandonItems) == "table" and q.abandonItems or {}) do
+                if type(id) == "number" then st.server.kit.remove(v, id, math.huge) end
+            end
+        end,
+        commit = function(p)
+            for i, x in ipairs(S.quests) do
+                if not x.header and questKey(x) == questKey(p.quest) then p.replay = x.isReplayQuest == true; removeQuest(i) break end
+            end
+        end,
+        announce = function(p)
+            if p.quest.id and client == "era" then fire("QUEST_REMOVED", p.quest.id)
+            elseif p.quest.id then fire("QUEST_REMOVED", p.quest.id, p.replay == true) end
+        end,
+        events = function() fire("QUEST_LOG_UPDATE") end,
+    })
     d.AcceptQuest = function()
-        local q = current()
-        local g = S.questgiver
+        local q, g = current(), S.questgiver
         if not q or not g then return end
+        if st.server.on then st.server.send("questaccept", { quest = q, giver = g }, { quest = q.id }) else acceptQuest(q, g) end
+    end
+    function acceptQuest(q, g, told)
         for i, x in ipairs(g.available or {}) do if x == q then table.remove(g.available, i); break end end
         local logged = copy(q)
         logged.level, logged.objectives = q.level or level, logged.objectives or {}
         S.quests[#S.quests + 1] = logged
-        g.current = nil
+        if g.current == q then g.current = nil end
         if client == "era" then fire("QUEST_ACCEPTED", #S.quests, q.id) else fire("QUEST_ACCEPTED", q.id) end
-        fire("QUEST_LOG_UPDATE"); fire("QUEST_FINISHED")
+        fire("QUEST_LOG_UPDATE")
+        if not told then fire("QUEST_FINISHED") end
+    end
     end
     d.CompleteQuest = function() local q = current(); if q and q.completable ~= false then fire("QUEST_COMPLETE") end end
     local makeRecipe
     do
         -- Stage the entire payout before touching live slots. Fill existing stacks before using empty slots.
         local function place(changes, spec)
+            if not next(changes) then st.server.catchUp() end -- another reward or purchase: the bags show the server's state first
             local item = itemOf(spec)
             local limit = item.maxStack
             local remaining = item.count
@@ -10672,9 +11829,16 @@ return function(env)
             end
         end
         local function bagEvents(changes)
-            for bag = 0, 4 do if changes[bag] then fire("BAG_UPDATE", bag) end end
+            for bag = 0, 4 do
+                if changes[bag] then
+                    fire("BAG_UPDATE", bag)
+                    -- Recorded 209 of 209 times on Forever 1.60.1.71619 and 73 of 73 on Era 1.15.9.71313: a second one follows bag 0, and no other bag.
+                    if bag == 0 and st.server.on then fire("BAG_UPDATE", client == "era" and -2 or -1) end
+                end
+            end
             if next(changes) then fire("BAG_UPDATE_DELAYED") end
         end
+        purchase.place, purchase.commit, purchase.events = place, commitBags, bagEvents
 
         -- Both GuildRegistrarFrame.lua variants display copper and submit the guild name.
         local function charterCost()
@@ -10686,6 +11850,7 @@ return function(env)
         d.BuyGuildCharter = function(name)
             local cost = charterCost()
             if cost == nil or S.guild or type(name) ~= "string" or not name:find("%S") then return end
+            st.server.catchUp()
             if spendable() < cost or d.GetItemCount(5863) > 0 then return end
             local changes = {}
             if not place(changes, { id = 5863, maxStack = 1, bound = true, guildCharterName = name }) then return end
@@ -10716,6 +11881,7 @@ return function(env)
         d.BuybackItem = function(i)
             local r = buyback()[i]
             if not r then return end
+            if st.server.on then st.server.send("buyback", { row = r }, { slot = i, item = r.item.id }) return end
             runOrQueue(function()
                 if buyback()[i] ~= r or spendable() < r.price then return end
                 local changes = {}
@@ -10779,6 +11945,173 @@ return function(env)
                 fn()
             end)
         end
+        local MAIL = { ["bad-attachment"] = "ERR_MAIL_INVALID_ATTACHMENT", ["no-such-mail"] = "ERR_MAIL_DATABASE_ERROR", ["cod-mail"] = "ERR_MAIL_DATABASE_ERROR", ["money-cap"] = "ERR_TOO_MUCH_GOLD",
+            ["not-enough-money"] = "ERR_NOT_ENOUGH_MONEY", ["cannot-store"] = "ERR_INV_FULL", ["recipient-not-found"] = "ERR_MAIL_TARGET_NOT_FOUND",
+            ["to-self"] = "ERR_MAIL_TO_SELF", ["wrong-faction"] = "ERR_PLAYER_WRONG_FACTION", ["recipient-full"] = "ERR_MAIL_REACHED_CAP" }
+        -- One request about a letter in the inbox (tools/server-rules/mail.md). The mailbox is busy until its reply arrives.
+        local function mailRequest(kind, p, shown)
+            local box = S.mail
+            if box.open == false then return end
+            box.pendingCommands, p.box = (box.pendingCommands or 0) + 1, box
+            st.server.send(kind, p, shown)
+        end
+        local function mailReplied(p) if p.box and p.box.pendingCommands then p.box.pendingCommands = math.max(0, p.box.pendingCommands - 1) end end
+        local function mailFailed(p, result)
+            st.server.sayError(MAIL[result])
+            if p.item then fire("MAIL_FAILED", itemOf(p.item).id) else fire("MAIL_FAILED") end
+        end
+        local gone = st.server.gone -- letters, their attachments and paid prices
+        local moneyTaken = setmetatable({}, { __mode = "k" })
+        local priceDue = function(m) return gone[m] ~= "paid" and m.cod or 0 end
+        st.server.define("mailtake", {
+            failures = { ["mailbox-unreachable"] = true, ["no-such-mail"] = true, ["not-enough-money"] = true, ["cannot-store"] = true, ["money-cap"] = true },
+            done = "taken", dead = "mailbox-unreachable",
+            stage = function(v, p)
+                local m, slots = p.letter, {}
+                p.took, p.money = {}, not p.item and not moneyTaken[m] and m.money or 0
+                if gone[m] == true then return "no-such-mail" end
+                for n, x in pairs(m.items or {}) do if x and not gone[x] and (p.all or x == p.item) then slots[#slots + 1] = n end end
+                table.sort(slots)
+                if #slots == 0 and (p.item or p.money == 0) then return "no-such-mail" end
+                if p.item then
+                    local reason = st.server.kit.pay(v, priceDue(m))
+                    if reason then return reason end
+                end
+                for _, n in ipairs(slots) do
+                    if not st.server.kit.give(v, itemOf(m.items[n])) then return "cannot-store" end
+                    p.took[#p.took + 1] = m.items[n]
+                end
+                v.money = v.money + p.money
+            end,
+            accepted = function(p)
+                for _, x in ipairs(p.took) do gone[x] = true end
+                if p.item then gone[p.letter] = "paid" else moneyTaken[p.letter] = true end
+            end,
+            commit = function(p)
+                local m = p.letter
+                for n, x in pairs(m.items or {}) do if gone[x] then m.items[n] = nil end end
+                if p.item then m.cod = 0 else m.money = 0 end
+                m.read = true
+            end,
+            events = function(p)
+                fire("MAIL_INBOX_UPDATE")
+                if p.item then fire("MAIL_SUCCESS", itemOf(p.item).id) else fire("MAIL_SUCCESS") end
+                st.server.kit.pushed(p, _G.LOOT_ITEM_PUSHED_SELF, _G.LOOT_ITEM_PUSHED_SELF_MULTIPLE)
+            end,
+            replied = mailReplied, failed = mailFailed,
+        })
+        for _, kind in ipairs({ "maildelete", "mailreturn" }) do
+            st.server.define(kind, {
+                failures = { ["mailbox-unreachable"] = true, ["no-such-mail"] = true, ["cod-mail"] = kind == "maildelete" or nil },
+                done = kind == "maildelete" and "deleted" or "returned", dead = "mailbox-unreachable",
+                stage = function(_, p)
+                    if gone[p.letter] == true then return "no-such-mail" end
+                    if kind == "maildelete" and priceDue(p.letter) > 0 then return "cod-mail" end
+                end,
+                accepted = function(p) gone[p.letter] = true end,
+                commit = function(p) for i, m in ipairs(S.mail) do if m == p.letter then p.index = i; table.remove(S.mail, i) break end end end,
+                events = function(p)
+                    if p.index then fire("CLOSE_INBOX_ITEM", p.index) end
+                    fire("MAIL_INBOX_UPDATE")
+                    fire("MAIL_SUCCESS")
+                end,
+                replied = mailReplied, failed = mailFailed,
+            })
+        end
+        -- With the server on, an attached stack stays in its slot, locked, until the server answers (#1168). The form keeps the slot, { bag, slot }: another
+        -- reply can put a smaller stack there. tell sends the two events of each slot.
+        -- Recorded on Forever 1.60.1.71619 with one and with eight attachments. Which slot comes first is not known.
+        local flying = {} -- the forms of the letters on their way
+        local function lockedSlots(held)
+            local slots = {}
+            for n, at in pairs(held or {}) do if type(at) == "table" then slots[#slots + 1] = n end end
+            table.sort(slots)
+            return slots
+        end
+        local function unlockSlots(held, tell)
+            local slots = lockedSlots(held)
+            for _, n in ipairs(slots) do
+                local bag, slot, id = unpack(held[n], 1, 3)
+                local item = slotItem(bag, slot)
+                if item and item.id == id then item.locked = nil end
+                if tell then fire("ITEM_LOCK_CHANGED", bag, slot); fire("ITEM_UNLOCKED", bag, slot) end
+            end
+            return #slots > 0
+        end
+        local function unlockAttached(v, forget, tell)
+            local held = v and v.bagAttachments
+            local slots, copied = lockedSlots(held), {}
+            for _, n in ipairs(slots) do
+                copied[n] = held[n]
+                if forget then v.items[n], held[n] = nil, nil end
+            end
+            return unlockSlots(copied, tell)
+        end
+        st.unlockAttached = unlockAttached
+        -- After a reload or a crash no letter is on its way for the client.
+        function st.unlockLetters()
+            for v in pairs(flying) do unlockAttached(v, true) end
+            flying = {}
+        end
+        -- The bags changed: each form shows the stack that is in the slot now, or nothing when another item or none is there. Returns whether the open form changed.
+        function st.rebindAttached()
+            local changed, forms = false, { [S.mail and S.mail.draft or false] = true }
+            for v in pairs(flying) do forms[v] = true end
+            for v in pairs(forms) do
+                for _, n in ipairs(lockedSlots(v and v.bagAttachments)) do
+                    local at = v.bagAttachments[n]
+                    local new = slotItem(at[1], at[2])
+                    if new ~= v.items[n] then
+                        if new and new.id == at[3] then new.locked, v.items[n] = true, new else v.items[n], v.bagAttachments[n] = nil, nil end
+                        changed = changed or v == S.mail.draft
+                    end
+                end
+            end
+            return changed
+        end
+        st.server.define("mailsend", {
+            failures = { ["mailbox-unreachable"] = true, ["recipient-not-found"] = true, ["to-self"] = true, ["not-enough-money"] = true,
+                ["wrong-faction"] = true, ["recipient-full"] = true, ["bad-attachment"] = true },
+            done = "sent", dead = "mailbox-unreachable",
+            stage = function(v, p)
+                if p.recipient:lower() == (S.player.name or ""):lower() then return "to-self" end
+                if p.draft.rejected then return "recipient-not-found" end
+                local kit = st.server.kit
+                p.sent = {} -- the server sends what is in the slot when it handles the letter
+                for n, x in pairs(p.items) do
+                    if v.attached[x] then return "bad-attachment" end
+                    local at = p.held[n]
+                    if type(at) == "table" then
+                        local it = kit.look(v, at[1], at[2])
+                        if not it or it.id ~= at[3] then return "bad-attachment" end
+                        p.sent[n] = copy(it)
+                        p.sent[n].locked = nil
+                        kit.remove(v, it.id, it.count, it, function(b, s) return b == at[1] and s == at[2] end, at)
+                    else p.sent[n] = x end
+                end
+                return kit.pay(v, p.draft.price + (p.draft.money or 0))
+            end,
+            unlock = function(p) unlockSlots(p.held, true) end, -- also when another answer already took the items out of the bags
+            commit = function(p)
+                local letter = p.draft
+                if S.mail.draft == letter then S.mail.draft = nil end
+                letter.recipient, letter.subject, letter.body, letter.replyID = p.recipient, p.subject, p.body, p.replyID
+                letter.bagAttachments, letter.pending, letter.items = nil, nil, p.sent
+                S.mail.sent = S.mail.sent or {}
+                S.mail.sent[#S.mail.sent + 1] = letter
+            end,
+            say = function() fire("MAIL_SEND_SUCCESS") end, -- the server answers before the money changes
+            events = function(p) p.changed(p.draft.money or 0, p.draft.cod or 0) end,
+            -- The letter left the send form. What a handler of the answer types belongs to the next letter.
+            replied = function(p)
+                p.draft.pending, flying[p.draft] = nil, nil
+                if p.accepted and S.mail.draft == p.draft then S.mail.draft = nil end
+            end,
+            failed = function(p, result)
+                if S.mail.draft ~= p.draft or not S.mail.open then unlockAttached(p.draft, true, true) end -- its form is gone
+                mailFailed(p, result)
+            end,
+        })
         d["C_Mail.IsCommandPending"] = function()
             return (S.mail.pendingCommands or 0) > 0 or (S.mail.draft and S.mail.draft.pending) == true
         end
@@ -10820,6 +12153,8 @@ return function(env)
             box.open, box.checking, box.pendingCommands = false, nil, nil
             box.sendShowing = false
             unlockSendItem(box.draft)
+            -- Blizzard's MailFrame.lua does not clear the form when it closes, so the client does it. A letter on its way keeps its lock. Inferred.
+            if box.draft and not box.draft.pending then unlockAttached(box.draft, true, true) end
             if box.openingAll then box.openingAll = false; fire("MAIL_OPEN_ALL_CANCELED") end
             fire("MAIL_CLOSED")
         end
@@ -10834,6 +12169,7 @@ return function(env)
         local function removeMail(i, deleting)
             local m = mails()[i]
             if not m or d.InboxItemCanDelete(i) ~= deleting then return end
+            if st.server.on then mailRequest(deleting and "maildelete" or "mailreturn", { letter = m }, { letter = i }) return end
             mailCommand(function()
                 if mails()[i] ~= m then return end
                 table.remove(S.mail, i)
@@ -10852,6 +12188,7 @@ return function(env)
             local item = slot and m.items and m.items[slot]
             if slot and not item then return end
             if not slot and not all and (m.money or 0) == 0 then return end
+            if st.server.on then mailRequest("mailtake", { letter = m, item = item, all = all }, { letter = i, attachment = slot }) return end
             mailCommand(function()
                 if mails()[i] ~= m then return end
                 local changes, delta = {}, m.money or 0
@@ -10923,12 +12260,17 @@ return function(env)
         local function draft() return S.mail.draft or {} end
         local function attachment(slot) return (draft().items or {})[slot] end
         local function attach(v, slot, cursor, unrefundable)
-            local item = cursorSource(cursor, true)
+            local item = cursorSource(cursor, false)
             if not item then return end
+            -- A part of a stack still leaves the stack at once: no recording shows what the game does with it (#1168).
+            local locked = st.server.on and (not cursor.split or cursor.split == item.count)
+            if not locked then item = cursorSource(cursor, true) end
             if unrefundable then item.purchase = nil end
             v.items, v.bagAttachments = v.items or {}, v.bagAttachments or {}
-            v.items[slot], v.bagAttachments[slot], S.mail.draft = item, true, v
+            v.items[slot], v.bagAttachments[slot], S.mail.draft = item, locked and { cursor.from.bag, cursor.from.slot, item.id } or true, v
+            if locked then item.locked = true end
             setCursor(nil)
+            if locked then return end
             bagEvents({ [cursor.from.bag] = true })
         end
         d.SetSendMailShowing = function(showing) S.mail.sendShowing = showing == true and S.mail.open == true end
@@ -10946,7 +12288,9 @@ return function(env)
             if clear then
                 if not current then return end
                 local changes = {}
-                if not place(changes, current) then return end
+                if v.bagAttachments and type(v.bagAttachments[slot]) == "table" then
+                    unlockSlots({ v.bagAttachments[slot] }, true)
+                elseif not place(changes, current) then return end
                 v.items[slot] = nil
                 if v.bagAttachments then v.bagAttachments[slot] = nil end
                 commitBags(changes)
@@ -11007,23 +12351,36 @@ return function(env)
         d.SetSendMailCOD = function(n) amount("cod", "money", n) end
         d.ClearSendMail = function()
             local v = S.mail.draft
-            if not v then return end
+            if not v or v.pending and st.server.on then return end
             local changes = {}
+            unlockSlots(v.bagAttachments) -- a part of a stack can go back to the stack that this form locks
             for slot = 1, 12 do
-                if v.bagAttachments and v.bagAttachments[slot] and not place(changes, v.items[slot]) then return end
+                if v.bagAttachments and v.bagAttachments[slot] == true and not place(changes, v.items[slot]) then
+                    for _, n in ipairs(lockedSlots(v.bagAttachments)) do v.items[n].locked = true end
+                    return
+                end
             end
             S.mail.draft = nil
             unlockSendItem(v)
+            local unlocked = unlockAttached(v, true, true)
             commitBags(changes)
             bagEvents(changes)
             sendAmountsChanged(v.money or 0, v.cod or 0)
-            if next(changes) then fire("MAIL_SEND_INFO_UPDATE") end
+            if next(changes) or unlocked then fire("MAIL_SEND_INFO_UPDATE") end
         end
         d.SendMail = function(recipient, subject, body, replyID)
             local v = draft()
             if v.pending or v.lockedItem then return end
             if type(recipient) ~= "string" or recipient == "" or not v.price then fire("MAIL_FAILED"); return end
             v.pending = true
+            if st.server.on then
+                flying[v] = true
+                local items, held = {}, {}
+                for n, x in pairs(v.items or {}) do items[n], held[n] = x, v.bagAttachments and v.bagAttachments[n] end
+                st.server.send("mailsend", { draft = v, items = items, held = held, recipient = recipient, subject = subject, body = body, replyID = replyID, changed = sendAmountsChanged },
+                    { money = v.money, cod = v.cod })
+                return
+            end
             runOrQueue(function()
                 if S.mail.draft ~= v then return end
                 v.pending = nil
@@ -11039,14 +12396,8 @@ return function(env)
                 fire("MAIL_SEND_SUCCESS")
             end)
         end
-        local function turnIn(q, g, choice)
-            if g ~= S.questgiver or g.current ~= q then return end
-            local changes = {}
-            for _, reward in ipairs(q.rewards or {}) do
-                if not place(changes, reward) then fire("UI_ERROR_MESSAGE", 0, "Inventory is full."); return end
-            end
-            if choice and not place(changes, choice) then fire("UI_ERROR_MESSAGE", 0, "Inventory is full."); return end
-
+        -- The experience of a turn-in. Returns what its events say. With ask it changes nothing.
+        local function gainXP(q, ask)
             local player = S.player
             local start, cap = player.level or level, player.maxLevel or 60
             local earned = start < cap and (q.rewardXP or 0) or 0
@@ -11057,13 +12408,15 @@ return function(env)
                 if cost <= 0 or xp < cost then break end
                 xp, lvl = xp - cost, lvl + 1
             end
-            if earned > 0 then player.xp = lvl == cap and 0 or xp end
-            if lvl ~= start then
+            if earned > 0 and not ask then player.xp = lvl == cap and 0 or xp end
+            if lvl ~= start and not ask then
                 player.level, player.xpMax = lvl, nil
                 env.refreshItemLinks()
             end
-            if money > 0 then S.money = (S.money or 0) + money end
-            commitBags(changes)
+            return { q = q, start = start, level = lvl, earned = earned, money = money }
+        end
+        -- The quest leaves the log and the list of its giver.
+        local function finishQuest(q, g)
             for i, x in ipairs(g.active or {}) do if x == q then table.remove(g.active, i); break end end
             local idx = byId(q.id)
             if idx then removeQuest(idx) end
@@ -11072,21 +12425,185 @@ return function(env)
             if q.daily or (q.frequency and q.frequency == _G.Enum.QuestFrequency.Daily) then
                 S.quests.dailyCompleted = d.GetDailyQuestsCompleted() + 1
             end
-            g.current = nil
-
-            if money > 0 then fire("PLAYER_MONEY") end
-            bagEvents(changes)
-            for l = start + 1, lvl do
+            if g.current == q then g.current = nil end
+        end
+        local function levelEvents(r, upFirst)
+            for l = r.start + 1, r.level do
+                if upFirst then fire("PLAYER_LEVEL_UP", l, 0, 0, 0, 0, 0, 0, 0, 0, 0) end
                 if client == "era" then fire("PLAYER_LEVEL_CHANGED", l - 1, l)
                 else fire("PLAYER_LEVEL_CHANGED", l - 1, l, true) end
-                fire("PLAYER_LEVEL_UP", l, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+                if not upFirst then fire("PLAYER_LEVEL_UP", l, 0, 0, 0, 0, 0, 0, 0, 0, 0) end
                 fire("UNIT_LEVEL", "player")
             end
-            if earned > 0 then fire("PLAYER_XP_UPDATE", "player") end
-            fire("QUEST_TURNED_IN", q.id, earned, money)
+            if r.earned > 0 then fire("PLAYER_XP_UPDATE", "player") end
+        end
+        -- A kill (tools/server-rules/combat.md): the credit, then reputation and experience. The base is the level of the player.
+        -- Patch 4.0.3a changed the base to the level of the creature (warcraft.wiki.gg, Mob experience). These clients are older.
+        local ZERO = { { 7, 5 }, { 9, 6 }, { 11, 7 }, { 15, 8 }, { 19, 9 }, { 29, 11 }, { 39, 12 }, { 44, 13 }, { 49, 14 }, { 54, 15 }, { 59, 16 }, { math.huge, 17 } }
+        local function killXP(mine, mob, elite)
+            local grey = mine < 6 and 0 or mine < 40 and mine - 5 - math.floor(mine / 10) or mine - 1 - math.floor(mine / 5)
+            if mob <= grey then return 0 end
+            local zero
+            for _, row in ipairs(ZERO) do if mine <= row[1] then zero = row[2] break end end
+            local xp = (mine * 5 + 45) * (mob >= mine and 1 + 0.05 * math.min(4, mob - mine) or 1 - (mine - mob) / zero)
+            return math.floor(xp * (elite and 2 or 1) + 0.5)
+        end
+        local RANKS = { -6000, -3000, 0, 3000, 9000, 21000, 42000, 43000 } -- the first point above each rank
+        local function factionRow(id) for _, f in ipairs(S.reputation.factions or {}) do if f.id == id then return f end end end
+        st.server.define("kill", {
+            failures = { ["not-credited"] = true }, -- others hit it first. Nothing is told.
+            done = "credited", at = "CHAT_MSG_COMBAT_XP_GAIN",
+            world = function(args)
+                local p, known = {}, { name = "string", level = "number", elite = "boolean", xp = "number", reputation = "table", upTo = "number", guid = "string" }
+                if type(args) ~= "table" then error("a kill is a table such as { name = \"Wolf\", level = 20 }", 0) end
+                for k, v in pairs(args) do
+                    if type(v) ~= known[k] then error("a kill has a wrong or an unknown key " .. tostring(k), 0) end
+                    p[k] = v
+                end
+                for id, n in pairs(p.reputation or {}) do
+                    if type(n) ~= "number" then error("a kill gives reputation as { [factionID] = amount }", 0) end
+                    if not factionRow(id) then error("a kill names a faction that the character does not have: " .. tostring(id), 0) end
+                end
+                return p
+            end,
+            stage = function(_, p)
+                -- What the server gave already and the client does not show yet counts: experience, rest and standing.
+                local owed, rest, values = 0, S.rest and S.rest.exhaustion or 0, {}
+                st.server.kit.each(function(x)
+                    if x.total and not x.gain then owed, rest = owed + x.total, rest - x.bonus end
+                    if x.quest and x.logged and not x.result then owed = owed + (x.quest.rewardXP or 0) end
+                    for _, s in ipairs(x.standings or {}) do if not s.told then values[s.id] = s.value end end
+                end)
+                local mine = gainXP({ rewardXP = owed }, true).level
+                local xp = p.xp or p.level and killXP(mine, p.level, p.elite) or 0
+                if st.server.kit.life() ~= "alive" or mine >= (S.player.maxLevel or 60) then xp = 0 end
+                p.bonus = math.min(xp, math.max(0, rest))
+                p.total, p.standings = xp + p.bonus, {}
+                for id, n in pairs(p.reputation or {}) do
+                    local f = factionRow(id)
+                    local old = values[id] or f and f.value or 0
+                    local value = math.max(-42000, math.min(42999, old + n))
+                    if n > 0 and p.upTo and RANKS[p.upTo] then value = math.max(old, math.min(value, RANKS[p.upTo] - 1)) end
+                    if f and value ~= old then p.standings[#p.standings + 1] = { id = id, value = value, change = value - old } end
+                end
+                table.sort(p.standings, function(a, b) return a.id < b.id end)
+            end,
+            commit = function() end,
+            parts = {
+                { event = "CHAT_MSG_COMBAT_FACTION_CHANGE", commit = function(p)
+                    -- The server tells the total. A newer kill that is told first brings what the older ones changed too.
+                    local mine, before = {}, true
+                    for _, x in ipairs(p.standings) do mine[x.id] = x end
+                    st.server.kit.each(function(other)
+                        if other == p then before = false end
+                        for _, x in ipairs(before and other.standings or {}) do if mine[x.id] then x.past = true end end
+                    end)
+                    for _, x in ipairs(p.standings) do
+                        local f = factionRow(x.id)
+                        x.f, x.told = f, true
+                        if f and not x.past then
+                            f.value = x.value
+                            for rank, over in ipairs(RANKS) do
+                                if x.value < over then f.standingID, f.min, f.max = rank, rank == 1 and -42000 or RANKS[rank - 1], over break end
+                            end
+                        end
+                    end
+                end, events = function(p)
+                    for _, x in ipairs(p.standings) do if x.f then
+                        local text = x.change > 0 and _G.FACTION_STANDING_INCREASED or _G.FACTION_STANDING_DECREASED
+                        fire("CHAT_MSG_COMBAT_FACTION_CHANGE", chatPayload(st, client, text:format(x.f.name, math.abs(x.change))))
+                        fire("COMBAT_TEXT_UPDATE", "FACTION")
+                        fire("FACTION_STANDING_CHANGED", x.f.id, x.f.value)
+                        fire("UPDATE_FACTION")
+                    end end
+                end },
+                -- The level is new when PLAYER_LEVEL_UP comes. That can be before PLAYER_XP_UPDATE.
+                { event = function(p) return gainXP({ rewardXP = p.total }, true).level > (S.player.level or level) and "PLAYER_LEVEL_UP" or "PLAYER_XP_UPDATE" end,
+                    commit = function(p)
+                        p.gain = gainXP({ rewardXP = p.total })
+                        local rest = S.rest and S.rest.exhaustion or 0
+                        if p.bonus > 0 and S.rest then S.rest.exhaustion = rest > p.bonus and rest - p.bonus or nil end
+                    end, events = function(p)
+                        levelEvents(p.gain, true)
+                        if p.bonus > 0 then fire("UPDATE_EXHAUSTION") end
+                    end },
+            },
+            events = function(p)
+                fire("UNIT_DIED", p.guid or "Creature-0-0-0-0-0-0000000000")
+                if p.total > 0 then
+                    local text = p.name and _G.COMBATLOG_XPGAIN_FIRSTPERSON:format(p.name, p.total) or _G.COMBATLOG_XPGAIN_FIRSTPERSON_UNNAMED:format(p.total)
+                    fire("CHAT_MSG_COMBAT_XP_GAIN", chatPayload(st, client, text))
+                end
+            end,
+        })
+        local function turnIn(q, g, choice)
+            if g ~= S.questgiver or g.current ~= q then return end
+            local changes = {}
+            for _, reward in ipairs(q.rewards or {}) do
+                if not place(changes, reward) then fire("UI_ERROR_MESSAGE", 0, "Inventory is full."); return end
+            end
+            if choice and not place(changes, choice) then fire("UI_ERROR_MESSAGE", 0, "Inventory is full."); return end
+            local done = gainXP(q)
+            finishQuest(q, g)
+            if done.money > 0 then S.money = (S.money or 0) + done.money end
+            commitBags(changes)
+            if done.money > 0 then fire("PLAYER_MONEY") end
+            bagEvents(changes)
+            levelEvents(done)
+            fire("QUEST_TURNED_IN", q.id, done.earned, done.money)
             fire("QUEST_FINISHED")
             fire("QUEST_LOG_UPDATE")
         end
+        local QUEST = { ["cannot-store"] = "ERR_INV_FULL", ["missing-items"] = "ERR_QUEST_FAILED_MISSING_ITEMS",
+            ["not-enough-money"] = "ERR_QUEST_FAILED_NOT_ENOUGH_MONEY" }
+        local function questDone(q)
+            if q.failed then return false end
+            if q.complete ~= nil then return q.complete end
+            for _, o in ipairs(q.objectives or {}) do if not o.done and (o.have or 0) < (o.need or 1) then return false end end
+            return true
+        end
+        st.server.define("questreward", { -- tools/server-rules/quest.md, Turn-in: the reward step
+            failures = { ["giver-unreachable"] = true, ["not-on-quest"] = true, ["not-complete"] = true, ["missing-items"] = true, ["not-enough-money"] = true,
+                ["cannot-store"] = true },
+            done = "rewarded", dead = "giver-unreachable",
+            stage = function(v, p)
+                local kit, q = st.server.kit, p.quest
+                p.logged = st.server.questLog()[st.server.questKey(q)]
+                if not p.logged then return "not-on-quest" end
+                if not questDone(p.logged) then return "not-complete" end
+                for _, x in ipairs(q.required or {}) do
+                    if x.id and kit.remove(v, x.id, x.count or 1, nil, function(bag, _, it) return bag >= 0 and bag <= 4 and not it.locked end) > 0 then
+                        return "missing-items"
+                    end
+                end
+                local reason = kit.pay(v, q.requiredMoney or 0)
+                if reason then return reason end
+                if p.choice and not kit.give(v, itemOf(p.choice)) then return "cannot-store" end
+                for _, reward in ipairs(q.rewards or {}) do if not kit.give(v, itemOf(reward)) then return "cannot-store" end end
+                v.money = v.money + (q.rewardMoney or 0)
+            end,
+            at = "QUEST_REMOVED",
+            parts = { { event = "PLAYER_XP_UPDATE", commit = function(p) p.result = gainXP(p.quest) end, events = function(p) levelEvents(p.result) end } },
+            commit = function(p)
+                finishQuest(p.quest, p.giver)
+                for i, x in ipairs(S.quests) do -- a quest without an ID
+                    if not x.header and st.server.questKey(x) == st.server.questKey(p.quest) then removeQuest(i) break end
+                end
+            end,
+            announce = function(p)
+                local id = p.quest.id
+                if not id then return end
+                local result = p.result or gainXP(p.quest, true)
+                fire("QUEST_TURNED_IN", id, result.earned, result.money)
+                if client == "era" then fire("QUEST_REMOVED", id) else fire("QUEST_REMOVED", id, p.logged.isReplayQuest == true) end
+            end,
+            events = function(p)
+                st.server.kit.pushed(p, _G.LOOT_ITEM_PUSHED_SELF, _G.LOOT_ITEM_PUSHED_SELF_MULTIPLE)
+                fire("QUEST_LOG_UPDATE")
+                fire("QUEST_FINISHED")
+            end,
+            failed = function(_, result) st.server.sayError(QUEST[result]) end,
+        })
         d.GetQuestReward = function(choice)
             local q, g = current(), S.questgiver
             if not q or q.completable == false then return end
@@ -11095,6 +12612,10 @@ return function(env)
             if q.choices and #q.choices > 0 then
                 item = q.choices[tonumber(choice)]
                 if not item then return end
+            end
+            if st.server.on then
+                st.server.send("questreward", { quest = q, giver = g, choice = item }, { quest = q.id, choice = item and tonumber(choice) or nil })
+                return
             end
             runOrQueue(function() turnIn(q, g, item) end)
         end
@@ -11112,6 +12633,10 @@ return function(env)
                 return
             elseif x.bindConfirm then
                 if not x.pendingBind then x.pendingBind = true; fire("LOOT_BIND_CONFIRM", slot) end
+                return
+            end
+            if st.server.on then
+                st.server.send("loot", { slot = slot, thing = x }, { slot = slot, item = x.id })
                 return
             end
             local changes = {}
@@ -11134,6 +12659,36 @@ return function(env)
             end
             fire("LOOT_SLOT_CLEARED", slot)
         end
+        -- The Forever text of ERR_LOOT_GONE counts looters, which no rule gives, so that failure stays silent there.
+        local LOOT = { ["cannot-store"] = "ERR_INV_FULL", ["already-taken"] = client == "era" and "ERR_LOOT_GONE", ["too-far"] = "ERR_LOOT_TOO_FAR",
+            ["not-allowed"] = "ERR_LOOT_DIDNT_KILL" }
+        st.server.define("loot", { -- tools/server-rules/loot.md, Take
+            failures = { ["cannot-store"] = true, ["already-taken"] = true, ["too-far"] = true, ["not-allowed"] = true },
+            done = "taken", dead = "not-allowed",
+            stage = function(v, p)
+                if st.server.gone[p.thing] then return "already-taken" end
+                if p.thing.money then v.money = v.money + p.thing.money
+                elseif not st.server.kit.give(v, itemOf(p.thing)) then return "cannot-store" end
+            end,
+            accepted = function(p) st.server.gone[p.thing] = true end,
+            commit = function(p)
+                p.open = S.loot ~= nil and S.loot[p.slot] == p.thing
+                if not p.open then return end -- the window is closed
+                S.loot[p.slot] = { looted = true }
+                if S.loot.masterSlot == p.slot then S.loot.masterSlot = nil end
+            end,
+            events = function(p)
+                if p.open then
+                    fire("LOOT_SLOT_CLEARED", p.slot)
+                    -- The last thing closes the window (recorded on both clients).
+                    local left
+                    for _, x in ipairs(S.loot or {}) do left = left or not x.looted end
+                    if S.loot and not left then d.CloseLoot() end
+                end
+                st.server.kit.pushed(p, _G.LOOT_ITEM_SELF, _G.LOOT_ITEM_SELF_MULTIPLE)
+            end,
+            failed = function(_, result) st.server.sayError(LOOT[result]) end,
+        })
         d.LootSlot = function(slot) loot(slot, false) end
         d.ConfirmLootSlot = function(slot) loot(slot, true) end
         d.GiveMasterLoot = function(slot, i)
@@ -11235,7 +12790,7 @@ return function(env)
         if type(result) ~= "number" or result < low or result > high or result % 1 ~= 0 then result = math.random(low, high) end
         S.player.lastRoll = { min = low, max = high, result = result }
         local format = rawget(_G, "RANDOM_ROLL_RESULT") or "%s rolls %d (%d-%d)"
-        fire("CHAT_MSG_SYSTEM", chatPayload(client, format:format(d.UnitName("player"), result, low, high)))
+        fire("CHAT_MSG_SYSTEM", chatPayload(st, client, format:format(d.UnitName("player"), result, low, high)))
     end
 
     -- ===== crafts and trade skills (the craft area has the shape of tradeskill) =====
@@ -12013,7 +13568,7 @@ return function(env)
                     s.raceName or s.race, s.className or s.class, s.classToken, s.damageDone, s.healingDone,
                     s.rating, s.ratingChange, s.preMatchMMR or s.prematchMMR, s.mmrChange, s.talentSpec, s.honorLevel
             end
-            if not s then return nil, nil, 0, 0, 0, 0, 0, 0, nil, nil, nil, 0, 0, 0 end
+            if not s then return 0, nil, 0, 0, 0, 0, 0, 0, nil, nil, nil, 0, 0, 0 end -- the first one is a number too (measured, only its type)
             return s.name, s.killingBlows or 0, s.honorableKills or 0, s.deaths or 0, s.honorGained or 0,
                 s.faction or 0, s.rank or 0, s.race, s.class, s.classToken, s.damageDone or 0,
                 s.healingDone or 0, s.ratingChange or 0, s.prematchMMR or 0
@@ -13153,6 +14708,7 @@ return function(env)
         end
     end
     local function normKey(key)
+        if type(key) == "number" then key = tostring(key) end
         if type(key) ~= "string" or key == "" then return nil end
         local mods, rest = {}, key:upper()
         while true do
@@ -13217,7 +14773,7 @@ return function(env)
     end)
     d.GetBinding = function(i)
         local e = binds()[tonumber(i) or 0]
-        if e then local k = keysOf(e.command, e.context); return e.command, e.category or "", k[1], k[2] end
+        if e then local k = keysOf(e.command, e.context); return e.command, e.category or "", unpack(k, 1, math.min(#k, 2)) end -- one value for each key (measured)
     end
     def("SetBinding", function(_, key, command, context) return setBinding(key, command, context) end, true)
     def("SetBindingClick", function(_, key, name, button)
@@ -13405,7 +14961,7 @@ return function(env)
         d.ListChannelByName = function(which)
             local c, i = channel(which)
             if c and c.memberList then
-                fire("CHAT_MSG_CHANNEL_LIST", chatPayload(client, c.memberList, c, i))
+                fire("CHAT_MSG_CHANNEL_LIST", chatPayload(st, client, c.memberList, c, i))
             end
         end
         local function byZone(id)
@@ -13683,6 +15239,8 @@ return function(env)
         d["C_ChatInfo.IsLoggingCombat"] = function() return d.LoggingCombat(), _G.GetCVarBool("advancedCombatLogging") end
         d.IsChatAFK = function() return S.player.afk == true end
         d.IsChatDND = function() return S.player.dnd == true end
+        assert(env.loadfile(env.root .. "/tests/fake_chatserver.lua"))()(st, client, d, { state = function() return S end, fire = fire, unitRec = unitRec, findChannel = findChatChannel,
+            payload = function(...) return chatPayload(st, client, ...) end })
     end
     -- RaidFrame.lua reads lockout durations in seconds; extended saves remain visible after the original reset.
     do
@@ -13876,6 +15434,7 @@ return function(env)
         local i = S.quests.abandon
         local quest = S.quests[i]
         if quest and not quest.header then
+            if st.server.on then st.server.send("questabandon", { quest = quest }, { quest = quest.id }) return end
             removeQuest(i)
             if quest.id then fire("QUEST_REMOVED", quest.id) end
             fire("QUEST_LOG_UPDATE")
@@ -14232,7 +15791,7 @@ return function(env)
         d.LootMoneyNotify = function(amount, soleLooter)
             if type(amount) ~= "number" or not (amount >= 0 and amount < math.huge) then return end
             local format = soleLooter and YOU_LOOT_MONEY or LOOT_MONEY_SPLIT
-            fire("CHAT_MSG_MONEY", chatPayload(client, format:format(d.GetCoinText(amount))))
+            fire("CHAT_MSG_MONEY", chatPayload(st, client, format:format(d.GetCoinText(amount))))
         end
     end
     d.NotWhileDeadError = function() fire("UI_ERROR_MESSAGE", LE_GAME_ERR_PLAYER_DEAD, ERR_PLAYER_DEAD) end
@@ -14380,8 +15939,10 @@ return function(env)
         isIgnored = false, questID = 0, isImportant = false, isMeta = false, questInfoID = 0 }
     def("C_GossipInfo.GetOptions", function()
         -- Measured (CTProbe gap I13, Era 1.15.9.71313 and Forever 1.60.1.71309): icon 132053, status 0, flags 0, selectOptionWhenOnlyOption false; `rewards` (a table) only on Forever.
-        return numbered(gossip().options, function(i) local o = { gossipOptionID = i, name = "", icon = 132053, status = 0, flags = 0,
+        local rows = numbered(gossip().options, function(i) local o = { gossipOptionID = i, name = "", icon = 132053, status = 0, flags = 0,
             selectOptionWhenOnlyOption = false, orderIndex = i - 1 }; if client ~= "era" then o.rewards = {} end; return o end)
+        if st.server.on then for _, o in ipairs(rows) do o.opens, o.coded = nil, nil end end -- for the shared server only
+        return rows
     end)
     -- An available quest has no isComplete field (measured, gap I13: frequency, isIgnored, isImportant, isLegendary, isMeta, isTrivial, questID, questInfoID, questLevel, repeatable, title).
     local AVAILABLE = {}
@@ -14404,14 +15965,41 @@ return function(env)
             end
         end
         if not data and client == "era" and id == 0 then return end
-        return fill(data or {}, { friendshipFactionID = 0, standing = 0, maxRep = 0, text = "", texture = 0, reaction = "",
-            reactionThreshold = 0, reversedColor = false })
+        data = fill(data or {}, { friendshipFactionID = 0, standing = 0, maxRep = 0, text = "", texture = 0, reaction = "", reactionThreshold = 0 })
+        if client == "forever" and data.reversedColor == nil then data.reversedColor = false end -- Era's table has no such field (measured)
+        return data
     end)
     -- What the player picked is kept in gossip.selected: { id, text, confirmed } for an option, available and active for a quest.
     local function selected() S.gossip = S.gossip or {}; S.gossip.selected = S.gossip.selected or {}; return S.gossip.selected end
+    function st.server.gossipOption(id) for i, o in ipairs(list(gossip().options)) do if (o.gossipOptionID or i) == id then return o end end end
+    -- An option can say what it opens: opens = { merchant = {...} } or any other state that ctx.character takes, such as another gossip.
+    st.server.define("gossip", { -- tools/server-rules/gossip.md, Pick a choice
+        failures = { ["npc-unreachable"] = true, ["bad-choice"] = true, ["code-missing"] = true, ["not-enough-money"] = client == "forever" or nil },
+        done = "chosen",
+        stage = function(v, p)
+            if client == "era" and p.menu ~= S.gossip then p.menu, p.option = S.gossip, st.server.gossipOption(p.id) end -- the 1.12 rule reads the current menu
+            if p.menu ~= S.gossip or not p.option or st.server.gone[p.menu] then return "bad-choice" end
+            if p.option.coded and (p.text or "") == "" then return "code-missing" end
+            return st.server.kit.pay(v, client == "forever" and p.option.cost or 0)
+        end,
+        accepted = function(p) if p.option.opens then st.server.gone[p.menu] = true end end, -- the menu made room for something else
+        shown = function(p)
+            if p.option.opens == nil then return end
+            if S.gossip == p.menu then d["C_GossipInfo.CloseGossip"]() end
+            for _, event in ipairs(st.character.set(copy(p.option.opens))) do fire(unpack(event, 1, event.n)) end
+        end,
+        failed = function(p, result)
+            if result ~= "not-enough-money" then return end
+            st.server.sayError("ERR_NOT_ENOUGH_MONEY")
+            if S.gossip == p.menu then d["C_GossipInfo.CloseGossip"]() end
+        end,
+    })
     def("C_GossipInfo.SelectOption", function(_, id, text, confirmed)
         local sel = selected()
         sel.id, sel.text, sel.confirmed = id, text, confirmed and true or false
+        if st.server.on then
+            st.server.send("gossip", { menu = S.gossip, id = id, option = st.server.gossipOption(id), text = text }, { option = id })
+        end
     end)
     d["C_GossipInfo.ForceGossip"] = function() return gossip().force == true end
     d["C_GossipInfo.GetCompletedOptionDescriptionString"] = function() return gossip().completedDescription end
@@ -14638,6 +16226,7 @@ return function(env)
         env.widgets9["census9:tabardmodel"] = tabardModel
         d["C_PlayerInteractionManager.ConfirmationInteraction"] = function(kind)
             if not active(kind) then return end
+            if st.server.on and kind == _G.Enum.PlayerInteractionType.SpiritHealer then return st.server.send("healer", {}, {}) end
             if client == "forever" and kind == _G.Enum.PlayerInteractionType.Binder then
                 if S.interaction.valid == false then return end
                 d.ConfirmBinder()
@@ -17210,6 +18799,7 @@ return function(env)
             a.autoAccept, a.privateGroup = a.isAutoAccept == true, a.isPrivateGroup == true
             a.isAutoAccept, a.isPrivateGroup = nil, nil
             a.name, a.comment, a.voiceChat = fields.name or title(id) or "", fields.comment or "", fields.voiceChat or ""
+            if st.server.on then st.adoptMeetings(); st.sendListing(a, updating); return true end
             l.activeEntry = a
             fire("LFG_LIST_ACTIVE_ENTRY_UPDATE", not updating)
             return true
@@ -17254,8 +18844,8 @@ return function(env)
 
     -- Secrets (wiki: Secret values; Blizzard_APIDocumentationGenerated SecretPredicate documentation). The classic clients have no
     -- secret restrictions, so every predicate answers false there. On the other client a restriction is active when the secrets area
-    -- says so: { all = true } or a flag per predicate name ({ auras = true, cooldowns = true, identity = true, ... }). The fake client
-    -- hands an addon no secret value (issecretvalue stays false), which is what an unrestricted client does.
+    -- says so: { all = true } or a flag per predicate name ({ auras = true, cooldowns = true, identity = true, ... }). Some answers, such
+    -- as UnitInRange, are secret on Forever whatever this area says. Without a restriction the others stay plain.
     -- RolesetSystem and Blizzard_UIModeManager pass blocklist first. Empty arrays clear each filter.
     if st.frames and prior("C_Roleset.ApplyRolesetFilters") then
         local blocked, allowed = {}, {}
@@ -17290,12 +18880,38 @@ return function(env)
         return s.all == true or (flag ~= nil and s[flag] == true)
     end
     for name, flag in pairs(SECRET_FLAG) do def("C_Secrets." .. name, function() return restricted(flag) end) end
+    -- Unit identity (SecretPredicatesDocumentation, SecretWhenUnitIdentityRestricted): secret when the unit is not player-controlled and not in
+    -- the group. In a chain such as targettarget each unit counts. Seen in a Forever dungeon for a nameplate (#1225).
+    function st.hiddenUnit(u)
+        local r, key = unitRec(u)
+        if not r then return false end
+        local base = lower(u):match("^(.+)target$")
+        if base and st.hiddenUnit(base) then return true end
+        -- A record with a class counts as a player, but the GUID says more.
+        local kind = tostring(r.guid):match("^(%a+)%-")
+        if key == "player" or kind == "Player" or kind == "Pet" or r.player and kind ~= "Creature" or r.controller or r.otherPlayersPet then return false end
+        if S.trade and r == S.trade.partner then return false end
+        if S.pet and (r == S.pet or r.guid ~= nil and r.guid == S.pet.guid) then return false end
+        for _, e in ipairs(groupRoster()) do if e.rec == r or r.guid ~= nil and e.rec.guid == r.guid then return false end end
+        return true
+    end
+    -- st.autoSecrets (level 11): a dungeon or raid restricts by itself. A secrets area that names identity decides instead.
+    function st.identityHidden(u)
+        if client ~= "forever" then return false end
+        local s, i = S.secrets, S.instance
+        local on
+        if type(s) == "table" then on = s.all or s.identity end
+        if on == nil and st.autoSecrets and i then on = (i.type or "party") == "party" or i.type == "raid" end
+        return on == true and st.hiddenUnit(u)
+    end
     def("C_Secrets.HasSecretRestrictions", function()
         if client == "forever" and st.loggedIn == false then return true end -- H12, before PLAYER_LOGIN
-        if client == "era" or type(S.secrets) ~= "table" then return false end
-        return next(S.secrets) ~= nil
+        return client == "forever" -- always, also when none of the predicates restricts anything (measured)
     end)
-    def("C_Secrets.CanCompareUnitTokens", function() return not restricted("identity") end)
+    def("C_Secrets.CanCompareUnitTokens", function(_, a, b)
+        if client == "forever" and type(a) == "number" and type(b) == "number" and a ~= b then return false end -- two different things that are no units (measured)
+        return not restricted("identity")
+    end)
     local function secrecy(kind) -- SecrecyLevel: 0 never, 1 always, 2 contextually (the restriction decides)
         return function(_, id)
             local s = type(S.secrets) == "table" and S.secrets[kind] or nil
@@ -18175,7 +19791,10 @@ return function(env)
             spec("GetPvpTalentSlotInfo", function(index)
                 local tr = traits()
                 local slot = copy(list(tr.pvpTalentSlots)[index])
-                if not slot then return nil end
+                if not slot then
+                    if tr.pvpTalentSlots == nil and type(index) == "number" and (index == 0 or index == 1 or index == 2) then return { enabled = false, level = 0, availableTalentIDs = {} } end -- measured; a large number answers nothing
+                    return nil
+                end
                 if slot.enabled == nil and slot.level then slot.enabled = (S.player.level or level) >= slot.level end
                 slot.selectedTalentID = selectedPvpTalent(index)
                 return slot
@@ -18324,7 +19943,8 @@ return function(env)
         local k = spellKey(s)
         if st.missingSpell(k) then return end
         local l = k ~= nil and S.cooldowns.spells and S.cooldowns.spells[k] and S.cooldowns.spells[k].lossOfControl
-        return { startTime = l and l.start or 0, duration = l and l.duration or 0 }
+        local duration = l and l.duration or 0
+        return { startTime = l and l.start or 0, duration = duration, modRate = 1, isActive = duration > 0, shouldReplaceNormalCooldown = false }
     end)
     -- DeprecatedSpellScript/Deprecated_SpellScript.lua forwards the info tuple.
     d["C_Spell.GetSpellLossOfControlCooldown"] = function(x)
@@ -18520,7 +20140,7 @@ return function(env)
             end
             bank.SpellBookItemHasRange = function(i, kind)
                 local s = entry(i, kind)
-                return s ~= nil and (s.hasRange == true or (s.maxRange or 0) > 0)
+                return st.spellReaches(s)
             end
             bank.GetSpellBookItemCooldownDuration = function(i, kind, ignoreGCD)
                 local s = entry(i, kind)
@@ -18692,6 +20312,8 @@ return function(env)
         d["C_SummonInfo.IsSummonSkippingStartExperience"] = function() return (prompt() or {}).skippingStartExperience == true end
         d["C_SummonInfo.ConfirmSummon"] = function() reply(status.Accepted) end
         d["C_SummonInfo.CancelSummon"] = function() reply(status.Declined) end
+        assert(env.loadfile(env.root .. "/tests/fake_meetserver.lua"))()(st, client, d, { state = function() return S end, fire = fire, unitRec = unitRec,
+            payload = function(...) return chatPayload(st, client, ...) end })
         onUnit("C_IncomingSummon.IncomingSummonStatus", function(r)
             if r.guid == guid and S.player.summon then
                 local row = active()
@@ -18809,6 +20431,7 @@ return function(env)
                     local k = row.itemKey or row
                     if k.itemID == id and (not level or k.itemLevel == level) and (not suffix or (k.itemSuffix or 0) == suffix)
                         and (not required or (k.requiredLevel or 0) == required) then
+                        if st.auctionUsed then st.auctionUsed() end
                         local it = copy(row)
                         it.id, it.link = id, row.itemLink or row.link
                         return record("Item", it)
@@ -19787,6 +21410,12 @@ return function(env)
         end
         return out
     end
+    -- A player who joins a group of the offline server.
+    function st.newMember(v)
+        local r = unitOf(v, "the player", true)
+        if not v.guid then generatedGroupGUID[r] = true end
+        return r
+    end
     function build.invitation(v)
         need(type(v) == "table", "invitation needs an inviter")
         local r = unitOf(v, "inviter", true)
@@ -20202,6 +21831,11 @@ return function(env)
                 and type(prompt.text) == "string" and type(prompt.cost) == "number"
                 and prompt.cost >= 0 and prompt.cost < math.huge and prompt.cost % 1 == 0,
                 "gossip.confirmation needs an ID, text and nonnegative copper cost")
+        end
+        for _, o in ipairs(st.server.on and type(v.options) == "table" and v.options or {}) do
+            need(o.cost == nil or copper(o.cost), "a gossip option's cost is copper, such as cost = 30")
+            need(o.coded == nil or type(o.coded) == "boolean", "a gossip option's coded is true or false")
+            need(o.opens == nil or type(o.opens) == "table", "a gossip option's opens is what ctx.character takes, such as { merchant = {...} }")
         end
         return copy(v)
     end
@@ -20841,6 +22475,7 @@ return function(env)
         end
         return copy(v)
     end
+    function st.newGuild(v) return build.guild(v) end
     function build.guildInvitation(v)
         need(type(v) == "table" and type(v.inviter) == "string" and v.inviter ~= "", "guildInvitation needs an inviter name")
         need(type(v.guild) == "table" and type(v.guild.name) == "string" and v.guild.name ~= "", "guildInvitation.guild needs a guild name")
@@ -21818,17 +23453,7 @@ return function(env)
         if (v.absorb or 0) ~= (old.absorb or 0) then ev("UNIT_ABSORB_AMOUNT_CHANGED", "player") end
         if (v.healAbsorb or 0) ~= (old.healAbsorb or 0) then ev("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "player") end
         if (v.incomingHeal or 0) ~= (old.incomingHeal or 0) then ev("UNIT_HEAL_PREDICTION", "player") end
-        if v.dead and not old.dead then
-            if st.recordCombatLog and _G.CombatLogGetCurrentEventInfo and not _G.C_CombatLog.IsCombatLogRestricted() then
-                local flags = _G.Enum.CombatLogObject
-                local mine = flags.AffiliationMine + flags.ReactionFriendly + flags.ControlPlayer + flags.TypePlayer
-                st.combatLog = { now(), "UNIT_DIED", false, nil, nil, flags.None, 0, guid, d.UnitName("player"), mine, 0, n = 11 }
-                st.recordCombatLog(st.combatLog, ev)
-                ev("COMBAT_LOG_EVENT_UNFILTERED")
-            end
-            ev("UNIT_DIED", guid)
-            ev("PLAYER_DEAD")
-        end
+        if v.dead and not old.dead then st.tellDeath(ev) end
         if old.ghost and not v.ghost and not v.dead then ev("PLAYER_UNGHOST") end
         if (v.dead or v.ghost) and v.skinnedHasFreeRepop ~= nil
             and v.skinnedHasFreeRepop ~= old.skinnedHasFreeRepop then
@@ -21837,6 +23462,16 @@ return function(env)
         local kind, token = powerOf(current)
         if initial or current.power ~= previous.power or kind ~= powerOf(previous) then
             ev("UNIT_POWER_UPDATE", "player", token)
+        end
+        -- Level 10: Blizzard's player frame on Forever reads this event for its level. A gained level also sends the event of the quest path above.
+        if st.level10 and initial then -- the first fixture is the state at login, so only Blizzard's frame hears of its level
+            local frame = rawget(_G, "PlayerFrame")
+            local handler = frame and frame:GetScript("OnEvent")
+            if handler and client ~= "era" then handler(frame, "PLAYER_LEVEL_CHANGED", current.level, current.level, true) end
+        elseif st.level10 and current.level ~= previous.level then
+            local old, new = previous.level or current.level, current.level
+            if client == "era" then ev("PLAYER_LEVEL_CHANGED", old, new) else ev("PLAYER_LEVEL_CHANGED", old, new, true) end
+            for level = old + 1, new do ev("PLAYER_LEVEL_UP", level, 0, 0, 0, 0, 0, 0, 0, 0, 0) end
         end
         if initial or current.level ~= previous.level then ev("UNIT_LEVEL", "player") end
         fires.power(current, previous)
@@ -22529,21 +24164,22 @@ return function(env)
         end
         if oldLeader ~= leader then ev("PARTY_LEADER_CHANGED") end
     end
+    function st.inviteArgs(v)
+        if client == "era" then
+            return v.name, v.isTank == true, v.isHealer == true, v.isDamage == true, v.isNativeRealm ~= false, v.allowMultipleRoles == true, v.guid
+        end
+        return v.name, v.isTank == true, v.isHealer == true, v.isDamage == true, v.isNativeRealm ~= false, v.isCrossShard == true,
+            v.allowMultipleRoles == true, v.guid, v.questSessionActive == true
+    end
     function fires.invitation(v, old)
-        if v.name then
-            if client == "era" then
-                ev("PARTY_INVITE_REQUEST", v.name, v.isTank == true, v.isHealer == true, v.isDamage == true, v.isNativeRealm ~= false, v.allowMultipleRoles == true, v.guid)
-            else
-                ev("PARTY_INVITE_REQUEST", v.name, v.isTank == true, v.isHealer == true, v.isDamage == true, v.isNativeRealm ~= false, v.isCrossShard == true,
-                    v.allowMultipleRoles == true, v.guid, v.questSessionActive == true)
-            end
+        if v.name then ev("PARTY_INVITE_REQUEST", st.inviteArgs(v))
         elseif old.name then ev("PARTY_INVITE_CANCEL") end
     end
     for key, name in pairs(UNIT_AREAS) do
         fires[key] = function(v, old)
             if key == "softinteract" then
                 if v.guid ~= old.guid then
-                    local hidden = isSecRestricted(client, S, "identity")
+                    local hidden = isSecRestricted(client, S, "identity") or st.identityHidden("softinteract")
                     ev(name, hidden and old.guid and makeSecret(old.guid) or old.guid, hidden and v.guid and makeSecret(v.guid) or v.guid)
                 elseif v.guid and v.interactable ~= false and (v.interactions or 0) > (old.interactions or 0) then
                     ev("PLAYER_SOFT_TARGET_INTERACTION")
@@ -22747,6 +24383,7 @@ return function(env)
     end
     function fires.merchant(_, _, present)
         if S.merchant then
+            if st.server.on then purchase.refresh() end -- the list comes from the server
             local panel = st.ensureMerchantHost and st.ensureMerchantHost()
             -- A reload restores fixture data before the stock host opens. An
             -- explicit merchant snapshot must open that still-hidden host.
@@ -22809,6 +24446,11 @@ return function(env)
         end
     end
     function fires.questgiver(v, old)
+        -- The giver is gone: Blizzard's quest window closes on this event (QuestFrame.lua). Level 9 keeps its released answer, a new greeting.
+        if st.level10 and next(v) == nil then
+            if next(old) ~= nil then ev("QUEST_FINISHED") end
+            return
+        end
         if client == "forever" and st.capi.get().adventureMap then
             -- AM_QuestOfferDataProvider refreshes for quest details and for a changed pin list.
             local function offers(giver)
@@ -23603,7 +25245,7 @@ return function(env)
             elseif (kind == "GUILD" or kind == "GUILD_ACHIEVEMENT" or kind == "GUILD_ITEM_LOOTED" or kind == "OFFICER") and not d.IsInGuild() then
                 return {}
             end
-            local message = { "CHAT_MSG_" .. kind, chatPayload(client, row.text, channel, index, row) }
+            local message = { "CHAT_MSG_" .. kind, chatPayload(st, client, row.text, channel, index, row) }
             message.n = #message
             chat.lines = chat.lines or {}
             chat.lines[row.lineID] = copy(row)
@@ -23638,6 +25280,7 @@ return function(env)
     end
     function api.set(spec)
         need(type(spec) == "table", "ctx.character takes a table such as { money = 5000, target = { name = \"Defias\" } }")
+        if st.server.on then st.server.quietly(st.server.catchUp) end -- what the test sets now is newer than what the server did before
         -- A transition, never persistent state. Removing a cast alone cannot tell us its outcome.
         if spec.castResult ~= nil then
             local result = spec.castResult
@@ -23700,6 +25343,8 @@ return function(env)
                 nextS[a] = { v = v }
             end
         end
+        -- The new mailbox knows nothing of the old form. A letter on its way keeps its items until the server answers.
+        if nextS.mail and S.mail and not (S.mail.draft and S.mail.draft.pending) then st.unlockAttached(S.mail.draft, true) end
         -- Rebuilding a storage area replaces every instance, even when IDs match.
         -- A stale pickup must not move or delete the replacement.
         local from = S.cursor and S.cursor.type == "item" and S.cursor.from
@@ -23744,6 +25389,7 @@ return function(env)
                 end
             end
         end
+        if nextS.bags or spec.reset then st.rebindAttached() end
         if st.clearMapCaches then st.clearMapCaches(spec.reset,nextS) end
         if st.pollPerformance and (spec.reset or nextS.player) then
             local p = S.player.profiler
@@ -23768,7 +25414,19 @@ return function(env)
         st.syncCamera()
         return copy(S)
     end
+    -- The game closes these windows at a reload, a logout and a crash. The new client starts without them and fires nothing.
+    function api.closeWindows()
+        S.merchant = nil
+        if S.trainer then S.trainer.open = false end
+        local box = S.mail
+        if box then
+            box.open, box.sendShowing, box.checking, box.openingAll = false, false, nil, nil
+            if box.draft then box.draft.lockedItem = nil; st.unlockAttached(box.draft, true) end -- the draft's texts stay
+        end
+    end
     function api.forReload()
+        st.server.sync()
+        st.unlockLetters() -- before the copy: the next client knows no letter on its way
         local seen, ids = {}, setmetatable({}, { __mode = "k" })
         local snapshot = copy(S, seen)
         clearRequests(snapshot)

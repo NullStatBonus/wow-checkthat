@@ -805,7 +805,8 @@ return function(env)
         if type(i) == "number" then return i end
         return call("C_SpecializationInfo.GetSpecialization") or call("GetPrimaryTalentTree")
     end
-    def("GetSpecializationRole", function(index)
+    def("GetSpecializationRole", function(index, inspect)
+        if client == "forever" and inspect then return 0 end -- measured
         local i = specIndex(index)
         if not i then return nil end
         local tab = tabs()[i]
@@ -816,7 +817,9 @@ return function(env)
         return list and list[i] or nil
     end)
     -- wiki: API GetNumSpecializations: the number of specializations of the player's class (the talent tabs the state holds, else the class count).
-    def("GetNumSpecializations", function()
+    -- Era answers 0, and so does Forever for an inspected unit (a true first argument; measured).
+    def("GetNumSpecializations", function(...)
+        if client == "era" or (...) then return 0 end
         local n = #tabs()
         if n > 0 then return n end
         local classID = select(3, call("UnitClass", "player"))
@@ -826,7 +829,14 @@ return function(env)
     def("GetTalentGroupRole", function(group)
         local g = tonumber(group)
         if g and g ~= (call("GetActiveTalentGroup") or 1) then return nil end
-        return call("GetSpecializationRole")
+        local best, most = nil, 0
+        for i, tab in ipairs(tabs()) do
+            local n = 0
+            for _, x in ipairs(tab.talents or {}) do n = n + (x.rank or 0) end
+            if n > most then best, most = i, n end
+        end
+        local s = S()
+        return call("GetSpecializationRole", s and s.talents and s.talents.selectedSpec or best)
     end)
     -- wiki: API GetTalentInfoByID(talentID [, specGroup]): found in the tabs by the talent's id; nothing for an id the state lacks.
     def("GetTalentInfoByID", function(id)
@@ -861,7 +871,7 @@ return function(env)
         if not call("UnitExists", unit) then return extended and 5 or 4 end
         local isPlayer = call("UnitIsUnit", unit, "player")
         if extended and not isPlayer and call("UnitIsDeadOrGhost", unit) then return 9 end
-        if isPlayer then return extended and 5 or 4 end
+        if isPlayer or call("UnitIsUnit", unit, "pet") then return extended and 5 or 4 end
         if call("UnitInParty", unit) or call("UnitInRaid", unit) then return 6 end
         local reaction = call("UnitReaction", unit, "player")
         if not reaction then return call("UnitCanAttack", "player", unit) and 0 or 3 end
@@ -873,6 +883,7 @@ return function(env)
     -- extended colors, 0.37647059559822, 0.37647059559822, 1; a dead mob with extended colors the grey 0.50196081399918. Measured (CTProbe v20,
     -- Era 1.15.9 and Forever 1.60.1, gap U6): a hostile mob (reaction 2) is type 0 and red 1,0,0; an attackable neutral mob (reaction 4) is type 2 and 1,1,0.
     -- Orange (unfriendly) and party blue are chosen (gap U6): no unfriendly mob was read (the colors sit in HighlightColor.db2, which no census holds).
+    -- The pet answers the player's blue (CTProbe values, both clients).
     local SELECTION_COLORS = { [0] = { 1, 0, 0 }, { 1, 0.5, 0 }, { 1, 1, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 0.37647059559822, 0.37647059559822, 1 }, { 0.667, 0.667, 1 }, nil, nil,
         { 0.50196081399918, 0.50196081399918, 0.50196081399918 } }
     def("UnitSelectionType", function(unit, extended) return selectionType(unit, extended) end)
@@ -1044,10 +1055,26 @@ return function(env)
         S().trainer = nil
         if not st.ensureTrainerHost or trainer.open then fire("TRAINER_CLOSED") end
     end)
+    st.server.define("train", { -- tools/server-rules/trainer.md, Learn
+        failures = { ["trainer-unreachable"] = true, ["not-your-trainer"] = true, ["not-available"] = true, ["not-enough-money"] = true },
+        done = "learned", dead = "trainer-unreachable",
+        stage = function(v, p)
+            if p.service.category ~= "available" or st.server.gone[p.service] then return "not-available" end
+            return st.server.kit.pay(v, p.service.cost or 0)
+        end,
+        accepted = function(p) st.server.gone[p.service] = true end,
+        commit = function(p) p.service.category = "used" end,
+        events = function() fire("TRAINER_UPDATE") end,
+        failed = function(_, result) if result == "not-enough-money" then st.server.sayError("ERR_NOT_ENOUGH_MONEY") end end,
+    })
     -- wiki: API BuyTrainerService(index): learns the service for its cost when it is available and the money is enough.
     def("BuyTrainerService", function(index)
         local s = S()
         local service = service(index)
+        if st.server.on then
+            if service and service.category ~= "header" then st.server.send("train", { service = service }, { index = index, name = service.name }) end
+            return
+        end
         if not service or service.category ~= "available" then return end
         local cost = service.cost or 0
         if (s.money or 0) < cost then return end
@@ -1937,6 +1964,7 @@ return function(env)
         if st.rejectedActionSlot(slot) then return end
         local info = call("C_ActionBar.GetActionLossOfControlCooldown", slot)
         if type(info) == "table" then return newDuration(info.startTime, info.duration) end
+        if not call("C_ActionBar.HasAction", slot) then return nil end -- an empty slot answers 0 and 0, but no span
         local start, duration = call("GetActionLossOfControlCooldown", slot)
         if type(start) == "number" then return newDuration(start, duration) end
         return nil
@@ -1991,6 +2019,17 @@ return function(env)
         local dropped = setmetatable({}, { __mode = "k" })
         local function secureCaller(info)
             return not st.taintedExec and info ~= nil and info.source:find("Interface/AddOns/Blizzard_", 1, true) ~= nil
+        end
+        -- True when Blizzard's code, or our copy of it for the raid frames, called the game function that asks. Our own layers do not count.
+        function st.blizzardCaller()
+            for level = 3, 9 do
+                local info = debug.getinfo(level, "S")
+                if not info then return false end
+                local source = info.source
+                if secureCaller(info) or source:find("fake_compact", 1, true) then return true end
+                if info.what ~= "C" and not source:find("tests/fake_", 1, true) and not source:find("tests/harness.lua", 1, true) then return false end
+            end
+            return false
         end
         local function block(name, reason)
             st.blockedActions = st.blockedActions or {}
@@ -2092,7 +2131,8 @@ return function(env)
     def("C_ArtifactUI.IsEquippedArtifactDisabled", function()
         local s = S()
         local main = s and s.equipment and s.equipment[16]
-        return type(main) == "table" and main.artifactDisabled == true
+        if type(main) ~= "table" or main.artifactDisabled == nil then return client == "forever" end -- true without an artifact (measured on Forever)
+        return main.artifactDisabled == true
     end)
     -- OverrideActionBar wires pitch button presses and releases to native requests.
     -- Record the request without changing aim or simulated input state.

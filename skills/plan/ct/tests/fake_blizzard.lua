@@ -14,6 +14,8 @@ local function mix(o, ...)
 end
 local function fromMixins(...) return mix({}, ...) end
 local function noop() end
+-- Keeps where an error started until the error handler gets it (H.noteError, #1154).
+local noteError = function(e) return e end
 -- A call that fails the way the game reports it: through the error handler, without stopping the caller (assertsafe).
 local function soft(msg)
     local get = _G.geterrorhandler
@@ -2018,7 +2020,8 @@ local function bagPanels(defs, era)
     end
     -- Blizzard_SharedXML/Mainline/InputUtil.lua
     defs["InputUtil.IsGamepadUIEnabled"] = function()
-        return g.C_InputInterfaceStyle.GetCurrentStyle() == g.Enum.InputDeviceInterfaceType.Gamepad
+        local style = g.C_InputInterfaceStyle -- an Era client after a Forever one can still see this function
+        return style ~= nil and style.GetCurrentStyle() == g.Enum.InputDeviceInterfaceType.Gamepad
     end
     defs["ContainerFrameSettingsManager.SetUsingCombinedBags"] = function(self, value) self.isUsingCombinedBags = value end
     defs["ContainerFrameSettingsManager.IsUsingCombinedBags"] = function(self, id)
@@ -4795,6 +4798,30 @@ local function menuActions(defs, Desc, newDesc, inserters, era, st)
         self.responseCallbacks = self.responseCallbacks or {}
         table.insert(self.responseCallbacks, fn)
     end
+    -- Menu.lua runs the row's own handler first, then the one of the description, with the row and the description.
+    for _, script in ipairs({ "OnEnter", "OnLeave" }) do
+        local key = "hover" .. script
+        Desc["Set" .. script] = function(self, fn) self[key] = fn end
+        Desc["Get" .. script] = function(self) return self[key] end
+        Desc["Hook" .. script] = function(self, fn)
+            local before = self[key]
+            self[key] = before and function(...) before(...); fn(...) end or fn
+        end
+        Desc["Handle" .. script] = function(self, frame)
+            local own = rawget(frame, script)
+            if own then own(frame, self) end
+            if self[key] then self[key](frame, self) end
+            if script == "OnLeave" then
+                local tip = self:GetTooltipFrame()
+                if tip:GetOwner() == frame then
+                    tip:Hide()
+                    tip:SetWindow(nil)
+                end
+            end
+        end
+    end
+    function Desc:SetTooltipFrame(tip) (self.root or self).tooltipFrame = tip end
+    function Desc:GetTooltipFrame() return (self.root or self).tooltipFrame or g.GetAppropriateTooltip() end
     function Desc:SetSelectionIgnored() self.isSelectionIgnored = true end
     function Desc:IsSelectionIgnored() return self.isSelectionIgnored == true end
     function Desc:SetMinimumWidth(width) self.minimumWidth = width end
@@ -4873,13 +4900,27 @@ local function menuActions(defs, Desc, newDesc, inserters, era, st)
         if desc:HasResponder() then
             row:SetScript("OnClick", function(_, button) desc:Pick(g.MenuInputContext.MouseButton, button) end)
         end
-        if desc.onEnter then row.OnEnter = function() desc.onEnter(desc.data) end end
         local width, height
         for _, fn in ipairs(desc.initializers) do
             local w, h = fn(row, desc, menu)
             if w and h then width, height = w, h end
         end
         if width then row:SetSize(width, height) end
+        -- After the initializers, so none of them can replace these two.
+        for _, script in ipairs({ "OnEnter", "OnLeave" }) do
+            row:SetScript(script, function() desc["Handle" .. script](desc, row) end)
+        end
+    end
+    -- Closing a menu hides its entries, so the entry under the mouse gets its OnLeave.
+    local function leaveRow(menu)
+        local row = st and st.hovered
+        local parent = row
+        while parent and parent ~= menu do parent = parent:GetParent() end
+        if not parent then return end
+        st.hovered = nil
+        local fn = row:GetScript("OnLeave")
+        if fn then fn(row) end
+        for _, hook in ipairs((rawget(row, "hooks") or {}).OnLeave or {}) do hook(row) end
     end
     if st then st.menuRows = { attach = attach, initialize = initialize, description = Desc } end
     function manager:GetOpenMenu() return active end
@@ -4893,6 +4934,7 @@ local function menuActions(defs, Desc, newDesc, inserters, era, st)
             menu:Hide()
             if menu.closedCallback then menu.closedCallback(menu, nil)
             elseif dropdown and type(dropdown.OnMenuClosed)=="function" then dropdown:OnMenuClosed(menu,nil) end
+            leaveRow(menu)
         end
     end
     function manager:CloseMenus() self:CloseMenu(active) end
@@ -6020,6 +6062,7 @@ local function characterPanels(defs, env, era)
 end
 
 return function(env)
+    noteError = env.noteError or noteError
     local era = env.client == "era"
     local defs = {}
 
@@ -6208,7 +6251,7 @@ return function(env)
                         if fn then
                             local ok, err
                             if observe then observe(boundCallbacks[fn] or fn) end
-                            if kind == 1 then ok, err = pcall(fn, ...) else ok, err = pcall(fn, owner, ...) end
+                            if kind == 1 then ok, err = xpcall(fn, noteError, ...) else ok, err = xpcall(fn, noteError, owner, ...) end
                             if not ok then soft(err) end
                         end
                     end
@@ -6233,7 +6276,7 @@ return function(env)
                 local all, c = { entry.owner }, 1
                 for i = 1, entry.bound.n do c = c + 1; all[c] = entry.bound[i] end
                 for i = 1, n do c = c + 1; all[c] = args[i] end
-                local ok, err = pcall(entry.func, unpack(all, 1, c))
+                local ok, err = xpcall(entry.func, noteError, unpack(all, 1, c))
                 if not ok then soft(err) end
             end
         end
@@ -7267,12 +7310,16 @@ return function(env)
         for i = #list, 1, -1 do fn(list[i], map[list[i]]) end
     end
     function View:FlushFrames()
-        local reset = self.elementResetter or self.frameFactoryResetter
         local list, map = self.frames or {}, self.dataByFrame or {}
-        for _, f in ipairs(list) do
+        -- The order of ScrollBoxListViewMixin:Flush and Release. The frame pool calls its resetter with (pool, frame).
+        for i = #list, 1, -1 do
+            local f = list[i]
+            if type(self.elementResetter) == "function" then self.elementResetter(f, map[f]) end
             if self.layoutOwner then self.layoutOwner:TriggerEvent("OnReleasedFrame", f, map[f]) end
-            if type(reset) == "function" then pcall(reset, f, map[f]) end
-            if type(f.Hide) == "function" then pcall(f.Hide, f) end
+            list[i] = nil
+            if type(self.frameFactoryResetter) == "function" then self.frameFactoryResetter(self.rowPool, f) end
+            if type(f.Hide) == "function" then _G.securecallfunction(f.Hide, f) end
+            f.GetElementData, f.GetOrderIndex = nil, nil
         end
         self.frames, self.frameByData, self.dataByFrame, self.indexByFrame = {}, {}, {}, {}
     end
@@ -7305,52 +7352,54 @@ return function(env)
         local parent = (type(scrollBox) == "table" and scrollBox.ScrollTarget) or scrollBox
         local horiz = type(scrollBox) == "table" and type(scrollBox.IsHorizontal) == "function" and scrollBox:IsHorizontal()
         local limit = math.min(size, 200)
+        local resetter = type(self.frameFactoryResetter) == "function" and self.frameFactoryResetter
+        if resetter and not self.rowPool and _G.CreateFramePool then self.rowPool = _G.CreateFramePool("Frame", parent) end
+        local function make(template)
+            local row = create(rowType(template), nil, parent, template)
+            if row and resetter then resetter(self.rowPool, row, true) end
+            return row
+        end
+        local rows = {}
         for i = 1, limit do
             local elem
             if type(dp.Find) == "function" then
                 if tree then elem = dp:Find(i, true) else elem = dp:Find(i) end
             end
-            local frame
+            local frame, initializer
             if type(self.elementFactory) == "function" then
-                local ok = pcall(self.elementFactory, function(template, init)
-                    local cok, cf = pcall(create, rowType(template), nil, parent, template)
-                    if cok and cf then
-                        frame = cf
-                        if type(init) == "function" then pcall(init, cf, elem) end
-                    end
-                    return frame
+                self.elementFactory(function(template, init)
+                    frame, initializer = make(template), init -- returns nothing, as Blizzard's factory
                 end, elem)
-                if not ok then frame = nil end
+                assert(frame, "ScrollBox: A frame was not returned from the element initializer or factory. Verify the factory object was called with a valid template.")
             else
-                local cok, cf = pcall(create, rowType(self.template), nil, parent, self.template)
-                if cok and cf then
-                    frame = cf
-                    if type(self.initializer) == "function" then pcall(self.initializer, cf, elem) end
-                end
+                frame, initializer = make(self.template), self.initializer
             end
             if frame then
                 local ext = self.elementExtent
                 if type(self.elementExtentCalculator) == "function" then
-                    local eok, val = pcall(self.elementExtentCalculator, i, elem)
-                    if eok and tonumber(val) then ext = tonumber(val) end
+                    ext = tonumber(self.elementExtentCalculator(i, elem)) or ext
                 end
                 if tonumber(ext) then
-                    if horiz and type(frame.SetWidth) == "function" then pcall(frame.SetWidth, frame, tonumber(ext))
-                    elseif not horiz and type(frame.SetHeight) == "function" then pcall(frame.SetHeight, frame, tonumber(ext)) end
+                    local size = horiz and frame.SetWidth or not horiz and frame.SetHeight
+                    if type(size) == "function" then _G.securecallfunction(size, frame, tonumber(ext)) end
                 end
-                if type(frame.Show) == "function" then pcall(frame.Show, frame) end
                 if rawget(frame, "GetElementData") == nil then rawset(frame, "GetElementData", function() return elem end) end
                 if rawget(frame, "GetOrderIndex") == nil then rawset(frame, "GetOrderIndex", function() return i end) end
                 self.frames[#self.frames + 1] = frame
                 if elem ~= nil then self.frameByData[elem] = frame end
                 self.dataByFrame[frame] = elem
                 self.indexByFrame[frame] = i
-                if self.layoutOwner then
-                    self.layoutOwner:TriggerEvent("OnAcquiredFrame", frame, elem, true)
-                    self.layoutOwner:TriggerEvent("OnInitializedFrame", frame, elem)
-                end
+                if type(frame.Show) == "function" then _G.securecallfunction(frame.Show, frame) end
+                if self.layoutOwner then self.layoutOwner:TriggerEvent("OnAcquiredFrame", frame, elem, true) end
+                rows[#rows + 1] = { frame, elem, type(initializer) == "function" and initializer }
             end
         end
+        -- As in Blizzard's ScrollBoxListView.lua, the initializers run once every row is there, through secureexecuterange: an error
+        -- goes to the error handler, and the other rows still run.
+        _G.secureexecuterange(rows, function(_, row)
+            if row[3] then row[3](row[1], row[2]) end
+            if self.layoutOwner then self.layoutOwner:TriggerEvent("OnInitializedFrame", row[1], row[2]) end
+        end)
         if self.layoutOwner then self.layoutOwner:TriggerEvent("OnDataRangeChanged", false) end
     end
     defs.CreateScrollBoxListLinearView = function(top, bottom, left, right, spacing)
@@ -7391,7 +7440,7 @@ return function(env)
     function Font:GetTextColor() return unpack(self.textColor, 1, 4) end
     function Font:SetShadowColor(r, g, b, a) self.shadowColor = { r, g, b, a or 1 } end
     function Font:GetShadowColor() return unpack(self.shadowColor, 1, 4) end
-    function Font:SetShadowOffset(x, y) self.shadowOffset = { x, y } end
+    function Font:SetShadowOffset(x, y) self.shadowOffset, self.stockShadow = { x, y }, false end
     function Font:GetShadowOffset() return self.shadowOffset[1], self.shadowOffset[2] end
     function Font:SetJustifyH(v) self.justifyH = v end
     function Font:GetJustifyH() return self.justifyH end
@@ -7417,6 +7466,14 @@ return function(env)
         end
         take("GetTextColor", "SetTextColor"); take("GetShadowColor", "SetShadowColor"); take("GetShadowOffset", "SetShadowOffset")
         take("GetJustifyH", "SetJustifyH"); take("GetJustifyV", "SetJustifyV"); take("GetSpacing", "SetSpacing")
+        -- The shadow of most game fonts was not read, so a copy of one has an unknown shadow too (gap W7). The renderer reads this.
+        local frames = env.st and env.st.frames
+        local fonts, shadows = frames and frames.fonts, frames and frames.fontShadows
+        local name = call(other, "GetName")
+        self.stockShadow = rawget(other, "stockShadow")
+        if self.stockShadow == nil then
+            self.stockShadow = not (shadows and shadows[name or ""]) and (getmetatable(other) ~= Font or fonts and fonts[other.fontName or ""] ~= nil)
+        end
     end
     function Font:SetAlpha(a) self.alpha = tonumber(a) or 1 end
     function Font:GetAlpha() return self.alpha or 1 end
@@ -7865,6 +7922,28 @@ return function(env)
         local out = ""
         while #s > 3 do out = (european and "." or sep()) .. s:sub(-3) .. out; s = s:sub(1, -4) end
         return (n < 0 and "-" or "") .. s .. out
+    end
+    -- Measured on both clients (CTSample strings, #1108): one decimal, rounded. The second argument gives the whole part; Era then shows the sign,
+    -- and Forever writes 1e10 as "10 billion" and 1e15 as "1000 trillion". Which other numbers get a word is not measured (gap M8): only whole
+    -- billions and trillions do here.
+    if env.level10 then
+        local before = defs.BreakUpLargeNumbers
+        defs.BreakUpLargeNumbers = function(n, natural)
+            if n == nil then return before(n) end
+            n = tonumber(n) or 0
+            if natural then n = n < 0 and ceil(n) or floor(n) end
+            if not era and natural then
+                for _, word in ipairs({ { 1e12, "%.0f trillion" }, { 1e9, "%.0f billion" } }) do
+                    if n >= word[1] and n % word[1] == 0 then return (word[2]:format(n / word[1])) end
+                end
+            end
+            if not era and math.abs(n) >= 1000 then return before(n) end
+            if era and not natural then n = math.abs(n) end
+            local s = string.format("%.1f", n):gsub("%.0$", ""):gsub("^%-0$", "0")
+            if not era and math.abs(tonumber(s)) >= 1000 then return before(tonumber(s)) end -- 999.96: assumed (gap M8)
+            local european = _G.IsEuropeanNumbers and _G.IsEuropeanNumbers()
+            return (s:gsub("%.", european and "," or _G.DECIMAL_SEPERATOR or "."))
+        end
     end
     -- Blizzard_SharedXML/FormattingUtil.lua: every group of three gets the separator.
     defs.FormatLargeNumber = function(amount)
@@ -8339,7 +8418,9 @@ return function(env)
     SF.IntervalDescription = {}
     for i = 1, #UNITS do SF.IntervalDescription[i] = describe(i) end
     -- The game draws |4one:many; by the number before it; text built here resolves it for the number it formats.
+    -- At level 9 the escape stays in the text, such as "0 |4Second:Seconds;" (measured): only the drawn text is resolved.
     local function expand(text, n)
+        if env.level9 then return text end
         return (text:gsub("|4([^:;]*):([^;]*);", function(one, many) return n == 1 and one or many end))
     end
     local SFM = {}
@@ -8612,7 +8693,12 @@ return function(env)
         end
 
         -- MainMenuBarMicroButtons. Classic reflects panel state directly.
-        -- Mainline delegates updates to individual button mixins.
+        -- Mainline delegates updates to individual button mixins. rawget: a census button without the method has nothing to update.
+        local function updateMicro(name)
+            local b = _G[name .. "MicroButton"]
+            local fn = type(b) == "table" and rawget(b, "UpdateMicroButton")
+            if type(fn) == "function" then fn(b) end
+        end
         if era then
             defs.MainMenuMicroButton_SetNormal = function() _G.MainMenuMicroButton:SetButtonState("NORMAL") end
             defs.MicroButtonAlert_SetText = function(self, text) self.Text:SetText(text or "") end
@@ -8635,8 +8721,7 @@ return function(env)
                     end
                     push(b, shown)
                 end
-                call(_G.SocialsMicroButton, "UpdateMicroButton")
-                call(_G.GuildMicroButton, "UpdateMicroButton")
+                updateMicro("Socials"); updateMicro("Guild")
                 push(_G.MainMenuMicroButton, call(_G.GameMenuFrame, "IsShown") or call(_G.KeyBindingFrame, "IsShown") or call(_G.MacroFrame, "IsShown"))
             end
             -- Vanilla/Blizzard_WorldMap.lua. The lock starts on and belongs to the title menu.
@@ -8674,12 +8759,12 @@ return function(env)
             end
         else
             defs.UpdateMicroButtons = function()
-                call(_G.StoreMicroButton, "UpdateMicroButton")
-                if call(_G.MainMenuMicroButton, "IsEnabled") then call(_G.MainMenuMicroButton, "UpdateMicroButton") end
+                updateMicro("Store")
+                if call(_G.MainMenuMicroButton, "IsEnabled") then updateMicro("MainMenu") end
                 if _G.MICRO_BUTTONS_DISABLED then return end
                 for _, name in ipairs({ "Character", "Profession", "PlayerSpells", "Spellbook", "Talent", "QuestLog", "Housing",
                     "Guild", "LFD", "Achievement", "Legacy", "EJ", "Collections" }) do
-                    call(_G[name .. "MicroButton"], "UpdateMicroButton")
+                    updateMicro(name)
                 end
             end
         end
@@ -10107,12 +10192,17 @@ return function(env)
             if immediate then update(self) else self:SetScript("OnUpdate", update) end
         end
         function SL:FullUpdateInternal()
+            -- As ScrollBoxBaseMixin:FullUpdateInternal: measuring here reports the size, and the handler must not
+            -- update a view whose extents are not calculated yet.
+            local resized = self:GetScript("OnSizeChanged")
+            self:SetScript("OnSizeChanged", nil)
             local offset = self:GetDerivedScrollOffset()
             self:ReinitializeFrames()
             local range = self:GetDerivedScrollRange()
             self:SetScrollPercentage(range > 0 and offset/range or 0)
             self:SetPanExtentPercentage(self:CalculatePanExtentPercentage())
             self:TriggerEvent("OnLayout")
+            self:SetScript("OnSizeChanged", resized)
         end
         function SL:GetDataProvider() return provider(self) end
         function SL:HasDataProvider() return provider(self) ~= nil end
@@ -10302,7 +10392,12 @@ return function(env)
         end
         defs["ScrollUtil.InitScrollFrameWithScrollBar"] = function(scrollFrame, scrollBar) scrollFrame.scrollBar = scrollBar end
         defs["ScrollUtil.InitScrollingMessageFrameWithScrollBar"] = function(messageFrame, scrollBar) messageFrame.scrollBar = scrollBar end
-        defs["ScrollUtil.AddManagedScrollBarVisibilityBehavior"] = function() return behavior() end
+        defs["ScrollUtil.AddManagedScrollBarVisibilityBehavior"] = function(box, bar, withBar, withoutBar)
+            local mixin = _G.ManagedScrollBarVisibilityBehaviorMixin
+            -- The simple list view does not report its layout, so its bar would never follow the rows.
+            if not (mixin and box.view and listView(box.view)) then return behavior() end
+            return _G.CreateAndInitFromMixin(mixin, box, bar, withBar, withoutBar)
+        end
         defs["ScrollUtil.AddResizableChildrenBehavior"] = function(box)
             local function resize() box:FullUpdate(false) end
             local function subscribe(frame)
@@ -11109,6 +11204,11 @@ return function(env)
         local function newDesc(kind, text, fields)
             local d = setmetatable({ kind = kind, text = text, elements = {}, initializers = {} }, Desc)
             for k, v in pairs(fields or {}) do d[k] = v end
+            local enter = d.onEnter
+            if enter then
+                d.onEnter = nil
+                d:SetOnEnter(function() enter(fields.data) end)
+            end
             return d
         end
         function Desc:Insert(child) self.elements[#self.elements + 1] = child; return child end
@@ -11133,13 +11233,13 @@ return function(env)
         end
         local modifiers, generated = {}, {} -- Menu.ModifyMenu callbacks and latest descriptions by tag
         local function populate(generator, owner, description, ...)
-            local ok, err = pcall(generator, owner, description, ...)
+            local ok, err = xpcall(generator, noteError, owner, description, ...)
             if not ok then soft(err) end
             local tag = description.tag
             if tag then generated[tag] = { owner, description } end
             if tag and modifiers[tag] then
                 for _, callback in ipairs(modifiers[tag]) do
-                    local cok, cerr = pcall(callback, owner, description, description.contextData)
+                    local cok, cerr = xpcall(callback, noteError, owner, description, description.contextData)
                     if not cok then soft(cerr) end
                 end
             end
@@ -12171,6 +12271,8 @@ return function(env)
         end
         function MSM:Release()
             call(self.Slider, "Release")
+            call(self.Slider, "SetScript", "OnValueChanged", nil) -- MinimalSlider.lua
+            self.ctScript = nil
             for _, label in ipairs(self.Labels or {}) do label:Hide() end
         end
         if not era then
@@ -12199,20 +12301,30 @@ return function(env)
             call(self.Forward, canFwd and "Enable" or "Disable")
         end
         function MSM:Init(value, minValue, maxValue, steps, formatters)
+            local before = self.value
             self.minValue, self.maxValue, self.valueStep, self.value = minValue, maxValue, (maxValue - minValue) / steps, value
             self.formatters = formatters
             call(self.Slider, "SetMinMaxValues", minValue, maxValue)
             call(self.Slider, "SetValueStep", self.valueStep)
+            -- An earlier Init left its script on the slider, so a new value is reported.
+            local report = self.ctScript and value ~= before
+            self.ctSetting = true
             call(self.Slider, "SetValue", value)
+            self.ctSetting = nil
             self:FormatValue(value)
             self:UpdateStepperStates()
+            if report then self:TriggerEvent("OnValueChanged", value) end
+            -- A drag moves the slider itself. SetValue below already reports its own change.
+            self.ctScript = function(_, v) if not self.ctSetting then self:SetValue(v) end end
+            call(self.Slider, "SetScript", "OnValueChanged", self.ctScript)
         end
         function MSM:SetValue(value)
             if self.minValue ~= nil and value < self.minValue then value = self.minValue end
             if self.maxValue ~= nil and value > self.maxValue then value = self.maxValue end
             if value == self.value then return end
-            self.value = value
+            self.value, self.ctSetting = value, true
             call(self.Slider, "SetValue", value)
+            self.ctSetting = nil
             self:FormatValue(value)
             self:UpdateStepperStates()
             self:TriggerEvent("OnValueChanged", value)

@@ -1,5 +1,10 @@
 -- Blizzard_MicroMenu/Shared/MicroMenu{Container,Util}.lua and Vanilla, Camelot overrides.
 local st,installed,era=...
+-- MainMenuBarMicroButtons.xml gives this button its mixin. The census has the button without it.
+local update="SocialsMicroButtonMixin.UpdateMicroButton"
+if era and rawget(_G,"SocialsMicroButtonMixin") and SocialsMicroButtonMixin.UpdateMicroButton~=st.generated[update] then
+    SocialsMicroButton.UpdateMicroButton=SocialsMicroButtonMixin.UpdateMicroButton
+end
 if not rawget(_G,"MicroMenuMixin") then return end
 local function bind(name,methods)
     local target=name and rawget(_G,name) or _G

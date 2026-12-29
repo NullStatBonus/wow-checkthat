@@ -180,6 +180,10 @@ return function(st, rec, ctx)
             each(paths, function(before)
                 return function(...)
                     local x, book = ...
+                    if field == "hasRange" and st.level10 and book == nil then -- a range that the test gave the spell
+                        local _, row, own = st.lookupSpell(x)
+                        if own and (row.hasRange ~= nil or row.maxRange ~= nil) then return st.spellReaches(row) end
+                    end
                     local e = book == nil and flags[flagID(x)] -- IsPassiveSpell(index, bookType) names a spell book slot
                     if e and e[field] ~= nil then return e[field] end
                     return before(...) -- a synthetic nil would change the measured lookup key
@@ -493,13 +497,17 @@ return function(st, rec, ctx)
                 for p in pairs(fill) do if p > n then n = p end end
                 -- A recorded arity alone cannot supply the values absent from a partial harvest.
                 if st.onChosen and e.nReturns then
+                    local unused
                     for p = 1, tonumber(e.nReturns) or 0 do
                         if r[p] == nil then
                             local recordedNil = false
                             for _, pos in ipairs(e.nilReturns or {}) do
                                 if pos == p then recordedNil = true; break end
                             end
-                            if not recordedNil then st.onChosen(path); break end
+                            if not recordedNil then
+                                unused = unused or st.unusedItemInfo and st.unusedItemInfo() or {}
+                                if not unused[p] then st.onChosen(path); break end
+                            end
                         end
                     end
                 end
@@ -552,6 +560,23 @@ return function(st, rec, ctx)
                 return before(x, ...)
             end
         end)
+        -- Level 10: a type name that the recording hides comes from the functions that name item types, whichever part answered (#1108).
+        local function named(id, class, sub, equipLoc, icon, classID, subClassID, ...)
+            if classID and type(class) == "string" and class:find("^x+$") then class = _G.C_Item.GetItemClassInfo(classID) or class end
+            if subClassID and type(sub) == "string" and sub:find("^x+$") then sub = _G.C_Item.GetItemSubClassInfo(classID, subClassID) or sub end
+            return id, class, sub, equipLoc, icon, classID, subClassID, ...
+        end
+        for _, path in ipairs(st.level10 and { "GetItemInfoInstant", "C_Item.GetItemInfoInstant" } or {}) do
+            local holder, key = lookup(path)
+            local answer = holder and rawget(holder, key)
+            if type(answer) == "function" then
+                rawset(holder, key, function(...)
+                    local got = pack(answer(...))
+                    if got.n < 7 then return unpack(got, 1, got.n) end -- no item
+                    return named(unpack(got, 1, got.n))
+                end)
+            end
+        end
     end
 
     ---------------------------------------------------------------- maps: C_Map.GetMapGroupID and GetMapGroupMembersInfo have one model,
@@ -778,6 +803,15 @@ return function(st, rec, ctx)
                 end
             end
             reader("GetStringWidth", "width"); reader("GetStringHeight", "height"); reader("GetNumLines", "lines")
+            -- The game keeps the count of a wrapped text after SetWordWrap(false), at once and 0.1 s later on Forever, 0.1 s later on Era (measured, #1234, #1108).
+            -- Not measured (gap W7): when it counts again. Here a new text, font size or width does it.
+            local function drawn(self) local _, size = self:GetFont(); return table.concat({ tostring(rawget(self, "text")), tostring(size), tostring(ctx.width(self)) }, "\1") end
+            local count = M.GetNumLines
+            M.GetNumLines = function(self)
+                local kept = isFontString(self) and state(self).keptLines
+                if kept and kept.of == drawn(self) then return kept.lines end
+                return count(self)
+            end
             reader("GetUnboundedStringWidth", "unbounded"); reader("GetNumLetters", "letters")
             M.IsTruncated = function(self)
                 if not isFontString(self) then return NO end
@@ -786,7 +820,15 @@ return function(st, rec, ctx)
                 if m.inferred and st.onChosen then st.onChosen("widgetMethods.IsTruncated", "inferred") end
                 return m.truncated == true
             end
-            M.SetWordWrap = function(self, v) if not isFontString(self) then return NO end state(self).wordWrap = v ~= false and v ~= nil end
+            M.SetWordWrap = function(self, v)
+                if not isFontString(self) then return NO end
+                local on = v ~= false and v ~= nil
+                local keeps = st.level10
+                local lines = keeps and not on and state(self).wordWrap ~= false and count(self)
+                if on then state(self).keptLines = nil
+                elseif type(lines) == "number" and lines > 1 then state(self).keptLines = { lines = lines, of = drawn(self) } end
+                state(self).wordWrap = on
+            end
             M.CanWordWrap = function(self) if not isFontString(self) then return NO end local v = state(self).wordWrap; if v == nil then return true end return v end
         end
         -- PlayerModel getters keep what SetDisplayInfo, SetModel and ClearModel set.

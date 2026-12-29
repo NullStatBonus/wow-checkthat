@@ -66,11 +66,13 @@ Replace `my-agent` with your command. It can cost money and it runs with your pe
 - It replaces `{prompt}`, `{prompt_file}` and `{workdir}` in the arguments. It also sets `CT_EVAL_PROMPT_FILE`, `CT_EVAL_WORKDIR` and `CT_EVAL_CT`.
 - `--workdir DIR` keeps the files in an empty folder of your choice. `--timeout SECONDS` stops a slow command (default 1800).
 - The JSON result has `passed`, `agent` (exit code, time, log file) and `score`.
-- Exit 0 means pass, 1 means fail, 2 means the run could not start or score.
+- Exit 0 means pass, 1 means fail, 2 means the run could not start or score. A run without LuaJIT, or a plan without a replay, is `incomplete` and exits 2.
 
-For `ct-write-tests`, the tests must pass on the addon on both clients. Then they run on broken copies of the addon. Each broken copy must make a test fail. The scenario also fails if the agent changes the addon.
+For `ct-write-tests`, the tests must pass on the addon on both clients. Then they run on broken copies of the addon. The prompt asks the agent to start each test name with the behavior it checks, such as `reset:`. A broken copy counts as caught only when a test of the broken behavior fails on both clients and passed on the good addon. The result gives the reason (`why`) for each fault that was not caught. The scenario also fails if the agent changes the addon.
 
 For `ct-test-plan`, the script scores each new or changed plan file with `evals/ct-test-plan/score.py` and checks the `expect` block of the scenario.
+
+For `ct-verify`, each scenario has one made-up finished run with at most one problem: a pass without evidence, an old addon version, a pass that the log contradicts, a partial result that the tester calls a pass, or a failed step that a later attempt passes. One run is complete and good. The agent writes `verdict.json`. The script checks the approval, the main reason, the step results and any needless request for more play. `wrong_approval` marks the worst error: an approval that the evidence does not support.
 
 One run shows one sample. Run a scenario more than once before you compare two versions of a skill.
 
@@ -80,6 +82,19 @@ Results of 22 December 2026, one run for each scenario and model:
 | --- | --- | --- | --- |
 | `ct-write-tests` | 3 of 3, 9 of 9 seeded faults caught | 3 of 3, 9 of 9 seeded faults caught | 1 to 2 minutes |
 | `ct-test-plan` | 4 of 4 | not run | 40 seconds to 2.5 minutes |
+
+These results are from before the runner checked which test caught a fault. Any failed test counted then.
+
+Results of `ct-verify` on 24 December 2026, three runs for each scenario and model:
+
+| | Claude Sonnet 5.6 | Claude Haiku 5.5 |
+| --- | --- | --- |
+| Passed | 18 of 18 | 16 of 18 |
+| Wrong approvals | 0 | 0 |
+| Good run approved without more play | 3 of 3 | 3 of 3 |
+| Time for each scenario | 16 to 23 seconds | 24 to 48 seconds |
+
+Of the two failed Haiku runs, one gave its reason in other words than asked. The other refused a good run after a repeated step and asked for one needless check.
 
 The first Sonnet run of `kill-counter` failed. The sample addon said that it counted kills, but it counted every experience gain, and the agent wrote a failing test for that. The sample is corrected and the table shows the run after it.
 

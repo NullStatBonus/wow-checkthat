@@ -5,7 +5,7 @@
 local M = {}
 -- Taken now: the fake client hides these from the addon while a test runs.
 local io, os, debug, package, table, string = io, os, debug, package, table, string
-local pairs, ipairs, next, type, tostring, loadstring, collectgarbage = pairs, ipairs, next, type, tostring, loadstring, collectgarbage
+local pairs, ipairs, next, type, tostring, loadstring, collectgarbage, math = pairs, ipairs, next, type, tostring, loadstring, collectgarbage, math
 local ok, ffi = pcall(require, "ffi")
 if os.getenv("CT_FORK") == "0" or not ok or ffi.os == "Windows" then return M end
 local C = ffi.C
@@ -33,7 +33,10 @@ local function fingerprint(roots, skip)
     end
     for _, root in ipairs(roots) do out[#out + 1] = mark(root) end
     local names = {}
-    for name in pairs(package.loaded) do names[#names + 1] = tostring(name) end
+    for name in pairs(package.loaded) do
+        name = tostring(name)
+        if not name:find("^checkthat%.") then names[#names + 1] = name end -- the harness registers its own caches there on first use
+    end
     table.sort(names)
     out[#out + 1] = table.concat(names, ",")
     local at = 1
@@ -79,11 +82,26 @@ end
 local function wait(pid)
     local status = ffi.new("int[1]")
     while C.waitpid(pid, status, 0) < 0 and ffi.errno() == 4 do end -- EINTR
+    local signal, code = status[0] % 128, math.floor(status[0] / 256) % 256
+    return signal ~= 0 and "it ended with signal " .. signal or code ~= 0 and "it ended with exit code " .. code or "it gave no result"
 end
 local function leave() C.fflush(nil); C._exit(0) end
 
+-- The harness decodes its item data (over 5 MB of JSON) on the first read (H.harvestData). Without build, whether every client data
+-- table read so far holds its items. With build, reads them.
+local function itemData(build)
+    for _, data in pairs(package.loaded["checkthat.harvestCache"] or {}) do
+        if type(data) == "table" and rawget(data, "maps") and rawget(data, "spells") and rawget(data, "items") == nil then
+            if not build then return false end
+            local _ = data.items
+        end
+    end
+    return true
+end
+
 M.fingerprint = fingerprint
--- call(fn, path) runs fn in a copy of the process and returns the table of plain values it gave, or nil when it gave none.
+-- call(fn, path) runs fn in a copy of the process and returns the table of plain values it gave, or nil and why it gave none.
+-- Without a copy (the system refused one) the second value is nil too.
 function M.call(fn, path)
     C.fflush(nil)
     local pid = C.fork()
@@ -98,10 +116,11 @@ function M.call(fn, path)
         end
         leave()
     end
-    wait(pid)
+    local why = wait(pid)
     local text = read(path)
-    local chunk = text and loadstring(text)
-    return chunk and chunk() or nil
+    local chunk = text and text ~= "" and loadstring(text) -- os.tmpname leaves an empty file
+    if chunk then return chunk() end
+    return nil, why
 end
 
 -- run(forkPoint) runs Runner.run and calls forkPoint once the addon is loaded. It returns a table of plain values.
@@ -115,10 +134,11 @@ function M.run(tests, base, run, select, roots, skip)
     if loader == 0 then
         C.alarm(TIMEOUT)
         printTo(base .. ".load")
-        local current, before
+        local current, before, hadItems
         local result = run(function()
             before = fingerprint(roots, skip)
             collectgarbage("collect")
+            hadItems = itemData()
             for i, test in ipairs(tests) do
                 C.fflush(nil)
                 C.alarm(TIMEOUT + 30) -- the limit is for one test, not for the group
@@ -132,12 +152,23 @@ function M.run(tests, base, run, select, roots, skip)
                 end
                 if pid < 0 then break end
                 wait(pid)
+                -- That copy decoded the item data and took it with it. Decode it here once, for the copies that follow.
+                if read(base .. ".items") and tests[i + 1] then
+                    itemData(true)
+                    collectgarbage("collect")
+                    hadItems = true
+                end
                 local done = io.open(base .. "." .. i, "rb")
                 if not done then break end
                 done:close()
             end
             leave()
         end)
+        if current and not hadItems and itemData() then
+            local f = io.open(base .. ".items", "wb")
+            f:write("read")
+            f:close()
+        end
         if current and before and fingerprint(roots, skip) == before then
             local f = io.open(base .. "." .. current, "wb")
             f:write("return ", encode(result))

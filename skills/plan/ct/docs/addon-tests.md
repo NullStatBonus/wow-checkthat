@@ -10,7 +10,7 @@
 
 `ct test` runs Lua unit tests for your addon in a fake WoW Classic client—without opening the game. You get each client's measured functions, enums, events, load order, saved variables, combat lockdown, dialogs, chat, tooltips, virtual clock, the nil-read report, and a report of the game calls that answered nothing ([Answered-nothing report](offline-and-recordings.md#answered-nothing-report)). Each test gets a fresh load of your addon on every client your TOC files target.
 
-`ct test` needs LuaJIT (`ct doctor --tools` checks your setup; see [Set up the tools](setup.md)). For copy-pasteable patterns (Era vs. Forever API splits, async item loads, combat drivers, character switching, chat filters, and CTProbe recordings), see the [Testing cookbook](recipes.md).
+`ct test` needs LuaJIT and, once for each game version, Blizzard's UI code: run `ct setup --ui-source` (`ct doctor --tools` checks your setup; see [Set up the tools](setup.md)). To test without that code, use `level = 9`. The [offline test changelog](offline-changelog.md) lists what changed for tests. For copy-pasteable patterns (Era vs. Forever API splits, async item loads, combat drivers, character switching, chat filters, and CTProbe recordings), see the [Testing cookbook](recipes.md).
 
 No tests yet? `ct init MyAddon` writes a first one that loads your addon on each client it supports. Then pass the folder that holds your addon's `.toc` files:
 
@@ -38,7 +38,7 @@ From the toolkit root, run:
 ct test examples/HelloCT --require-scenarios examples/HelloCT/tests/scenarios.json
 ```
 
-Tests with the same options share one load of the addon on macOS and Linux. Each one then runs in its own copy, so nothing leaks between them. Twenty tests cost little more than one. When a test changes a local that a later test reads, `ct test` loads the addon for each remaining test instead. Set `CT_FORK=0` to always do that. Windows does it by default.
+Tests with the same options share one load of the addon on macOS and Linux. Each one then runs in its own copy, so nothing leaks between them. Twenty tests cost little more than one. The first test that needs item data loads it for the tests after it in the same group. When a test changes a local that a later test reads, `ct test` loads the addon for each remaining test instead. Set `CT_FORK=0` to always do that. Windows does it by default.
 
 HelloCT ships both Classic Era and WoW Forever TOCs, so the runner executes both tests on each client. A fresh load can list `HelloCTDB` under `Globals read as nil in this run`. The saved variable starts as `nil` until the addon initializes it.
 
@@ -50,7 +50,9 @@ Use a toolkit with ctx 9 for these options. Ordinary tests need no visual assets
 ct test examples/RowCheck --render build/row-view --capture-interval 250
 ```
 
-Open the HTML file locally. Choose a client and test. Play the timeline or select a step. Click a widget to inspect its identity, bounds, clipping, opacity and input state. Save PNG exports the scene. The warning list identifies incomplete rendering, including unresolved anchors, approximate text measurements and missing art. A font file that Chromium cannot load or an atlas without usable coordinates makes the affected visual evidence incomplete.
+Open the HTML file locally. Choose a client and test. Play the timeline or select a step. Click a widget to inspect its identity, bounds, clipping, opacity and input state. Save PNG exports the scene. The warning list identifies incomplete rendering, including unresolved anchors, approximate text measurements and missing art. A font file that Chromium cannot load or an atlas without usable coordinates makes the affected visual evidence incomplete. A label without a size of its own takes the estimated size of its text, so labels anchored to it stay clear of it. "Unresolved anchor" means that the widget, or one it is anchored to, has no point.
+
+The preview draws gradients from `SetGradient`, and text shadows from `SetShadowColor` and `SetShadowOffset` or from a font the addon made. An edit box gets the generic input box only when a template with `Input` or `SearchBox` in its name supplies one. Otherwise only the addon's own textures show. The 20 most common game fonts, such as `GameFontNormal`, `GameTooltipText` and `QuestTitleFont`, have their measured shadow or none. Text in another game font keeps a generic shadow. On Classic Era, a text that has only `SetFont` shows no shadow at all, as in the game. Give it a font object first. Run `examples/PaintCheck` to see each case.
 
 Level 9 capture records assertions, the end of a test and hook failures. The optional interval samples after virtual frames at the requested number of milliseconds. A test can make several UI changes while time stands still. Add a checkpoint for each state you need. Consecutive identical frames share one scene. A reload starts a new widget identity range.
 
@@ -106,7 +108,7 @@ Replay requires the same test, client, build, checkpoint and scene. It checks th
 
 ### Test against a Blizzard window
 
-Prepare the [pinned UI sources](offline-and-recordings.md). At level 9, selected stock windows use Blizzard Lua, XML and templates. Open the [window inventory](stock-windows.html) locally to check support for each client. Use the matching real window when testing an addon that attaches controls to it.
+Prepare the [pinned UI sources](offline-and-recordings.md). At level 9, selected stock windows use Blizzard Lua, XML and templates. Open the [window inventory](stock-windows.html) locally to check support for each client. Use the matching real window when testing an addon that attaches controls to it. [What level 9 cannot test](level-9-gaps.md) lists what changes without these sources.
 
 Save this as `MyAddon/tests/test_auction.lua`.
 
@@ -212,6 +214,7 @@ Pass a table as the optional second argument to `ct.test`.
 | `savedVariables`, `perCharacter` | Starting saved variables and separate stores keyed by `Name-Realm`. |
 | `savedVariablesFile` | [A saved variables file](#start-from-a-saved-variables-file) that the game wrote, such as one from a bug report. |
 | `character`, `state`, `uncachedItems` | First character, level 9 state reapplied on reload, and item IDs whose data starts uncached. |
+| `clientState` | Level 9 areas of `ctx.state`, such as `{ gameRules = { UserAddonsDisabled = false } }`, set before the addon loads and without events. It does not take incoming messages. Use it for a value that your addon or Blizzard's code reads during the login. A declared value replaces the recorded one, so an old recording does not block [verification](verification.md). |
 | `mocks` | API answers installed before the addon loads, including named recordings. |
 | `clients`, `level` | Selected clients (`era` or `forever`) and offline level (7–9, default 9). |
 | `checkThat` | [CheckThat availability or API surface](#test-your-checkthat-integration). Defaults to `"early"`. |
@@ -219,6 +222,8 @@ Pass a table as the optional second argument to `ct.test`.
 | `failOnError` | Per-test error-handler policy at level 9. Verification forces it on. |
 | `scenario` | Nonempty ID mapped to required assertion labels and optional event deliveries in a [scenario manifest](#require-specific-outcomes). |
 | `predicts` | Nonempty list of plan step IDs for `ct drift --tests ADDON` and [verification](verification.md). |
+| `server` | With `true` or a table, requests go through the [shared server](#shared-server). |
+| `secrets` | With `true`, an operation on a secret value that Forever forbids fails in the addon's code. `ctx.secretAnswers` makes a frame's answers secret. See [secret values](#secret-values). |
 | `delayedServer` | With `true`, supported server-bound changes queue until `ctx.settle()` or a positive `ctx.advance(seconds)`. |
 
 ```lua
@@ -278,7 +283,7 @@ ct.test("Forever uses C_Item.GetItemInfo", { clients = { "forever" } }, function
 end)
 ```
 
-- **`level`** keeps a test at an older offline level (7 to the newest). `ct test` runs the newest level (9), whose typed defaults, state models, dependencies, and XML frames can change what a test sees. Keep `{ level = 7 }` or `{ level = 8 }` until you update older tests ([Older offline levels](offline-and-recordings.md#older-offline-levels)).
+- **`level`** keeps a test at an older offline level (7 to the newest). `ct test` runs level 11: level 9 with Blizzard's own UI code on every load and a server that replies later. See [Level 11](#level-11). Set the code up once with [`ct setup --ui-source`](offline-and-recordings.md#run-blizzards-own-ui-lua-optional). Without it the run stops and shows that command. `{ level = 9 }` tests without the code and gives the same answers as before. The typed defaults, state models, dependencies and XML frames of the newer levels can change what a test sees. Keep `{ level = 7 }` or `{ level = 8 }` until you update older tests ([Older offline levels](offline-and-recordings.md#older-offline-levels)). To keep every test that names no level at an older one, set `CT_TEST_LEVEL`, such as `CT_TEST_LEVEL=9 ct test`. The run then prints a note, and the JSON output has `sharedLevel`. `ct verify-addon` ignores it.
 - **`state = { ... }`** (level 9) sets the starting character state, using the same table shape as `ctx.character`. The runner reapplies it on every reload.
 - **`failOnError = true|false`** (level 9) controls whether an error reaching the default error handler (for example through `securecall`) fails the test. `true` fails the test instead of reporting it as a level 9 warning; `false` opts the test out under `--strict` (for tests that deliberately exercise error paths). `ct verify-addon` always fails on these errors. It also fails if a secure callback raises an error that a custom handler consumes, even before a reload.
 
@@ -320,6 +325,7 @@ end)
 - **`"early"` (default):** CheckThat loads before your addon, so `CheckThat` exists when your first file runs. WoW does this when your TOC lists `## OptionalDeps: CheckThat` (or `## Dependencies: CheckThat`), or when your addon's name sorts after `CheckThat`.
 - **`"late"`:** CheckThat loads after your addon. `CheckThat` is `nil` while your files run and during your `ADDON_LOADED` handler. Then `ADDON_LOADED` fires for `"CheckThat"` before `VARIABLES_LOADED`, and `CheckThat` becomes available afterward. In game, a frame your addon created before Ace3 loads still reads `CheckThat` as `nil` inside its own `ADDON_LOADED("CheckThat")` handler; register your integration at `PLAYER_LOGIN` if you want it to work without `OptionalDeps`.
 - **`"missing"`:** `CheckThat` is `nil` for the entire test, matching a player who does not have CheckThat installed.
+- **`"installed"`:** The whole CheckThat addon loads, with its commands, windows and saved variables. Use it to test several addons side by side. Put the `CheckThat` folder next to your addon's folder and name it on the `OptionalDeps` or `Dependencies` line of your TOC. CheckThat then loads first, as in the game. It needs level 8 or higher and optional dependencies turned on. The test fails when CheckThat is not there. `ctx.run` works only with the stand-in, so start a run in CheckThat itself.
 - **`{ api = n }`:** CheckThat loads early, as an older CheckThat would: only the functions of API levels 1 to `n` are there (`Report` 1, `Entry` 2, `OnRun` and `ActiveRun` 3, `Commands` 4 and `Snapshot` 5), and `API_VERSION` is `n`. Use it to test the guard for a function a tester's CheckThat may lack, such as `{ api = 3 }` for an addon that calls `CheckThat.Commands`. `n` above CheckThat's own `API_VERSION` fails the test.
 
 `CheckThat` is omitted from the nil-read report because the test chooses whether it is present.
@@ -390,7 +396,7 @@ end)
 ```
 
 - Use `{ account = "saved.lua", character = "saved-char.lua" }` when the addon also has a file per character. The character file goes to the first character.
-- The file is read as data. Code in it never runs. A damaged file fails the test file with the line and the reason. What the game does with a damaged file is not measured (#1060).
+- The file is read as data. Code in it never runs. A damaged file, such as one cut off by a crash, loads nothing: the addon starts without saved data, as in the game, and the report names the line. When the file itself is missing and its `.bak` copy is beside it, Forever loads the copy and Classic Era starts without saved data, as measured. A file with code in it fails the test file.
 - A variable that your TOC does not declare is left out, with a warning.
 - Nothing is written to disk. `ctx.savedText()` has sorted keys, and leaves out the comments the game writes for values it skips.
 - Remove character, realm and account names before you commit a player's file.
@@ -473,7 +479,15 @@ ct.test("stock bags without provider", { scenario = "bags", clients = { "era" } 
 end)
 ```
 
-Run `ct test MyAddon --client era --require-scenarios MyAddon/tests/scenarios.json --confidence --format json`. The level 9 runner checks that the addon read the missing global before the assertion. Check the selected behavior in the assertion. A label alone cannot explain why a fallback is correct. You can also require `eventSequence` in the same object.
+When an optional addon's global has another name than its folder, name the folder as `provider`:
+
+```json
+"expectedAbsent": {"MyAddon_Prices": {"check": "no price data", "provider": "MyAddon_Data", "source": "fixtures/prices.lua"}}
+```
+
+The folder must be in `## OptionalDeps` and must not be installed beside the addon. `source` is a Lua file of that addon, or a sample of it, with a path from the scenario file. It must set the global, as `MyAddon_Prices = …` or `_G.MyAddon_Prices = …`. The runner reads that file and never runs it. This catches a misspelled name.
+
+Run `ct test MyAddon --client era --require-scenarios MyAddon/tests/scenarios.json --confidence --format json`. The level 9 runner checks that the addon read the missing global before the assertion. Check the selected behavior in the assertion. A label alone cannot explain why a fallback is correct. The global must be absent until the assertion passes. After that, your addon or test may make it, for example a stand-in for the optional addon. You can also require `eventSequence` in the same object.
 
 The verifier checks the [client and provider evidence](contracts.md#guarded-global-reads). A present global, an installed provider, a typo or an untested fallback keeps confidence conditional. Disabling optional loading cannot prove absence. An unexplained read in a different test still counts. A mock answer still limits handoff evidence.
 
@@ -488,7 +502,7 @@ JSON format 10 keeps raw `nilReads`. Look for the global and label in `scenarios
 | Field | What it does |
 | --- | --- |
 | `ctx.ns` | Your addon's private namespace (the second value of `...` in its files) for the current load. `ctx.reload()` or a new offline group creates a new table. |
-| `ctx.client`, `ctx.level` | The running client (`"era"` or `"forever"`) and offline level (`9` in `ct test`, or the `level` option of the test). |
+| `ctx.client`, `ctx.level` | The running client (`"era"` or `"forever"`) and offline level (`10` in `ct test`, or the `level` option of the test). |
 | `ctx.fire(event, ...)` | Fires an event at frames your addon created that registered it. Returns how many handlers ran. Raises if a handler raises or the event catalog rejects the name or argument count. Unknown payloads and unchecked argument types can [limit confidence](#require-specific-outcomes). |
 | `ctx.combat(on)` | Enters (`true`) or leaves (`false`) combat. Entering fires `PLAYER_REGEN_DISABLED`, then sets `InCombatLockdown()` to `true`; leaving sets it `false`, then fires `PLAYER_REGEN_ENABLED`. State drivers (`[combat] hide`) update right after the event in the same call. No event fires when the state does not change. |
 | `ctx.advance(seconds)` | Moves the virtual clock in 1/32-second frames, running due `C_Timer` callbacks and visible `OnUpdate` scripts. Returns how many timers ran; raises when a timer or `OnUpdate` raises. |
@@ -499,9 +513,9 @@ JSON format 10 keeps raw `nilReads`. Look for the global and label in `scenarios
 | `ctx.slash(line)` | Runs a slash command (such as `ctx.slash("/hello  count")`) like the chat box: matches `SLASH_<NAME><n>` case-insensitively and passes the trimmed remainder (`"count"`) and `ChatFrame1EditBox` to the handler as addon code. Raises if no addon owns the command or the handler raises. |
 | `ctx.character(state)` | Level 9: sets the character state and fires the matching client events for each changed area. Each named area replaces that area, `false` clears an area, and `reset = true` clears all areas first. Areas: `player`, `equipment` (`0`–`19`), `bags` (`0` backpack 16 slots, `-1` bank), `auras`, `quests`, `spellbook`, `known`, `talents`, `actionbars`, `group` (`party`/`raid`), units (`target`, `focus`, `mouseover`, `pet`, `targettarget`), `money`, `rest`, `instance`, `stats`, `reputation`, `skills`, `professions`, `tradeskill`, `craft`, `mail`, `guild`, `currencies`, `cooldowns`, `cursor`, `active`, `merchant`, `loot`, `lootRolls`, `screen`, `location`, `input`, `markers`, `casting`, `questgiver`, `gossip`, `pvp`, `bindings`, `channels`, `social` (`friends`, `bnet`), `mirror` (`mirrors`), `macros`, `nameplates`, `encounters`, `lfg`, `traits`, `secrets`, `chatBubbles`, plus `challenge` and `equipmentSets` (shared with `ctx.state`). Calling with no argument returns a copy. State persists across `ctx.reload()` and starts from `ct.test`'s `state` option. Unknown areas or invalid values raise. See [contracts.md](contracts.md#character-and-c_-state-models) for each area's fields. |
 | `ctx.state(state)` | Level 9: sets state for `C_*` APIs and fires matching events. Areas include [incoming messages](#incoming-messages), `gameRules`, `specGroup`, `numSpecGroups`, `warMode`, `petBattle`, `petBattleData`, `petBattleQueue`, `petBattleDuel`, `petJournal`, `calendar`, `voice`, `barber`, `transmog`, `auctions`, `orders`, `tooltipData`, `challengeMode`, `mounts`, `equipmentSets`, `lossOfControl`, `lootHistory`, `engravings`, `keystone`, `challenge`, `azerite`, `scenario`, `areas`, `mapGroups`, `tracking`, `toyBox`, `restrictions`, `flags`, `overlays`, `summons`, `petSpells`, `zonePvP`, `editMode`, plus `gossip`, `friends`, `bnet`, and `secrets` (shared with `ctx.character`). `false` clears an area; unknown areas raise. Calling with no argument returns the live state (including recorded `used`, `whispers`, and `invites`). Persists across `ctx.reload()`. See [contracts.md](contracts.md#character-and-c_-state-models) for each area's shape. |
-| `ctx.addonSent()` | Level 8: addon messages sent so far (`C_ChatInfo.SendAddonMessage` and its kin), each `{ prefix, message, chatType, target }`. Nothing is sent, so no `CHAT_MSG_ADDON` comes back. |
+| `ctx.addonSent()` | Level 8: addon messages sent so far (`C_ChatInfo.SendAddonMessage` and its kin), each `{ prefix, message, chatType, target }`. Without the [shared server](#shared-server) nothing is sent, so no `CHAT_MSG_ADDON` comes back. |
 | `ctx.moveCursor(frame)`, `ctx.moveCursor(nil, x, y)`, `ctx.moveCursor()` | Level 9: puts the cursor at the center of a frame, at a point (UI units), or back at the center of the screen. It is the one cursor `ctx.character({ input = { pointer = ... } })` also moves: `GetCursorPosition` and `IsMouseOver` read it, and the mouse focus (`GetMouseFoci`, `GetMouseFocus`, `IsMouseMotionFocus`) is the topmost visible, mouse-enabled frame under it. Raises below level 9. |
-| `ctx.sent()` | Recorded `SendChatMessage` and `C_ChatInfo.SendChatMessage` calls so far, each `{ message, chatType, language, target }`. Nothing is sent, so no chat event comes back. |
+| `ctx.sent()` | Recorded `SendChatMessage` and `C_ChatInfo.SendChatMessage` calls so far, each `{ message, chatType, language, target }`. Without the [shared server](#shared-server) nothing is sent, so no chat event comes back. |
 | `ctx.modifier(key, down)` | Presses (`true`) or releases (`false`) `"shift"`, `"ctrl"`, or `"alt"`: updates `IsShiftKeyDown` etc., fires `MODIFIER_STATE_CHANGED` (`"LSHIFT"`, `1` or `0`), and updates state drivers in the same call. |
 | `ctx.eq(got, want, what)` | Raises `what: expected want, got got` when `got ~= want`. The error starts with your test file and line number. |
 | `ctx.same(got, want, what)` | Compares each pair of tables once, including cycles. A custom `__eq` cannot skip a pair. Raises with the first differing path, such as `t.a.b: expected 2, got 1`. |
@@ -549,7 +563,7 @@ At level 9, register addon handlers before you change a fixture. Assert the valu
 - On Forever, `C_SpellBook.FindSpellBookSlotForSpell` searches the player book by ID, name or link. Set `hidden=true`, `future=true` or `offSpec=true` on a spell row, or set `offSpecID` on its tab. These rows require the corresponding search flag. A future row alone does not grant a known or usable spell. Active matches take priority. Flyouts participate by default. Use `{id=71, flyoutID=71}` with `flyouts[71].slots`, or supply member IDs in `flyout` on the row.
 - Add an unknown ID to `spellbook.tabs[i].spells` to exercise `LEARNED_SPELL_IN_SKILL_LINE`. The first matching tab supplies the skill line index. Change an existing spell's `disabled`, `passive` or `noMana` flag to change usability. Change the number or identity of `player.forms` to refresh the shapeshift list.
 - Keep each member's GUID stable across group updates. Disconnect and reconnect a member to exercise the disable and enable events. Transfer leadership to exercise `PARTY_LEADER_CHANGED`.
-- Switch `rest.resting` to change resting status. Set `merchant` to a vendor table to open it, replace the table to update it and use `false` to close it.
+- Switch `rest.resting` to change resting status. Set `merchant` to a vendor table to open it, replace the table to update it and use `false` to close it. `ctx.reload()`, `ctx.quit()` and `ctx.crash()` close the vendor, mail and trainer windows, as the game does. Set the area again to open one.
 - Set `merchant = { canRepair = true, repairAllCost = 33 }` for a 33 copper quote. A successful repair or an equipment replacement clears it. Supply a new quote with new equipment. Without a quote, each damaged slot uses its `repairCost` per point or an estimated 10 copper per point.
 - Set `autoLootDefault` before opening a loot window. Both loot events receive the setting. On Forever, `C_AutoLoot.SetUseAutoLootToggle` overrides the next window.
 - Select a reachable flight with `TakeTaxiNode` to lose control. Give the route a positive `legSeconds` and advance time to land and regain control.
@@ -877,9 +891,240 @@ At level 9, seed `ctx.character({ quests = ... })` with a quest ID, title, `rewa
 
 For a turn-in, give `questgiver.active` the same ID as the logged quest. The active record can override the rewards. Call `SelectActiveQuest(1)` and `GetQuestReward(choiceIndex)`, then `ctx.settle()` if using `delayedServer`. Set `maxStack` on items without a recorded stack limit. Set `player.level` below `player.maxLevel` to test XP. A full bag leaves the transaction open. A same-character reload keeps a completed payout and makes it visible during addon initialization.
 
+### Secret values
+
+On Forever a frame can answer an addon with a secret value, such as a button of Blizzard's in a frame of another addon. An addon that tests or compares it gets an error. Set `secrets = true` to find this offline (`ct.API` 11, level 9 or newer). At level 11 it is on for Forever.
+
+```lua
+ct.test("the walk skips a protected frame", { secrets = true }, function(ctx)
+    local other = CreateFrame("Frame", nil, UIParent)
+    ctx.secretAnswers(other, "IsVisible", "GetFrameLevel")
+    ctx.ns.FindTopWindow() -- fails when it runs "if child:IsVisible() then" without a check
+end)
+```
+
+- **`ctx.secretAnswers(frame, ...)`** names the methods that answer the addon and the test with a secret value from now on. Without a name it takes all that can. `false` ends it. The simulator and Blizzard's own code still read the plain answer.
+- **Methods.** `IsShown`, `IsVisible`, `GetFrameLevel`, `GetFrameStrata`, `GetParent`, `GetChildren`, `GetNumChildren`, `GetRegions`, `GetNumRegions`, `GetAlpha`, `GetEffectiveAlpha`, `GetScale`, `GetEffectiveScale`, `GetID`, `IsToplevel`, `GetAttribute`, `GetName`, `GetObjectType`, `IsObjectType`, `HasScript`, `IsForbidden`, `IsProtected`, `CanChangeProtectedState` and `IsAnchoringRestricted`.
+- **What fails.** A boolean test on a secret boolean (`if`, `elseif`, `while`, `until`, `not`, `and`, `or`), a comparison (`==` and `~=` too), arithmetic, `#`, an index, a call and the use as the key of a stored table field. A secret number, text or table counts as true in a boolean test, and a secret nil as false. `type` gives the real type. Joining a secret text or number with `..`, `string.format`, `string.join` or `strjoin` is allowed and gives a secret. This also applies to the secrets of `ctx.character({ secrets = ... })`.
+- **Units.** `ctx.character({ secrets = { identity = true } })` hides the identity of the same units anywhere, also at levels 9 and 10. `identity = false` keeps it readable in a dungeon. A function that has no answer still gives `nil`. In a chain such as `targettarget`, one hidden unit hides the answer. Blizzard's documentation of the unit functions gives the rule. Only `UnitGUID` and `UnitName` of a nameplate in a dungeon were seen in the game. Raids follow the documentation. Battlegrounds stay readable, because no source says otherwise. `UnitClass` hides only the localized name. `UnitTokenFromGUID` and `UnitNameFromGUID` take the secret GUID and answer with a secret. The simulator still shows the plain name in tooltips, the combat log, `UNIT_DIED` and `PARTY_KILL`.
+- **Era** has no secret answers of frames. `ctx.secretAnswers` changes nothing there and returns `false`.
+- **Limits.** The check goes into the addon's Lua files, XML scripts and `loadstring` text, not into the test file: use `issecretvalue` in a test. A setter such as `SetAlpha` or `SetShown` does not follow the game's rules for a secret argument (#1178). A function that ends in `return frame:IsVisible()` takes the answer of its own caller. Only the text of the boolean error is the game's own.
+
+### Level 11
+
+Level 11 is level 10 with three changes. `ct test` uses it for every test that names no level. Declare it in the offline block of a plan (`level: 11`). A test that passes at level 10 also passes here, unless the addon reads an answer before the server gave it, or uses a hidden identity. If another test fails only at level 11, [report it](troubleshooting.md): that is a fault of the simulator.
+
+- **The server replies later.** Each test has `server = true`. A request such as `BuyMerchantItem` changes nothing until its reply comes, 0.1 seconds later. An addon that reads the money or the bags right after the request fails. Let it wait for the event. Set the `server` option for another delay, and use `ctx.server.plan` for a failure or a lost reply.
+- **A dungeon hides who a unit is (Forever).** With `instance = { type = "party" }` or `"raid"` in `ctx.character`, `UnitGUID`, `UnitName` and the other identity functions give the addon a secret value for a unit that no player controls and that is not in the group: a nameplate, the target, the mouseover. The operations of [Secret values](#secret-values) fail without the option. `secrets = false` in the options of a test turns this off.
+- **The report names what Blizzard's windows assume.** Blizzard's code can ask for a value that nobody recorded. An example is the character window that reads `UnitStat`. Your addon cannot help that, so it does not lower the score. The report names the answer, and `windowAnswers` in the JSON report lists it as `blizzard.<name>`, or `login.<name>` during the login. So a check of what a window shows can rest on an assumed answer. It counts when your addon or your test makes the call or calls the Blizzard function that makes it, and in most cases when the simulator cannot tell who asked. A value that a Blizzard window hands to a hook or a callback of your addon does not count, as at level 10. Set it in a test of such a hook. Then `chosenDefaults` has it, and the client gets PARTIAL at most. Set such a value with the `clientState` option of the test, which works before the login. A value of the simulated character, such as the power bar of `PlayerFrame`, is not in this list: set it with `ctx.character`.
+- **Windows that read a value nobody recorded.** On WoW Forever, entering the world makes Blizzard's code ask `C_AdventureJournal.CanBeShown` and `C_PetJournal.GetNumPets`. No recording holds their answers. The report names them, and the score stays. If your test checks a window that uses them, set them with the option `clientState = { adventureJournal = { canBeShown = false }, petJournal = {} }` of the test, or with `ctx.state`. Classic Era does not have these areas. A frame method without a return value, such as `Minimap:UpdateBlips`, does not count.
+- **Answers without a recording.** Your addon can ask for a game rule, an area or a cooldown viewer entry that no recording holds and the test does not set. The answer then goes into `chosenDefaults`. Set it with `ctx.state`, such as `gameRules = { [93] = 2 }`. `areas = { [999999] = false }` says that the area does not exist, and a `cooldownViewer` table is the whole list. A recorded rule also answers `GetGameRuleAsFloat(rule, decimalPlaces)`: 0 stays 0, and another value is divided and counts as assumed.
+
+A reply that follows a server rule goes into `chosenDefaults` as `serverRules.<request>`. The report says that the rules come from documents and emulators, not from a reading of the game. So a test that uses the server gets PARTIAL at most. A function without a stored reading is not an assumed answer by itself: the [evidence list](../tools/clients/evidence.tsv) names those.
+
+**Queries of Blizzard's auction window.** The window searches and loads its lists by itself. Such a query does not lower the score while your addon and your test use no auction data. The report names it under `windowAnswers` and says that only Blizzard's own window asked. It counts as `serverRules.auctionquery` again in a test where one of these happens:
+
+- Your addon or your test calls an auction function other than `CloseAuctionHouse` and `C_AuctionHouse.MakeItemKey`.
+- An item tooltip shows a row of the window, because addons read such tooltips in a hook.
+- Your addon or your test handles an event of the answer, such as `AUCTION_ITEM_LIST_UPDATE` or `AUCTION_HOUSE_BROWSE_RESULTS_UPDATED`, also through `EventRegistry`. The events that open and close the auction house do not count.
+- Your test plans a query with `ctx.server.plan`, reads `ctx.server.log()` or calls `ctx.state()` without a value.
+
+A reload does not reset this. A post, a bid and a purchase always count, also from Blizzard's buttons. At level 10 and lower every query counts.
+
+The runner does not notice a check that reads the text or the rows of Blizzard's window. It also does not notice a hook on a function of that window, such as `AuctionFrameBrowse_Update`, when the hook calls no auction function. Do not use such a check as evidence.
+
+### Shared server
+
+At level 9 and above, the option `server = true` sends requests to a server that has its own state. A reply comes later, on the clock of the test. Use it to test an addon that must not trust its first request. It answers the requests in the table below. Other requests work as before.
+
+```lua
+ct.test("a sold-out item costs nothing", { server = { delay = 0.4 } }, function(ctx)
+    ctx.character({ money = 100, bags = { [0] = { size = 16, slots = {} } },
+        merchant = { name = "Test vendor", items = { { id = 42, name = "Test arrow", price = 10, numAvailable = 1 } } } })
+    BuyMerchantItem(1)
+    ctx.server.act("Other", "buy", { item = 42 }) -- another player is faster
+    ctx.settle()
+    ctx.eq(GetMoney(), 100, "money after a purchase that failed")
+    ctx.eq(ctx.server.log()[1].result, "sold-out", "the server's answer")
+end)
+```
+
+- **Options.** `delay` is the time from request to reply in seconds, or `{ least, most }`. The default is 0.1. `seed` is a whole number that sets the delays of a range, so each run is equal. `limits = { buy = { count = 1, seconds = 5 } }` makes the server ignore requests above that rate.
+- **`ctx.advance(seconds)`** moves the clock and delivers the replies that are due. **`ctx.settle()`** delivers all of them at once.
+- **`ctx.server.plan("buy", plan)`** changes the next request. `{ fail = "cannot-store" }` forces that failure. `{ drop = true }` loses the reply after the server did its work. `{ delay = 4 }` makes one reply late, so a later one can overtake it. `{ order = "money-late" }` picks a recorded order of the events. Each call covers one request.
+- **`ctx.server.orders("questreward")`** lists the recorded orders of a flow on this client, the default first. Each has `name`, `events`, `build`, `from` and `kind` (`game` or `earlier build`). Run your test once for each name, because the game does not promise one order.
+- **`ctx.server.act(name, "buy", { item = id, count = n })`** is a purchase by another player from the vendor you opened last. Add `vendor` for another one. It returns the result. Your client hears nothing of it.
+- **`ctx.server.happen("death", { by = "creature" })`** starts what the server alone starts. `by = "player"` costs no durability. Plan its order with `ctx.server.plan("death", { order = "dead-twice-584ms" })`: one death can send `PLAYER_DEAD` twice, so do not count deaths by the event.
+- **Casts.** `CastSpellByID` and the action buttons ask the server. An instant cast is `cast`. A cast with a cast time is `caststart`, then `castend` after the cast time. Give the spell `castTime` in ms and `cooldown` in seconds. At level 10 and up, a spell without `castTime` takes the published cast time, so set `castTime = 0` for an instant cast. Give the player `power` and `spellCosts`. `ctx.server.happen("interrupt", { by = guid })` interrupts the cast. The game can send `UNIT_SPELLCAST_INTERRUPTED` three or four times for one interrupt, so do not count them.
+- **Kills.** `ctx.server.happen("kill", { name = "Wolf", level = 20, reputation = { [72] = 25 } })` gives the experience and the reputation of a kill. `elite = true` doubles the experience, `xp` sets it, and `upTo` is the highest rank that the kill can reach. The faction must be in the character's `reputation`. The level can be new before `PLAYER_XP_UPDATE` comes. Groups, dungeons and quest counts of a kill are not modeled.
+- **What a spell needs.** Give the spell `gcd` in seconds, `needsStanding`, `outOfCombat`, `needsForm` (the index of a form) or `needsStealth`, and the server refuses the cast when the character does not fit. `needs` is the name in a text such as "Missing reagent: %s". The other refusals in the table come only from `ctx.server.plan`.
+- **Damage.** A `hit` pushes a cast back: 1.0 s, then less for each hit, on Era, and 0.5 s on Forever. `castend` then logs `delayed` and runs again at the new end. A `hit` and a `swing` leave at least 1 health, so use `death` and `kill` for the end of a fight. Channels stay outside the server.
+- **The server decides first.** It knows what it did before the client hears of it. So a stop can come too late for a cast that the server finished, and only one of two ways back to life counts. A press near the end of a cast is refused. The queue of WoW Forever for the last 400 ms is not modeled.
+- **A reload** keeps health, power, cooldowns, auras, reputation, rest and death. The 6 minutes to the release go on. Each character has its own waits.
+- **Back to life** brings half of the mana. An offer can say `mana`. Rage is gone.
+- **`ctx.server.log()`** lists each request with `kind`, `by`, `args`, `result` and `state`: `sent`, `handled` (the server did it), `heard` (the client knows it), `lost` or `ignored`.
+- **Failures.** `{ fail = name }` takes a name from the table. A request over the limit gets `over-limit`.
+
+| Flow | Request | Success | Failures |
+|---|---|---|---|
+| `buy` | `BuyMerchantItem` | `bought` | `sold-out`, `reputation-too-low`, `bad-quantity`, `not-enough-tokens`, `not-enough-money`, `cannot-store`, `vendor-unreachable`, `not-sold-here`, `player-dead` |
+| `sell` | `C_Container.UseContainerItem` at a merchant, `SellCursorItem`, `SellAllJunkItems` | `sold` | `item-gone`, `no-value`, `vendor-will-not-buy`, `vendor-unreachable` |
+| `buyback` | `BuybackItem` | `bought` | `empty-slot`, `not-enough-money`, `cannot-store`, `vendor-unreachable` |
+| `repair` | `RepairAllItems` with your own money | `repaired` | `nothing-to-repair`, `not-enough-money`, `vendor-unreachable` |
+| `train` | `BuyTrainerService` | `learned` | `not-available`, `not-enough-money`, `not-your-trainer`, `trainer-unreachable` |
+| `bankslot` | `PurchaseSlot` (Era) | `bought` | `all-owned`, `not-enough-money`, `not-a-banker` |
+| `banktab` | `C_Bank.PurchaseBankTab` (Forever) | `bought` | `no-next-tab`, `not-enough-money`, `not-a-banker` |
+| `mailsend` | `SendMail` | `sent` | `recipient-not-found`, `to-self`, `not-enough-money`, `wrong-faction`, `recipient-full`, `bad-attachment`, `mailbox-unreachable` |
+| `mailtake` | `TakeInboxItem`, `TakeInboxMoney`, `AutoLootMailItem` | `taken` | `no-such-mail`, `not-enough-money`, `cannot-store`, `money-cap`, `mailbox-unreachable` |
+| `maildelete`, `mailreturn` | `DeleteInboxItem`, `ReturnInboxItem` | `deleted`, `returned` | `no-such-mail`, `mailbox-unreachable`, and `cod-mail` for a delete |
+| `loot` | `LootSlot`, `ConfirmLootSlot` | `taken` | `already-taken`, `cannot-store`, `too-far`, `not-allowed` |
+| `questaccept` | `AcceptQuest` | `accepted` | `already-on`, `log-full`, `prereq`, `cannot-store`, `not-offered`, `out-of-reach` |
+| `questabandon` | `AbandonQuest` | `abandoned` | `not-on-quest` |
+| `questreward` | `GetQuestReward` | `rewarded` | `not-on-quest`, `not-complete`, `missing-items`, `not-enough-money`, `cannot-store`, `giver-unreachable` |
+| `gossip` | `C_GossipInfo.SelectOption` | `chosen` | `bad-choice`, `code-missing`, `npc-unreachable`, and `not-enough-money` on Forever |
+| `taxi` | `TakeTaxiNode` | `flying` | `busy`, `not-visited`, `not-enough-money`, `flight-master-unreachable` |
+| `cast`, `caststart` | `CastSpellByID`, `CastSpellByName`, an action button | `cast`, `started` | `out-of-range`, `too-close`, `line-of-sight`, `not-facing`, `bad-target`, `target-not-dead`, `tapped`, `stronger-buff`, `nothing-to-dispel`, `no-power`, `no-combo-points`, `no-reagents`, `wrong-weapon`, `not-ready`, `cast-in-progress`, `moving`, `not-standing`, `in-combat`, `wrong-stance`, `not-stealthed`, `caster-state`, `caster-dead`, `on-taxi`, `spell-disabled`, `only-above-water`, `only-underwater`, `only-outdoors`, `only-indoors`, `stunned`, `confused`, `fleeing`, `charmed`, `silenced`, `pacified` |
+| `castend` | the server, after the cast time | `cast` | `stopped`, `moving`, `line-of-sight`, `bad-target`, `no-power` |
+| `interrupt` | `happen("interrupt", { by = guid })` | `interrupted` | `not-casting` |
+| `hit` | `happen("hit", { damage = 10 })` | `hit` | `already-dead` |
+| `swing` | `happen("swing", { damage = 10 })` | `hit` | `not-attacking`, `casting`, `not-in-range`, `not-facing`, `attack-dead`, `cannot-attack` |
+| `kill` | `happen("kill", { name = "Wolf", level = 20 })` | `credited` | `not-credited` |
+| `death` | `happen("death", { by = "creature" })` | `died` | `already-dead` |
+| `release` | `RepopMe` | `released` | `not-dead`, `no-release` |
+| `corpse` | `RetrieveCorpse` | `revived` | `not-a-ghost`, `no-corpse`, `too-soon`, `too-far`, `cannot-revive` |
+| `offer` | `happen("offer", { name = "Ann", health = 40 })` | `offered` | `not-dead`, `already-offered` |
+| `resurrect` | `AcceptResurrect` | `revived` | `no-offer`, `cannot-revive` |
+| `healer` | `C_PlayerInteractionManager.ConfirmationInteraction` at a spirit healer | `revived` | `not-a-ghost`, `healer-unreachable`, `cannot-revive` |
+| `auctionquery` | A search, a full scan, or the lists of your own listings and bids | `answered` | `auctioneer-unreachable`, `busy` (Forever) |
+| `auctionpost` | `PostAuction` (Era, one request for each stack), `C_AuctionHouse.PostItem`, `PostCommodity` | `posted` | `item-not-found`, `not-enough-money`, `not-tradeable`, `price-too-high`, `bad-duration`, `restricted-account`, `auctioneer-unreachable`, `bid-above-buyout` (Era), `too-many-auctions` (Era), `busy` (Forever) |
+| `auctionbid` | `PlaceAuctionBid`, `C_AuctionHouse.PlaceBid` | `bid` | `item-not-found`, `bid-own`, `higher-bid`, `bid-increment`, `not-enough-money`, `restricted-account`, `auctioneer-unreachable`, `bid-too-low` (Era), `busy` (Forever) |
+| `auctioncancel` | `CancelAuction`, `C_AuctionHouse.CancelAuction` | `cancelled` | `not-yours`, `not-enough-money`, `auctioneer-unreachable`, `busy` (Forever) |
+| `auctionquote` | `C_AuctionHouse.StartCommoditiesPurchase` | `quoted` | `no-quote`, `auctioneer-unreachable`, `busy` |
+| `auctionbuy` | `C_AuctionHouse.ConfirmCommoditiesPurchase` | `bought` | `purchase-failed`, `auctioneer-unreachable`, `busy` |
+| `auctionend` | `happen("auctionend", { auction = 5 })`: the time of a listing is over | `told` | `item-not-found` |
+| `tradeask` | `InitiateTrade` | `asked` | `ignored-silently`, `you-dead`, `you-stunned`, `you-logging-out`, `no-target`, `target-busy`, `target-dead`, `target-stunned`, `target-logging-out`, `wrong-faction`, `too-far` |
+| `tradeanswer` | `BeginTrade`, `CancelTrade`: the answer to a request | `answered` | `no-trade` |
+| `tradeoffer` | `ClickTradeButton`, `SetTradeMoney` and the other money calls | `offered` | `no-trade`, `trade-cancelled`, `not-enough-money` |
+| `tradeaccept` | `AcceptTrade`, `CancelTradeAccept`. The second accept swaps everything | `accepted` | `no-trade`, `offer-changed`, `too-far`, `not-enough-money`, `too-much-gold`, `trade-cancelled`, `no-room`, `partner-no-room`, `too-many-unique`, `partner-too-many-unique` |
+| `tradeclose` | `CloseTrade` | `closed` | `no-trade` |
+| `groupinvite` | `C_PartyInfo.InviteUnit` | `invited` | `no-such-player`, `wrong-faction`, `ignored`, `target-busy`, `not-leader`, `group-full`, `ignored-silently`, `not-in-instance` (Forever), `invite-restricted` (Forever) |
+| `groupanswer` | `AcceptGroup`, `DeclineGroup` | `answered` | `no-invite`, `group-full` |
+| `groupleave` | `LeaveParty` | `left` | `not-in-group` |
+| `groupremove` | `UninviteUnit` | `removed` | `ignored-silently`, `not-in-group`, `not-leader`, `not-member` |
+| `groupleader`, `groupassist`, `groupconvert`, `groupmove`, `grouploot` | `PromoteToLeader`, `PromoteToAssistant`, `DemoteAssistant` and `SetEveryoneIsAssistant`, `ConvertToRaid` and `ConvertToParty`, `SetRaidSubgroup` and `SwapRaidSubgroup`, `SetLootMethod` | `done` | `ignored-silently` |
+| `groupready`, `groupreadyanswer` | `DoReadyCheck`, `ConfirmReadyCheck` | `done` | `ignored-silently` |
+| `grouponline` | `act("Ann", "grouponline", { online = false })` only | `done` | `ignored-silently` |
+| `guildinvite` | `C_GuildInfo.Invite`, `GuildInvite` | `invited` | `not-in-guild`, `target-not-found`, `ignored`, `not-allied`, `target-in-guild`, `target-already-invited`, `no-permission`, `ignored-silently` |
+| `guildanswer` | `AcceptGuild`, `DeclineGuild` | `answered` | `not-in-guild`, `ignored-silently` |
+| `guildleave` | `C_GuildInfo.Leave` | `left` | `not-in-guild`, `leader-cannot-leave`, `ignored-silently` |
+| `guildremove` | `C_GuildInfo.Uninvite`, `C_GuildInfo.RemoveFromGuild` | `removed` | `not-in-guild`, `no-permission`, `not-a-member`, `target-is-leader`, `rank-too-high`, `ignored-silently` |
+| `guildrank` | `C_GuildInfo.Promote`, `C_GuildInfo.Demote`, `C_GuildInfo.SetGuildRankOrder` | `done` | `not-in-guild`, `no-permission`, `not-a-member`, `self-target`, `rank-too-high`, `rank-too-low`, `ignored-silently` |
+| `guildleader` | `C_GuildInfo.SetLeader` | `done` | `not-in-guild`, `no-permission`, `not-a-member`, `ignored-silently` |
+| `guilddisband` | `C_GuildInfo.Disband` | `disbanded` | `not-in-guild`, `no-permission`, `ignored-silently` |
+| `guildmotd`, `guildinfo` | `C_GuildInfo.SetMOTD`, `C_GuildInfo.SetInfoText` | `done` | `not-in-guild`, `no-permission`, `ignored-silently` |
+| `guildnote` | `C_GuildInfo.SetNote` | `done` | `not-in-guild`, `no-permission`, `not-a-member`, `ignored-silently` |
+| `guildranks` | `GuildControlAddRank`, `GuildControlDelRank`, `GuildControlSaveRank`, `GuildControlShiftRankUp`, `GuildControlShiftRankDown` | `done` | `not-in-guild`, `no-permission`, `ignored-silently` |
+| `guildtakeover` | `ReplaceGuildMaster` | `done` | `not-in-guild`, `no-permission`, `ignored-silently` |
+| `guildroster` | `C_GuildInfo.GuildRoster` | `done` | `not-in-guild`, `ignored-silently` |
+| `guildonline` | `act("Ann", "guildonline", { online = false })` only | `done` | `not-in-guild`, `ignored-silently` |
+| `chatsend` | `SendChatMessage` | `sent` | `muted`, `player-not-found`, `wrong-faction`, `ignored`, `not-member`, `ignored-silently` |
+| `chataddon` | `C_ChatInfo.SendAddonMessage`, `SendAddonMessageLogged` | `sent` | `muted`, `player-not-found`, `not-member`, `ignored-silently` |
+| `chatjoin` | `JoinPermanentChannel`, `JoinTemporaryChannel`, `JoinChannelByName` | `joined` | `invalid-name`, `already-member`, `banned`, `wrong-password`, `ignored-silently` |
+| `chatleave` | `LeaveChannelByName` | `left` | `not-member`, `ignored-silently` |
+| `chatmod` | `ChannelKick`, `ChannelBan`, `ChannelUnban`, `ChannelInvite`, `ChannelModerator`, `ChannelUnmoderator`, `SetChannelOwner`, `SetChannelPassword`, `ChannelToggleAnnouncements` | `done` | `not-member`, `not-moderator`, `not-owner`, `target-not-found`, `not-banned`, `already-member`, `target-banned`, `ignored-silently` |
+| `finderlist` | `C_LFGList.CreateListing`, `C_LFGList.UpdateListing` | `listed` | `no-listing`, `ignored-silently` |
+| `finderremove` | `C_LFGList.RemoveListing` | `removed` | `no-listing`, `ignored-silently` |
+| `finderend` | `happen("finderend", { reason = "timeout" })`: the server ends the listing (or `"full"`) | `removed` | `no-listing`, `ignored-silently` |
+| `findersearch` | `C_LFGList.Search` | `found` | `failed`, `ignored-silently` |
+| `bgjoin` | `C_PvP.JoinBattlefield` | `queued` | `unknown-battleground`, `in-battleground`, `no-bracket`, `deserter`, `already-queued`, `queues-full`, `not-in-group`, `not-leader` (Forever), `group-too-large`, `member-offline`, `mixed-levels`, `member-queued`, `member-deserter`, `member-queues-full`, `ignored-silently` |
+| `bginvite` | `happen("bginvite", { slot = 1, seconds = 60 })`: the battleground is ready | `invited` | `not-queued`, `ignored-silently` |
+| `bgexpire` | `happen("bgexpire", { slot = 1 })`, or the time to answer is over | `removed` | `not-invited`, `ignored-silently` |
+| `bgenter` | `AcceptBattlefieldPort(1, true)` | `entered` | `not-queued`, `no-invitation`, `expired`, `deserter`, `level-too-high`, `ignored-silently` |
+| `bgleave` | `AcceptBattlefieldPort(1, false)` | `left` | `not-queued`, `ignored-silently` |
+| `bgexit` | `LeaveBattlefield` | `left` | `not-in-battleground`, `in-combat`, `ignored-silently` |
+| `duelask` | `StartDuel` | `asked` | `bad-target`, `out-of-range`, `target-dueling`, `already-dueling`, `no-dueling-here`, `ignored-silently` |
+| `duelanswer` | `AcceptDuel` | `accepted` | `no-duel`, `own-challenge`, `already-started`, `ignored-silently` |
+| `duelcancel` | `CancelDuel`, `ForfeitDuel` | `ended` | `no-duel`, `ignored-silently` |
+| `duelend` | `happen("duelend", { winner = "Ann", fled = true })` | `ended` | `no-duel`, `ignored-silently` |
+| `duelrange` | `happen("duelrange", { out = true })`: your player leaves the duel area, or comes back | `told` | `no-duel`, `ignored-silently` |
+| `summon` | `happen("summon", { by = "Ann", area = "Orgrimmar" })` | `offered` | `ignored-silently` |
+| `summonanswer` | `C_SummonInfo.ConfirmSummon`, `C_SummonInfo.CancelSummon` | `answered` | `no-summon`, `expired`, `player-dead`, `in-combat`, `ignored-silently` |
+| `summonarrive` | The arrival after a summon | `arrived` | `ignored-silently` |
+
+- **Groups.** The other members are yours to play. After `C_PartyInfo.InviteUnit("Ann")`, `ctx.server.act("Ann", "groupanswer", { answer = "yes", unit = { name = "Ann", class = "MAGE", level = 12 } })` joins (or `no`). `act("Ann", "groupinvite", { members = { "Ben" } })` invites your player to Ann's group, and `raid = true` makes it a raid. `act("Ann", "groupleave")`, `groupremove`, `groupleader` and `groupready` do the rest. Without a `name` they mean your player.
+- **What you hear when your group ends.** On Forever the roster is empty first, and the line with `CANCEL_SUMMON` comes 150 ms later. `ctx.server.plan("groupleave", { order = "line-first" })` chooses the other recorded order. Era has no recording.
+- **The server keeps the group.** A member who left can still be in the client's roster until the answer comes. A group set with `ctx.character({ group = ... })` is known to the server, and a new one replaces it.
+- **Not modeled in a group:** the lead does not pass on after a time offline, an invitation has no time limit, battleground groups have no rules of their own, and `READY_CHECK_CONFIRM` comes once for a raid member of your subgroup.
+- **Guilds.** Set the guild of your player with `ctx.character({ guild = ... })`. `act("Ann", "guildinvite", { guild = { name = "Club", ranks = { "Master", "Officer", "Member" } } })` invites a player without a guild. After `C_GuildInfo.Invite("Eve")`, `act("Eve", "guildanswer", { answer = "no" })` answers. `act("Ann", "guildremove")`, `guildrank` with `step = "up"` or `"down"`, and `guildleader` do the rest. Without a `name` they mean your player. Without `members` the guild has its leader and your player, and without `ranks` the five default ranks.
+- **Rights in a guild.** For your player they are the fields of the guild, such as `canInvite`. Another member has every right on the first two ranks and none below. After a change of rank the same holds for your player.
+- **A guild or group that the test sets** with `ctx.character` replaces the one on the server. Requests and answers of the old one are dropped.
+- **Not modeled in a guild:** charters, the bank, the event log, the limit on roster requests, and rights that differ from rank to rank. A new name of the guild is the old model's, without a request. No recording of a guild exists, so every order of events is assumed.
+- **Trade.** The other player is yours to play, and nothing answers by itself. Give the unit `player = true`, call `InitiateTrade`, then `ctx.server.act("Ann", "tradeanswer", { answer = "yes" })` (or `no`, `busy`, `ignore`). `act("Ann", "tradeask")` asks your player. `act("Ann", "tradeoffer", { slot = 1, item = { id = 50, name = "Ore", count = 3 }, money = 70 })` changes an offer, and `item = false` takes an item back. `tradeaccept` (`{ accept = false }` takes it back) and `tradeclose` do the rest.
+- **What each side of a trade hears.** The one who accepts first does not hear of both accepts. On Forever `TRADE_CLOSED` comes twice and the money later. `ctx.server.plan("tradeaccept", { order = "accepted-first" })` and `plan("tradeclose", { order = "closed-first" })` choose a recorded order. When the partner closes, `closed-first` is the default. That is the assumption of the publisher, not a measurement.
+- **Requests of a trade keep their order.** A planned delay of one also holds back the later ones, as on one connection. The checks also apply to the partner: Ann cannot accept or ask from too far away, or offer a bound item in slots 1 to 6. A trade set with `ctx.character({ trade = ... })` is known to the server too.
+- **Not modeled in a trade:** a walk out of range closes no window, the 60 seconds of the request, spells on the seventh slot, unique items (plan `too-many-unique`), an offered stack that grows, and the lock on an offered item.
+- **Auction house.** `ctx.state({ auctions = { open = true, rows = {...} } })` fills the house, and `owner`, `bidder` (Era) or `owned`, `bids` (Forever) are your own rows. From the first request the server keeps the house. A list on the screen is the last answer, so it can be out of date. Set the lists again to start a new house.
+- **Other buyers.** `ctx.server.act("Ann", "auctionbid", { item = 7, price = 150 })` bids. Without `price` it buys out. Name the listing with `auction` (its ID) or `item`. On Forever `act("Ann", "auctionbuy", { item = 8, count = 5 })` buys goods. The bid rules are the same for every player. Your client hears of it only when it led or owns the listing.
+- **Auction mail.** A won, expired or cancelled item and the money of a lost bid come to the mailbox. The money of a sale comes an hour later: `ctx.advance(3601)`. Letters for another character of the account wait until the test logs that character in.
+- **Waits of the auction house.** Era lets one search go every 0.3 s and a full scan every 15 minutes. Forever sends one message at a time and is ready 0.3 s after the answer, so call `ctx.settle()` and then `ctx.advance(0.3)`. A new search replaces a search that waits. The 101st request in a minute gets `busy`. A full scan is not counted. After a lost answer Forever stays busy, and an Era post stays open, until the window closes.
+- **Deposit.** Set `deposits` for exact prices. Without them the deposit is 5% (`depositRate`) of the vendor price for each 2 hours.
+- **Not modeled in the auction house:** the item stays unlocked in the bag until the answer, listings do not end by themselves, and the letters of other players are not kept.
+
+- **Gossip.** Give an option `opens` with the state it leads to, as `ctx.character` takes it: `{ gossipOptionID = 5, name = "Shop", opens = { merchant = {...} } }`. The window opens with the reply. `coded = true` needs a code, and `cost` is money on Forever.
+- **Quests.** A turn-in needs the quest in `quests`, not only at the giver. Its objectives must be done.
+- **A lost or limited mail request** keeps the mailbox busy until a reload.
+- **Not modeled:** the gold limit, and the buy-back list after the merchant window closes.
+- **Chat.** A line comes back to its sender as an event: `SendChatMessage("Hi", "PARTY")` gives `CHAT_MSG_PARTY`, and a whisper gives `CHAT_MSG_WHISPER_INFORM`. `ctx.server.act("Ann", "chatsend", { type = "WHISPER", text = "Hello" })` lets another player speak. The types are `SAY` (the default), `YELL`, `EMOTE`, `WHISPER`, `PARTY`, `RAID`, `RAID_WARNING`, `INSTANCE_CHAT`, `GUILD`, `OFFICER` and `CHANNEL` with `target = "Club"`.
+- **Who can be whispered.** Any name is a player who is online, unless your unit, group or guild member of that name is offline. `ctx.server.plan("chatsend", { fail = "player-not-found" })` forces the refusal, and `"ignored"` is a target who ignores you. A target unit with `afk` or `dnd` answers by itself.
+- **Quick lines.** After 11 lines on Era and 10 on Forever, each within a second of the one before, the player is muted for 10 seconds.
+- **Addon messages** arrive too, for a registered prefix. Lift the restriction first with `ctx.state({ chat = { addonRestricted = false } })`. A message to the group or guild also comes back to you. `act("Ann", "chataddon", { prefix = "MyAddon", text = "v2" })` sends one from another player. Each prefix has 10 messages and gets one more each second, then the result is `AddonMessageThrottle`. A whisper outside an instance does not count.
+- **Channels.** `act("Ann", "chatjoin", { channel = "Club", password = "x" })` makes a channel of another player. `act("Ann", "chatmod", { channel = "Club", what = "kick" })` acts on your player, or on `name`. `what` is `kick`, `ban`, `unban`, `invite`, `owner`, `moderator`, `unmoderator`, `password` or `announce`. A channel set with `ctx.character({ channels = ... })` replaces the one that the server knew. `ctx.quit()` leaves the channels of `JoinTemporaryChannel`, and a reload keeps them.
+- **Not modeled in chat:** the click that the game wants for `SAY`, `YELL` and `CHANNEL`, languages, distance, Battle.net, communities, voice, trial accounts and the flood limit of addon messages. A 1.12 server refuses a line outside your subgroup in a raid, and so does this one.
+- **Group finder.** `act("Ann", "finderlist", { activities = { 7 }, name = "Go", members = 2 })` lists another player, and `act("Ann", "finderremove")` takes it back. A search finds it when its activity is in `lfg.activities` with the category of the search. `otherFaction = true` needs a search across factions. The rows of `lfg.results` are the test's and stay. A full group ends your listing by itself.
+- **Battlegrounds.** Fill `pvp.battlegrounds`, join, then `happen("bginvite")`. The invitation ends after 80 seconds on Era and 90 on Forever, or after `seconds`. Entering changes the instance and the map. Leaving before the end gives Deserter for 15 minutes. With `mapID` the player also gets the map of the battleground. A reload or a logout keeps the match and a reload keeps the queue.
+- **Duels.** `act("Ann", "duelask")` challenges your player, and `act("Ann", "duelanswer")` accepts your challenge. The fight starts 3 seconds later. End it with `happen("duelend", ...)`. Ten seconds out of the area, a death by someone else or a far summon also ends it. `ctx.server.plan("duelask", { fail = "out-of-range" })` forces the range check.
+- **Summons.** `location` is the place of the arrival, as `ctx.character` takes it. `far = false` is a summon within one zone, such as from Durotar to Orgrimmar. Then the world does not load again. After the confirmation a far summon takes 2.9 seconds and a near one 0.6 seconds, as recorded on Forever. Era uses the same times without a recording. An offer ends after 120 seconds, or after `seconds`.
+- **Not modeled here:** the end of combat with a duel, group members of the other faction, the queues and Deserter of the other members, applicants, roles, matches and scores of a battleground, wait times, the position of players in a duel, and the range and line of sight of the summoner.
+- **`buy`, `auctionbid`, `auctionbuy`, the trade flows, the group flows, the guild flows, the chat flows, `finderlist`, `finderremove`, `duelask`, `duelanswer` and `duelcancel` can be shared** with another player through `ctx.server.act`.
+- **Limited stock** belongs to the vendor (its `guid` or `name`), not to the window. Vendors without either share one stock, so name them. Set `numAvailable`, and `restock` in seconds to fill it again.
+- A request has no timeout, and closing the window does not cancel it. The same request twice is two purchases. A reload, a logout or a change of character does not stop a request that is on its way, and each character keeps what it bought.
+- Money and items change in the order the server handled the requests. An item without room in the bags waits until there is some.
+- After a lost reply or a request over the limit, a dragged merchant item stays on the cursor.
+- After a lost reply, `ctx.reload()` shows the true money and items. So does the next reply, or any other trade with the server.
+
+The rules come from [sheets in plain words](https://github.com/NullStatBonus/wow-checkthat/tree/main/tools/server-rules), not from recordings of the live game. So a test that uses them cannot raise confidence above PARTIAL.
+
+#### Order of the events
+
+The order, the waits and the repeats of the events come from recordings where there is one:
+
+| Client | Flows with recorded orders |
+|---|---|
+| WoW Forever | `cast`, `caststart`, `castend`, `interrupt`, `hit`, `kill`, `death`, `release`, `corpse`, `buy`, `sell`, `buyback`, `repair`, `train`, `mailtake`, `mailsend`, `questaccept`, `questreward`, `loot`, `taxi` |
+| Classic Era | `cast`, `kill`, `death`, `release`, `corpse`, `buy`, `sell`, `buyback`, `repair`, `train`, `questaccept`, `questreward`, `loot` |
+
+```lua
+for _, order in ipairs({ "experience-late", "removed-first" }) do
+    ct.test("counts a turn-in once: " .. order, { level = 9, server = true }, function(ctx)
+        -- give the player the quest, then:
+        ctx.server.plan("questreward", { order = order })
+    end)
+end
+```
+
+- Events of one reply can come more than 200 ms apart. After a purchase on Era, the money and the item come 0.4 s after the loot message. `ctx.advance(seconds)` stops between them. `ctx.settle()` delivers all of them.
+- **State in a callback is inferred.** Money, items, experience and the quest log change right before the first event that tells of them. In `mailtake`, `MAIL_SUCCESS` comes while the item is not in the bags yet. No recording read the game's functions between the events, so `state` is `inferred` in `ctx.server.orders`.
+- Money comes as a total. A later reply that brings money also brings the money that an earlier reply still waits for, and `PLAYER_MONEY` fires once.
+- `frames` is `recorded` when the source numbered its frames, and `inferred` when it gives times only.
+- A change of the backpack sends `BAG_UPDATE` for bag 0 and then for container -1 (Era: -2). The other bags send one.
+- After `RepopMe()` the ghost is at a graveyard. `RetrieveCorpse()` answers `too-far` until your test places the player: `ctx.character({ location = { corpse = { inRange = true } } })`.
+- A failed request, a lost reply and a flow without a recording use an assumed order.
+
 ### Settings and map providers
 
 At level 9, register an addon setting against a saved table or use a proxy getter and setter. A missing key receives the default. A stored `false` stays false. Check both `Settings.GetValue(key)` and the saved value when a setting has `Settings.CommitFlag.Apply`. Call `setting:Commit()` to save a pending value or `setting:Revert()` to discard it. A forced `Settings.SetValue(key, value, true)` applies immediately. Equal writes still notify registered owners. Use the callback handle’s `Unregister()` to stop one listener.
+
+At level 9, `Settings.OpenToCategory(category:GetID())` shows `SettingsPanel`, as in the game. Call `ctx.advance(0.1)`, then read the rows with `SettingsPanel.Container.SettingsList.ScrollBox:ForEachFrame(fn)` and click them with `ctx.click(row.Checkbox)`. The rows exist only while they are in view, so scroll a long page first: `ScrollBox:ScrollToEnd()` or `OpenToCategory(id, "Setting name")`. A canvas category shows your own frame. Its `OnShow` runs only if the frame was hidden before, so call `frame:Hide()` when you create it. The panel’s Game tab lists the names of the game’s own pages, which have no rows here. Close with `ctx.click(SettingsPanel.CloseButton)` or `HideUIPanel(SettingsPanel)`. Older versions kept the panel hidden. A test that expects a hidden panel after `OpenToCategory` now fails.
 
 For a map overlay, supply a virtual XML pin template with `mixin="MapCanvasPinMixin"`. Set the test canvas size before checking coordinates. Supply zoom levels and a current scale on the scroll container for zoom tests. The simulator does not draw terrain or resolve pin collisions.
 
@@ -1118,6 +1363,14 @@ At level 9, `hooksecurefunc` raises an error before it replaces a client functio
 For paged aura tests, put more matching entries in `ctx.character({auras={player=...}})` than the batch size. Pass the first result from `C_UnitAuras.GetAuraSlots` back as the fourth argument until it returns nil. Process the slots on that last page too. Treat tokens as opaque and keep the fixture stable between pages. Changing a returned aura's `points` list leaves the fixture intact.
 
 With Forever UI source, `CustomAuraContainerTemplate` runs Blizzard's aura group priority and frame assignment code. Supply distinct numeric `instanceID` values in `ctx.character({auras={player=...}})`. After a change, fire `UNIT_AURA` and advance a frame. A retained aura keeps its button when its priority changes. Without local UI source, the simulator assigns frames. Use a live check for placement or secret aura data.
+
+From level 10, Blizzard's own code may change a protected frame in combat, as in the game. A call is refused and reported as a blocked combat action in these cases:
+
+- The addon or the test is on the path of the call. This includes a call to Blizzard's function, a hook, a callback, and a timer or script that the addon sets, also with Blizzard's function. A `ctx` action, such as `ctx.fire`, `ctx.advance` or `ctx.click`, starts a new path.
+- A Blizzard function on that path names a game global that the addon or the test replaced, for example with `ctx.mock`.
+- The path is not clear.
+
+The fake client does not see a value that an addon wrote into Blizzard's frame or table. It does not see a replaced global that only a finished helper function read. It does not see a callback in a table that ends with `return other()`. In the game these can also block the call.
 
 At level 9, `ct verify-addon` fails on blocked combat or protected actions, retained frozen table changes and disallowed secret keys. It checks before each reload and at test completion, even with `failOnError=false`. Ordinary `ct test` keeps the assertion result, names the test in a warning and reports LOW confidence for that client. Call `ctx.assertClean()` to fail at the point of detection.
 
@@ -1665,7 +1918,7 @@ Forever supports additional state in `ctx.character`.
 
 ### Tooltip and collection updates
 
-When an addon calls `C_Item.GetItemInfo` or its Era alias, Level 9 checks the entire result against the recorded return count and nil positions. If a recorded value is missing after replay, the call appears under `chosenDefaults` and confidence cannot exceed PARTIAL. This applies even if the addon reads only the name. Lua cannot identify which results the caller uses. Recorded nils, zero, false and empty text are valid.
+When an addon calls `C_Item.GetItemInfo` or its Era alias, Level 9 checks the entire result against the recorded return count and nil positions. If a recorded value is missing after replay, the call appears under `chosenDefaults` and confidence cannot exceed PARTIAL. This applies even if the addon reads only the name. Lua cannot identify which results the caller uses. Recorded nils, zero, false and empty text are valid. The item description comes from the published item table of the same build. Every bundled Era item is complete. On Forever, 15,862 of 20,294 are.
 
 Level 9 uses the recorded stack limit and unit sell price when available. To test resale on both clients independently of recording coverage, use `ctx.character({merchant={}, money=0, bags={[0]={slots={{id=2589, count=3, sellPrice=13}}}}})`. Selling this stack pays 39 copper. Set `sellPrice=0` to make an item unsellable.
 
@@ -2145,7 +2398,7 @@ With local client source, restart the test process after you change source files
 | --- | --- | --- |
 | **Client APIs & data** | Level 8 default answers: an idle character in Stormwind City (unit, group, map, screen), CVars, the Settings API, `C_AddOns`, addon messages, `C_EncodingUtil`, Blizzard's Lua helpers (`CallbackRegistryMixin`, pools, `CreateFont`, `CreateDataProvider`). Level 9 adds typed defaults for documented functions (0, false, an empty string or nil; the answered-nothing report marks each `(typed default)`), an idle character's bags and no skill lines, `WorldMapFrame` data providers and pins, curve objects, `ScrollBox` tree views, `MenuUtil`, `AnchorUtil`, `BackdropTemplateMixin` and more Blizzard helpers. Per-client globals, `C_` namespaces, `Enum.*`, `SOUNDKIT`, `RAID_CLASS_COLORS`, `WOW_PROJECT_ID`, localized enUS strings, named frames, and Blizzard Lua helpers (`CopyTable`, `strsplit`, `strtrim`, `Mixin`, `GenerateClosure`, `CreateColor`, etc.). | Real server return values (unless recorded with CTProbe) and non-enUS localized strings. |
 | **TOC & Lua 5.1** | Real TOC load order, XML `<Script>`/`<Include>`, `C_AddOns.GetAddOnMetadata`/`IsAddOnLoaded`, hidden `io`/`os`/`debug`/`require`, and Lua 5.1 syntax scan. Level 8: dependencies from sibling folders, TOC load conditions and variables, XML frames, virtual templates, inline handlers, and `<Script>` bodies. Level 9: virtual fonts, XML `<Size>` and `<Anchors>` before `OnLoad`, about 1,300 more Blizzard templates, warnings for unknown templates, and case-insensitive `GetAddOnMetadata` for any TOC field. | On-screen XML layout and visual rendering. |
-| **SavedVariables & reload** | Account and per-character SavedVariables, `/reload` lifecycle (`PLAYER_LEAVING_WORLD`, `ADDONS_UNLOADING`, `PLAYER_LOGOUT`, `PLAYER_ENTERING_WORLD`), character switching (`perCharacter`), and quit, crash and a file the game wrote (`savedVariablesFile`). | Writing to a real `WTF` folder, the `.bak` copy, and what the game does with a damaged file. |
+| **SavedVariables & reload** | Account and per-character SavedVariables, `/reload` lifecycle (`PLAYER_LEAVING_WORLD`, `ADDONS_UNLOADING`, `PLAYER_LOGOUT`, `PLAYER_ENTERING_WORLD`), character switching (`perCharacter`), and quit, crash and a file the game wrote (`savedVariablesFile`). | Writing to a real `WTF` folder, and when the game writes the `.bak` copy. |
 | **Frames & events** | Real widget methods/getters (level 8: typed widget methods, one metatable per type; level 9: auto-paired widget state, scaled `GetRect`, `ctx.moveCursor` focus, census child frames, `GameTooltip:IsOwned`), Blizzard template children and mixins, `RegisterEvent`/`RegisterUnitEvent`/`RegisterAllEvents`, `HookScript("OnEvent")`, `Click()`, per-client event existence and payload arity, and common templates. | On-screen rendering, font rendering, and real mouse movement. |
 | **Clock & combat** | Virtual clock (`1/32` s frames), `C_Timer` (level 9: nested timers run on the next frame), visible `OnUpdate`, `PLAYER_REGEN_DISABLED`/`ENABLED`, `InCombatLockdown()`, `SetAttribute`/`OnAttributeChanged`, `[combat]`/`[mod]` state drivers, and level 9 `SecureHandler*` snippets. | Protected frame execution, `ADDON_ACTION_BLOCKED` taint paths, and full restricted-environment taint. |
 | **Dialogs & chat** | `StaticPopup_Show` (slots 1–4, buttons, editbox, timeouts, escape, exclusive/override), `ChatFrame1` default `CHAT_MSG_` routing, known sender class colors, `showTimestamps` on sender lines, `ChatFrame_AddMessageEventFilter`, `ctx.slash`, `ctx.said`, and `ctx.sent`. | Blizzard built-in slash commands (`/s`, emotes), real chat server delivery and raid icon expansion. |
@@ -2176,7 +2429,7 @@ With local client source, restart the test process after you change source files
 - **Process isolation.** Each test file runs in its own process per client with the addon folder as its working directory. Each `ct.test` gets a fresh addon load. File-scope `local` variables in your test file are shared across tests in that file, as in any Lua script.
 - **Helper modules.** `require("helper")` loads `tests/helper.lua` (or `helper.lua` in your `--tests` folder). Prefer `require` over `dofile` when tests sit outside the addon folder. Globals read as `nil` by test or helper files never appear in your addon's nil-read report.
 - **Printing debug values.** `print()` inside a test writes to the fake client's chat. To print to your terminal while debugging a test, use `io.write()`; `ct test` displays that output prefixed with `|`.
-- **Time and script limits.** A test file running longer than 300 seconds on a client is stopped and fails. Event handlers, timers, `ctx.entry`, and `ctx.run` callbacks also run under a script-instruction budget so infinite loops fail quickly.
+- **Time and script limits.** A test file running longer than 300 seconds on a client is stopped and fails, and none of its tests count. Split a long file, or set `CT_TEST_TIMEOUT` to more seconds, such as `CT_TEST_TIMEOUT=900`. Event handlers, timers, `ctx.entry`, and `ctx.run` callbacks also run under a script-instruction budget so infinite loops fail quickly.
 - **Spell tooltips at level 9.** Set `tooltip = { "Detail", { left = "Cost", right = "10", color = { 1, 1, 1 } } }` on a named spellbook entry. `GameTooltip:SetSpellByID` adds those lines after the white title. Supply the details you need to test.
 - **Stock addon loading at level 9.** Check `C_AddOns.IsAddOnLoaded` before waiting for an event. An addon can already be loaded, be absent or return `WRONG_GAME_TYPE`. A successful load alone cannot verify that the panel works.
 - **Dependencies at level 9.** Read each addon's saved variables in its own `ADDON_LOADED` handler. A dependent addon sees the values the dependency updated there. Data for a load-on-demand addon survives reloads while the addon stays closed. Its per-character data follows the character.
@@ -2185,9 +2438,9 @@ With local client source, restart the test process after you change source files
 - **`ctx.entry` ambiguity.** `ctx.entry` returns `nil` both when an entry is missing and when it returns nothing. Check the boolean return value of `CheckThat.Entry(...)` to confirm registration succeeded.
 - **Sandbox boundaries.** Your test function runs with Lua's standard libraries (`io`, `os`, `require`, etc.). Addon code invoked by `ctx.fire`, `ctx.advance`, `ctx.slash`, and `ctx.reload` runs in the restricted WoW environment without those libraries. A function you call directly from a test (such as `SlashCmdList["HELLOCT"]()`) runs with the test's libraries.
 - **Trust.** `ct test` executes your addon and test Lua with your user permissions. Only run it on code you trust.
-- **Stability.** `ct test`, `ct.API` (`10` adds `savedVariablesFile`, `ctx.quit`, `ctx.crash` and `ctx.savedText`; `9` adds optional `ctx.capture`; `8` adds explicit spellcast outcomes, `ctx.itemTextColors` and `ctx.namedTextColors`, `7`: `delayedServer`, `scenario`, `ctx.settle()`, `--confidence-min`; `6`: behavioral UI primitives `ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`; `5`: `predicts` option for `ct drift`; `4`: `failOnError` option; `3`: `ctx.character` and the `state` option; `2`: `ctx.addonSent` and the `level` option; `1` before), `ct.test`, `ct.client`, `ct.interface`, and every `ctx` field are stable: future releases only add to them.
+- **Stability.** `ct test`, `ct.API` (`11` adds `server`, `ctx.server`, `secrets`, `ctx.secretAnswers` and `clientState`; `10` adds `savedVariablesFile`, `ctx.quit`, `ctx.crash` and `ctx.savedText`; `9` adds optional `ctx.capture`; `8` adds explicit spellcast outcomes, `ctx.itemTextColors` and `ctx.namedTextColors`, `7`: `delayedServer`, `scenario`, `ctx.settle()`, `--confidence-min`; `6`: behavioral UI primitives `ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`; `5`: `predicts` option for `ct drift`; `4`: `failOnError` option; `3`: `ctx.character` and the `state` option; `2`: `ctx.addonSent` and the `level` option; `1` before), `ct.test`, `ct.client`, `ct.interface`, and every `ctx` field are stable: future releases only add to them.
 - **Interactions.** Reports count calls to `ctx.moveCursor`, `click`, `hover`, `leave`, `type`, `key`, `drag`, `scroll`, `settle`, `slash` and `entry`, including attempts that raise. Switching hover targets counts once. Use named assertions to verify results.
-- **Confidence audit.** Pass `--confidence` (and optionally `--confidence-min HIGH|PARTIAL|LOW`) to `ct test` to print and gate on a per-client behavioral confidence verdict (`UNTESTED`, `LOW`, `PARTIAL`, `HIGH`) showing scenarios, interactions, unmodeled stubs, typed and chosen defaults, mock matches and misses, guessed keys, nil reads, and handled errors.
+- **Confidence audit.** Pass `--confidence` (and optionally `--confidence-min HIGH|PARTIAL|LOW`) to `ct test` to print and gate on a per-client behavioral confidence verdict (`UNTESTED`, `LOW`, `PARTIAL`, `HIGH`) showing scenarios, interactions, unmodeled stubs, typed and chosen defaults, mock matches and misses, guessed keys, nil reads, and handled errors. **What this result covers** gives a level for each type of claim. The threshold uses the overall level. See [What each kind of test can prove](coverage.md#what-each-kind-of-test-can-prove).
 - **Durability alerts.** Set `ctx.character({ equipment = { [16] = { id = 123, pendingAlertStatus = 1 } } })`. Call `UpdateInventoryAlertStatus()` to apply all pending values once. Read the main hand with `GetInventoryAlertStatus(9)`. Use 0 for clear, 1 for warning and 2 for critical. Zero durability still forces 2. A repair clears pending warnings on repaired items.
 - **Trainer opening.** Use `ctx.character({ trainer = { open = false, services = { { name = "Fire", category = "available" } } } })` on either client. Call `OpenTrainer()` to set `open` before the synchronous `TRAINER_SHOW` callback. Repeated calls leave the trainer open. Service reads use the supplied rows even before opening. `CloseTrainer()` clears the fixture.
 - **Callback timing.** Use `ctx.advance(seconds)` for positive-duration animation groups. Check loop and completion order. The simulation uses the configured duration even when the first live animation finishes immediately. Spell load results follow one update on Era and precede the first update on Forever. Verify exact latency and popup geometry in game.
@@ -2200,9 +2453,11 @@ With local client source, restart the test process after you change source files
 - **Dropdown callbacks.** At level 9, hook `DropDownList1` before initializing the menu. Expect `OnShow` on the first open and `OnHide` on close. A fresh `UIDropDownMenuTemplate` has one direct button child. Level 9 excludes placeholder keys from `GetChildren()` and `GetNumChildren()`.
 - **Local UI providers.** At level 9, `ctx.uiSourceInstalled("Accumulate")` returns true if the current fake client recorded Blizzard Lua as the provider for that exact name. Use a dotted name for a method. False includes missing helpers and packaged fallbacks. This checks installation only. Verify the pin before running, then assert the effect separately. A mock or addon can replace an installed helper. Keep source-dependent tests in a separate directory selected with `ct test --tests DIR`.
 - **Configured source counts.** `uiSourceProviders` in the per-client confidence report counts the fewest names supplied by Blizzard Lua across configured level 9 loads, including reloads. JUnit records `uiSourceProviders.era` and `uiSourceProviders.forever` for configured clients. Zero limits confidence to PARTIAL and the warning names the affected variable. A missing field gives no source evidence. Counts include installed empty hooks. They do not prove that an addon used a helper, that the pin is correct or that every file loaded.
-- **Missing frame templates.** If addon code creates a frame that needs an unknown template, level 9 lists `templates.<name>` in `chosenDefaults` and caps confidence at PARTIAL. This includes missing parents of addon XML templates when a frame uses them. A test that only creates its own fixture can still get a warning without lowering addon confidence.
+- **Missing frame templates.** If addon code creates a frame that needs an unknown template, level 9 lists `templates.<name>` in `chosenDefaults` and caps confidence at PARTIAL. This includes missing parents of addon XML templates when a frame uses them. A test that only creates its own fixture can still get a warning without lowering addon confidence. From level 10, `CreateFrame` with an unknown template raises the error of the game.
 - **Template setup.** A test can create a tooltip for an addon to annotate. Missing template initialization helpers during that direct test call do not count against the addon. When the addon creates the tooltip, the same missing helpers lower confidence. Test addon-owned setup from the addon itself. Use the matching Blizzard UI source to exercise its stock handlers.
-- **Local UI failures.** If a late-loaded Blizzard panel function throws during an addon call, level 9 keeps the zero-return fallback. The test can pass with PARTIAL confidence. The JSON report marks the call with `uiSourceError` in `emptyCalls` and lists its name in `uiSourceErrors` under confidence. It omits arguments and error text. A successful call with no returns stays clean. Both `--strict` and `ctx.assertClean({ strictStubs = true })` reject a failed call. Check the local client source and fixture state. Recording suggestions skip these failures.
+- **Local UI failures.** If a late-loaded Blizzard panel function throws during an addon call, level 9 keeps the zero-return fallback. The test can pass with PARTIAL confidence. The JSON report marks the call with `uiSourceError` in `emptyCalls` and lists its name in `uiSourceErrors` under confidence. It omits arguments and error text. `at` gives the Blizzard file and line. An error that your addon raises inside such a function, such as in a row initializer, goes on to the caller and fails the test. `uiSourceNotLoaded` lists each Blizzard file that did not load, per client. A successful call with no returns stays clean. Both `--strict` and `ctx.assertClean({ strictStubs = true })` reject a failed call. Check the local client source and fixture state. Recording suggestions skip these failures.
+- **Blizzard's windows.** Level 10 builds the login screen from Blizzard's own files. Open a window as your addon or the player does, such as `ToggleWorldMap()`, `ToggleSpellBook("spell")` on Era, `ShowUIPanel(EditModeManagerFrame)` or a click on a chat tab. A hook on a Blizzard function also hears the calls that Blizzard's code makes. A key that nothing set on such a frame reads nil, so a call to a method that the game does not have fails. A few widget types without a recorded method list, such as `Minimap`, still accept any method. For example, on Forever only the main tooltip has `GetItem`: use `TooltipUtil.GetDisplayedItem(ShoppingTooltip1)`. [The windows report](stock-windows.html) lists what is checked for each window. To open a window that needs a parent, data or an event first, copy its steps from `tests/window_checks.lua` in the CheckThat repository. The place of a panel, the artwork and wrapped text have no proof.
+- **Errors your addon raises.** At level 10, an addon error that reaches the game's error handler fails the test, also from a template's `OnLoad`. Set `failOnError = false` to keep it a warning. At level 9 it is a warning unless `failOnError` is true. An error that comes back to your code or to the test, such as from a row initializer, fails the test at both levels unless something catches it. At level 8, only a template's `OnLoad` error gives a warning. Levels 5 to 7 do not run a template's `OnLoad`.
 - **Pinned Blizzard UI.** After [preparing local sources](offline-and-recordings.md), run `ct test MyAddon --client era --ui-source --format json`. Use `forever` for the other client. Omit `--client` to check all supported TOCs. The command checks each selected Git revision, working tree and census build before running Lua. Invalid configuration exits with code 2. A missing provider count, zero providers or a reported source error fails the gate with code 1. Use `--tests` to isolate level 9 tests if your suite also tests earlier levels. Check `ctx.uiSourceInstalled` and assert the specific helper’s effect in source-dependent tests. A loaded helper alone cannot establish behavior in game.
 
 - **Required helpers.** Run `ct test MyAddon --client era --ui-helper Accumulate` to require the exact Blizzard provider even when other providers load. Repeat the option for each helper. It implies `--ui-source`. Failures identify the name and load number within the test. Assert the effect through the addon to show the helper ran.
@@ -2212,7 +2467,7 @@ With local client source, restart the test process after you change source files
 - **Sound repeats.** A same-frame `PlaySound(856, "SFX")` followed by `PlaySound(856)` while the first handle is active caps confidence at PARTIAL. The simulator returns a handle where both captures recorded no results. Avoid relying on this answer.
 - **Chosen defaults.** Level 9 reports tracked assumptions such as zero joined chat channels in `chosenDefaults`. Each client lists the API names once, without arguments. A passing test that uses one earns at most PARTIAL. The test can still pass `--strict`. A HIGH threshold or `verify-addon` rejects it. Check the assumptions your addon depends on. Exercise other values with mocks, or supply measured answers. Calls made by the test itself do not count. LuaJIT can drop the caller of a tail call. For reliable attribution in helpers called directly from tests, store the API result in a local before returning it.
 - **Mock answers.** `mockAnswers` counts addon calls by API and client. A rule that explicitly returns nothing counts as `matched`. A call outside every rule returns nothing and counts as `unmatched`. A miss limits confidence to PARTIAL and blocks HIGH and release verification. Ordinary assertions and `--strict` keep their behavior. Test code can still inspect total calls through `ctx.mockCalls`. A match shows the addon used a fixture. It provides no independent evidence about game behavior.
-- **Report versions.** JSON format 9 adds `scenarios[].fidelity` when a required scenario has call details. Otherwise, with `--ui-source`, JSON format 8 adds the checked commit as `confidence.<client>.uiSourcePin`. JUnit reports `uiSourcePin.<client>`. Without this option, JSON format 7 adds `measuredCalls` when there are measured answers in a confidence or scenario report, or when you request `--require-current-measurements`. Otherwise confidence with configured UI counts uses `ct test` JSON format 6. Otherwise confidence with mock calls uses format 5. Without mock calls, chosen defaults use format 4 and other reports keep their earlier format. The `verify-addon` report added chosen defaults in format 8 and adds mock counts in format 9 for both scenarios and offline blocks. Counts of zero may be absent. The report omits mock arguments and return values.
+- **Report versions.** A `ct test` JSON report with `confidence` uses format 11 and adds `confidence.<client>.types`. Its keys are `logic`, `layout`, `drawing`, `events` and `server`. Each value is a confidence level or `NOT_CHECKED`. The optional key `windowAnswers` lists the assumed replies that only Blizzard's own window asked for. The keys of the earlier formats stay as they were. Without a confidence report, the earlier numbers apply. JSON format 9 adds `scenarios[].fidelity` when a required scenario has call details. Otherwise, with `--ui-source`, JSON format 8 adds the checked commit as `confidence.<client>.uiSourcePin`. JUnit reports `uiSourcePin.<client>`. Without this option, JSON format 7 adds `measuredCalls` when there are measured answers in a confidence or scenario report, or when you request `--require-current-measurements`. Otherwise confidence with configured UI counts uses `ct test` JSON format 6. Otherwise confidence with mock calls uses format 5. Without mock calls, chosen defaults use format 4 and other reports keep their earlier format. The `verify-addon` report added chosen defaults in format 8 and adds mock counts in format 9 for both scenarios and offline blocks. Counts of zero may be absent. The report omits mock arguments and return values.
 - **First login.** `nilReads` includes every observed name. The confidence report lists expected initializations in `freshSavedReads`. A variable must belong to the addon's own TOC, have no seed, be read as nil exactly once during the initial login sequence after saved data is assigned, and have a value by the end of login. A global that the client does not have, that your files read as nil while they load and then create, is also expected (an embedded LibStub does this). It needs no `expectedAbsent` entry: that entry says the global stays absent, so it fails for a global your addon creates. One unexplained read in any test or reload on that client still lowers confidence. Strict census checks use the raw names.
 - **Mutation testing.** Run `ct mutate <addon-folder> [--files GLOB ...] [--limit N] [--seed N] [--jobs N] [--client era|forever] [--format md|json] [--list]` to apply single-operator Lua mutations to your addon's files and measure how many your `ct test` suite kills.
 - **Visual checks.** The [RowCheck example](../examples/RowCheck/README.md) verifies selection, scroll state and vertical row bounds offline and asks the player to check text clipping after a reload.

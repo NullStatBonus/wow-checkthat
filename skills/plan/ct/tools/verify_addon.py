@@ -1332,6 +1332,7 @@ def verify_block(plan, root, reqs, client, target):
     if evidence:
         got["expectedAbsent"] = {client: sorted(n for n in info["nilReads"] if evidence.get(n) is True)}
         got["unverifiedAbsences"] = {client: sorted(n for n, valid in evidence.items() if not valid)}
+    got["windowAnswers"] = {client: info.get("windowAnswers")}
     if "uiSourceProviders" in info:
         got["uiSourceProviders"] = {client: info["uiSourceProviders"]}
     got.update(clients=[client], results=[dict(client=client, ok=r["result"] == "pass") for r in results])
@@ -1416,7 +1417,7 @@ def run(a, pins=None):
     flow, trace = ct.replay_flow(plan, hooks=a.hooks, requirements=reqs, verify_version=a.expect_version, jobs=a.jobs)
     if flow:
         print(trace, file=sys.stderr)
-    got = ct.addon_tests(a.addon, jobs=a.jobs, force_errors=True, check_scenarios=required, require_ui_source=pins or ())
+    got = ct.addon_tests(a.addon, jobs=a.jobs, force_errors=True, check_scenarios=required, require_ui_source=pins or (), level=ct.default_level())
     blocks = verify_blocks(plan, root, reqs, {cl: tocs[cl] for cl in ct.CLIENT_ALIAS}, a.jobs,
                            got=got, cases=ct.scenario_report(got, required)) if plan.get("offline") else {}
     seeds = corpus_scan.cached_seeded_report(a.jobs, sources=tuple(pins or ()), pins=pins)

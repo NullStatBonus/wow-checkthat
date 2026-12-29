@@ -100,6 +100,13 @@ do
         chunkCache = pkg.loaded["checkthat.chunks"]
     end
 end
+-- Our own test suite keeps its decoded JSON files (tests/decoded_json.lua). Off unless the Makefile names a folder.
+local decodedJson
+do
+    local dir = hostOs.getenv("CT_DECODED")
+    local chunk = dir and dir ~= "" and hostLoadfile((debug.getinfo(1, "S").source:match("^@(.*)[/\\][^/\\]+$") or ".") .. "/decoded_json.lua")
+    decodedJson = chunk and chunk()(dir, hostIo, hostOs) or nil
+end
 local function loadfile(path, ...)
     if select("#", ...) > 0 or type(path) ~= "string" or not (path:find("[/\\]fake_[%w_]+%.lua$") or path:find("[/\\]Model[/\\]Json%.lua$")) then
         return hostLoadfile(path, ...)
@@ -110,6 +117,14 @@ local function loadfile(path, ...)
     fn, err = hostLoadfile(path)
     -- A missing model would silently leave census stubs in its place.
     if not fn and path:find("[/\\]fake_[%w_]+%.lua$") then error(err or ("cannot load " .. path), 2) end
+    if fn and decodedJson and path:find("Json%.lua$") then
+        local chunk = fn
+        fn = function(name, ns, ...)
+            local result = chunk(name, ns, ...)
+            if type(ns) == "table" and ns.Json then ns.Json.Decode = decodedJson(ns.Json.Decode) end
+            return result
+        end
+    end
     if fn then chunkCache[path] = fn end
     return fn, err
 end
@@ -147,7 +162,10 @@ local COLOR = {} -- ColorMixin
 -- %s takes a string or a number and raises "string expected, got <type>" for any other value or none; a number spec reads a missing or
 -- non-numeric argument as 0; "%d" raises "integer overflow attempting to store <n>" from 2^31; an unknown or unfinished spec raises
 -- "invalid option in `format'". The errors name the function '?'. LuaJIT's own string.format is used for each spec after that.
-local rawFormat = string.format
+-- The functions of LuaJIT itself. Every copy of this file shares them, because a client can start inside another one, which has replaced them.
+H.host = hostPackage and hostPackage.loaded["checkthat.host"] or { format = string.format, upper = string.upper, bit = rawget(_G, "bit") }
+if hostPackage then hostPackage.loaded["checkthat.host"] = H.host end
+local rawFormat = H.host.format
 local NUMBER_SPECS, formats = {}, {}
 for c in ("cdioxXeEfgGu"):gmatch(".") do NUMBER_SPECS[c] = true end
 local function parseFormat(fmt)
@@ -173,6 +191,13 @@ local function parseFormat(fmt)
         end
     end
     return items
+end
+local rawUpper = H.host.upper
+-- Measured on both clients (CTSample strings, #1108): strupper, which Blizzard's Compat.lua takes from string.upper, writes "é" as "É". The other
+-- letters with accents of Latin-1 are inferred (gap M8).
+function H.gameUpper(s)
+    if type(s) ~= "string" and type(s) ~= "number" then error(("bad argument #1 to '?' (string expected, got %s)"):format(s == nil and "no value" or type(s)), 2) end
+    return (rawUpper(s):gsub("\195([\160-\190])", function(c) if c ~= "\183" then return "\195" .. string.char(c:byte() - 32) end end))
 end
 function H.gameFormat(fmt, ...)
     if type(fmt) == "number" then fmt = tostring(fmt) end
@@ -202,6 +227,8 @@ function H.gameFormat(fmt, ...)
             if it.conv == "c" and v == 0 then
                 out[#out + 1] = ""
             else
+                -- Measured (CTSample strings, #1108): a negative number has 32 bits in hexadecimal.
+                if H.hex32 and (it.conv == "x" or it.conv == "X") and v <= -1 and v >= -2 ^ 31 then v = math.ceil(v) % 2 ^ 32 end
                 out[#out + 1] = rawFormat(it.spec, v)
             end
         end
@@ -221,6 +248,79 @@ local function gamePath(src)
     end
     local rest = path:match("[/\\]AddOns[/\\](.*)$")
     return rest and ("Interface/AddOns/" .. rest) or path
+end
+local POSITION = "^(%a?:?[^:\n\"]+):(%d+): (.*)$"
+-- The path of an error's text in the game's form: no path of this machine goes into a report.
+local function reportPath(src)
+    local p = gamePath(src)
+    if p:sub(1, 3) == "..." then -- the host cut a long path
+        for _, name in pairs(H.addonRoots) do
+            local _, stop = p:find("/" .. name .. "/", 1, true)
+            if stop then return "Interface/AddOns/" .. name .. p:sub(stop) end
+        end
+        return p:match("[^/\\]*$")
+    end
+    if p:find("^[/\\]") or p:find("^%a:[/\\]") then return p:match("[^/\\]*$") end
+    return p
+end
+function H.errorText(e)
+    local out, rest = "", tostring(e)
+    while true do -- an error that a coroutine passes on names both places
+        local path, line, more = rest:match(POSITION)
+        if not path then return out .. rest end
+        out, rest = out .. reportPath("@" .. path) .. ":" .. line .. ": ", more
+    end
+end
+local modelSource = "@" .. here .. "/"
+-- Whether a chunk name or an error's path is the addon's or the test's. The host cuts a long path in an error to "...<its end>".
+local function addonPath(path, st)
+    if st.testPrefix and path:sub(1, #st.testPrefix - 1) == st.testPrefix:sub(2) then return true end
+    for root, name in pairs(H.addonRoots) do
+        if path:sub(1, #root + 1) == root .. "/" or path:sub(1, #root + 3) == "./" .. root .. "/"
+            or path:sub(1, 3) == "..." and path:find("/" .. name .. "/", 1, true) then return true end
+    end
+    return false
+end
+-- Where the error e started (#1154): true when the addon or the test raised it, then its place. Call it from an xpcall message handler,
+-- while the stack is there. It is the addon's when the innermost Lua frame is, when e's own position names its code (error(text, 2), a
+-- coroutine), or when the fake client rejects the addon's own call without a position. st.lastError keeps the origin of the last error for
+-- the fake client's own rethrow, after the stack is gone.
+function H.errorSite(e, st)
+    local first, named, caller
+    local text = type(e) == "string" and e or ""
+    local reporter = _G.geterrorhandler and _G.geterrorhandler()
+    for level = 3, 60 do
+        local i = debug.getinfo(level, "Slf")
+        if not i then break end
+        if i.what ~= "C" and i.func ~= reporter and i.func ~= st.errorHandler and i.func ~= _G.CallErrorHandler then
+            first = first or i
+            if not caller and i.source:sub(1, #modelSource) ~= modelSource then caller = i end
+            local at = i.short_src .. ":" .. tostring(i.currentline) .. ":"
+            if not named and text:sub(1, #at) == at then named = i end
+        end
+    end
+    local model = not first or first.source:sub(1, #modelSource) == modelSource
+    local noted = st.lastError
+    if model and noted and rawequal(e, noted.value) then return noted.addon, noted.at end
+    local origin = named or first
+    local path, line, rest = text:match(POSITION)
+    local place, addon
+    local at, on, more = path, line, rest
+    while at do -- a coroutine's error names both places
+        if addonPath(at, st) then addon, place = true, reportPath("@" .. at) .. ":" .. on; break end
+        at, on, more = more:match(POSITION)
+    end
+    addon = addon or first and addonPath(first.source:sub(2), st) or false
+    if not addon and model and not path and caller and addonPath(caller.source:sub(2), st) then addon, origin = true, caller end
+    if addon and first and not named and addonPath(first.source:sub(2), st) then origin = first end
+    if not place then place = origin and ("%s:%d"):format(reportPath(origin.source), origin.currentline) or "?" end
+    st.lastError = { value = e, at = place, addon = addon }
+    return addon, place
+end
+-- For a call whose error goes to the error handler after the stack is gone: notes the origin and passes the error on.
+function H.noteError(e)
+    if H.errorState then H.errorSite(e, H.errorState) end
+    return e
 end
 function H.debugstack(start, count1, count2)
     start, count1, count2 = tonumber(start) or 1, tonumber(count1) or 12, tonumber(count2) or 10
@@ -472,25 +572,32 @@ local function setShown(f, v)
 end
 
 local stubFrame
--- A GameTooltip frame keeps the lines an addon adds (self.lines = { { left =, right =, color = {r, g, b} } }) and starts hidden,
+-- The lines of each tooltip, off its own fields: an addon may name a field of any frame "lines" (#1170). The field still answers them
+-- for the tests that read it, until an addon sets it.
+local TIP = setmetatable({}, { __mode = "k" })
+local function setTipLines(tip, lines)
+    if rawget(tip, "lines") == TIP[tip] then rawset(tip, "lines", lines) end
+    TIP[tip] = lines
+end
+-- A GameTooltip frame keeps the lines an addon adds (TIP[self] = { { left =, right =, color = {r, g, b} } }) and starts hidden,
 -- as the game's tooltip does. Not modelled: whether a Set* call shows it and argument checks. Level 7 adds the TextLeftN regions (TOOLTIP7).
 local TOOLTIP = {
-    AddLine = function(self, text, r, g, b, wrap) self.lines[#self.lines + 1] = { left = text, color = r and { r, g, b }, wrap = wrap } end,
-    AddDoubleLine = function(self, left, right, lr, lg, lb, rr, rg, rb) self.lines[#self.lines + 1] = { left = left, right = right, color = lr and { lr, lg, lb }, rightColor = rr and { rr, rg, rb } } end,
-    SetText = function(self, text, r, g, b, _, wrap) self.lines = { { left = text, color = r and { r, g, b }, wrap = wrap } } end,
-    ClearLines = function(self) self.lines = {} end,
-    NumLines = function(self) return #self.lines end,
-    SetOwner = function(self, owner) self.owner = owner; self.lines = {} end,
+    AddLine = function(self, text, r, g, b, wrap) TIP[self][#TIP[self] + 1] = { left = text, color = r and { r, g, b }, wrap = wrap } end,
+    AddDoubleLine = function(self, left, right, lr, lg, lb, rr, rg, rb) TIP[self][#TIP[self] + 1] = { left = left, right = right, color = lr and { lr, lg, lb }, rightColor = rr and { rr, rg, rb } } end,
+    SetText = function(self, text, r, g, b, _, wrap) setTipLines(self, { { left = text, color = r and { r, g, b }, wrap = wrap } }) end,
+    ClearLines = function(self) setTipLines(self, {}) end,
+    NumLines = function(self) return #TIP[self] end,
+    SetOwner = function(self, owner) self.owner = owner; setTipLines(self, {}) end,
     GetOwner = function(self) return self.owner end,
     -- An item link or id sets the tooltip to an item and runs the client's item hooks at once (measured). It adds no lines.
-    SetHyperlink = function(self, link) self.lines = {}; if type(link) == "string" and link:find("item:", 1, true) then H.itemTooltipSet(self) end end,
-    SetItemByID = function(self) self.lines = {}; H.itemTooltipSet(self) end,
+    SetHyperlink = function(self, link) setTipLines(self, {}); if type(link) == "string" and link:find("item:", 1, true) then H.itemTooltipSet(self) end end,
+    SetItemByID = function(self) setTipLines(self, {}); H.itemTooltipSet(self) end,
 }
 
 local function tooltipCallbacks(tip)
     -- A throwing script, hook or post call goes to the error handler and does not stop the tooltip call or the others.
     local function run(fn, ...)
-        local ok, result = pcall(fn, ...)
+        local ok, result = xpcall(fn, H.noteError, ...)
         if ok then return result end
         local handler = type(_G.geterrorhandler) == "function" and _G.geterrorhandler()
         if type(handler) == "function" then pcall(handler, result) end
@@ -515,6 +622,7 @@ function H.itemTooltipSet(tip, lines)
         local id = it.id or (type(it.link) == "string" and tonumber(it.link:match("item:(%d+)")))
         local pending = frames.st.requestItem(id, false)
         if pending then pending.tooltip = true end
+        if frames.st.auctionTip then frames.st.auctionTip(tip) end
     end
     local dispatch,run=tooltipCallbacks(tip)
     if mode == "script" or mode == nil then
@@ -557,7 +665,7 @@ end
 
 -- The lines of a fake GameTooltip as { { left =, right = }, ... } (a copy), or nil when it is not one.
 function H.tooltipLines(tip)
-    local lines = type(tip) == "table" and rawget(tip, "lines")
+    local lines = type(tip) == "table" and TIP[tip]
     if not lines then return nil end
     local out = {}
     for i, l in ipairs(lines) do out[i] = { left = l.left, right = l.right, color = l.color, rightColor = l.rightColor, wrap = l.wrap } end
@@ -718,10 +826,13 @@ local function ws(f) local s = W[f]; if not s then s = {}; W[f] = s; wSerial = w
 function H.eventScript(f,ev,fn)
     local frames = rawget(f, "_frames8")
     local st = frames and frames.st
+    if ev == "OnUpdate" and fn then H.noteUpdater(f) end
+    if st and st.noteCallback then st.noteCallback(fn) end
     if st and st.traceScript then st.traceScript(f.scripts, ev, fn) end
     local map=W[f] and W[f].intrinsicScripts
     local hook=map and map[ev]
     if not hook or fn==hook.combined then return fn end
+    hook.own=fn
     if not fn then hook.combined=hook.run
     elseif hook.pre then hook.combined=function(...) hook.run(...) return fn(...) end
     else hook.combined=function(...) fn(...) return hook.run(...) end end
@@ -763,6 +874,7 @@ local function getColor(self, vertex)
     local state = W[self]
     local c = state and state.color
     local alpha = vertex and state and state.alpha
+    if not c then c = H.fontColor(self) end
     if not c then return 1, 1, 1, alpha or 1 end
     return c[1], c[2], c[3], alpha or c[4] or 1
 end
@@ -807,15 +919,15 @@ local REAL = {
     GetParent = function(self) return W[self] and W[self].parent end,
     SetParent = function(self, p)
         if type(p) == "string" then p = rawget(_G, p) end
-        local fr = rawget(self, "_frames8")
-        local seen = fr and fr.l9 and REGION_KINDS[tostring(rawget(self, "kind")):lower()] == nil and ws(self).parent ~= p
+        local fr, from = rawget(self, "_frames8"), ws(self).parent
+        local seen = fr and fr.l9 and REGION_KINDS[tostring(rawget(self, "kind")):lower()] == nil and from ~= p
         local before = seen and H.visible(self)
         if seen then -- the last child of its new parent (measured by the order of OnHide, gap W23)
             fr.moved = (fr.moved or 0) + 1
             ws(self).childOrder = #fr + fr.moved * 1e-6
         end
         ws(self).parent = p
-        if fr then rawset(fr, "childIndex", nil) end
+        if from ~= p then H.moveInIndex(fr, self, p, seen) end
         if seen and before ~= H.visible(self) then H.notifyVisibility(fr, self, not before) end
     end,
     -- level 7: attribute names are case-insensitive and SetAttribute runs OnAttributeChanged (setAttr, above)
@@ -924,7 +1036,7 @@ local function tipRegion(tip, side, i)
     return r
 end
 local function tipSync(tip)
-    local lines, upto = tip.lines, rawget(tip, "_regions") or 0
+    local lines, upto = TIP[tip], rawget(tip, "_regions") or 0
     for i, l in ipairs(lines) do
         local left, right = tipRegion(tip, "Left", i), tipRegion(tip, "Right", i)
         left.text, left.shown = l.left, true
@@ -951,13 +1063,13 @@ local function cancelTipFade(tip)
 end
 local function tipReset(tip)
     cancelTipFade(tip)
-    local had = #tip.lines > 0 or rawget(tip, "_item") ~= nil
+    local had = #TIP[tip] > 0 or rawget(tip, "_item") ~= nil
     local frames = rawget(tip, "_frames")
     if frames and frames.l9 and (rawget(tip, "_item") or rawget(tip, "_spell") or rawget(tip, "_unit") or rawget(tip, "processingInfo")) then
         rawset(tip, "processingInfo", nil)
         rawset(tip, "infoList", nil)
     end
-    tip.lines = {}
+    setTipLines(tip, {})
     rawset(tip, "_item", nil)
     rawset(tip, "_refreshItem", nil)
     rawset(tip, "_spell", nil)
@@ -988,7 +1100,10 @@ local TOOLTIP7 = setmetatable({
     GetItem = function(self)
         if rawget(self, "processingInfo") then return GameTooltipDataMixin.GetItem(self) end
         local it = rawget(self, "_item")
-        if not it then return nil end
+        if not it then
+            if self._frames.st and self._frames.st.level10 then return end -- no value at all (measured on both clients: gap T2 on Era, #1108 on Forever)
+            return nil
+        end
         if it.name then return it.name, it.link end
         local name, link = itemInfo(it.id or it.link)
         if it.unavailable and not name then
@@ -1016,7 +1131,7 @@ end
 local function charTipShow(self, item, a, b, c)
     local lines = lastCharTip
     lastCharTip = nil
-    self.lines = {}
+    setTipLines(self, {})
     local frames = rawget(self, "_frames")
     rawset(self, "_item", lines.item)
     if item and frames and frames.preCalls then
@@ -1032,7 +1147,7 @@ local function charTipShow(self, item, a, b, c)
         setShown(self, true)
         return true
     end
-    for i, l in ipairs(lines) do self.lines[i] = { left = l.left, right = l.right, color = l.color, rightColor = l.rightColor } end
+    for i, l in ipairs(lines) do TIP[self][i] = { left = l.left, right = l.right, color = l.color, rightColor = l.rightColor } end
     tipSync(self)
     setShown(self, true)
     if item then H.itemTooltipSet(self) end
@@ -1136,7 +1251,7 @@ TOOLTIP9 = {
     end,
     -- AppendText(text) adds the text to the end of the first line (wiki: API GameTooltip:AppendText); an empty tooltip has no line to add to.
     AppendText = function(self, text)
-        local l = self.lines[1]
+        local l = TIP[self][1]
         if not l or text == nil then return end
         l.left = tostring(l.left or "") .. tostring(text)
         tipSync(self)
@@ -1165,7 +1280,7 @@ TOOLTIP9 = {
     end,
     -- AddTexture(texture) puts a texture on the last line (wiki: API GameTooltip:AddTexture); with no line it does nothing.
     AddTexture = function(self, texture)
-        local l = self.lines[#self.lines]
+        local l = TIP[self][#TIP[self]]
         if l then l.texture = texture end
     end,
     -- AddFontStrings(left, right) hands the tooltip the font strings of its next line (Blizzard GameTooltip.xml); the fake keeps its own.
@@ -1199,7 +1314,7 @@ TOOLTIP9 = {
     end,
     Show = function(self)
         cancelTipFade(self)
-        if #self.lines > 0 or ws(self).allowEmpty ~= false then setShown(self, true) end
+        if #TIP[self] > 0 or ws(self).allowEmpty ~= false then setShown(self, true) end
     end,
     SetAllowShowWithNoLines = function(self, allow) ws(self).allowEmpty = allow end,
     SetCustomWordWrapMinWidth = function(self, width) ws(self).wrapMinWidth = width end,
@@ -1209,7 +1324,7 @@ TOOLTIP9 = {
         if self.owner then self:ClearAllPoints(); self:SetPoint("BOTTOM", self.owner, "TOP") end
     end,
     AddAtlas = function(self, atlas, settings)
-        local l = self.lines[#self.lines]
+        local l = TIP[self][#TIP[self]]
         if l then l.atlas, l.textureSettings, l.texture = atlas, settings, nil end
     end,
     SetFrameStack = function(self, hidden, regions, changed)
@@ -1225,9 +1340,9 @@ TOOLTIP9 = {
     CopyTooltip = function(self, from)
         if from == self then return end
         tipReset(self)
-        for i, line in ipairs(from.lines) do
-            self.lines[i] = {}
-            for k, v in pairs(line) do self.lines[i][k] = v end
+        for i, line in ipairs(TIP[from] or {}) do
+            TIP[self][i] = {}
+            for k, v in pairs(line) do TIP[self][i][k] = v end
         end
         for _, key in ipairs({ "_item", "_unit", "_spell" }) do rawset(self, key, rawget(from, key)) end
         tipSync(self)
@@ -1399,13 +1514,15 @@ local function member(frames, k)
         return function(self, ev, fn)
             if fn then needsScript(self, "HookScript", ev) end
             -- A client on the processor path has no OnTooltipSetItem script on its tooltip: registering the hook fails (measured; the message is not).
-            if ev == "OnTooltipSetItem" and rawget(self, "lines") and frames.surface and frames.surface.tooltipHooks == "processor" then
+            if ev == "OnTooltipSetItem" and TIP[self] and frames.surface and frames.surface.tooltipHooks == "processor" then
                 error('Frame:HookScript(): GameTooltip doesn\'t have a "OnTooltipSetItem" script', 2)
             end
             -- Level 7: a hook on a script with no handler is the handler (wiki: "equivalent to SetScript"), and it returns true.
             local remember = frames.st and frames.st.traceScript
+            if frames.st and frames.st.noteCallback then frames.st.noteCallback(fn) end
             if frames.real and not self.scripts[ev] then
                 self.scripts[ev] = fn
+                if ev == "OnUpdate" and fn then H.noteUpdater(self) end
                 if remember then remember(self.scripts, ev, fn) end
                 return true
             end
@@ -1466,7 +1583,13 @@ local function member(frames, k)
     return function(self, ...)
         rawset(self, "calls", rawget(self, "calls") or {})
         self.calls[k] = { n = select("#", ...), ... }
-        return stubFrame(frames)
+        -- At level 10 Blizzard's code makes such calls at each event: one answer for each method, or the client grows all the time. Only for
+        -- a method that acts. One that makes an object gives a new one each time (AlertFrame:AddQueuedAlertFrameSubSystem).
+        if not (frames.st and frames.st.level10 and (k:find("^Set") and not k:find("^Set[Uu]p") or k:find("^Update") or k:find("^Refresh"))) then return stubFrame(frames) end
+        local answers = ws(self).answers or {}
+        ws(self).answers = answers
+        answers[k] = answers[k] or stubFrame(frames)
+        return answers[k]
     end
 end
 
@@ -1506,9 +1629,23 @@ H.blizzardFrames = setmetatable({}, { __mode = "k" })
 -- client data behind it, once per name in frames.guessed9, for the runner's warning. A typo (GameMenuFrame.Tilte) answers as
 -- a frame, so only this record tells the author.
 H.guessPath = setmetatable({}, { __mode = "k" })
+-- Level 10: whether Blizzard's own code asks for the key. That says nothing about the addon, so the report leaves it out.
+function H.stockAsks(frames)
+    if not frames.built10 then return false end
+    if frames.recorded10 then return true end -- the login is being built
+    local source = "@" .. frames.st.uiSource.folder .. "/"
+    for level = 3, 20 do
+        local info = debug.getinfo(level, "S")
+        if not info then return false end
+        if info.source:sub(1, #source) == source then return true end
+        if info.what ~= "C" and info.source:sub(1, #modelSource) ~= modelSource then return false end
+    end
+    return false
+end
 function H.noteGuess(frames, self, k)
     local base = H.widgetName(self) or H.guessPath[self]
     local label = (base and tostring(base) or "?") .. (k:sub(1, 1) == "(" and "" or ".") .. tostring(k)
+    if H.stockAsks(frames) then return label end
     frames.guessed9 = frames.guessed9 or {}
     frames.seenGuess9 = frames.seenGuess9 or {}
     if not frames.seenGuess9[label] then
@@ -1517,16 +1654,34 @@ function H.noteGuess(frames, self, k)
     end
     return label
 end
+-- Moves one frame in the index below: with a whole login screen, a new index for each move takes minutes. A region drops the index.
+function H.moveInIndex(frames, self, p, isFrame)
+    local ix = frames and rawget(frames, "childIndex")
+    if not ix then return end
+    if not isFrame then rawset(frames, "childIndex", nil) return end
+    if ix.at[self] == nil then return end -- it joins with its new parent when the index grows
+    local old, new = ix.kids[ix.at[self]], p ~= nil and (ix.kids[p] or {}) or nil
+    for i, child in ipairs(old or {}) do if child == self then table.remove(old, i) break end end
+    if new then new[#new + 1] = self; ix.kids[p] = new end
+    ix.moved = ix.moved or {}; ix.moved[self] = ws(self).childOrder
+    ix.at[self] = p or false
+    if not p then ix.roots[self] = true elseif ix.at[p] == nil then ix.roots[p] = true end
+end
 -- The frames of a parent come from an index built once and grown with the frame list (a walk over a large tree scanned the whole list
--- for every frame); SetParent drops it.
-local function indexedChildren(frames, self, regions, shownOnly)
+-- for every frame); SetParent moves a frame in it, or drops it for a region.
+local function frameIndex(frames)
     local ix = rawget(frames, "childIndex")
-    if not ix then ix = { n = 0, kids = {} }; rawset(frames, "childIndex", ix) end
+    -- at: the parent each frame is listed under. pos: its place in the frame list. roots: frames without a parent, and parents outside the list.
+    if not ix then ix = { n = 0, kids = {}, at = {}, pos = {}, roots = {} }; rawset(frames, "childIndex", ix) end
     for i = ix.n + 1, #frames do
         local w = W[frames[i]]
+        ix.at[frames[i]] = w and w.parent or false
+        ix.pos[frames[i]] = i
+        if not (w and w.parent) then ix.roots[frames[i]] = true end
         if w and w.parent ~= nil then
             local l = ix.kids[w.parent]
             if not l then l = {}; ix.kids[w.parent] = l end
+            if ix.at[w.parent] == nil then ix.roots[w.parent] = true end
             local at, order = #l + 1, w.childOrder or i
             while ix.moved and at > 1 and ix.moved[l[at - 1]] and ix.moved[l[at - 1]] > order do at = at - 1 end
             if w.childOrder then ix.moved = ix.moved or {}; ix.moved[frames[i]] = order end
@@ -1534,10 +1689,34 @@ local function indexedChildren(frames, self, regions, shownOnly)
         end
     end
     ix.n = #frames
-    local out = {}
+    return ix
+end
+-- The frames that are shown with all their parents, each with its place in the frame list. A login has tens of thousands of hidden frames,
+-- so this walks down from the roots and leaves a hidden branch at its top.
+function H.shownFrames(frames)
+    local ix, out, seen = frameIndex(frames), {}, {}
+    local function walk(f)
+        if seen[f] or not rawget(f, "shown") then return end
+        seen[f] = true
+        if ix.pos[f] then out[f] = ix.pos[f] end
+        for _, c in ipairs(ix.kids[f] or {}) do if W[c] and W[c].parent == f then walk(c) end end
+    end
+    -- A parent outside the list can have parents of its own, and a test can give a parent that is no frame. Such a value hides nothing.
+    local function shownAbove(f, depth)
+        return type(f) ~= "table" or depth > 100 or rawget(f, "shown") and shownAbove(W[f] and W[f].parent, depth + 1)
+    end
+    for f in pairs(ix.roots) do
+        if type(f) ~= "table" then
+            for _, c in ipairs(ix.kids[f] or {}) do if W[c] and W[c].parent == f then walk(c) end end
+        elseif (not ix.pos[f] or not (W[f] and W[f].parent)) and shownAbove(W[f] and W[f].parent, 0) then walk(f) end
+    end
+    return out
+end
+local function indexedChildren(frames, self, regions, shownOnly)
+    local ix, out = frameIndex(frames), {}
     for _, f in ipairs(ix.kids[self] or {}) do
         -- The flattened template census includes nested keys. Only real XML children belong in the traversal.
-        if W[f] and not W[f].censusPlaceholder and not H.guessedKeys[f] and W[f].parent == self
+        if W[f] and not W[f].censusPlaceholder and not W[f].noChild and not H.guessedKeys[f] and W[f].parent == self
             and (not shownOnly or f.shown) and (REGION_KINDS[tostring(f.kind):lower()] or false) == regions then
             out[#out + 1] = f
         end
@@ -1545,7 +1724,13 @@ local function indexedChildren(frames, self, regions, shownOnly)
     return out
 end
 local function childrenOf(frames, self, regions)
-    return unpack(indexedChildren(frames, self, regions))
+    local list = indexedChildren(frames, self, regions)
+    -- Level 10: a recorded key whose kind nobody measured stands for a font string as often as for a frame. Blizzard's file made the
+    -- children of this frame, and a layout that also counts such a stand-in measures from the corner of the screen.
+    if frames.built10 and frames.built10[self] then
+        for i = #list, 1, -1 do if ws(list[i]).unmeasured then table.remove(list, i) end end
+    end
+    return unpack(list)
 end
 
 -- Snapshot the recipients before callbacks can hide, move or show them again.
@@ -1590,7 +1775,7 @@ local WIDGET_PARENT = { button = "frame", checkbutton = "button", editbox = "fra
     statusbar = "frame", cooldown = "frame", gametooltip = "frame", colorselect = "frame", messageframe = "frame",
     scrollingmessageframe = "frame", simplehtml = "frame", model = "frame", playermodel = "model", dressupmodel = "playermodel",
     tabardmodel = "playermodel", cinematicmodel = "playermodel", modelscene = "frame", eventframe = "frame", dropdownbutton = "button",
-    itembutton = "button", minimap = "frame", movieframe = "frame", browser = "frame", frame = "region", texture = "region",
+    itembutton = "button", eventbutton = "button", dropdowntogglebutton = "button", auracontainer = "frame", minimap = "frame", movieframe = "frame", browser = "frame", frame = "region", texture = "region",
     masktexture = "texture", line = "texture", fontstring = "region", vectorgraphics = "region", region = "scriptregion", scriptregion = "object",
     animationgroup = "object", animation = "object", font = "object" }
 -- Methods every widget has, whatever its type's census lists.
@@ -1715,11 +1900,14 @@ local REAL8 = {
     GetSize = readDimensions,
     SetMinMaxValues = function(self, lo, hi) local s = ws(self); s.lo, s.hi = tonumber(lo) or 0, tonumber(hi) or 0 end,
     GetMinMaxValues = function(self) return W[self] and W[self].lo or 0, W[self] and W[self].hi or 0 end,
-    SetTexture = function(self, tex) ws(self).texture = tex; return true end,
+    SetTexture = function(self, tex) local s = ws(self); s.texture = tex; if tex == nil then s.picture = false end; return true end, -- picture: an atlas set before is gone too
     GetTexture = function(self) return W[self] and W[self].texture end,
     SetScrollChild = function(self, c)
         ws(self).scrollChild = c
-        if type(c) == "table" then ws(c).parent = self end
+        if type(c) == "table" and ws(c).parent ~= self then
+            ws(c).parent = self
+            H.moveInIndex(rawget(c, "_frames8"), c, self, false)
+        end
         local fr = rawget(self, "_frames8")
         if fr and fr.l9 then H.state9.scrollChildSet(self, c) end
     end,
@@ -1803,6 +1991,54 @@ function H.inRange(self, value)
     if not s or not s.lo or not s.hi or type(value) ~= "number" then return value end
     return math.min(math.max(value, s.lo), s.hi)
 end
+do -- the slider of level 10, in a block of its own: a Lua file holds at most 200 local variables
+-- The nearest single precision number: the client keeps a slider's value and step as one.
+local function single(v)
+    if v == 0 or v ~= v or v == math.huge or v == -math.huge then return v end
+    local m, e = math.frexp(v)
+    m = m * 2 ^ 24
+    local whole = math.floor(m)
+    if m - whole > 0.5 or (m - whole == 0.5 and whole % 2 == 1) then whole = whole + 1 end -- a tie goes to the even number
+    return math.ldexp(whole, e - 24)
+end
+-- Measured on both clients (CTSample values, #1108): a slider always keeps its value on a step from the minimum, also without SetObeyStepOnDrag,
+-- and up from the middle. The maximum stays the maximum. The step of a new slider is 0.001, so a value can come back a little different.
+local function onStep(self, value)
+    local s, by = W[self], single(self:GetValueStep() or 0)
+    value = math.min(math.max(single(value), s.lo), s.hi)
+    if by <= 0 or value >= s.hi then return value end
+    return math.min(s.hi, single(s.lo + single(math.floor(single(single(value - s.lo) / by) + 0.5) * by)))
+end
+-- The level 10 slider. It moves its value itself, so an addon that replaces SetValue is not called back.
+function H.moveSlider(self, value, quiet)
+    local s = ws(self)
+    if s.lo == nil then value = single(value) else value = onStep(self, value) end -- only a recorded slider can lack its range here
+    -- Measured on both clients (#1108): a move of 0.00000006 (0.9 on a new step) tells nothing, one of 0.0000005 (5 on a new step) does.
+    -- The limit between them is inferred: the smallest step of a single precision 1 (gap W23).
+    local tells = not s.value or math.abs(value - s.value) > 2 ^ -23
+    s.value = value -- a small move is kept, so the value stays inside its range
+    if tells and not quiet then runScript(self, "OnValueChanged", value, false) end
+end
+H.slider10 = {
+    SetValue = function(self, real, recorded, value)
+        if ws(self).lo ~= nil or recorded then H.moveSlider(self, tonumber(value) or 0) end
+    end,
+    SetValueStep = function(self, real, _, ...)
+        real(self, ...)
+        local s = ws(self)
+        if s.value ~= nil and s.lo ~= nil then H.moveSlider(self, s.value) end
+    end,
+    SetMinMaxValues = function(self, real, _, lo, hi)
+        local s = ws(self)
+        lo, hi = single(tonumber(lo) or 0), single(tonumber(hi) or 0) -- single precision is inferred for the limits (gap W23)
+        if lo > hi then error("Slider:SetMinMaxValues(): max must be >= min", 3) end
+        if lo == s.lo and hi == s.hi then return end
+        real(self, lo, hi)
+        runScript(self, "OnMinMaxChanged", lo, hi)
+        if s.value ~= nil then H.moveSlider(self, s.value) end -- a value that nobody set does not move and tells nothing
+    end,
+}
+end
 local NUMBER_SUFFIX9
 local function decoration(k)
     return k:find("Inset") or k:find("NineSlice") or k:find("Border") or k:find("Background") or k:find("Overlay") or k:find("Portrait") or k == "Bg" or k == "BG"
@@ -1833,11 +2069,11 @@ local function sharedMeta(frames, kind, census)
                 error("Usage: " .. k .. " requires an argument", 2)
             end
             local real = (vector and vector[k])
-                or (type(self) == "table" and rawget(self, "lines") and ((frames.l9 and TOOLTIP9[k]) or TOOLTIP7[k])) or REAL8[k]
+                or (type(self) == "table" and TIP[self] and ((frames.l9 and TOOLTIP9[k]) or TOOLTIP7[k])) or REAL8[k]
                 or (frames.l9 and SMF9[k] and type(self) == "table" and (tostring(rawget(self, "kind")):lower() == "scrollingmessageframe"
                     or (H.widgetName(self) or ""):match("^ChatFrame%d+$")) and smfMethod(k)) or member(frames, k)
             if type(self) == "table" and self.protected and combatRestricted(frames,k) then
-                if inCombat() then
+                if inCombat() and not (frames.st and frames.st.secureCall and frames.st.secureCall(k, self)) then
                     if frames.st then
                         frames.st.blockedActions = frames.st.blockedActions or {}
                         frames.st.blockedActions[#frames.st.blockedActions + 1] = { addon = "Addon", action = k, frame = self.name }
@@ -1862,13 +2098,19 @@ local function sharedMeta(frames, kind, census)
             if frames.l9 and k == "SetValue" and (key == "slider" or key == "statusbar") and ws(self).lo == nil then return end
             if frames.l9 and k == "SetValue" and kind and kind:lower() == "statusbar" then
                 local before = self:GetValue()
+                if frames.st and frames.st.level10 then before = ws(self).value end -- the first value always tells (#1108)
                 H.state9.setStatusValue(self, ...)
                 local value = self:GetValue()
                 if value ~= before then runScript(self, "OnValueChanged", value) end
                 return
             end
+            local ten = frames.l9 and frames.st and frames.st.level10 and type(self) == "table"
+            -- Measured on both clients (CTSample values, #1108): a status bar that has no value yet answers its minimum.
+            if ten and k == "GetValue" and kind and kind:lower() == "statusbar" and W[self] and W[self].value == nil then return W[self].lo or 0 end
+            if ten and H.slider10[k] and kind and kind:lower() == "slider" then return H.slider10[k](self, real, census, ...) end
             if frames.l9 and k == "SetMinMaxValues" and kind and (kind:lower() == "statusbar" or key == "slider") then
                 local lo, hi = self:GetMinMaxValues()
+                if ten and ws(self).lo == nil then lo = nil end -- the first range always tells, also 0 to 0
                 local from, to = tonumber((...)) or 0, tonumber((select(2, ...))) or 0
                 -- Measured (CTProbeWidgets, gap W23): a reversed range is an error on a Slider, and the upper value twice on a StatusBar.
                 if from > to then
@@ -1878,7 +2120,8 @@ local function sharedMeta(frames, kind, census)
                 real(self, from, to, select(3, ...))
                 local newLo, newHi = self:GetMinMaxValues()
                 if newLo ~= lo or newHi ~= hi then runScript(self, "OnMinMaxChanged", newLo, newHi) end
-                -- A narrower range moves the value into it.
+                -- A narrower range moves the value into it. A value that nobody set does not move and tells nothing (#1108).
+                if ten and ws(self).value == nil then return end
                 if H.inRange(self, self:GetValue()) ~= self:GetValue() then self:SetValue(self:GetValue()) end
                 return
             end
@@ -1917,6 +2160,9 @@ local function sharedMeta(frames, kind, census)
         for k in pairs(allowed) do local _ = index[k] end
         for k in pairs(UNIVERSAL8) do local _ = index[k] end
     end
+    frames.methodTables = frames.methodTables or {} -- the option secrets of ct test wraps some methods (tests/fake_secret_frames.lua)
+    table.insert(frames.methodTables, index)
+    if frames.newMethods then frames.newMethods(index) end
     mt = { __index = index }
     -- Level 9 (#391): a frame of no known type (a key the census lists, a template's child) answers a key that is no widget method
     -- as a frame, since a child frame is read as Parent.Child.Grandchild (SettingsPanel.Container.SettingsList) and the census lists
@@ -1936,6 +2182,8 @@ local function sharedMeta(frames, kind, census)
             if vector and vector[k] then return index[k] end
             local w9 = frames.widgets9 and frames.widgets9[key]
             if w9 and w9[k] then return index[k] end -- DropdownButton:SetupMenu
+            -- Level 10: Blizzard's own code builds the frame, so a key that it did not set reads nil, as in the game.
+            if census and allowed and frames.built10 and frames.built10[self] then return nil end
             if type(k) == "string" and not k:match("^%u") then return nil end
             -- A census frame of a measured kind has no method of another widget type (FriendsTooltip is a plain Frame made from
             -- TooltipBackdropTemplate, Blizzard_FriendsFrame/*/FriendsFrame.xml: no NumLines): nil, not a stub.
@@ -2016,7 +2264,7 @@ local function sharedMeta(frames, kind, census)
                 frames.guessedKeysList = frames.guessedKeysList or {}
                 local gk = (tostring(H.widgetName(self) or self.kind or "Frame")) .. "." .. tostring(k)
                 if not frames.guessedKeysSeen then frames.guessedKeysSeen = {} end
-                if not frames.guessedKeysSeen[gk] then
+                if not frames.guessedKeysSeen[gk] and not H.stockAsks(frames) then
                     frames.guessedKeysSeen[gk] = true
                     frames.guessedKeysList[#frames.guessedKeysList + 1] = gk
                 end
@@ -2074,13 +2322,28 @@ end
 
 -- Level 8 (#391): a template name neither an addon's XML, Blizzard's templates (tools/templates_from_source.lua) nor the census
 -- (templateNames, templates) holds is kept once, in order, for the runner's warning.
-local function noteUnknownTemplate(frames, template)
+-- The game finds a template without regard to case (#157). sourceTemplates: names of Blizzard's XML that the census lacks, because their addon
+-- loads on demand. The game knows them only after that. Here they never raise.
+function H.foldedTemplate(surface, name)
+    local lower = surface.templatesFolded
+    if not lower then
+        lower = {}
+        for _, names in ipairs({ surface.game.templateNames, surface.templates or {}, surface.sourceTemplates or {} }) do
+            for known in pairs(names) do if type(known) == "string" then lower[known:lower()] = true end end
+        end
+        surface.templatesFolded = lower
+    end
+    return lower[name:lower()]
+end
+local function noteUnknownTemplate(frames, template, raise)
     local surface = frames.surface
     local game = surface and surface.game
     if not (game and game.templateNames) then return end
     for name in template:gmatch("[^,%s]+") do
         if not (frames.addonTemplates[name] or (frames.templates8 and frames.templates8[name]) or (surface.templates8 and surface.templates8[name])
                 or game.templateNames[name] or (surface.templates and surface.templates[name])) then
+            -- Forever 1.60.1.71619 raised this for CreateFrame (#1220). XML with a missing template only gets the warning: not measured (gap W12).
+            if raise and not H.foldedTemplate(surface, name) then error("CreateFrame(): Couldn't find inherited node '" .. name .. "'", 0) end
             -- A test can use the same missing template before the addon does.
             if frames.l9 and frames.st and frames.st.onChosen then frames.st.onChosen("templates." .. name) end
             frames.unknownTemplates = frames.unknownTemplates or {}
@@ -2148,20 +2411,63 @@ function H.expandParent(name, parent)
     end
     return (name:gsub("%$parent", function() return pname or "" end))
 end
+-- The frames that have had an OnUpdate script, by their place in frames, in rising order: the clock looks only at these, not at each
+-- frame for each step (st.advance). frames only grows, so a place stays true. A frame stays in the list when its script is cleared.
+H.framesOf = setmetatable({}, { __mode = "kv" }) -- the client of a frame; weak both ways, so an old client is still collected
+function H.noteUpdater(f)
+    local frames = H.framesOf[f]
+    local n = frames and frames.places[f]
+    if not n or frames.listed[n] then return end
+    frames.listed[n] = true
+    local list = frames.updaters
+    local i = #list
+    while i > 0 and list[i] > n do list[i + 1] = list[i]; i = i - 1 end
+    list[i + 1] = n
+end
+-- An empty script table for a frame. The client writes some scripts straight into it, so the table reports a new OnUpdate itself.
+-- SetScript and HookScript report it too: an addon can put a table of its own in the field "scripts".
+function H.scriptTable(frames, f)
+    if not frames.owners then
+        local owners = setmetatable({}, { __mode = "k" })
+        frames.owners, frames.listed, frames.updaters = owners, {}, {}
+        frames.scriptMeta = { __newindex = function(t, k, v)
+            rawset(t, k, v)
+            if k == "OnUpdate" and v ~= nil then H.noteUpdater(frames[owners[t]]) end
+        end }
+    end
+    local t = setmetatable({}, frames.scriptMeta)
+    frames.owners[t] = frames.places[f]
+    return t
+end
+-- The next place in the rising list after n (step 1) or before it (step -1), or nil. The list can grow while a script runs.
+function H.nextUpdater(list, n, step)
+    local low, high = 1, #list + 1 -- the first entry above n (step 1), or the first at n or above (step -1)
+    while low < high do
+        local mid = math.floor((low + high) / 2)
+        if list[mid] > n or step < 0 and list[mid] == n then high = mid else low = mid + 1 end
+    end
+    return list[step > 0 and low or low - 1]
+end
 function stubFrame(frames, template, name, kind, parent, census, register, initial)
     if template and frames.l8 and type(template) == "string" then noteUnknownTemplate(frames, template) end
     local eventType = frames.eventTypes and frames.eventTypes[kind]
     if eventType then kind = eventType.type end
-    local f = { shown = true, scripts = {}, hooks = {}, attrs = {}, drivers = {}, events = {}, template = template, name = name, kind = kind }
+    local intrinsic = frames.intrinsicBase and frames.intrinsicBase[kind] and kind -- level 10: its frame answers with the type it extends
+    if intrinsic then kind = frames.intrinsicBase[intrinsic] end
+    local f = { shown = true, hooks = {}, attrs = {}, drivers = {}, events = {}, template = template, name = name, kind = kind }
     if frames.l9 then ws(f).widgetName, ws(f).census = name or false, census or nil end
     if parent then ws(f).parent = parent end
+    for method, fn in pairs(frames.kindMethods and frames.kindMethods[kind] or {}) do f[method] = fn end -- tests/fake_stock.lua
     if initial then
         f.shown = not initial.hidden
         ws(f).id = initial.id
     end
     f.protected = template and (template:find("Secure", 1, true) or frames.l9 and template:lower():find("%f[%a]secure")) and true or false
     frames[#frames + 1] = f
-    if type(kind) == "string" and kind:lower() == "gametooltip" then f.lines = {}; f.shown = false; rawset(f, "_frames", frames) end
+    frames.places = frames.places or setmetatable({}, { __mode = "k" })
+    frames.places[f], H.framesOf[f] = #frames, frames
+    f.scripts = H.scriptTable(frames, f)
+    if type(kind) == "string" and kind:lower() == "gametooltip" then setTipLines(f, {}); f.shown = false; rawset(f, "_frames", frames) end
     local methods = frames.surface and type(kind) == "string" and frames.surface.widgetsByLower[kind:lower()]
     local keys
     if methods and template then methods, keys = H.templateMethods(frames.surface, kind, template) end
@@ -2174,12 +2480,14 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
         -- The census's template methods the type lacks (BackdropTemplate's SetBackdrop) go on the frame, as a mixin puts them.
         local typeSet = type(kind) == "string" and frames.surface and frames.surface.widgetsByLower[kind:lower()]
         if methods and typeSet and methods ~= typeSet then
-            for k in pairs(methods) do if not typeSet[k] and rawget(f, k) == nil then rawset(f, k, (frames.l9 and rawget(f, "lines") and (TOOLTIP9[k] or TOOLTIP7[k])) or member(frames, k)) end end
+            for k in pairs(methods) do if not typeSet[k] and rawget(f, k) == nil then rawset(f, k, (frames.l9 and TIP[f] and (TOOLTIP9[k] or TOOLTIP7[k])) or member(frames, k)) end end
         end
         -- Level 9 (#405): an EditBox has a text font string and a caret texture of its own, in that order, before any template's
         -- regions (a frame's GetRegions lists them; Blizzard's InputBoxTemplate regions follow).
         if frames.l9 and type(kind) == "string" and kind:lower() == "editbox" then
             ws(made).editBoxLabel = H.makeRegion(frames, made, nil, "FontString", "ARTWORK")
+            frames.editBoxes9 = frames.editBoxes9 or {}
+            table.insert(frames.editBoxes9, made)
             H.makeRegion(frames, made, nil, "Texture", "OVERLAY")
         elseif frames.l9 and type(kind) == "string" and kind:lower() == "cooldown" then
             ws(made).countdown = stubFrame(frames, nil, nil, "FontString", made)
@@ -2199,7 +2507,9 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
         elseif frames.l9 and kind == "DropdownButton" and frames.st and frames.st.setupDropdownButton then frames.st.setupDropdownButton(made)
         elseif frames.l9 and kind == "ItemButton" and frames.templates8 and frames.templates8.ItemButton then H.applyTemplates(frames, made, "ItemButton")
         -- Level 9 with a UI source (#157): a frame of an intrinsic type the source declares (EventFrame, EventButton) takes its mixin and OnLoad.
-        elseif frames.l9 and type(kind) == "string" and frames.templates8 and frames.templates8[kind] and frames.templates8[kind].intrinsic then H.applyTemplates(frames, made, kind) end
+        elseif frames.l9 and type(kind) == "string" and frames.templates8 and frames.templates8[intrinsic or kind] and frames.templates8[intrinsic or kind].intrinsic then
+            H.applyTemplates(frames, made, intrinsic or kind)
+        end
         if template and not frames.building then
             -- Child and parent OnLoad must see the inherited visibility. A handler may then change it.
             if frames.l9 and type(template) == "string" then H.applyRoot(frames, made, parent, nil, template) end
@@ -2209,7 +2519,7 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
             -- and AuctionatorAHFrameTemplate's open-event setup.
             if frames.l9 and H.visible(made) then H.notifyVisibility(frames, made, true, true) end
         end
-        if rawget(f, "lines") then for i = 1, tipStatic(frames) do tipRegion(made, "Left", i); tipRegion(made, "Right", i) end end
+        if TIP[f] then for i = 1, tipStatic(frames) do tipRegion(made, "Left", i); tipRegion(made, "Right", i) end end
         return made
     end
     local made = setmetatable(f, { __index = function(t, k)
@@ -2221,10 +2531,10 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
         if methods and not methods[k] then return nil end
         -- A permissive method stub must not impersonate addon data or a missing template child.
         if not methods and (type(k) ~= "string" or not k:match("^%u") or k == "ScrollBar") then return nil end
-        local fn = rawget(f, "lines") and ((frames.l9 and TOOLTIP9[k]) or (frames.real and TOOLTIP7 or TOOLTIP)[k]) or member(frames, k)
+        local fn = TIP[f] and ((frames.l9 and TOOLTIP9[k]) or (frames.real and TOOLTIP7 or TOOLTIP)[k]) or member(frames, k)
         if not (f.protected and combatRestricted(frames,k)) then return fn end
         return function(self, ...)
-            if inCombat() then
+            if inCombat() and not (frames.st and frames.st.secureCall and frames.st.secureCall(k, self)) then
                 if frames.st then
                     frames.st.blockedActions = frames.st.blockedActions or {}
                     frames.st.blockedActions[#frames.st.blockedActions + 1] = { addon = "Addon", action = k, frame = self.name }
@@ -2245,18 +2555,43 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
             return fn(self, ...)
         end
     end })
-    if frames.real and rawget(f, "lines") then -- level 7: the template's hidden text regions (tipRegion)
+    if frames.real and TIP[f] then -- level 7: the template's hidden text regions (tipRegion)
         for i = 1, tipStatic(frames) do tipRegion(made, "Left", i); tipRegion(made, "Right", i) end
     end
     return made
+end
+
+-- Whether the code of a function has this name, such as "GetOwnerAuctionItems" in a call of it. With a frame and the method called, another
+-- name in that code counts too when the frame keeps the method there: Blizzard's bars save Hide as HideBase.
+do
+    local constant = require("jit.util").funck
+    local named = setmetatable({}, { __mode = "k" })
+    H.hookOriginal = setmetatable({}, { __mode = "k" }) -- what a hooksecurefunc wrapper replaced
+    function H.codeNames(fn, name, frame, method)
+        local known = named[fn]
+        if not known then
+            known = {}
+            named[fn] = known
+            local i = -1
+            local value = constant(fn, i)
+            while value ~= nil do
+                if type(value) == "string" then known[value] = true end
+                i = i - 1
+                value = constant(fn, i)
+            end
+        end
+        if known[name] or known[name:match("[^.]+$")] then return true end
+        for other in pairs(frame and known or {}) do if (H.hookOriginal[rawget(frame, other)] or rawget(frame, other)) == method then return true end end
+        return false
+    end
 end
 
 -- Taint of global names (offline level 6, measured in game, docs/contracts.md): a game global that addon code replaces reads as
 -- insecure from then on, and putting the original back does not clear it. st.checkTaint() compares each game global with the value
 -- it had when the fake client was built and latches a change for good; issecurevariable and the runner call it, the runner
 -- also after every step. A replace and a restore inside one step, with no check between, is not seen. hooksecurefunc runs the hook
--- after the original and leaves the name secure. A member of a table stays secure, and a protected action does not read taint
--- yet: ADDON_ACTION_BLOCKED needs an in-game probe of a Blizzard path that reads a tainted global.
+-- after the original and leaves the name secure. A member of a table stays secure. From level
+-- 10, Blizzard's code that names a tainted global may not change a protected frame in combat (st.secureCall).
 function H.taint(st)
     st.tainted = {}
     st.taintedTables = setmetatable({}, { __mode = "k" })
@@ -2278,6 +2613,7 @@ function H.taint(st)
             forbidden[owner][key] = rawget(owner, key)
         end
     end
+    st.runningHook = {}
     _G.hooksecurefunc = function(a, b, c)
         local tbl, name, fn = _G, a, b
         if type(a) == "table" then tbl, name, fn = a, b, c end
@@ -2298,9 +2634,11 @@ function H.taint(st)
             if observe then observe(fn) end
             local prevExec = st.taintedExec
             st.taintedExec = true
+            local outer = st.runningHook[wrapper]
+            st.runningHook[wrapper] = fn -- a hook that ends in a tail call leaves no frame of its own
             -- A hook that throws does not change what the original returned: the error goes to the error handler.
-            local ok, err = pcall(fn, ...)
-            st.taintedExec = prevExec
+            local ok, err = xpcall(fn, H.noteError, ...)
+            st.taintedExec, st.runningHook[wrapper] = prevExec, outer
             if not ok then
                 st.hookErrors = st.hookErrors or {}
                 st.hookErrors[#st.hookErrors + 1] = tostring(err)
@@ -2309,6 +2647,9 @@ function H.taint(st)
             end
             return unpack(r, 1, r.n)
         end
+        H.hookOriginal[wrapper] = H.hookOriginal[orig] or orig
+        if st.hookWrappers then st.hookWrappers[wrapper] = true end
+        if st.secretParts then st.secretParts.pass(wrapper) end
         rawset(tbl, name, wrapper)
         if tbl == _G and st.secureValue and st.secureValue[name] ~= nil then st.secureValue[name] = wrapper end
         if tbl ~= _G and st.secureTables and st.secureTables[tbl] and st.secureTables[tbl][name] ~= nil then
@@ -2321,16 +2662,127 @@ function H.taint(st)
         for name in pairs(st.secureValue or {}) do
             st.secureValue[name] = rawget(_G, name)
         end
+        for name in pairs(st.secureNil) do
+            if rawget(_G, name) ~= nil then st.secureValue[name] = rawget(_G, name); st.secureNil[name] = nil end
+        end
         for tbl, snap in pairs(st.secureTables or {}) do
             for k in pairs(snap) do snap[k] = rawget(tbl, k) end
         end
     end
+    -- Whether a name that the client owns has another value than the client gave it. secureNil: the names that Blizzard's code cleared.
+    st.secureNil = {}
+    function st.globalChanged(name)
+        local known = st.secureValue
+        return known ~= nil and (known[name] ~= nil or st.secureNil[name] == true) and rawget(_G, name) ~= known[name]
+    end
+    -- Code of the fake client itself, by its folder: an addon can have a file named fake_chat.lua too.
+    local function ownCode(source)
+        local folder, name = source:match("^@(.*)[/\\]([^/\\]+)$")
+        if folder and H.runnerSource and folder == H.runnerSource:match("^@(.*)[/\\]") then return true end -- tools/: the runner and what starts it
+        return folder == here and (name == "harness.lua" or name:find("^fake_[%w_]+%.lua$") ~= nil)
+    end
+    local function foreign(fn)
+        local info = type(fn) == "function" and debug.getinfo(fn, "S")
+        local stock = st.uiSource and st.uiSource.folder and "@" .. st.uiSource.folder .. "/"
+        return info and info.what ~= "C" and not (stock and info.source:sub(1, #stock) == stock) and not ownCode(info.source) or false
+    end
+    -- Level 10: a global that Blizzard's own code writes. The value is the client's, unless an addon or a test called that code.
+    -- An addon's earlier change stays recorded. The nearest function that is not Blizzard's or the fake client's decides; an event, a timer or
+    -- the player's input ends the search. LuaJIT drops the frame of a function that ends with "return other()", so the function that it started is asked too.
+    -- Not seen: Blizzard's function as the body of a coroutine that an addon starts.
+    local registered = setmetatable({}, { __mode = "k" }) -- Blizzard's functions that an addon or a test last gave to a script or a timer
+    local function addonPath()
+        local level = 3 -- the caller of the function that asks
+        while not st.taintedExec do
+            local info = debug.getinfo(level, "f")
+            if not info then return false end
+            if info.func == st.pathCall or info.func == H.inputDispatch then
+                local above = debug.getinfo(level + 1, "f")
+                if not (above and above.func == st.secureRun) then -- securecall keeps the path of its caller
+                    local _, protect = debug.getlocal(level, 1)
+                    local _, target = debug.getlocal(level, protect == H.budgeted and -2 or -1)
+                    return foreign(target) or registered[target] or false
+                end
+            elseif foreign(info.func) then return true end
+            level = level + 1
+        end
+        return true
+    end
+    -- Level 10: a script or a timer that an addon sets runs tainted, also when its function is Blizzard's. The last one to set it counts.
+    st.noteCallback = st.level10 and function(fn)
+        local stock = st.secureValue and st.uiSource and st.uiSource.folder
+        if stock and type(fn) == "function" and debug.getinfo(fn, "S").source:sub(1, #stock + 2) == "@" .. stock .. "/" then
+            registered[fn] = addonPath() or nil
+        end
+    end or nil
+    function st.clientWrite(name, value)
+        local known = st.secureValue
+        if known and st.secure[name] then
+            if st.globalChanged(name) then st.tainted[name] = true end
+            if addonPath() then st.tainted[name] = true else known[name] = value; st.secureNil[name] = value == nil or nil end
+        end
+        rawset(_G, name, value)
+    end
+    -- Level 10: whether Blizzard's own code makes this call of a protected frame's method, with no addon or test code on its path. The game
+    -- refuses such a call in combat only from tainted code. A path that is not clear counts as an addon's, so the call stays refused.
+    -- LuaJIT drops the frame of a function that ends with "return other()". So Blizzard's nearest function must name the method, and each
+    -- function on the path that holds a function of an addon may have started it. Not seen: a value that an addon wrote into Blizzard's frame
+    -- or table, and a replaced global that only a function that is already finished has read.
+    local stockPrefix = st.level10 and st.uiSource and st.uiSource.folder and "@" .. st.uiSource.folder .. "/"
+    st.secureCall = stockPrefix and function(method, frame)
+        if st.taintedExec then return false end
+        local stock, named = {}, false
+        local entered = false -- an event, a timer or the player's input started this path: the test below it stands for the server or the player
+        local called = debug.getinfo(2, "f").func
+        local function outside(fn)
+            if type(fn) == "function" and registered[fn] then return true end
+            return foreign(fn) and not (entered and st.testPrefix and debug.getinfo(fn, "S").source:sub(1, #st.testPrefix) == st.testPrefix)
+        end
+        local level = 2
+        while true do
+            local info = debug.getinfo(level, "Sf")
+            if not info then break end
+            local source, fn = info.source, info.func
+            if outside(fn) then return false end
+            if source:sub(1, #stockPrefix) == stockPrefix then
+                if #stock == 0 and not named and not H.codeNames(fn, method, frame, called) then return false end
+                stock[#stock + 1] = fn
+                for i = 1, 60 do
+                    local name, value = debug.getupvalue(fn, i)
+                    if not name then break end
+                    if outside(value) then return false end
+                end
+            elseif #stock == 0 and source:find("fake_", 1, true) and H.codeNames(fn, method) then named = true end
+            if info.what ~= "C" and not foreign(fn) then
+                for from = 1, -1, -2 do -- the locals, then the extra arguments
+                    for i = from, from * 250, from do
+                        local name, value = debug.getlocal(level, i)
+                        if not name then break end
+                        if outside(value) then return false end
+                    end
+                end
+            end
+            if fn == st.pathCall or fn == H.inputDispatch then
+                local above = debug.getinfo(level + 1, "f")
+                if not (above and above.func == st.secureRun) then entered = true end -- securecall keeps the path of its caller
+            end
+            level = level + 1
+        end
+        if not entered or #stock == 0 then return false end
+        -- Blizzard's code that reads a global which an addon replaced is tainted from then on.
+        st.checkTaint()
+        for name in pairs(st.tainted) do
+            for _, fn in ipairs(stock) do if H.codeNames(fn, name) then return false end end
+        end
+        return true
+    end or nil
     function st.checkTaint()
         local prev = H.budgetPaused
         H.budgetPaused = true
         for name, value in pairs(st.secureValue or {}) do
             if rawget(_G, name) ~= value then st.tainted[name] = true end
         end
+        for name in pairs(st.secureNil) do if st.globalChanged(name) then st.tainted[name] = true end end
         for tbl, snap in pairs(st.secureTables or {}) do
             local tt = st.taintedTables[tbl]
             for k, val in pairs(snap) do
@@ -2605,6 +3057,7 @@ function H.level7(st, opts)
     -- so no CHAT_MSG_ event comes back.
     local function send(message, chatType, languageID, target)
         st.sent[#st.sent + 1] = { message = message, chatType = chatType, language = languageID, target = target }
+        if st.sendChat and st.server.on then st.sendChat(message, chatType, target) end
     end
     _G.SendChatMessage = send
     local ci = {}
@@ -2694,7 +3147,7 @@ function H.level7(st, opts)
     local popup = frames.l9 and assert(loadfile(here .. "/fake_popup.lua"))(st, shown, dialogs)
     if popup then
         st.popupTextTypes = popup
-        frames.popupShown = {}
+        frames.popupShown = frames.popupShown or {}
     end
     -- StaticPopup_CollapseTable checks IsShown, so a hidden ancestor does not
     -- remove a dialog from the pool's shown list. Update membership with the
@@ -2965,7 +3418,7 @@ function H.level7(st, opts)
         for _, cb in ipairs(list) do
             if cb ~= -1 and (success or forever) then -- era drops the callbacks of a failed load (Item.lua:255-266)
                 local ok, err
-                if forever then ok, err = pcall(cb, id, success) else ok, err = pcall(cb) end
+                if forever then ok, err = xpcall(cb, H.noteError, id, success) else ok, err = xpcall(cb, H.noteError) end
                 if not ok then errorHandler(err) end
             end
         end
@@ -3004,8 +3457,10 @@ function H.level7(st, opts)
                 if not n then return err end
             end
             if p.load and not failed then
+                st.items.delivering = { id = p.id }
                 dispatch(p.id, true) -- Blizzard's listener gets the event before an addon frame (measured, CTProbe v11)
                 local n, err = fire("ITEM_DATA_LOAD_RESULT", p.id, true)
+                st.items.delivering = nil
                 if not n then return err end
             end
         end
@@ -3013,7 +3468,18 @@ function H.level7(st, opts)
     st.beforeAdvance = st.deliverItems
     local item = {}
     for k, v in pairs(rawget(_G, "C_Item") or {}) do item[k] = v end
-    item.RequestLoadItemDataByID = function(x) request(itemId(x), true) end
+    item.RequestLoadItemDataByID = function(x)
+        local id = itemId(x)
+        local p = request(id, true)
+        -- Asked again from a callback of the same item, the game answers inside the call (Forever 1.60.1.71619 and Era 1.15.9.71313, #1108; Forever's AsyncCallbackSystem.lua says the
+        -- callback runs at once for data that is there). Once for each delivery, so a handler that always asks again cannot hang the test.
+        local now = st.items.delivering
+        if p and st.level10 and now and st.items.loaded[id] and now.id == id and not now[id] then
+            now[id], p.load = true, nil
+            dispatch(id, true)
+            if st.fireEvent then st.fireEvent("ITEM_DATA_LOAD_RESULT", id, true) end
+        end
+    end
     item.IsItemDataCachedByID = function(x) local id = itemId(x); return not (id and (st.items.uncached[id] or missing(id))) end
     _G.C_Item = item
     -- The gate: wraps the item info functions the client has now (mocks included), so an uncached item answers nothing.
@@ -3290,6 +3756,11 @@ local function installPathCall(st)
 end
 
 -- A stub game client: enough API for the real Ace libraries and the addon files to load and run.
+local function uiSourceModule()
+    local M = assert(loadfile(here .. "/fake_uisource.lua"))()
+    M.here, M.loadfile = here, loadfile
+    return M
+end
 function H.stubClient(opts)
     opts = opts or {}
     local st = { frames = {}, said = {}, combat = false, macros = {} }
@@ -3306,8 +3777,13 @@ function H.stubClient(opts)
     st.frames.real = opts.widgets and true or false -- offline level 7: widget getters answer with the right types
     st.level8 = opts.level8 and true or false -- offline level 8: typed widget methods, one metatable per widget type (#367)
     st.frames.l8 = st.level8 and st.frames.real
+    st.level10 = opts.level10 and true or false
+    st.level11 = opts.level11 and true or false
     st.level9 = st.level8 and opts.level9 and true or false -- offline level 9 (#385-#393): needs level 8
     st.frames.l9 = st.level9 and st.frames.l8
+    st.errorSite = function(e) return H.errorSite(e, st) end
+    H.errorState = st
+    if st.frames.l8 then st.frames.errorSite = st.errorSite end
     st.frames.widgetName = H.widgetName
     if st.frames.l9 then
         -- Level 9 (#408): the secure handler functions and the handlers SecureHandler*Template frames have (tests/fake_secure.lua).
@@ -3425,6 +3901,7 @@ function H.stubClient(opts)
                 end
             end
         end
+        if st.level10 and type(template) == "string" then noteUnknownTemplate(st.frames, template, true) end
         local f = stubFrame(st.frames, template, name, kind, parent, nil, st.frames.l9 and registerFrame, initial)
         if st.frames.l9 then ws(f).sourceLocation, ws(f).createdAs = st.sourceLocation(3), typed and type(kind) == "string" and kind or nil
         elseif name then _G[name] = f end
@@ -3524,14 +4001,10 @@ function H.stubClient(opts)
     -- The error handler is one global slot, as in the game: seterrorhandler replaces it.
     -- It also records each error that reaches it (#409): the runner reports them as warnings, as the game's own handler shows them.
     st.handled = {}
-    -- A path outside the addon roots is cut to its file name: no path of this machine goes into a report.
-    local function reportPath(src)
-        local p = gamePath(src)
-        if p:find("^[/\\]") or p:find("^%a:[/\\]") then return p:match("[^/\\]*$") end
-        return p
-    end
     local handler = function(e)
-        local msg = tostring(e)
+        -- Endless recursion leaves no stack to read, so its origin is unknown. It is never a normal answer: it counts like an addon error.
+        local addon = H.errorSite(e, st) or type(e) == "string" and e:find("stack overflow", 1, true) ~= nil
+        local msg = H.errorText(e)
         local frames = {}
         -- The game's path for each frame (gamePath), not a path on this machine: the warning goes into reports and run records.
         for level = 2, 40 do
@@ -3544,7 +4017,11 @@ function H.stubClient(opts)
             end
         end
         local stack = table.concat(frames, " <- ")
-        if #st.handled < 50 then st.handled[#st.handled + 1] = { message = msg, stack = stack } end
+        -- The first addon error is always kept: it decides a level 10 test.
+        if #st.handled < 50 or addon and not st.addonHandled then
+            st.handled[#st.handled + 1] = { message = msg, stack = stack, addon = addon }
+            st.addonHandled = st.addonHandled or addon
+        end
         if st.notifyLuaError and not st.notifying then
             st.notifying = true
             pcall(st.notifyLuaError,msg,stack)
@@ -3552,7 +4029,7 @@ function H.stubClient(opts)
         end
         error(e, 0)
     end
-    st.errors = {}
+    st.errors, st.errorHandler = {}, handler
     _G.geterrorhandler = function() return handler end
     -- A value that is not a function raises "Usage: seterrorhandler(errfunc)" and leaves the handler alone (measured, gap H10).
     _G.seterrorhandler = function(fn)
@@ -3604,7 +4081,7 @@ _G.issecurevariable = function(t, k)
         end
         name = k
     end
-    if st.secureValue and st.secureValue[name] ~= nil and rawget(_G, name) ~= st.secureValue[name] then
+    if st.globalChanged and st.globalChanged(name) then
         st.tainted[name] = true
     end
     if st.tainted and st.tainted[name] then return false, "Addon" end
@@ -3616,11 +4093,11 @@ end
     -- again, so a test still sees it; an addon's own handler (seterrorhandler) gets it and the caller goes on.
     local function secureDone(ok, ...)
         if ok then return ... end
-        st.errors[#st.errors + 1] = tostring((...))
+        st.errors[#st.errors + 1] = H.errorText((...))
         local handled, err = st.pathCall(pcall, handler, (...))
         if not handled then error(err, 0) end
     end
-    local function secureRun(fn, ...) return secureDone(st.pathCall(pcall, fn, ...)) end
+    local function secureRun(fn, ...) return secureDone(st.pathCall(xpcall, fn, H.noteError, ...)) end
     st.secureRun = secureRun
     _G.securecall = function(f, ...)
         if type(f) == "string" then f = rawget(_G, f) end
@@ -3634,7 +4111,7 @@ end
     _G.secureexecuterange = function(t, fn, ...)
         -- Pinned GlobalCallbackRegistry's frame calls TriggerEvent, which enumerates
         -- each callback table here. Exclude manual and nested registry notifications.
-        local observe, base, listener
+        local observe, base, listener, first
         if st.observeListener and st.uiSource and st.eventListener then
             base = "@" .. st.uiSource.folder .. "/Interface/AddOns/Blizzard_SharedXMLBase/"
             local frame = debug.getinfo(3, "Sf")
@@ -3653,8 +4130,11 @@ end
                 observe(callback)
                 st.eventListener = listener -- the second callback table still belongs to the same frame
             end
-            secureRun(fn, k, v, ...)
+            -- The default handler raises the error again. The other pairs still run first, as in the game.
+            local ok, err = pcall(secureRun, fn, k, v, ...)
+            if not ok and not first then first = { err } end
         end
+        if first then error(first[1], 0) end
     end
     _G.print = function(...) st.said[#st.said + 1] = table.concat({ ... }, " ") end
     local helpers = opts.widgets and HELPERS or LEVEL6_HELPERS -- level 7 has the game's own strsplit and wipe
@@ -3678,6 +4158,8 @@ end
     -- Level 9 (#389): the game patches the string library; addon code and "%1$s":format() read it too. Below it the host's own
     -- string.format stays, so "%1$s" raises as on main.
     string.format = st.level9 and H.gameFormat or rawFormat
+    H.hex32 = st.level10
+    string.upper = st.level10 and H.gameUpper or rawUpper
     colorSteps = st.level9
     _G.format = string.format
     -- M5 on both clients exposes global unpack only, even on hosts with Lua 5.2 extensions.
@@ -3685,11 +4167,23 @@ end
     -- The game's bit library answers unsigned 32-bit numbers (bit.bnot(0) is 4294967295, bit.lshift(1, 31) is 2147483648) and has no
     -- bit.tohex; LuaJIT's answers signed ones (measured by CTProbe, Era 1.15.9.71313 and Forever 1.60.1.71309, gap M5).
     if st.level9 and type(rawget(_G, "bit")) == "table" then
-        local host, game = rawget(_G, "bit"), {}
+        local host, game = H.host.bit or rawget(_G, "bit"), {}
         for k, v in pairs(host) do game[k] = v end
         for _, k in ipairs({ "band", "bor", "bxor", "bnot", "lshift", "rshift", "arshift" }) do
             local f = host[k]
             if f then game[k] = function(...) return f(...) % 4294967296 end end
+        end
+        if st.level10 then -- measured (CTSample strings, #1108): a fraction is cut, not rounded, and arshift keeps the sign
+            local function cut(v) v = tonumber(v); return v and (v < 0 and math.ceil(v) or math.floor(v)) end
+            for _, k in ipairs({ "band", "bor", "bxor" }) do
+                local f = game[k]
+                game[k] = function(...)
+                    local n, args = select("#", ...), { ... }
+                    for i = 1, n do args[i] = cut(args[i]) or args[i] end
+                    return f(unpack(args, 1, n))
+                end
+            end
+            game.arshift = host.arshift
         end
         -- Wiki Lua functions: bit.mod keeps the dividend's sign, including for negative inputs.
         game.mod = math.fmod
@@ -3712,23 +4206,33 @@ end
         st.installed = H.level8(st, { client = surface.client, st = st, state9 = H.state9, sharedMeta = sharedMeta, addons = opts.addons, events = opts.events or (st.level9 and H.eventList(surface.client) or nil), profile = opts.profile,
             cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs, st.level9 and dataBuild or nil),
             recorded = st.level9 and H.recordedData(surface.client, opts.recordingsDirs, dataBuild) or nil,
-            generateTextColorCode = COLOR.GenerateHexColor, qualityColors = surface.qualityColors, level9 = st.level9, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
+            generateTextColorCode = COLOR.GenerateHexColor, qualityColors = surface.qualityColors, noteError = H.noteError, level9 = st.level9, level10 = st.level10, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
             inspectUISource = opts.inspectUISource, combatLog = function() return st.combatLog end })
         -- Apply stock XML to the captured frame identities after mixins and native APIs settle.
+        -- Level 10 builds the frames of the login from the whole files (tests/fake_stock.lua): each frame runs its OnLoad once.
+        local stock = st.level10 and st.uiSource and st.uiSource.folder
+            and assert(loadfile(here .. "/fake_stock.lua"))()(st, H, opts.uiSource, assert(loadfile(here .. "/fake_xml.lua")), hostIo.open, uiSourceModule())
         for _, def in ipairs(st.managedFrames or {}) do
             local frame = not def.virtual and _G[def.name]
             local method = def.managedMethod or (def.mixin[1] and def.mixin[1] .. ".OnLoad")
             if def.virtual or ((frame or def.managedCreate) and st.installedFrom[method] == "blizzard-ui") then
-                if def.managedFile then H.compileXmlScripts(def, def.managedFile) end
+                local later = stock and not def.virtual and stock.names[def.name]
+                if def.managedFile and not later then H.compileXmlScripts(def, def.managedFile) end
                 -- CallbackRegistry creates this table on first use. A generated child would take its place.
                 if frame and def.inherits == "MainMenuBarMicroButton" then
                     frame.Event = rawget(frame, "Event") or {}
                 end
-                H.xmlWidget(def, frame)
+                if not later then H.xmlWidget(def, frame) end
             end
         end
+        if stock then stock.build() end
         if st.gameData and st.installPopupCallbacks then st.installPopupCallbacks() end
         st.frames.fonts = surface.fonts -- the measured font of each named font object (#369)
+        st.frames.fontShadows = H.fontShadows
+        if st.level10 then
+            st.frames.fontColors = surface.fontColors
+            st.publishedSpell = function(id) return H.publishedSpell(surface.client, surface.build, id) end
+        end
     end
     if opts.taint then H.taint(st) end
     st.secure = {}
@@ -3752,6 +4256,8 @@ end
         end
     end
     if opts.level9 then H.settleSizes(st.frames) end
+    -- A stock OnLoad can click a control, which plays its sound. That short sound has ended before any addon code runs.
+    if st.activeSounds then st.activeSounds, st.soundHandle, st.checkboxAt = {}, 0, nil end
     return st
 end
 
@@ -3959,7 +4465,7 @@ function H.tocFiles(toc, opts)
             local xdir = path:match("^(.*)/[^/]+$")
             for _, item in ipairs(X.items(X.parse(text, opts.xmlCaseless), opts.l9, nil, opts.l9)) do
                 if item.kind == "widget" then
-                    H.compileXmlScripts(item.def, path, opts.warnings)
+                    H.compileXmlScripts(item.def, path, opts.warnings, opts.rewrite)
                     out[#out + 1] = { widget = item.def, file = path }
                 elseif item.file then
                     local ok, err = add(xdir, item.file)
@@ -4022,12 +4528,27 @@ end
 function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace, mocks)
     local seen = {}
     local hear
+    if st.secretParts then st.secretParts.pass(testDispatch); st.secretParts.pass(testPcall); st.secretParts.pass(testXpcall) end
     local modelPrefix = "@" .. here .. "/"
     local stockPrefix = st.uiSource and st.uiSource.folder and "@" .. st.uiSource.folder .. "/"
     st.onEmpty = function(name, ...) return hear(name, false, ...) end
     local uiFailure = {}
-    st.onUIFailure = function(name) return hear(name, uiFailure) end
+    st.onUIFailure = function(name, at) return hear(name, uiFailure, at) end
     st.onDefault = function(name, ...) return hear(name, true, ...) end
+    -- One line of Blizzard's pinned auction window takes ten values of GetItemInfo and uses the name, link, quality, level and icon (#1208).
+    -- The two WoW Tokens have no recorded type names. On another line the call counts again.
+    local UNUSED = { [5] = true, [6] = true, [7] = true, [8] = true, [9] = true }
+    for p = 11, 18 do UNUSED[p] = true end
+    st.unusedItemInfo = stockPrefix and function()
+        if st.askedByStock("GetItemInfo") ~= "named" then return end -- an addon's hook or callback asked
+        for level = 3, 24 do
+            local info = debug.getinfo(level, "Sl")
+            if not info then return end
+            if info.source:sub(1, #stockPrefix) == stockPrefix then
+                return info.currentline == 359 and info.source:match("Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseSharedTemplates%.lua$") and UNUSED or nil
+            end
+        end
+    end or nil
     if mocks then st.onMock = function(name, result) return hear(name, "mock", result) end end
     if chosen then
         st.onChosen = function(name, source) return hear(name, "chosen", source) end
@@ -4036,7 +4557,7 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
     st.peekEmptyCalls = function()
         local out = {}
         for _, e in pairs(seen) do
-            out[#out + 1] = { name = e.name, count = e.count, defaulted = e.defaulted, uiSourceError = e.uiSourceError }
+            out[#out + 1] = { name = e.name, count = e.count, defaulted = e.defaulted, uiSourceError = e.uiSourceError, at = e.at }
         end
         return out
     end
@@ -4050,6 +4571,15 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
         end
         if file and st.testPrefix and file:sub(1, #st.testPrefix) == st.testPrefix then return false end
     end
+    local function fromStock(fn)
+        return stockPrefix and type(fn) == "function" and debug.getinfo(fn, "S").source:sub(1, #stockPrefix) == stockPrefix
+    end
+    -- Code of the addon, its libraries or the test: neither Blizzard's nor the fake client's.
+    local function foreign(fn)
+        local source = debug.getinfo(fn, "S").source
+        return source ~= "=[C]" and not fromStock(fn) and source ~= modelPrefix .. "harness.lua" and source:sub(1, #modelPrefix + 5) ~= modelPrefix .. "fake_"
+    end
+    st.foreignCode = foreign
     local observed = setmetatable({}, { __mode = "kv" })
     st.observeTestCall = function(fn, field, kind)
         if type(fn) ~= "function" then return fn end
@@ -4062,7 +4592,7 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
         if fn == nativePcall then return st.level9 and testPcall or fn end
         if fn == nativeXpcall then return st.level9 and testXpcall or fn end
         if not observed[fn] then
-            if addonSource(debug.getinfo(fn, "S").source) then
+            if addonSource(debug.getinfo(fn, "S").source) or st.countStock and fromStock(fn) then
                 observed[fn] = function(...) return testDispatch(fn, ...) end
             else
                 observed[fn] = fn
@@ -4070,7 +4600,69 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
         end
         return observed[fn]
     end
+    -- Whether Blizzard's code called the function that hear reports. "return UnitStat(unit)" leaves no frame of the Blizzard function, so the
+    -- dispatchers below hold it. Levels here: 1 this function, 2 hear, 3 the stub, 4 its caller.
+    local names = H.codeNames
+    -- certain: the name of the function that was called. Then the answer is only true when nothing speaks against it. "named": the code of
+    -- Blizzard's function has that name. "stock": it has not, so it called through a field, or an addon callback ended in a tail call, which
+    -- leaves no frame. What the function returns goes to Blizzard's code in both cases.
+    local function stockCaller(certain)
+        for level = certain and 2 or 4, certain and 24 or 13 do
+            local info = debug.getinfo(level, "Sf")
+            if not info then return false end
+            local file, fn = info.source, info.func
+            if file == modelPrefix .. "harness.lua" then
+                -- A script handler or a secure call: the function that it runs is in its first locals.
+                if fn == runScript or fn == st.secureRun or fn == testDispatch or fn == testPcall or fn == testXpcall then
+                    local _, target = debug.getlocal(level, fn == runScript and 3 or 1)
+                    if fromStock(target) then return certain and "stock" or true end
+                    if certain and type(target) == "function" and foreign(target) then return false end
+                elseif certain and st.runningHook and st.runningHook[fn] and foreign(st.runningHook[fn]) then return false end
+            elseif certain and file ~= "=[C]" and file:sub(1, #modelPrefix + 5) ~= modelPrefix .. "fake_" then
+                return file:sub(1, #stockPrefix) == stockPrefix and (names(fn, certain) and "named" or "stock")
+            elseif file:sub(1, 1) == "@" and file:sub(1, #modelPrefix + 5) ~= modelPrefix .. "fake_" then
+                return file:sub(1, #stockPrefix) == stockPrefix
+            end
+        end
+        return false
+    end
+    -- Whether the addon or the test called the Blizzard function that asked, so it can use the answer: a frame of theirs comes before the script, the
+    -- event or the timer that the simulator ran.
+    local function calledByForeign()
+        for level = 3, 250 do
+            local info = debug.getinfo(level, "Sf")
+            if not info then return false end
+            local file, fn = info.source, info.func
+            if fn == testDispatch or st.runningHook and st.runningHook[fn] and foreign(st.runningHook[fn]) then return true end
+            if fn == runScript then
+                local _, target = debug.getlocal(level, 3)
+                return type(target) == "function" and foreign(target)
+            end
+            if file:match("/tools/entry_runner%.lua$") or file:match("/tools/addon_test%.lua$") then return false end
+            if foreign(fn) then return true end
+        end
+        return true
+    end
+    st.askedByStock = stockPrefix and function(name) local by = stockCaller(name); return by end or nil
+    -- A frame method that Blizzard's documentation lists without a return value, such as Minimap:UpdateBlips. A window cannot show its answer.
+    local function returnsNothing(name)
+        local method = name:match("^widgetMethods%.(.+)$")
+        local returns = method and st.surface and st.surface.widgetReturns and st.surface.widgetReturns[method]
+        return type(returns) == "table" and #returns == 0
+    end
     hear = function(name, defaulted, ...)
+        -- Level 11: Blizzard's code asked, and the answer is assumed. A result that such a window shows rests on it too (#1142).
+        -- A mixin method is Blizzard's own Lua, often an empty hook, and so are the names of stockEmpty. They are no answers of the client or the server.
+        -- The windows also ask during the login (#1186).
+        if (st.countStock or st.onLoginAnswer) and chosen and stockPrefix and (type(defaulted) == "boolean" or defaulted == "chosen") and not name:find("Mixin.", 1, true)
+            and not (st.stockEmpty and st.stockEmpty[name]) and not (type(defaulted) == "boolean" and returnsNothing(name)) and stockCaller() then
+            -- Certain that a window asked, not an addon's hook that ends in a tail call: the report names the answer and keeps the score. The addon cannot
+            -- help a value that nobody recorded (#1142). Its own calls count below, and so does a Blizzard function that the addon or the test called.
+            local certain = stockCaller(name) == "named" and not (st.countStock and calledByForeign())
+            if not st.countStock then if certain then st.onLoginAnswer(name) end
+            elseif certain and st.onStockAnswer then st.onStockAnswer(name)
+            else chosen["blizzard." .. name] = true end
+        end
         local trace = st.traceGap and (type(defaulted) == "boolean" or defaulted == "chosen" or defaulted == "mock")
         local mock = trace and defaulted == "mock" and (...) or nil
         -- The first file frame above the stub decides: test code is skipped, anything else counts. A tail call (return GetCVar(x))
@@ -4226,7 +4818,7 @@ function H.recordEmptyCalls(st, prefixes, excludes, measured, chosen, namespace,
             if defaulted then e.defaulted = true end
             seen[name] = e
         end
-        if defaulted == uiFailure then e.uiSourceError, e.defaulted, e.args = true, nil, nil end
+        if defaulted == uiFailure then e.uiSourceError, e.defaulted, e.args, e.at = true, nil, nil, e.at or (...) end
         e.count = e.count + 1
     end
     if measured then st.onMeasured = hear end
@@ -4327,7 +4919,14 @@ local function cloneSurface(s)
     return c
 end
 local decodeSurface
+local Pool = { list = {}, asked = {}, surfaces = {} } -- surfaces: one for each client, which every pooled client of it shares
+-- A file runs its first tests without a copy: what they read stays for the next ones. A file with few tests took twice as long with copies.
+-- A process that already holds a client starts at once.
+Pool.FIRST = 6
+H.pool = Pool
 function H.clientSurface(client, root)
+    local e = Pool.child and (root == nil or root == ".") and Pool.surfaces[client]
+    if e and not e.handed then e.handed = true; return e.surface end
     root = root or "."
     local cache = surfaceCache()
     local key = root .. "\0" .. tostring(client)
@@ -4390,6 +4989,17 @@ decodeSurface = function(client, root)
     if lf then
         local t = jns.Json.Decode(lf:read("*a")); lf:close()
         s.frameLayout9 = t and t.clients and t.clients[client]
+    end
+    local cf = io.open(root .. "/tools/clients/font-colors.json", "r") -- text colors of the stock fonts (tools/font_colors.py)
+    if cf then
+        local t = jns.Json.Decode(cf:read("*a")); cf:close()
+        s.fontColors, s.sourceTemplates = {}, {}
+        for name in (t and t.clients and t.clients[client] and t.clients[client].templates or ""):gmatch("%S+") do s.sourceTemplates[name] = true end
+        for code, names in pairs(t and t.clients and t.clients[client] and t.clients[client].colors or {}) do
+            local color = { 1, 1, 1, 1 }
+            for i = 1, 3 do color[i] = tonumber(code:sub(i * 2 - 1, i * 2), 16) / 255 end
+            for name in names:gmatch("%S+") do s.fontColors[name] = color end
+        end
     end
     local layouts = io.open(root .. "/tools/clients/slice-layouts.json", "r")
     if layouts then
@@ -4597,6 +5207,8 @@ function H.applyGameData(st, game, generic)
                 -- level 9 also prefers the frame's own object type when the census measured one (#393).
                 local kind9 = st.frames.l9 and (f.objType or f.kind) or nil
                 local fr = stubFrame(st.frames, nil, k, kind9, nil, true)
+                local recorded = st.frames.recorded10 -- level 10: first read while the login is built, and still a recorded frame
+                if recorded then recorded[fr] = true end
                 fr.kind = kind9 or f.kind -- the measured kind, for GetObjectType and HasScript
                 rawset(t, k, fr) -- before its keys and parent: a child that reads its parent (Level 9) finds this one
                 if st.frames.l9 then
@@ -4629,6 +5241,8 @@ function H.applyGameData(st, game, generic)
                     if named and named.kind and type(ck) == "string" then rawset(fr, ck, t[k .. ck])
                     else
                         local child = stubFrame(st.frames, nil, nil, nil, fr) -- kind not measured: any method (gap W13)
+                        ws(child).unmeasured = true
+                        if recorded then recorded[child] = true end
                         if st.frames.l9 then
                             H.keyedMixin(ck, child, type(data9) == "table" and data9.c and data9.c[ck])
                             H.blizzardFrames[child] = true
@@ -4967,6 +5581,10 @@ function H.applySurface(st, surface)
     _G.GetBuildInfo = function() return version or surface.build, build or "", "", surface.interface end
 end
 
+function H.eventOrders() return assert(loadfile(here .. "/fake_orders.lua"))() end -- the recorded orders of the server's replies; a test can plant a fault
+-- What is wrong with a test's server option (tests/fake_server.lua), or nil.
+function H.serverProblem(options) return assert(loadfile(here .. "/fake_server.lua"))().problem(options) end
+
 -- A virtual clock (offline level 4). GetTime, time and C_Timer read it; st.advance(seconds) moves it on and runs each
 -- timer that comes due, in the order the game would: by due time, then by the order they were made. A timer a callback
 -- makes runs too when it comes due inside the same advance. clock.start is GetTime at the start (default 1) and
@@ -4983,6 +5601,7 @@ function H.clock(st, clock)
         if type(seconds) ~= "number" or type(fn) ~= "function" then error("Usage: C_Timer(seconds, callback)", level) end
         st.seq = st.seq + 1
         local entry = { due = st.now + math.max(seconds, 0), seq = st.seq, fn = fn, handle = handle, every = seconds, frame = st.frameNo }
+        if st.noteCallback then st.noteCallback(fn) end
         if st.callbackTraceSite then entry.traceSite = st.callbackTraceSite(fn) end
         st.queue[#st.queue + 1] = entry
     end
@@ -5022,10 +5641,12 @@ function H.clock(st, clock)
     -- script runs with (self, elapsed), then its hooks. The timers due in a frame run before its OnUpdate scripts.
     st.frameStep = clock.frameStep
     -- Returns the number of callbacks run, and the first error a callback raised (the others still run, as in the game).
-    -- A wait stops after st.maxCallbacks callbacks with an error, so timers that keep making 0-second timers cannot hang it.
+    -- A wait stops after st.maxCallbacks callbacks with an error, so timers that keep making 0-second timers cannot hang it. With frames, a long
+    -- wait may run more: a timer of each frame, as Blizzard's status bars have, needs 32 callbacks a second.
     st.maxCallbacks = 100000
     function st.advance(seconds)
         local target, ran, firstErr = st.now + math.max(seconds or 0, 0), 0, nil
+        local most = math.max(st.maxCallbacks, st.frameStep and 1000 * (seconds or 0) or 0)
         -- Level 7: item data that was asked for comes in before the clock moves (H.level7): at the start of the advance, after the
         -- timers due in each frame (before its OnUpdate scripts) and at the start of each later frame, so the event handler reads
         -- the GetTime of the timer or OnUpdate that asked.
@@ -5046,6 +5667,7 @@ function H.clock(st, clock)
                 local ok, err = st.pathCall(H.budgeted, st.scriptBudget, H.reportSizes, st.frames)
                 if not ok and not firstErr then firstErr = tostring(err) end
             end
+            if st.frames.editBoxes9 then H.drawBoxText(st.frames.editBoxes9, visible) end
             if st.frames.textDirty then
                 for _, box in ipairs(H.takeChangedText(st.frames, visible)) do
                     local ok, err = st.pathCall(H.budgeted, st.scriptBudget, runScript, box, "OnTextChanged", H.textInserted(box))
@@ -5054,10 +5676,10 @@ function H.clock(st, clock)
             end
             -- W3: On both clients the newer one-shot frame runs before the older counter.
             local reverse = st.level9 and st.surface
-            local i, step = reverse and #st.frames or 1, reverse and -1 or 1
-            while st.frames[i] do
+            local step, list = reverse and -1 or 1, st.frames.updaters or {}
+            local i = H.nextUpdater(list, reverse and #st.frames + 1 or 0, step)
+            while i do
                 local f = st.frames[i]
-                i = i + step
                 local fn = f.scripts.OnUpdate
                 if fn and visible(f) then
                     local ok, err = st.pathCall(H.budgeted, st.scriptBudget, fn, f, elapsed)
@@ -5067,6 +5689,7 @@ function H.clock(st, clock)
                         if not ok and not firstErr then firstErr = tostring(err) end
                     end
                 end
+                i = H.nextUpdater(list, i, step)
             end
         end
         -- Runs the timers due by upto; returns false when the callback limit stopped the wait.
@@ -5079,7 +5702,7 @@ function H.clock(st, clock)
                     if t.due <= upto and not (st.level9 and t.frame == st.frameNo) and (not best or t.due < best.due or (t.due == best.due and t.seq < best.seq)) then best, bi = t, i end
                 end
                 if not best then return true end
-                if ran >= st.maxCallbacks then
+                if ran >= most then
                     firstErr = firstErr or ("timers ran %d times in one wait: use a shorter wait, or look for a timer that keeps making 0-second timers"):format(ran)
                     return false
                 end
@@ -5099,7 +5722,7 @@ function H.clock(st, clock)
                             st.seq = st.seq + 1
                             best.due, best.seq, best.frame = st.now + math.max(best.every, 0.0001), st.seq, st.frameNo -- a 0-second ticker still moves on
                             st.queue[#st.queue + 1] = best
-                        else
+                        elseif not st.level10 then -- a timer that ran out is not cancelled (measured on Forever 1.60.1.71619, #1108)
                             h.cancelled = true
                         end
                     end
@@ -5218,7 +5841,7 @@ end
 -- onLoads: { order = {frames}, fn = {[frame] = handler} }: one OnLoad per frame; a later definition (the frame's own after its
 -- template's) replaces it unless it says inherit="prepend" or "append" (wiki: XML Scripts, inherit).
 local function newOnLoads() return { order = {}, fn = {} } end
-local function runOnLoads(onLoads, onError, childrenFirst)
+local function runOnLoads(onLoads, onError, childrenFirst, site)
     local order = onLoads.order
     if childrenFirst and #order > 1 then
         -- Level 9 (#157): the game fires a child's OnLoad before its parent's (the XML is built bottom up), so a parent's OnLoad finds its
@@ -5240,8 +5863,14 @@ local function runOnLoads(onLoads, onError, childrenFirst)
         table.sort(order, function(a, b) if depth[a] ~= depth[b] then return depth[a] > depth[b] end return idx[a] < idx[b] end)
     end
     for _, fr in ipairs(order) do
-        local ok, err = pcall(onLoads.fn[fr], fr)
-        if not ok then onError(err) end
+        local addon, at
+        local ok, err = xpcall(onLoads.fn[fr], function(e)
+            if site then addon, at = site(e) end
+            return e
+        end, fr)
+        -- Endless recursion can end before the handler finds a place. It counts like an addon error, as in the error handler.
+        if not ok and site and type(err) == "string" and err:find("stack overflow", 1, true) then addon, at = true, at or "?" end
+        if not ok then onError(err, addon, at) end
     end
 end
 function H.xmlSize(f, def)
@@ -5249,6 +5878,11 @@ function H.xmlSize(f, def)
     if def.minValue or def.maxValue then
         local lo, hi = f:GetMinMaxValues()
         f:SetMinMaxValues(def.minValue or lo, def.maxValue or hi)
+    end
+    local frames = rawget(f, "_frames8")
+    if frames and frames.st and frames.st.level10 then
+        if def.valueStep then f:SetValueStep(def.valueStep) end
+        if def.defaultValue then H.moveSlider(f, def.defaultValue, true) end -- no script runs for it (assumed, gap W23)
     end
     if def.pushedTextOffset then f:SetPushedTextOffset(unpack(def.pushedTextOffset)) end
     local size = def.size
@@ -5264,6 +5898,18 @@ function H.xmlSize(f, def)
     end
 end
 
+-- Level 10: the color of a text, the font of a button's label and clampedToScreen, as the XML writes them.
+function H.xmlLook(frames, f, def)
+    if not (frames.st and frames.st.level10) then return end
+    local c = def.color
+    if c and c.name then
+        local known = rawget(_G, c.name)
+        c = type(known) == "table" and known.GetRGBA and { known:GetRGBA() } or nil
+    end
+    if c and type(f.SetTextColor) == "function" then f:SetTextColor(c[1], c[2], c[3], c[4]) end
+    if def.normalFont10 and type(f.SetNormalFontObject) == "function" and rawget(_G, def.normalFont10) then f:SetNormalFontObject(def.normalFont10) end
+    if def.clampedToScreen ~= nil and type(f.SetClampedToScreen) == "function" then f:SetClampedToScreen(def.clampedToScreen) end
+end
 function H.applyTemplates(frames, f, templates, onLoads)
     local top = onLoads == nil
     onLoads = onLoads or newOnLoads()
@@ -5310,6 +5956,7 @@ function H.applyTemplates(frames, f, templates, onLoads)
         for name in tostring(def.inherits or ""):gmatch("[^,%s]+") do applyName(name, depth + 1) end
         -- Lua-created roots and XML instances both inherit sizes before OnLoad.
         if frames.l9 then H.xmlSize(f, def) end
+        H.xmlLook(frames, f, def)
         if def.visualApprox then ws(f).visualApprox = def.visualApprox end
         if def == frames.customAuraTemplate then
             H.customAura = H.customAura or assert(loadfile(here .. "/fake_aura_container.lua"))()
@@ -5326,7 +5973,7 @@ function H.applyTemplates(frames, f, templates, onLoads)
             local t = rawget(_G, m)
             if type(t) == "table" then
                 -- Level 9: keep measured widget methods ahead of the tooltip mixin.
-                local tip9 = frames.l9 and rawget(f, "lines") ~= nil
+                local tip9 = frames.l9 and TIP[f] ~= nil
                 for k, v in pairs(t) do if not (tip9 and (TOOLTIP9[k] or TOOLTIP7[k])) then rawset(f, k, v) end end
             end
         end
@@ -5394,20 +6041,26 @@ function H.applyTemplates(frames, f, templates, onLoads)
                 local mark = onLoads.intrinsic
                 local inherit = s.inherit
                 local key = frames.l9 and (tostring(s.handler) .. "\0") or nil
-                if def.intrinsic and key and frames.eventTypes and frames.eventTypes[def.name] and s.handler~="OnLoad" then
+                local kept = key and s.handler ~= "OnLoad" and W[f] and W[f].intrinsicScripts and W[f].intrinsicScripts[s.handler]
+                if def.intrinsic and key and s.handler~="OnLoad" then
                     local state=ws(f)
                     state.intrinsicScripts=state.intrinsicScripts or {}
                     state.intrinsicScripts[s.handler]={run=fn,pre=s.intrinsicOrder=="precall",combined=fn}
-                elseif def.intrinsic and key then
-                    mark[f] = mark[f] or {}
-                    mark[f][s.handler] = fn
-                    if s.handler ~= "OnLoad" then inherit = nil end
-                elseif key and mark[f] and mark[f][s.handler] then
-                    local intrinsicFn = mark[f][s.handler]
-                    local own = fn
-                    if s.handler == "OnLoad" then fn = function(...) intrinsicFn(...); return own(...) end; inherit = nil; onLoads.fn[f] = fn; fn = nil
-                    else fn = function(...) own(...); return intrinsicFn(...) end; inherit = nil; f.scripts[s.handler] = nil end
-                    mark[f][s.handler] = nil
+                elseif def.intrinsic and key then mark[f] = { fn = fn }
+                elseif kept and (inherit == "append" or inherit == "prepend") then
+                    -- H.eventScript adds the built-in part again, so only the frame's own part joins.
+                    local before, now = kept.own, fn
+                    if before and inherit == "prepend" then fn = function(...) before(...); return now(...) end
+                    elseif before then fn = function(...) now(...); return before(...) end end
+                    inherit = nil
+                elseif key and s.handler == "OnLoad" and mark[f] then
+                    -- Two templates can both have an OnLoad. The built-in one stays first, and only the frame's own is replaced or joined.
+                    local m, now = mark[f], fn
+                    local builtin, before, own = m.fn, m.own, now
+                    if before and inherit == "prepend" then own = function(...) before(...); return now(...) end
+                    elseif before and inherit == "append" then own = function(...) now(...); return before(...) end end
+                    m.own, inherit, fn = own, nil, nil
+                    onLoads.fn[f] = function(...) builtin(...); return own(...) end
                 end
                 if not fn then -- chained into the OnLoad already queued
                 elseif s.handler == "OnLoad" then
@@ -5428,7 +6081,14 @@ function H.applyTemplates(frames, f, templates, onLoads)
     end
     for name in tostring(templates or ""):gmatch("[^,%s]+") do applyName(name, 0) end
     if top then
-        runOnLoads(onLoads, function(err) frames.templateErrors = frames.templateErrors or {}; table.insert(frames.templateErrors, tostring(err)) end, frames.l9 and frames.templates8 and true or false)
+        runOnLoads(onLoads, function(err, addon, at)
+            frames.templateErrors = frames.templateErrors or {}
+            table.insert(frames.templateErrors, tostring(err))
+            if at then
+                frames.onLoadErrors = frames.onLoadErrors or {}
+                table.insert(frames.onLoadErrors, { message = H.errorText(err), stack = at, addon = addon })
+            end
+        end, frames.l9 and frames.templates8 and true or false, frames.errorSite)
     end
 end
 -- Makes a frame for a template child or an XML widget. A frame goes through the client's CreateFrame, so the runner's event
@@ -5440,6 +6100,7 @@ local XML_REGIONS = { texture = true, fontstring = true, masktexture = true, lin
 -- positive-length group completes or loops at a simulated cycle boundary (callback order measured in gap W9).
 function H.makeAnimGroup(frames, parent)
     local g = stubFrame(frames, nil, nil, nil, parent)
+    ws(g).noChild = true -- a parent has the group, but GetChildren gives frames only
     local state = { playing = false, paused = false, done = false, looping = "NONE", anims = {} }
     if parent then
         local owner = ws(parent)
@@ -5479,7 +6140,7 @@ function H.makeAnimGroup(frames, parent)
     local function fire(name, ...)
         local fn = rawget(g, "scripts") and g.scripts[name]
         if type(fn) == "function" then
-            local ok, err = pcall(fn, g, ...)
+            local ok, err = xpcall(fn, H.noteError, g, ...)
             if not ok then local h = rawget(_G, "geterrorhandler"); if type(h) == "function" then h()(err) end end
         end
     end
@@ -5603,7 +6264,10 @@ function H.makeAnimGroup(frames, parent)
         state.elapsed, state.pending = 0, nil
         local was = state.playing or state.paused
         state.playing, state.paused, state.done = false, false, false
-        if was then fire("OnStop"); fire("OnFinished", true) end
+        -- Stopped in the frame that started it, a group gives OnStop only (measured on Forever 1.60.1.71619, #1108). Whether OnFinished follows in a
+        -- later frame is not measured. After some frames both come (gap W9).
+        local fresh = frames.st and frames.st.level10 and clock() == state.started
+        if was then fire("OnStop"); if not fresh then fire("OnFinished", true) end end
     end)
     rawset(g, "Finish", function()
         if not state.playing or state.looping == "NONE" or timing() <= 0 then return finish() end
@@ -5639,10 +6303,12 @@ function H.makeAnimGroup(frames, parent)
         rearm()
     end)
     rawset(g, "GetLooping", function() return state.looping end)
+    rawset(g, "GetObjectType", function() return "AnimationGroup" end)
     return g
 end
 local function xmlMake(frames, template, name, kind, parent)
     if frames.l9 and kind == "AnimationGroup" then return H.makeAnimGroup(frames, parent) end
+    local outer = frames.building -- an intrinsic type (ItemButton) makes its own children here, and the frame around them is still being built
     frames.building = true
     local f
     local create = rawget(_G, "CreateFrame")
@@ -5651,7 +6317,8 @@ local function xmlMake(frames, template, name, kind, parent)
         f = ok and made or nil
     end
     f = f or stubFrame(frames, template, name, kind, parent)
-    frames.building = false
+    if frames.recorded10 then frames.built10[f] = true end
+    frames.building = outer or false
     return f
 end
 -- Level 9 (#405): the attributes a virtual template sets on its root (parentKey, parentArray, hidden, setAllPoints) reach each
@@ -5742,6 +6409,7 @@ function H.xmlChild(frames, parent, c, onLoads)
         if c.order then child:SetOrder(c.order) end
     else
         child = xmlMake(frames, c.inherits, name, c.type, parent)
+        if c.looping and child.SetLooping then child:SetLooping(c.looping) end -- <AnimationGroup looping="REPEAT">
     end
     -- An intrinsic type (EventButton) comes before the template's own: its mixin and OnLoad_Intrinsic, then the child's (#157).
     if frames.l9 and c.intrinsicType and frames.templates8 and frames.templates8[c.intrinsicType] and frames.templates8[c.intrinsicType].intrinsic then
@@ -5755,6 +6423,7 @@ function H.xmlChild(frames, parent, c, onLoads)
     H.applyTemplates(frames, child, "\0inline", onLoads)
     frames.addonTemplates["\0inline"] = nil
     if frames.l9 then H.xmlLayout(frames, child, c, parent) end
+    H.xmlLook(frames, child, c)
     if frames.l9 and c.drawLayer then child:SetDrawLayer(c.drawLayer) end
     if c.art then
         if c.art.file then child:SetTexture(c.art.file) end
@@ -5782,7 +6451,7 @@ function H.xmlChild(frames, parent, c, onLoads)
                 end)
             end
         end
-        if frames.setupUnitPingIcon and c.parentKey == "pingIconFrame" and c.inherits == "UnitPingIconFrameTemplate" then frames.setupUnitPingIcon(child) end
+        if frames.setupUnitPingIcon and (frames.built10 or c.parentKey == "pingIconFrame") and c.inherits == "UnitPingIconFrameTemplate" then frames.setupUnitPingIcon(child) end
     else
         if c.hidden then child.shown = false end
         if c.parentKey then rawset(parent, c.parentKey, child) end
@@ -5796,9 +6465,41 @@ function H.xmlChild(frames, parent, c, onLoads)
     if c.scrollChild and type(parent.SetScrollChild) == "function" then parent:SetScrollChild(child) end
     return child
 end
+-- Level 10: a recorded child that the login's own replaced. Neither its name nor a key of its parent leads to it any more, so it leaves the
+-- parent, takes no events and is not drawn. A recorded child that no file makes again stays.
+function H.dropReplaced(frames, parent)
+    local recorded, held = frames.recorded10, nil
+    if not recorded then return end
+    local function drop(f)
+        for _, regions in ipairs({ false, true }) do
+            for _, c in ipairs(indexedChildren(frames, f, regions)) do if recorded[c] and not frames.built10[c] then drop(c) end end
+        end
+        if not REGION_KINDS[tostring(f.kind):lower()] and f.UnregisterAllEvents then f:UnregisterAllEvents() end
+    end
+    for _, regions in ipairs({ false, true }) do
+        for _, c in ipairs(indexedChildren(frames, parent, regions)) do
+            local name = H.widgetName(c)
+            if recorded[c] and not frames.built10[c] and not (name and rawget(_G, name) == c) then
+                if not held then
+                    held = {}
+                    for _, v in next, parent do
+                        held[v] = true
+                        if type(v) == "table" and v ~= frames and not rawget(v, "_frames8") then for _, x in next, v do held[x] = true end end
+                    end
+                end
+                if name or not held[c] then
+                    drop(c)
+                    ws(c).parent = nil
+                    rawset(c, "shown", false)
+                end
+            end
+        end
+    end
+end
 -- An addon's XML widget at load time (#374): a virtual one becomes a template; any other is made now, with its parent, its
 -- templates and its inline definition, and its OnLoad runs. A Font element makes a font object (CreateFont, #371).
-function H.xmlWidget(def, existing)
+-- onError(message, addon, place), when given, hears an error of an OnLoad, and the others still run, as in the game. Without it the first stops the call.
+function H.xmlWidget(def, existing, onError)
     local frames = H.activeFrames
     if not frames then return end
     -- Level 9 (#390): a virtual Font is a named font object too (Blizzard_Fonts_Shared FontStyles.xml: <Font name="..." virtual="true">
@@ -5811,6 +6512,7 @@ function H.xmlWidget(def, existing)
             local font = mk(def.name)
             local from = def.inherits and rawget(_G, def.inherits)
             if type(font) == "table" and type(from) == "table" and font.CopyFontObject then pcall(font.CopyFontObject, font, from) end
+            if type(font) == "table" then H.xmlLook(frames, font, def) end
         end
         return
     end
@@ -5819,11 +6521,18 @@ function H.xmlWidget(def, existing)
     local name = def.name and def.name:gsub("%$[pP]arent", parent and H.widgetName(parent) or "") or nil
     local f = existing or xmlMake(frames, def.inherits, name, def.type, parent)
     if name then rawset(_G, name, f) end
+    if existing and frames.built10 then -- level 10: the recorded frame becomes the one that Blizzard's file describes, with its built-in type
+        frames.built10[f] = true
+        if frames.recorded10 then frames.rebuilt10[#frames.rebuilt10 + 1] = f end
+        local kind = frames.templates8 and frames.templates8[def.type]
+        if kind and kind.intrinsic then H.applyTemplates(frames, f, def.type, onLoads) end
+    end
     if def.inherits then H.applyTemplates(frames, f, def.inherits, onLoads) end
     frames.addonTemplates["\0inline"] = { mixin = def.mixin, keyValues = def.keyValues, children = def.children, scripts = def.scripts,
         id = def.id, historyLines = def.historyLines, editBoxFont = def.editBoxFont, text = def.text }
     H.applyTemplates(frames, f, "\0inline", onLoads)
     frames.addonTemplates["\0inline"] = nil
+    H.xmlLook(frames, f, def)
     if frames.l9 then
         H.xmlLayout(frames, f, def, parent)
         -- #405: the template's attributes too (its parentKey and parentArray name a key of the parent frame; the frame's own win)
@@ -5831,15 +6540,16 @@ function H.xmlWidget(def, existing)
         H.applyRoot(frames, f, nil, own, def.inherits)
         if parent then H.applyRoot(frames, f, parent, { parentKey = def.parentKey, parentArray = def.parentArray }, def.inherits) end
     elseif def.hidden then f.shown = false end
-    runOnLoads(onLoads, function(err) error(err, 0) end, frames.l9 and frames.templates8 and true or false) -- an addon's own OnLoad error is the addon's: it fails the load
+    if existing and frames.recorded10 then H.dropReplaced(frames, f) end
+    runOnLoads(onLoads, onError or function(err) error(err, 0) end, frames.l9 and frames.templates8 and true or false, onError and frames.errorSite) -- an addon's own OnLoad error is the addon's: it fails the load
     return f
 end
 -- Compiles the inline handler bodies of an addon's XML definition (and its children) as the game does: function(<handler's
 -- arguments>) <body> end, named after the file so the nil-read report and the error lines point at it.
 -- The body is read with Lua 5.1's string escapes (tools/lua51_check.lua fixText), as a .lua file is. Each finding and a body that
 -- does not compile go to warnings (a list), and that handler is left out, as the game leaves it out with an error.
-local lua51, xmlDofile, xmlCompile = nil, dofile, loadstring
-function H.compileXmlScripts(def, file, warnings)
+local lua51, xmlDofile, xmlCompile, xmlSetfenv = nil, dofile, loadstring, setfenv
+function H.compileXmlScripts(def, file, warnings, rewrite, scope)
     lua51 = lua51 or xmlDofile(here .. "/../tools/lua51_check.lua")
     for _, s in ipairs(def.scripts or {}) do
         if s.body and s.body:match("%S") and not s.method and not s.func then
@@ -5847,12 +6557,14 @@ function H.compileXmlScripts(def, file, warnings)
                 if warnings then warnings[#warnings + 1] = m end
             end
             local body = lua51.fixText(s.body)
-            local chunk, err = xmlCompile("return function(" .. (HANDLER_ARGS[s.handler] or "self, ...") .. ") " .. body .. "\nend", "@" .. file)
+            local code = "return function(" .. (HANDLER_ARGS[s.handler] or "self, ...") .. ") " .. body .. "\nend"
+            local chunk, err = xmlCompile(rewrite and rewrite(code, file) or code, "@" .. file) -- rewrite gives only code that compiles
+            if chunk and scope then xmlSetfenv(chunk, scope) end -- the global table that Blizzard's scripts write to (level 10)
             if chunk then s.compiled = chunk()
             elseif warnings then warnings[#warnings + 1] = ("%s: the %s handler does not compile, so it is left out: %s"):format(file, tostring(s.handler), tostring(err)) end
         elseif not s.method and not s.func then s.empty = true end
     end
-    for _, c in ipairs(def.children or {}) do H.compileXmlScripts(c, file, warnings) end
+    for _, c in ipairs(def.children or {}) do H.compileXmlScripts(c, file, warnings, rewrite, scope) end
 end
 
 -- Offline level 8 (#373): the game data CTProbe's /ctp harvest recorded (ct recordings writes <client>-maps.json and
@@ -5989,7 +6701,8 @@ local function staticSourceKey(build, fixture)
     return "\0" .. (strict and "static" or "bundled") .. "\0" .. (path or "") .. "\0" .. (fixture or "")
 end
 -- Keep only the observations used by static providers from the larger probe bundle.
-local function recordedGaps(jns, client, build, fixture)
+-- from: only the item rows of the complete reading of that older build.
+local function recordedGaps(jns, client, build, fixture, from)
     if not build then return end
     local path, strict = staticSnapshotPath()
     local cacheKey = "recordedGaps\0" .. (path or "") .. "\0" .. (fixture or "")
@@ -6020,6 +6733,7 @@ local function recordedGaps(jns, client, build, fixture)
             if items and type(items.v) == "table" and items.v.complete == true then
                 capture.items = items.v.items
             end
+            capture.itemBuilds = byBuild
             local trait = { nodes = {}, hashes = {} }
             -- Historical fixtures can fill holes. Current rows take precedence at each provider key.
             for _, source in ipairs(builds) do
@@ -6071,6 +6785,10 @@ local function recordedGaps(jns, client, build, fixture)
         harvestCache[cacheKey] = captures
     end
     local capture = harvestCache[cacheKey][client]
+    if from then
+        local row = capture and capture.itemBuilds[from]
+        return row and type(row.v) == "table" and row.v.complete == true and row.v.items or nil
+    end
     if strict then
         assert(capture and capture.build == build, "wrong static snapshot")
     end
@@ -6078,6 +6796,52 @@ local function recordedGaps(jns, client, build, fixture)
     -- Historical static round trips only. A candidate or explicit snapshot must match the client.
     if fixture == "1.60.1.71309" and not strict and client == "forever" and (build == "1.60.1.71542" or build == "1.60.1.71619")
             and capture and capture.build == "1.60.1.71427" then return capture end
+end
+-- The published item table of the census build (tools/published_items.py, #1208): what no reading has. Returns nil for another build, else a
+-- function that answers the description of an item and whether the older reading of its fields still holds.
+local function publishedItems(jns, client, build)
+    local data = build and decodedFile(jns, normPath(here .. "/../tools/clients/published-items.json"))
+    local own = data and data.clients and data.clients[client]
+    if not own or own.build ~= build then return end
+    local function set(text)
+        local first, last = {}, {}
+        for a, b in (text or ""):gmatch("(%d+)%-?(%d*)") do first[#first + 1], last[#last + 1] = tonumber(a), tonumber(b) or tonumber(a) end
+        return function(id)
+            local low, high = 1, #first
+            while low <= high do
+                local mid = math.floor((low + high) / 2)
+                if id < first[mid] then high = mid - 1 elseif id > last[mid] then low = mid + 1 else return true end
+            end
+            return false
+        end
+    end
+    local none, holds = set(own.none), set(own.reading and own.reading.holds)
+    return function(id) return own.text[tostring(id)] or none(id) and "" or nil, holds(id) end, own.reading and own.reading.build
+end
+-- Cast time (milliseconds), least and greatest range of a spell from the published tables of the census build (tools/published_spells.py, #1220).
+-- 0, 0, 0 for a spell without them. Nothing for another build.
+function H.publishedSpell(client, build, id)
+    local key = "publishedSpells\0" .. client
+    local own = harvestCache[key]
+    if own == nil then
+        local jns, chunk = {}, loadfile(here .. "/../CheckThat/Model/Json.lua")
+        if chunk then chunk("CheckThat", jns, "snapshot") end
+        local data, again
+        if chunk then data, again = decodedFile(jns, normPath(here .. "/../tools/clients/published-spells.json")) end
+        if again then return end -- a failure that can pass: the next call reads the file
+        local raw = data and data.clients and data.clients[client]
+        own = raw and { build = raw.build, facts = {} } or false
+        for fact, steps in pairs(raw and raw.spells or {}) do
+            local cast, least, greatest = fact:match("^(%S+) (%S+) (%S+)$")
+            local row, last = { tonumber(cast), tonumber(least), tonumber(greatest) }, 0
+            for step in steps:gmatch("%d+") do last = last + tonumber(step); own.facts[last] = row end
+        end
+        harvestCache[key] = own
+    end
+    if not own or own.build ~= build then return end
+    local row = own.facts[id]
+    if row then return row[1], row[2], row[3] end
+    return 0, 0, 0
 end
 function H.harvestData(client, dirs, build)
     if package.loaded["checkthat.recordedBundled"] == false then build = nil end
@@ -6147,9 +6911,23 @@ function H.harvestData(client, dirs, build)
                     entries = {}
                     local capture = recordedGaps(jns, client, pin, fixture)
                     local fields = capture and capture.items
+                    -- A frozen replay (a historical fixture or an explicit snapshot) sees only its own data.
+                    local published, from
+                    if not fixture and not select(2, staticSnapshotPath()) then published, from = publishedItems(jns, client, pin) end
+                    local older = published and from and not fields and recordedGaps(jns, client, pin, nil, from)
                     for k, v in pairs(type(data.items) == "table" and data.items or {}) do
                         local id = tonumber(k)
                         local rec = id and type(v) == "table" and itemRecord(v)
+                        local description, holds
+                        if rec and published then description, holds = published(id) end
+                        if rec and rec.itemDescription == nil then rec.itemDescription = description end
+                        if rec and holds and older and older[k] then -- an older reading fills only what this build's record lacks
+                            local x = assert(jns.Json.Decode(older[k]))
+                            for field, value in pairs({ minLevel = x.l, maxStack = x.s, sellPrice = x.p, bindType = x.b, expansionID = x.x, setID = x.t,
+                                isCraftingReagent = x.r == 1 }) do
+                                if rec[field] == nil then rec[field] = value end
+                            end
+                        end
                         if rec and fields and fields[k] then
                             local x = assert(jns.Json.Decode(fields[k]))
                             rec.minLevel, rec.maxStack, rec.sellPrice = x.l, x.s, x.p
@@ -6550,6 +7328,7 @@ function H.level8(st, env)
     if env.level9 then files[#files + 1] = "fake_character.lua" end -- level 9: the character state model (answers FROM st.character)
     if env.level9 then files[#files + 1] = "fake_capi.lua"; files[#files + 1] = "fake_capi_state.lua" end -- level 9: the item database, event list, game rules, registries (feat/bar-capi)
     if env.level9 then files[#files + 1] = "fake_final.lua" end -- level 9: state models of the last calls addons make (feat/bar-final)
+    if env.level9 then st.server = assert(loadfile(here .. "/fake_server.lua"))().new(st, env.client == "era" and "era" or "forever", H.eventOrders()) end
     for _, file in ipairs(files) do
         local chunk = loadfile(here .. "/" .. file)
         if chunk then
@@ -6649,7 +7428,7 @@ function H.level8(st, env)
         st.frames.fontStringMetatable = regionMetatable("FontString")
         st.frames.textureMetatable = regionMetatable("Texture")
         st.applyTemplate = function(f, template) H.applyTemplates(st.frames, f, template) end
-        for _, name in ipairs({"grid", "status", "powerbar", "questframe", "questinfo", "questlog", "maptracking", "areapins", "mapfilters", "dropdownbutton", "worldquest", "scrollcontroller", "scrollbar", "scrollselection", "eventframe", "eventbutton", "eventedit", "scrollview", "mapscroll", "paperdoll", "mail", "lootframe", "textspan", "shared_utils", "controls", "tracker", "nameplate", "castbar", "plateauras", "platehealth", "buffframe", "platedriver", "orbit", "modelscene", "scenecontrols", "stablemodel", "talentbutton", "talentframe", "talentedges", "actionbuttons", "animatedbars", "widgetbars", "vieweritem", "tradeframe", "bankbuttons", "equipmentmanager", "moneydisplay", "reputationframe", "friendbuttons", "multicast", "chatdelivery", "voicecontrols", "lfglisting", "partyframes", "compositor", "helptip", "glowemitter", "tooltipdata", "communityrows", "bagmanager", "worldpins", "colorquality", "iconselection", "pagedcontent", "resizelayout", "pingframes", "prompted", "unitactions", "trackingrows", "collectiongaps", "companionchoices", "clientpanels", "classpower", "diminishtray", "supertracked", "messagehistory", "canvascontrols", "accountsettings", "trackermodules", "channelcontrols", "gamedialog", "textsize", "devconsole", "reportframe", "lootcontrols", "socialtoast", "voicetest", "meterwindows", "metermenus", "quickkeys", "panelspells", "paneltransform", "rosterbuttons", "micromenu", "bagbar", "overridemenu", "uierrors", "quickjoin", "recruitfriend", "recentallies", "socialframe", "socialbnet", "socialignore", "socialraid", "communitylist", "communitiesframe", "communitymembers", "communitychat", "clubtickets", "clubsettings", "clublanguage", "guildutil", "guildnews", "guilddetails", "guildpreferences", "guildcontrol", "guildstatus", "guildrename", "guildachievements", "interactionmanager", "guildbank", "tutorials", "voiceactivity", "queuecontrols", "rewardrows", "statrows", "reprows", "icons", "platepreview", "editsystem", "editdialogs", "loadsystem", "timecontrols", "speechcommands", "combataudio", "privateaurasettings", "groupmap", "raidmanager", "dropdowncontrols", "modelpreview", "audioalerts", "playercontrols", "coolcontrols", "bagcontrols", "statcontrols", "viewercontrols", "capstonecontrols", "smartcontrols", "editsystems", "viewerlayout", "bookcontrols", "tipcontrols", "tutorialbase", "tutorialtalents", "tutorialprofessions", "consolecontrols", "tutorialbags", "padtarget", "gamepadmode", "headercontrols", "barcontrols", "gossipcontrols", "friendcontrols", "navigationcontrols", "keycontrols", "trackingbars", "chatcontrols", "speechcontrols", "itemcontrols", "addoncontrols", "petbar", "settingsnavigation", "spinnercontrols", "chatdock", "compactcontrols", "merchantcontrols", "panelhelpers", "interfacecontrols", "settingsinputs", "editframecontrols", "targetcontrols", "padbars", "padbuttons", "padflyouts", "vignettepins", "mapregions", "mapunits", "mapquests", "worldmapcontrols", "visualalerts", "panelcontrols", "containerframes", "popupdifficulty", "unitpopupshared", "settingsmodel", "settingsregistrar", "combatlogutil", "dialogactions", "targetbars", "actionedit", "itemdialogs", "socialdialogs", "talentdisplay", "lfgbrowse", "menucallbacks", "unitindicators", "listviewextent", "canvasdetail", "widgetactions", "slicebuttons", "widgetrows", "popupsocial", "popuploot", "bnetfriends", "channelactions", "questdetails", "accessibility", "stockindicators", "socialcommands", "poibutton", "windows", "scrolllist", "scrolldrag", "spellsearch", "chatconfig", "flowcontainer", "unitposition", "channelframe", "searchboxlist", "portraitframe", "widgetcontainer", "gameevent", "compact"}) do
+        for _, name in ipairs({"grid", "status", "powerbar", "questframe", "questinfo", "questlog", "maptracking", "areapins", "mapfilters", "dropdownbutton", "worldquest", "scrollcontroller", "scrollbar", "scrollselection", "eventframe", "eventbutton", "eventedit", "scrollview", "mapscroll", "paperdoll", "mail", "lootframe", "textspan", "shared_utils", "controls", "tracker", "nameplate", "castbar", "plateauras", "platehealth", "buffframe", "platedriver", "orbit", "modelscene", "scenecontrols", "stablemodel", "talentbutton", "talentframe", "talentedges", "actionbuttons", "animatedbars", "widgetbars", "vieweritem", "tradeframe", "bankbuttons", "equipmentmanager", "moneydisplay", "reputationframe", "friendbuttons", "multicast", "chatdelivery", "voicecontrols", "lfglisting", "partyframes", "compositor", "helptip", "glowemitter", "tooltipdata", "communityrows", "bagmanager", "worldpins", "colorquality", "iconselection", "pagedcontent", "resizelayout", "pingframes", "prompted", "unitactions", "trackingrows", "collectiongaps", "companionchoices", "clientpanels", "classpower", "diminishtray", "supertracked", "messagehistory", "canvascontrols", "accountsettings", "trackermodules", "channelcontrols", "gamedialog", "textsize", "devconsole", "reportframe", "lootcontrols", "socialtoast", "voicetest", "meterwindows", "metermenus", "quickkeys", "panelspells", "paneltransform", "rosterbuttons", "micromenu", "bagbar", "overridemenu", "uierrors", "compartment", "quickjoin", "recruitfriend", "recentallies", "socialframe", "socialbnet", "socialignore", "socialraid", "communitylist", "communitiesframe", "communitymembers", "communitychat", "clubtickets", "clubsettings", "clublanguage", "guildutil", "guildnews", "guilddetails", "guildpreferences", "guildcontrol", "guildstatus", "guildrename", "guildachievements", "interactionmanager", "guildbank", "tutorials", "voiceactivity", "queuecontrols", "rewardrows", "statrows", "reprows", "icons", "platepreview", "editsystem", "editdialogs", "loadsystem", "timecontrols", "speechcommands", "combataudio", "privateaurasettings", "groupmap", "raidmanager", "dropdowncontrols", "modelpreview", "audioalerts", "playercontrols", "coolcontrols", "bagcontrols", "statcontrols", "viewercontrols", "capstonecontrols", "smartcontrols", "editsystems", "viewerlayout", "bookcontrols", "tipcontrols", "tutorialbase", "tutorialtalents", "tutorialprofessions", "consolecontrols", "tutorialbags", "padtarget", "gamepadmode", "headercontrols", "barcontrols", "gossipcontrols", "friendcontrols", "navigationcontrols", "keycontrols", "trackingbars", "chatcontrols", "speechcontrols", "itemcontrols", "addoncontrols", "petbar", "settingsnavigation", "spinnercontrols", "chatdock", "compactcontrols", "merchantcontrols", "panelhelpers", "interfacecontrols", "settingsinputs", "editframecontrols", "targetcontrols", "padbars", "padbuttons", "padflyouts", "vignettepins", "mapregions", "mapunits", "mapquests", "worldmapcontrols", "visualalerts", "panelcontrols", "containerframes", "popupdifficulty", "unitpopupshared", "settingsmodel", "settingsregistrar", "combatlogutil", "dialogactions", "targetbars", "actionedit", "itemdialogs", "socialdialogs", "talentdisplay", "lfgbrowse", "menucallbacks", "unitindicators", "listviewextent", "canvasdetail", "widgetactions", "slicebuttons", "widgetrows", "popupsocial", "popuploot", "bnetfriends", "channelactions", "questdetails", "accessibility", "stockindicators", "socialcommands", "poibutton", "windows", "scrolllist", "scrolldrag", "spellsearch", "chatconfig", "flowcontainer", "unitposition", "channelframe", "searchboxlist", "portraitframe", "widgetcontainer", "gameevent", "compact"}) do
             assert(loadfile(here .. "/fake_" .. name .. ".lua"))(st, installed, env.client == "era", env.events, here, loadfile)
         end
         if st.loadTutorials and st.installTutorialClass then st.loadTutorials(installed) end
@@ -6711,6 +7490,8 @@ function H.level8(st, env)
             end
         end
         if env.templates9 and st.frames.templates8 then st.frames.templates8 = setmetatable(env.templates9, { __index = st.frames.templates8 }) end
+        -- After the inherited methods and the templates: the panel's frames copy their mixins here, and its list makes rows.
+        if not env.inspectUISource then assert(loadfile(here .. "/fake_settingspanel.lua"))(st, installed, env.client == "era") end
     end
     -- Level 9 (#385): documented functions nothing above answers get their typed default (tests/fake_typed.lua).
     if st.level9 then
@@ -6764,11 +7545,36 @@ function H.level8(st, env)
         end
     end
     if st.installSpellFlags then st.installSpellFlags() end
+    if st.level9 then
+        local fn = loadfile(here .. "/fake_answers.lua")
+        if fn then fn()(st, env.client) end
+        local needs = not (st.uiSource and not st.uiSource.error) and H.level10Needs(env.client)
+        fn = needs and loadfile(here .. "/fake_level10.lua")
+        if fn then fn()(st, needs, here) end
+    end
     if st.installFallbacks then
         st.installFallbacks(installed)
         st.installFallbacks = nil
     end
     return installed
+end
+
+-- What level 9 is proven to answer differently without Blizzard's UI code: name -> sentence (tools/clients/level10-needs.json), read once.
+function H.level10Needs(client)
+    local data = package.loaded["checkthat.level10Needs"]
+    if data == nil then
+        data = false
+        local f = io.open(here .. "/../tools/clients/level10-needs.json", "r")
+        local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
+        if f and chunk then
+            local jns = {}
+            chunk("CheckThat", jns, "snapshot")
+            data = jns.Json.Decode(f:read("*a")) or false
+        end
+        if f then f:close() end
+        package.loaded["checkthat.level10Needs"] = data
+    end
+    return data and data[client] or nil
 end
 
 -- Level 9: the measured return values of one client (tools/clients/measured-values.json, written by ct.py values), read once. A test sets
@@ -6854,6 +7660,8 @@ function H.snapshot()
         for k, v in next, c do rawset(t, k, v) end
     end
     local born, frozenAt = wSerial, freezeSerial
+    local hex32 = H.hex32
+    local errorState = H.errorState -- it holds the whole client that reads it (#1154)
     -- keepWidgets: the globals go back but the widget states stay (the runner's reload: a frame the test file holds across
     -- ctx.reload keeps answering what it was set to, as it did before the states were dropped). Without it, the widget states
     -- made since the snapshot belong to the fake client it removes: they are dropped, so that client can be collected.
@@ -6864,6 +7672,7 @@ function H.snapshot()
                 frozenPlain[t] = nil
             end
         end
+        H.errorState, H.hex32 = errorState, hex32
         put(_G, g)
         setmetatable(_G, gmt)
         for t, c in pairs(libs) do put(t, c) end
@@ -6901,6 +7710,7 @@ end
 function H.stub(t, key, value)
     assert(running, "H.stub outside a test: it would be undone after the first test")
     local old = rawget(t, key)
+    if t ~= _G and t ~= hostPackage.loaded then H.pool.stubs = true end -- _G and the settings are compared
     undo[#undo + 1] = function() rawset(t, key, old) end
     rawset(t, key, value)
 end
@@ -7006,7 +7816,7 @@ function H.budgeted(budget, fn, ...)
                 src = fs and fs.short_src
             end
             if src and (src == HARNESS_SRC or src:find("tests/fake_", 1, true) or src:find("tools/entry_runner", 1, true)
-                or src:find("tools/lua51_check", 1, true)) then return end
+                or src:find("tools/lua51_check", 1, true) or src:find("tools/secret_guard", 1, true)) then return end
         end
         spent = spent + cost
         if spent > budget then
@@ -7062,6 +7872,149 @@ local function firstDiff(a, b, path)
     return nil
 end
 
+-- Clients built ahead of a test. CT_POOL=0 turns this off. test() runs each test in a copy of the process (tools/fork_tests.lua), so the parent can keep
+-- one finished client for each kind and each test uses it up in its own copy: a fork costs a few milliseconds, a new client 150 to 300.
+-- A test that asks for a kind the parent does not hold builds its own. When a second test asks for it, the parent builds one for the tests that follow.
+do
+    local Fork = hostLoadfile and hostLoadfile(here .. "/../tools/fork_tests.lua")
+    Fork = Fork and (hostOs.getenv("CT_POOL") ~= "0") and Fork() or {}
+    Pool.fork = Fork.available and Fork or nil
+    local FLAGS = { widgets = true, gameData = true, level8 = true, level9 = true }
+    local build, KEEP = H.stubClient, 4
+    local dbg, _G, setmetatable, rawset, next = debug, _G, setmetatable, rawset, next
+    -- The state of the widget model that points to the newest client.
+    local cells = {}
+    for i = 1, 255 do
+        local n = dbg.getupvalue(H.state9.setFrames, i)
+        if not n then break end
+        if n == "cursor" or n == "frameList" then cells[#cells + 1] = i end
+    end
+    assert(#cells == 2)
+    local function capture()
+        local c = { errorState = H.errorState, activeFrames = H.activeFrames, pointerSet = H.state9.pointerSet }
+        for _, i in ipairs(cells) do local _, v = dbg.getupvalue(H.state9.setFrames, i); c[i] = { v } end
+        return c
+    end
+    local function apply(c)
+        H.errorState, H.activeFrames, H.state9.pointerSet = c.errorState, c.activeFrames, c.pointerSet
+        for _, i in ipairs(cells) do dbg.setupvalue(H.state9.setFrames, i, c[i][1]) end
+    end
+    local function shallow(t) local c = {}; for k, v in next, t do c[k] = v end; return c end
+    local function equal(a, b)
+        for k, v in next, a do if b[k] ~= v then return false end end
+        for k in next, b do if a[k] == nil then return false end end
+        return true
+    end
+    local function same(a, b)
+        if a == b then return true end
+        if type(a) ~= "table" or type(b) ~= "table" then return false end
+        for k, v in next, a do if not same(v, b[k]) then return false end end
+        for k in next, b do if a[k] == nil then return false end end
+        return true
+    end
+    -- Whether a source folder is the whole UI code of a client, not the few files of a test.
+    local ERA, FOREVER = hostOs.getenv("CT_UI_SOURCE_ERA"), hostOs.getenv("CT_UI_SOURCE_FOREVER")
+    local function real(dir) return dir and (dir == ERA or dir == FOREVER) end
+    -- The kind of client these options ask for, or nil for options that only a new client can serve.
+    local function kind(opts)
+        local surface, clock = opts.client, ""
+        local client, source = type(surface) == "table" and surface.client or surface, ""
+        if type(client) ~= "string" then return nil end
+        for k in next, FLAGS do if opts[k] ~= true then return nil end end
+        for k, v in next, opts do
+            if k == "clock" then
+                if type(v) ~= "table" or dbg.getmetatable(v) then return nil end
+                local list = {}
+                for ck, cv in next, v do
+                    if type(cv) ~= "number" and type(cv) ~= "string" and type(cv) ~= "boolean" then return nil end
+                    list[#list + 1] = tostring(ck) .. "=" .. type(cv) .. ("%.17g"):format(type(cv) == "number" and cv or 0) .. tostring(cv)
+                end
+                table.sort(list)
+                clock = "clock:" .. table.concat(list, ",")
+            elseif k == "uiSource" then
+                if type(v) ~= "string" and v ~= false or real(v) then return nil end
+                source = tostring(v)
+            elseif not FLAGS[k] and k ~= "client" then return nil end
+        end
+        return client .. "|" .. source .. "|" .. clock, client
+    end
+    -- What a build reads besides its options: a changed setting of these means another client.
+    local function settings()
+        local out = {}
+        for k, v in next, hostPackage.loaded do if type(k) == "string" and type(v) ~= "table" and type(v) ~= "function" and k:find("^checkthat%.") then out[#out + 1] = k .. "=" .. tostring(v) end end
+        table.sort(out)
+        return table.concat(out, ";")
+    end
+    -- In the parent, between two tests.
+    function Pool.add(want)
+        local base, back, from = shallow(_G), H.snapshot(), wSerial
+        local cell = capture()
+        local clock
+        if want.clock then clock = {}; for k, v in next, want.clock do clock[k] = v end end
+        local shared = Pool.surfaces[want.client] or { surface = H.clientSurface(want.client) }
+        Pool.surfaces[want.client] = shared
+        local surface = shared.surface
+        local st = build({ client = surface, clock = clock, uiSource = want.uiSource, widgets = true, gameData = true, level8 = true, level9 = true })
+        local e = { kind = want.kind, client = want.client, st = st, from = from, to = wSerial, shared = shared, clock = clock, base = base,
+            settings = settings(), enter = H.snapshot(), cells = capture() }
+        back(true)
+        apply(cell)
+        shared.copy = cloneSurface(surface) -- a build adds only the caches of its templates
+        table.insert(Pool.list, 1, e)
+        base, back = nil, nil
+        Pool.rest()
+        local old = Pool.list[KEEP + 1]
+        if old then
+            for f, n in next, shallow(WBORN) do if n > old.from and n <= old.to then W[f] = nil; WBORN[f] = nil end end
+            Pool.list[KEEP + 1] = nil
+        end
+    end
+    -- A copy shares the parent's memory until one of them writes to it, and the collector writes to every object: the parent keeps it off.
+    local kept
+    function Pool.rest()
+        local count = collectgarbage("count")
+        if not kept or count > 1.5 * kept then collectgarbage("collect"); kept = collectgarbage("count") end
+        collectgarbage("stop")
+    end
+    function H.stubClient(opts)
+        if not Pool.child or type(opts) ~= "table" then
+            local main = hostPackage.loaded["checkthat.poolMain"] -- a run of the entry runner has a harness of its own
+            if main and main.child then
+                main.built = true
+                if type(opts) == "table" and real(opts.uiSource) then main.source = true end
+            end
+            return build(opts)
+        end
+        local want, client = kind(opts)
+        if real(opts.uiSource) then Pool.source = true end -- Blizzard's code: too big to copy for each test
+        if not want or Pool.stubs then Pool.built = true; return build(opts) end
+        local e, now = nil, settings()
+        for _, c in ipairs(Pool.list) do if c.kind == want and not c.used and c.settings == now and equal(_G, c.base) then e = c; break end end
+        if not e then
+            if not Pool.wantNow and equal(_G, Pool.start) then
+                local clock
+                if opts.clock then clock = {}; for k, v in next, opts.clock do clock[k] = v end end
+                Pool.wantNow = { kind = want, client = client, clock = clock, uiSource = opts.uiSource }
+            end
+            Pool.built = true
+            return build(opts)
+        end
+        local s = opts.client
+        if s ~= e.shared.surface and type(s) == "table" or not same(e.shared.surface, e.shared.copy) then
+            -- The test changed the surface it was given, or uses one of its own.
+            return build(opts)
+        end
+        e.used, Pool.usedKind = true, want
+        e.shared.handed = true -- this client keeps the surface: the next caller gets one of its own
+        e.enter(true)
+        apply(e.cells)
+        if opts.clock then -- the test keeps its own clock table: the client reads and writes that one from now on
+            for k in next, shallow(e.clock) do e.clock[k] = nil end
+            setmetatable(e.clock, { __index = opts.clock, __newindex = opts.clock })
+        end
+        return e.st
+    end
+end
 return function()
     local ns = {}
     local T, fails, pass = {}, 0, 0
@@ -7103,20 +8056,77 @@ return function()
     -- tests/run.lua runs a very large file in parts: part i of n runs every n-th test (CT_TEST_PART="i/n").
     local part, parts, position = (hostOs.getenv("CT_TEST_PART") or ""):match("^(%d+)/(%d+)$")
     part, parts, position = tonumber(part), tonumber(parts), 0
+    -- Whether the nth test from here on will run here: the same choice as test() makes for its part and the name filter.
+    function H.willRun(n, name)
+        local i, of = (hostOs.getenv("CT_TEST_PART") or ""):match("^(%d+)/(%d+)$")
+        i, of = tonumber(i), tonumber(of)
+        return not (i and (position + n) % of ~= i % of) and not (pattern and not name:find(pattern, 1, true))
+    end
     local function test(name, fn)
+        if position == 0 then -- read at the first test: a warmed process loads this file before it knows its part
+            part, parts = (hostOs.getenv("CT_TEST_PART") or ""):match("^(%d+)/(%d+)$")
+            part, parts = tonumber(part), tonumber(parts)
+        end
         position = position + 1
         if part and position % parts ~= part % parts then return end
         if pattern and not name:find(pattern, 1, true) then return end
         if batch and not (name:lower():find("%f[%a]" .. client .. "%f[%A]") or name:find(suffix, 1, true)) then return end
-        running = true
-        local ok, err = xpcall(fn, trace)
-        running = false
-        for i = #undo, 1, -1 do
-            local uok, uerr = pcall(undo[i])
-            if not uok then
-                ok, err = false, (ok and "" or tostring(err) .. "\n") .. "cleanup failed: " .. tostring(uerr)
+        local function whole()
+            running = true
+            local ok, err = xpcall(fn, trace)
+            running = false
+            for i = #undo, 1, -1 do
+                local uok, uerr = pcall(undo[i])
+                if not uok then
+                    ok, err = false, (ok and "" or tostring(err) .. "\n") .. "cleanup failed: " .. tostring(uerr)
+                end
+                undo[i] = nil
             end
-            undo[i] = nil
+            return ok, err
+        end
+        local ok, err, failed
+        local Fork = Pool.fork and H.forkTests and not batch and (Pool.list[1] or pass + fails >= Pool.FIRST) and Pool.fork
+        if Fork then
+            Pool.path = Pool.path or hostOs.tmpname()
+            Pool.stubs, Pool.start = nil, {}
+            for k, v in next, _G do Pool.start[k] = v end
+            local r, why = Fork.call(function()
+                Pool.child = true
+                hostPackage.loaded["checkthat.poolMain"] = Pool
+                collectgarbage("restart", -1)
+                local roots = { fn } -- and the modules that the file loaded: a test can change one that a later test reads
+                for k, v in next, hostPackage.loaded do
+                    if type(k) == "string" and type(v) == "table" and not k:find("^checkthat%.") and not k:find("^jit") and k ~= "ffi" then roots[#roots + 1] = v end
+                end
+                local before = Fork.fingerprint(roots, H.forkTests)
+                if not before then return { changed = true } end
+                local cok, cerr = whole()
+                if Fork.fingerprint(roots, H.forkTests) ~= before then return { changed = true, source = Pool.source, failed = not cok and tostring(cerr) or nil } end
+                return { ok = cok and true or false, err = tostring(cerr), used = Pool.usedKind, cold = Pool.built, source = Pool.source, want = Pool.wantNow, held = Pool.heldNow }
+            end, Pool.path)
+            if r and r.ok ~= nil then
+                ok, err = r.ok, r.err
+                -- A client built in the copy is built with cold traces: a file whose tests mostly do that runs faster in one process.
+                -- So does a file that loads Blizzard's code: a copy of such a client costs more than it saves.
+                Pool.cold = math.max(-3, (Pool.cold or 0) + (r.cold and 1 or r.used and -1 or 0))
+                if r.source or Pool.cold >= 3 then H.forkTests = nil; collectgarbage("restart", -1)
+                else
+                    if r.held then H.forkHeld(r.held.level, r.held.toc) end
+                    if r.want then if Pool.asked[r.want.kind] then Pool.add(r.want) end; Pool.asked[r.want.kind] = true end
+                    for i, e in ipairs(Pool.list) do if e.kind == r.used then table.insert(Pool.list, 1, table.remove(Pool.list, i)); break end end
+                end
+            elseif r and r.changed then
+                -- This test runs a second time below. A file whose tests share a table would run each of them twice.
+                Pool.cold = (Pool.cold or 0) + 2
+                failed = r.failed -- the first run can leave a file that makes the second one pass
+                if r.source or Pool.cold >= 3 then H.forkTests = nil end
+            elseif not r and why then ok, err = false, "the copy of the process that ran this test did not finish: " .. why end -- never run it again: it could pass
+        end
+        if ok == nil then
+            if Fork then collectgarbage("restart", -1) end
+            ok, err = whole()
+            if ok and failed then ok, err = false, failed end
+            if Fork and H.forkTests then Pool.rest() end -- it stops the garbage collector, which only a parent of copies can do without
         end
         -- A private comparison counts only after assertions and cleanup succeed.
         if batch then

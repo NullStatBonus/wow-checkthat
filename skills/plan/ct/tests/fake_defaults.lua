@@ -31,7 +31,14 @@ local ITEM_CLASS = { [0] = "Consumable", [1] = "Container", [2] = "Weapon", [3] 
 
 -- Item subclass names, enUS, for the classes addons search by (wiki: ItemType; Armor and Weapon). Era and Forever name weapon
 -- subclass 20 "Fishing Pole" and 11 and 12 the exotics (the names Syndicator compares with on those clients).
+-- Container, recipe and quiver names (wiki: ItemType): Forever's auction house builds its categories from them.
 local ITEM_SUBCLASS = {
+    [1] = { [0] = "Bag", [1] = "Soul Bag", [2] = "Herb Bag", [3] = "Enchanting Bag", [4] = "Engineering Bag", [5] = "Gem Bag",
+        [6] = "Mining Bag", [7] = "Leatherworking Bag", [8] = "Inscription Bag", [9] = "Tackle Box", [10] = "Cooking Bag",
+        [11] = "Reagent Bag" },
+    [9] = { [0] = "Book", [1] = "Leatherworking", [2] = "Tailoring", [3] = "Engineering", [4] = "Blacksmithing", [5] = "Cooking",
+        [6] = "Alchemy", [7] = "First Aid", [8] = "Enchanting", [9] = "Fishing", [10] = "Jewelcrafting", [11] = "Inscription" },
+    [11] = { [2] = "Quiver", [3] = "Ammo Pouch" },
     [2] = { [0] = "One-Handed Axes", [1] = "Two-Handed Axes", [2] = "Bows", [3] = "Guns", [4] = "One-Handed Maces", [5] = "Two-Handed Maces",
         [6] = "Polearms", [7] = "One-Handed Swords", [8] = "Two-Handed Swords", [10] = "Staves", [13] = "Fist Weapons", [14] = "Miscellaneous",
         [11] = "One-Handed Exotics", [12] = "Two-Handed Exotics", [15] = "Daggers", [16] = "Thrown", [18] = "Crossbows", [19] = "Wands",
@@ -176,13 +183,32 @@ return function(env)
         return s.icon, s.icon
     end
     d["C_Spell.DoesSpellExist"] = function(id) return spell(id) ~= nil end
+    -- Level 10 (#1220): cast time and range that the test gave the spell, else those of the published spell tables. Talents and haste do not
+    -- change them. Levels below answer 0.
+    local function reach(id, row)
+        if not (st.level10 and st.publishedSpell) then return 0, 0, 0 end
+        local cast, least, greatest = st.publishedSpell(id)
+        return row.castTime or cast or 0, row.minRange or least or 0, row.maxRange or greatest or 0
+    end
     d["C_Spell.GetSpellInfo"] = function(id)
         local s, key = spell(id)
-        if s then return { name = s.name, iconID = s.icon, originalIconID = s.icon, castTime = 0, minRange = 0, maxRange = 0, spellID = key } end
+        if not s then return end
+        local cast, least, greatest = reach(key, s)
+        return { name = s.name, iconID = s.icon, originalIconID = s.icon, castTime = cast, minRange = least, maxRange = greatest, spellID = key }
     end
     -- Era's GetSpellInfo: name, rank, icon, castTime, minRange, maxRange, spellID (wiki: API GetSpellInfo)
-    d.GetSpellInfo = function(id) local s, key = spell(id); if s then return s.name, nil, s.icon, 0, 0, 0, key end end
-    d.GetSpellTexture = function(id)
+    d.GetSpellInfo = function(id)
+        local s, key = spell(id)
+        if not s then return end
+        local cast, least, greatest = reach(key, s)
+        return s.name, nil, s.icon, cast, least, greatest, key
+    end
+    d.GetSpellTexture = function(id, book)
+        -- With a book type the first argument is a slot of the spell book (Era's own spell book asks this way).
+        if env.level9 and type(id) == "number" and type(book) == "string" and _G.GetSpellBookItemTexture then
+            local icon = _G.GetSpellBookItemTexture(id, book)
+            return icon, icon
+        end
         local s = spell(id)
         -- The Era legacy call includes the original icon (CTProbe 71313).
         if env.level9 and s then return s.icon, s.icon end
@@ -250,7 +276,7 @@ return function(env)
         local function walk(parent)
             for cid, m in pairs(MAPS) do
                 if m.parentMapID == parent then
-                    if mapType == nil or m.mapType == mapType then out[#out + 1] = { mapID = cid, name = m.name, mapType = m.mapType, parentMapID = parent, flags = 0 } end
+                    if mapType == nil or m.mapType == mapType then out[#out + 1] = { mapID = cid, name = m.name, mapType = m.mapType, parentMapID = parent, flags = client == "forever" and (m.flags or 0) or nil } end
                     if allDescendants then walk(cid) end
                 end
             end
@@ -462,8 +488,8 @@ return function(env)
     end
 
     -- Sound plays and gives a handle (wiki: API PlaySound: willPlay, soundHandle).
-    local handle = 0
-    local function play() handle = handle + 1; return true, handle end
+    st.soundHandle = 0
+    local function play() st.soundHandle = st.soundHandle + 1; return true, st.soundHandle end
     d.PlaySound = play
     d.PlaySoundFile = play
     d.PlayMusic = function() return true end
@@ -668,19 +694,23 @@ return function(env)
     end
     d["C_ChatInfo.IsAddonMessagePrefixRegistered"] = function(prefix) return st.prefixes[prefix] == true end
     d["C_ChatInfo.GetRegisteredAddonMessagePrefixes"] = function() local out = {}; for k in pairs(st.prefixes) do out[#out + 1] = k end; table.sort(out); return out end
-    local function sendAddon(prefix, message, chatType, target)
+    local function sendAddon(prefix, message, chatType, target, logged)
         if env.level9 and (_G.C_ChatInfo.AreOutgoingAddonChatMessagesRestricted() or _G.C_ChatInfo.InChatMessagingLockdown()) then
             return _G.Enum.SendAddonMessageResult.AddOnMessageLockdown
+        end
+        if st.sendAddon and st.server.on then
+            local result = st.sendAddon(prefix, message, chatType, target, logged)
+            if result ~= _G.Enum.SendAddonMessageResult.Success then return result end
         end
         st.addonSent[#st.addonSent + 1] = { prefix = prefix, message = message, chatType = chatType, target = target }
         if env.level9 then return _G.Enum.SendAddonMessageResult.Success end
         if client == "forever" then return 0 end
         return true
     end
-    d["C_ChatInfo.SendAddonMessage"] = sendAddon
-    d["C_ChatInfo.SendAddonMessageLogged"] = sendAddon
+    d["C_ChatInfo.SendAddonMessage"] = function(prefix, message, chatType, target) return sendAddon(prefix, message, chatType, target) end
+    d["C_ChatInfo.SendAddonMessageLogged"] = function(prefix, message, chatType, target) return sendAddon(prefix, message, chatType, target, true) end
     d["C_ChatInfo.AreOutgoingAddonChatMessagesRestricted"] = function() return false end
-    d.SendAddonMessage = sendAddon
+    d.SendAddonMessage = d["C_ChatInfo.SendAddonMessage"]
 
     -- Items: quality colours and class names, the same for every player.
     local measuredQuality = env.qualityColors -- the census's colours (#369), keyed "0" to "8"
@@ -966,6 +996,7 @@ return function(env)
                 c.group = group or "AddOns"
                 c.categorySet = addon and 2 or 1 -- Settings.CategorySet = EnumUtil.MakeEnum("Game", "AddOns")
             end
+            if st.settingsModel.list then st.settingsModel.list:AddCategory(c, group, addon) end
         end
         d["Settings.RegisterCategory"] = function(c, group) register(c, group, false) end
         d["Settings.RegisterAddOnCategory"] = function(c) register(c, nil, true) end
@@ -1207,7 +1238,6 @@ return function(env)
             end
             return registry:RegisterCallbackWithHandle(variable, callback, owner)
         end
-        d["SettingsListMixin.OnLoad"] = function() end
         d["ProxySettingMixin.Init"] = function(self, name, variable, variableType, defaultValue, getValue, setValue)
             if type(self) == "table" then
                 self.name, self.variable, self.variableType, self.defaultValue = name, variable, variableType, defaultValue
@@ -1725,6 +1755,7 @@ return function(env)
         -- reads its name ("BUTTON3" is "Middle Mouse") and a key the client has no string for reads as written.
         local ABBR = { ALT = "a", CTRL = "c", SHIFT = "s" }
         d.GetBindingText = function(binding, abbreviate)
+            if type(binding) == "number" then binding = tostring(binding) end
             if type(binding) ~= "string" then return "" end
             local out, rest = {}, binding
             while true do
@@ -1771,25 +1802,23 @@ return function(env)
             st.activeSounds[h] = { kit = id, volume = volume or 1, runFinishCallback = callback == true or nil }
             return ok, h
         end
-        -- C8 observed zero results for this exact pair on both pins. The
-        -- cause (timing or channel) is unresolved, so flag the simulated answer.
-        local checkboxFrame, checkboxHandle
+        -- Measured on both clients (#882, #1086) with the checkbox kit: a second call up to 0.05 s after the first returns nothing, on
+        -- any channel. After 0.2 s it plays again. The limit between the two and other kits are not measured (gap C8).
+        st.checkboxAt = nil
         d.PlaySound = function(id, channel, unique, callback, priority, volume)
-            local previous = checkboxHandle
-            checkboxHandle = nil
             if type(id) == "string" and not tonumber(id) then
                 error("bad argument #1 to '?' (outside of expected range -2147483648 to 2147483647 - Usage: local success, soundHandle = C_Sound.PlaySound(params))", 2)
             end
             id = tonumber(id)
             if not id or id <= 0 or id > 9999999 then return end
             if id == 856 and unique == nil and callback == nil and priority == nil and volume == nil then
-                if channel == "SFX" then
-                    local ok, h = startSound(id)
-                    checkboxFrame, checkboxHandle = st.frameNo, h
-                    return ok, h
-                elseif channel == nil and previous and st.frameNo == checkboxFrame and st.activeSounds[previous] and st.onChosen then
-                    st.onChosen("PlaySound")
+                local now = _G.GetTime()
+                local waited = st.checkboxAt and now - st.checkboxAt
+                if waited and waited >= 0 and waited < 0.2 - 1e-6 then
+                    if waited <= 0.05 + 1e-6 then return end
+                    if st.onChosen then st.onChosen("PlaySound") end
                 end
+                st.checkboxAt = now
             end
             return startSound(id, unique, volume, callback)
         end
@@ -1826,6 +1855,7 @@ return function(env)
 
         -- A realm without a season (wiki: Enum.SeasonID NoSeason is 0).
         d["C_Seasons.GetActiveSeason"] = function()
+            if env.level9 and client == "era" then return nil end -- measured
             local e = rawget(_G, "Enum")
             return type(e) == "table" and type(e.SeasonID) == "table" and e.SeasonID.NoSeason or 0
         end
@@ -1992,6 +2022,27 @@ return function(env)
             if a == b then return 0 end
             return a < b and -1 or 1
         end
+        -- Measured on both clients (CTSample strings, #1108): the answer is the difference of the first two letters that differ, both as capital
+        -- letters and by their code point ("a" and "ABC" give 0 - 66).
+        if env.level10 then
+            local function points(s)
+                local out = {}
+                for c in string.upper(tostring(s)):gmatch("[%z\1-\127\192-\255][\128-\191]*") do
+                    local v = c:byte()
+                    v = v < 128 and v or v < 224 and v % 32 or v < 240 and v % 16 or v % 8
+                    for i = 2, #c do v = v * 64 + c:byte(i) % 64 end
+                    out[#out + 1] = v
+                end
+                return out
+            end
+            d.strcmputf8i = function(a, b)
+                a, b = points(a), points(b)
+                for i = 1, math.max(#a, #b) do
+                    if a[i] ~= b[i] then return (a[i] or 0) - (b[i] or 0) end
+                end
+                return 0
+            end
+        end
         d.difftime = function(t2, t1) return (tonumber(t2) or 0) - (tonumber(t1) or 0) end
     end
 
@@ -2006,7 +2057,7 @@ return function(env)
             "GetCategoryList", "GetStatisticsCategoryList",
             "C_Texture.GetAtlasElements", "C_Item.IsCosmeticItem",
             "C_QuestLog.ReadyForTurnIn",
-            "SettingsListMixin.OnLoad", "GameTooltipUnitHealthBarMixin.OnLoad",
+            "GameTooltipUnitHealthBarMixin.OnLoad",
             "SharedTooltip_OnLoad", "table.freeze",
             "ChatFrameEditBoxMixin.OnEditFocusGained", "ChatFrameEditBoxMixin.OnEditFocusLost",
             "ChatFrameEditBoxMixin.OnTextChanged", "ChatFrameEditBoxMixin.OnTextSet",

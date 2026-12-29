@@ -35,6 +35,7 @@ For a working example, [verify a behavior, test a deliberate defect and hand off
 | Find slash commands, settings, or spec requirements no plan or unit test covers | `ct coverage` | No (optional `--evidence`) | Only with `--harness` |
 | Capture real WoW API return values to replay as offline mocks | `/ctp record` + `ct recordings` | Yes (once to record) | No |
 | Run every handoff step for a plan, with one verdict at the end | `ct check ADDON PLAN` | No | Yes |
+| Run the same steps in CI, and fail on a gap that the plain check only names | `ct check ADDON PLAN --strict` | No | Yes |
 | Share one page with the offline, browser and game results | `ct check ADDON PLAN --report FILE` | No (reads collected runs) | Yes |
 | Start the tests of an addon that has none | `ct init ADDON` | No | Yes |
 | Check an [instrumented plan and its route](verification.md#check-a-plan-before-handoff) before handoff | `ct check-plan` | No | Yes |
@@ -60,7 +61,7 @@ For a working example, [verify a behavior, test a deliberate defect and hand off
 - **Fact:** A named value your addon sends during a run with `CheckThat.Report("MyAddon", "key", value)`. A plan checks facts directly without parsing free-form log text.
 - **Entry:** A function your addon registers with `CheckThat.Entry("MyAddon", "name", fn)` so a plan step or an offline block can call it and check its return value.
 - **Offline block:** An optional `offline:` section in a plan YAML that loads your addon's TOC in the fake client, mocks WoW APIs, fires events, and checks return values with `ct offline`. `ct compile` removes it before sending the plan to WoW.
-- **Offline level:** A number (`1` to `9`) in `offline.level` that opts a plan into stricter fake-client checks. New plans use `level: 9` (real client API surfaces, load order, events, virtual clock, global taint, frames that answer as the game's do, the client's measured game data, and typed default answers for documented game functions). Older plans keep their existing level so updates do not break them.
+- **Offline level:** A number (`1` to `11`) in `offline.level` that opts a plan into stricter fake-client checks. New plans use `level: 11`: level 9 with Blizzard's own UI code, which `ct setup --ui-source` sets up once, and a server that replies later. Level 9 gives real client API surfaces, load order, events, a virtual clock, global taint, frames that answer as the game's do, the client's measured game data, and typed default answers for documented game functions. Older plans keep their existing level so updates do not break them.
 - **Recording:** Real WoW API return values captured in game with CTProbe (`/ctp record`) and converted by `ct recordings` into JSON files that `ct test` and `ct offline` replay as mocks.
 - **Era vs Forever:** The two WoW Classic clients CheckThat models. **Classic Era** (`era`, `_classic_era_`, TOC interface `10000`–`15999`, `_Vanilla.toc` / `_Classic.toc`) and **WoW Forever** (`forever`, `_forever_`, TOC interface `16000`–`19999`, `_Camelot.toc`).
 
@@ -85,7 +86,7 @@ CheckThat needs no other addon. These optional addons improve it when installed,
 - `CT_UI_SOURCE_ERA` for the Classic Era fake client.
 - `CT_UI_SOURCE_FOREVER` for the Forever fake client.
 
-At offline level 9, the fake client runs Blizzard's utility Lua from that folder in place of stubs and hand ports. Nothing is copied into CheckThat. Run `ct doctor` to list each folder it finds. See [Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional).
+At offline level 9, the fake client runs Blizzard's utility Lua from that folder in place of stubs and hand ports. Nothing is copied into CheckThat. `ct setup --ui-source` downloads both folders and prints the variables. Run `ct doctor` to list each folder it finds. See [Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional).
 
 ## Stable commands
 
@@ -122,4 +123,4 @@ From 1.0 these `tools/ct.py` commands keep their arguments and output: a change 
 - `mutate`
 - `slots`
 
-`census`, `census-diff`, `shapes`, `values`, `gaps`, `behavior` and `visual` are maintainer tools. Their help starts with "maintainer tool, output may change". Use `check-plan --visual` as the author handoff gate and `visual` to inspect a test. Keep the toolkit version in CI and local author sessions in sync because these tools' report formats and options may evolve. The census manifests and the recordings have their own `format`. `from-md` writes a plan and `sv2json` prints saved variables as they are, so their output follows the plan format and the game's data. `decode` prints the plan or run as it is, and those carry `ct` and `formatRev` ([Results format](results-format.md)). The evidence folder's bookkeeping file `refused.json` is not a promise. `sv2json` and the reader inside `collect` give the same JSON: a table is an array only when its surviving keys are exactly 1 to N, a string key beats a number key with the same text (`["1"]` over `[1]`), and a bytecode file does not load.
+`census`, `census-diff`, `drift-total`, `shapes`, `values`, `gaps`, `behavior` and `visual` are maintainer tools. Their help starts with "maintainer tool, output may change". Use `check-plan --visual` as the author handoff gate and `visual` to inspect a test. Keep the toolkit version in CI and local author sessions in sync because these tools' report formats and options may evolve. The census manifests and the recordings have their own `format`. `from-md` writes a plan and `sv2json` prints saved variables as they are, so their output follows the plan format and the game's data. `decode` prints the plan or run as it is, and those carry `ct` and `formatRev` ([Results format](results-format.md)). The evidence folder's bookkeeping file `refused.json` is not a promise. `sv2json` and the reader inside `collect` give the same JSON: a table is an array only when its surviving keys are exactly 1 to N, a string key beats a number key with the same text (`["1"]` over `[1]`), and a bytecode file does not load.

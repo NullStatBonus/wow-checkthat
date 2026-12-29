@@ -155,6 +155,23 @@ end
 local function bool(v) return v == "true" end
 
 -- A widget element (and its children) as a definition.
+local function readScripts(def, node)
+    for _, s in ipairs(node.children) do
+        def.scripts[#def.scripts + 1] = { handler = s.tag, body = s.text, func = s.attrs["function"], method = s.attrs.method,
+            inherit = s.attrs.inherit, intrinsicOrder = s.attrs.intrinsicOrder }
+    end
+end
+-- The text color of a font or a text: its own <Color>, or in a family the one of its first member that has one. { r, g, b, a } or { name = constant }.
+function M.colorOf(el)
+    for _, c in ipairs(el.children) do
+        if c.tag == "Color" then
+            local v = c.attrs
+            return v.color and { name = v.color } or { tonumber(v.r) or 0, tonumber(v.g) or 0, tonumber(v.b) or 0, tonumber(v.a) or 1 }
+        end
+        local found = (c.tag == "Member" or c.tag == "Font") and M.colorOf(c)
+        if found then return found end
+    end
+end
 local function widget(el, anim)
     local a = el.attrs
     local d = { type = el.tag, name = a.name, parentKey = a.parentKey, parentArray = a.parentArray, inherits = a.inherits,
@@ -165,6 +182,8 @@ local function widget(el, anim)
         orientation = anim and el.tag == "Slider" and a.orientation or nil,
         minValue = anim and el.tag == "Slider" and tonumber(a.minValue) or nil,
         maxValue = anim and el.tag == "Slider" and tonumber(a.maxValue) or nil,
+        valueStep = anim and el.tag == "Slider" and tonumber(a.valueStep) or nil,
+        defaultValue = anim and el.tag == "Slider" and tonumber(a.defaultValue) or nil,
         historyLines = anim and el.tag == "EditBox" and tonumber(a.historyLines) or nil,
         -- #405: set only when the element writes it, so an inheriting instance can tell "not set" from false
         hiddenSet = a.hidden ~= nil or nil, setAllPoints = a.setAllPoints ~= nil and bool(a.setAllPoints) or nil }
@@ -181,6 +200,10 @@ local function widget(el, anim)
     if anim and el.tag == "ThumbTexture" then d.drawLayer = "OVERLAY" end
     if runtime and PARTS_ON and el.tag == "FontString" then d.buttonText = false end
     for _, m in ipairs(d.secureMixin) do d.mixin[#d.mixin + 1] = m end
+    if runtime then -- read for level 10 (H.xmlLook)
+        d.clampedToScreen = a.clampedToScreen ~= nil and bool(a.clampedToScreen) or nil
+        if el.tag == "Font" or el.tag == "FontFamily" or el.tag == "FontString" then d.color = M.colorOf(el) end
+    end
     if el.tag == "Font" or el.tag == "FontString" then d.font = { font = a.font, height = a.height, outline = a.outline } end
     for _, c in ipairs(el.children) do
         if anim and (c.tag == "Size" or c.tag == "PushedTextOffset") then
@@ -206,10 +229,7 @@ local function widget(el, anim)
                 if kv.tag == "KeyValue" then d.keyValues[#d.keyValues + 1] = { kv.attrs.key, kv.attrs.value, kv.attrs.type, kv.attrs.keyType } end
             end
         elseif c.tag == "Scripts" then
-            for _, s in ipairs(c.children) do
-                d.scripts[#d.scripts + 1] = { handler = s.tag, body = s.text, func = s.attrs["function"], method = s.attrs.method,
-                    inherit = s.attrs.inherit, intrinsicOrder = s.attrs.intrinsicOrder }
-            end
+            readScripts(d, c)
         elseif c.tag == "Animations" then
             -- Offline level 9 (fix/l9-idle2): an <AnimationGroup parentKey="flashAnim"> is a child of its frame, its <Alpha>,
             -- <Translation> ... children are animations under their own parentKey (Blizzard_ItemButton ContainerFrameItemButtonTemplate).
@@ -219,12 +239,16 @@ local function widget(el, anim)
                     if g.tag == "AnimationGroup" then
                         local gd = { type = "AnimationGroup", name = g.attrs.name, parentKey = g.attrs.parentKey, parentArray = g.attrs.parentArray,
                             inherits = g.attrs.inherits, mixin = {}, keyValues = {}, scripts = {}, children = {} }
+                        gd.looping, gd.mixin = g.attrs.looping, list(g.attrs.mixin)
                         for _, an in ipairs(g.children) do
-                            if an.tag ~= "Scripts" and an.tag ~= "KeyValues" then
-                                gd.children[#gd.children + 1] = { type = an.tag, name = an.attrs.name, parentKey = an.attrs.parentKey, inherits = an.attrs.inherits,
+                            if an.tag == "Scripts" then readScripts(gd, an)
+                            elseif an.tag ~= "KeyValues" then
+                                local ad = { type = an.tag, name = an.attrs.name, parentKey = an.attrs.parentKey, inherits = an.attrs.inherits,
                                     duration = tonumber(an.attrs.duration), startDelay = tonumber(an.attrs.startDelay),
                                     endDelay = tonumber(an.attrs.endDelay), order = tonumber(an.attrs.order),
                                     mixin = {}, keyValues = {}, scripts = {}, children = {} }
+                                for _, part in ipairs(an.children) do if part.tag == "Scripts" then readScripts(ad, part) end end
+                                gd.children[#gd.children + 1] = ad
                             end
                         end
                         d.children[#d.children + 1] = gd
@@ -259,6 +283,7 @@ local function widget(el, anim)
         elseif visual and (c.tag == "NormalFont" or c.tag == "DisabledFont" or c.tag == "HighlightFont") then
             d[c.tag] = c.attrs.style
         elseif c.tag == "ButtonText" or c.tag == "NormalFont" then
+            if runtime and c.tag == "NormalFont" then d.normalFont10 = c.attrs.style end
             local r = widget(c, anim); r.type = "FontString"; r.parentKey = r.parentKey or (c.tag == "ButtonText" and "Text" or nil)
             if c.tag == "ButtonText" then
                 if runtime and PARTS_ON then r.buttonText = true end
@@ -285,7 +310,9 @@ end
 -- { kind = "widget", def } or { kind = "script", file = path or nil, body = text or nil } or { kind = "include", file }.
 -- caseless (offline level 9, #406): <ui>, <script> and <include> in lower case are read too. DBM's LibLatency.xml and
 -- LibDurability.xml are written <script file=...> and DBM needs both libraries in the game. Level 8 and below skip them.
-function M.items(tree, caseless, animations, parts)
+-- scoped (offline level 10): the frames inside <ScopedModifier> too, unless the modifier keeps them from addons.
+local PRIVATE = { "forbidden", "hideFromGlobalEnv", "fullLockdown", "useForbiddenObjectTable" }
+function M.items(tree, caseless, animations, parts, scoped)
     local out = {}
     PARTS_ON = parts or false
     local anim = animations or caseless or false -- level 9 reads <Animations>
@@ -293,6 +320,10 @@ function M.items(tree, caseless, animations, parts)
         for _, el in ipairs(children) do
             local tag = caseless and ({ ui = "Ui", script = "Script", include = "Include" })[el.tag:lower()] or el.tag
             if tag == "Ui" or tag == "UI" then walk(el.children)
+            elseif tag == "ScopedModifier" and scoped then
+                local private = false
+                for _, name in ipairs(PRIVATE) do private = private or bool(el.attrs[name]) end
+                if not private then walk(el.children) end
             elseif tag == "Script" then out[#out + 1] = { kind = "script", file = el.attrs.file, body = el.text }
             elseif tag == "Include" then out[#out + 1] = { kind = "include", file = el.attrs.file }
             elseif isWidget(el.tag, anim) then out[#out + 1] = { kind = "widget", def = widget(el, anim) }

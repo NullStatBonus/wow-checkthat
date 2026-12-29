@@ -380,8 +380,12 @@ def write_revision_evidence(out, captures):
 
 
 def event_rows(surface):
-    run = subprocess.run(["luajit", "tools/coverage_events.lua", str(surface["interface"])],
-                         cwd=ROOT, text=True, stdout=subprocess.PIPE, check=True)
+    limit = int(os.environ.get("CT_TIME_LIMIT") or 0) or None
+    cmd = ["luajit", "tools/coverage_events.lua", str(surface["interface"])]
+    try:
+        run = subprocess.run(cmd, cwd=ROOT, text=True, stdout=subprocess.PIPE, check=True, timeout=limit)
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError(f"{' '.join(cmd[1:])} took more than the limit of {limit} seconds") from exc
     return run.stdout.splitlines()
 
 

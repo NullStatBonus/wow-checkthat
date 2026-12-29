@@ -136,7 +136,48 @@ DEFAULT9.GetFillStyle, DEFAULT9.GetRenderMode = D(0), D(0)
 DEFAULT9.GetRadialProgressBarPercent = D(1)
 DEFAULT9.GetScaleAnimationMode = D(0)
 DEFAULT9.GetAlphaGradient = byKind({ fontstring = { -1, 0 } })
-DEFAULT9.GetShadowColor = byKind({ fontstring = { 0, 0, 0, 1 } }, { 0, 0, 0, 0 })
+-- The shadow of the game's fonts, the same on both clients (gap W7, CTProbe session of 2026-12-24): { x, y, r, g, b, a }.
+-- A game font that is not listed was not read.
+local black, brown, none = { 1, -1, 0, 0, 0, 1 }, { 1, -1, 125 / 255, 89 / 255, 13 / 255, 1 }, { 0, 0, 0, 0, 0, 0 }
+H.fontShadows = { QuestTitleFont = brown }
+for name in ("GameFontNormal GameFontNormalSmall GameFontNormalLarge GameFontNormalHuge GameFontHighlight GameFontHighlightSmall "
+    .. "GameFontHighlightLarge GameFontDisable GameFontRed GameFontGreen ChatFontNormal SystemFont_Shadow_Med1"):gmatch("%S+") do
+    H.fontShadows[name] = black
+end
+for name in ("GameFontBlack GameTooltipText GameTooltipHeaderText NumberFontNormal NumberFontNormalSmall QuestFont SystemFont_Small"):gmatch("%S+") do
+    H.fontShadows[name] = none
+end
+-- Level 10 (#1220): the text color that a widget takes from its font object, or nil. A color of its own wins (chosen, gap W7).
+function H.fontColor(self, depth)
+    local frames = type(self) == "table" and rawget(self, "_frames8")
+    local colors = frames and frames.fontColors
+    if not colors or (depth or 0) > 20 then return end
+    local object = slots(self).FontObject
+    object = object and object[1]
+    if not object and kindOf(self) == "fontstring" then object = rawget(self, "template") end -- <FontString inherits="GameFontNormal">
+    if not object then -- the label of a button takes the button's font
+        local owner = W[self] and W[self].parent
+        local font = owner and W[owner] and W[owner].buttonLabel == self and slots(owner).NormalFontObject
+        object = font and font[1]
+    end
+    if type(object) == "string" then object = rawget(_G, object) or object end
+    if type(object) == "table" then
+        if not rawget(object, "_frames8") then local own = rawget(object, "textColor"); return type(own) == "table" and own or nil end -- CreateFont
+        return W[object] and W[object].color or H.fontColor(object, (depth or 0) + 1)
+    end
+    return colors[object or kindOf(self) == "font" and H.widgetName(self) or ""]
+end
+local function fontShadow(self) return kindOf(self) == "font" and H.fontShadows[H.widgetName(self) or ""] end
+local otherShadowColor = byKind({ fontstring = { 0, 0, 0, 1 } }, { 0, 0, 0, 0 })
+DEFAULT9.GetShadowColor = function(self)
+    local shadow = fontShadow(self)
+    if shadow then return unpack(shadow, 3, 6) end
+    return otherShadowColor(self)
+end
+DEFAULT9.GetShadowOffset = function(self)
+    local shadow = fontShadow(self) or none
+    return shadow[1], shadow[2]
+end
 DEFAULT9.GetTexelSnappingBias, DEFAULT9.IsSnappingToPixelGrid = D(0.30000001192093), D(true)
 
 -- The values a typed default gives for the documented returns of a method.
@@ -194,6 +235,10 @@ local function setter(frames, k, role, slot, defaults)
                     if not font and measured and rawget(_G, "CreateFont") then
                         font = _G.CreateFont(name)
                         font:SetFont(unpack(measured))
+                        local shadow = H.fontShadows[name]
+                        if shadow then font:SetShadowOffset(shadow[1], shadow[2]); font:SetShadowColor(unpack(shadow, 3, 6)) end
+                        local color = frames.fontColors and frames.fontColors[name]
+                        if color then font:SetTextColor(unpack(color)) end
                     end
                     v[1] = font or name
                 end
@@ -286,21 +331,44 @@ end
 -- multiplies them (wiki: API Region GetEffectiveScale); the getters divide it again, as the game answers in the frame's units.
 -- fix/final-regress: memo holds the rectangles found in this one evaluation. A frame anchored twice to the same chain of frames
 -- (two points to a previous strip, Spoken's fade) took 2^depth steps without it; the answer is the same.
-local computeRect
-local function rectOf(self, depth, memo)
+-- memo.textSize (the pictures, #1170) answers the font size of a widget. With it a font string without a size takes the estimated size of its text, so what is anchored to it lies
+-- beside or below the text. The getters keep the size a font string reads back (gap W23).
+-- A chain may be long (each row of a list hangs on the row before it). A frame met again while its own rectangle is being found has none.
+local MAX_ANCHOR_DEPTH = 500 -- keeps clear of LuaJIT's stack limit
+local computeRect, textHeight, unbounded, rectOf
+local function level10(self)
+    local frames = type(self) == "table" and rawget(self, "_frames8")
+    return frames and frames.st and frames.st.level10
+end
+-- Moves the rectangle of a frame with SetClampedToScreen into the screen (measured on Forever 1.60.1.71619, #1220). Its anchors keep their offsets.
+-- The insets, and which side of a frame larger than the screen stays in view (left and top), are not measured (gap W23).
+local function clamp(self, r)
+    local t = slots(self)
+    local ui = rawget(_G, "UIParent")
+    if not (t.ClampedToScreen and t.ClampedToScreen[1]) or self == ui then return end
+    local area, sc, inset = screen(), effScale(self), t.ClampRectInsets or {} -- the screen, whatever the scale of UIParent
+    local left, right = r.l + (tonumber(inset[1]) or 0) * sc, r.l + r.w + (tonumber(inset[2]) or 0) * sc
+    local top, bottom = r.b + r.h + (tonumber(inset[3]) or 0) * sc, r.b + (tonumber(inset[4]) or 0) * sc
+    r.l = r.l + math.max(-left, math.min(0, area.w - right))
+    r.b = r.b + math.min(area.h - top, math.max(0, -bottom))
+end
+function rectOf(self, depth, memo)
     depth = (depth or 0) + 1
-    if depth > 25 or type(self) ~= "table" then return nil end
+    if depth > MAX_ANCHOR_DEPTH or type(self) ~= "table" then return nil end
     memo = memo or {}
     local hit = memo[self]
     if hit ~= nil then return hit or nil end
+    memo[self] = false
+    if depth == MAX_ANCHOR_DEPTH then memo.cut = memo.cut or {} end
     local r = computeRect(self, depth, memo)
     -- A scroll child without its own anchors sits at the top left of its scroll frame, and the scroll offsets move it
     -- (measured on both clients, gap W23).
     local owner = W[self] and W[self].parent
     if owner and W[owner] and W[owner].scrollChild == self then
         local sc, view = effScale(self), not r and rectOf(owner, depth, memo) or nil
-        if view then
-            local w, h = (W[self].w or 0) * sc, (W[self].h or 0) * sc
+        local w, h = (W[self].w or 0) * sc, (W[self].h or 0) * sc
+        local points = slots(self).points
+        if view and (not level10(self) or w > 0 and h > 0 and not (points and points[1])) then -- level 10: a child without a size or with points follows the rule of any other frame
             r = { l = view.l, b = view.b + view.h - h, w = w, h = h }
         end
         if r then
@@ -309,8 +377,34 @@ local function rectOf(self, depth, memo)
             r.b = r.b + (s.VerticalScroll and tonumber(s.VerticalScroll[1]) or 0) * sc
         end
     end
+    if r and level10(self) then clamp(self, r) end
     memo[self] = r or false
+    if memo.cut then
+        -- Too deep from here is not too deep from there: a question that starts nearer to the end of the chain finds the place.
+        if not r then memo.cut[#memo.cut + 1] = self end
+        if depth == 1 then for _, f in ipairs(memo.cut) do memo[f] = nil end; memo.cut = nil end
+    end
     return r
+end
+-- Level 10: the rule that CTSample measured (docs/contracts.md, "Random layouts"). When two points give the same line, the first of this list counts.
+local POINT_ORDER = { "TOPLEFT", "TOP", "TOPRIGHT", "LEFT", "CENTER", "RIGHT", "BOTTOMLEFT", "BOTTOM", "BOTTOMRIGHT" }
+-- One axis: its low, high and middle line and the size that was set. Answers the low line, the size and whether the lines give the size.
+local dependsOn
+local function axis(low, high, middle, size, natural)
+    if low and high then return low, math.max(0, high - low), true end
+    if not (low or high or middle) then return nil end
+    if size <= 0 and not natural then
+        if middle and low then return low, math.max(0, 2 * (middle - low)), true end
+        if middle and high then return 2 * middle - high, math.max(0, 2 * (high - middle)), true end
+        return nil
+    end
+    return low or high and high - size or middle - size / 2, size, false
+end
+-- A text, a texture with a picture, and a widget that its content sizes have a size of their own, which the simulator does not know (gap W23). They keep their place.
+local CONTENT = { fontstring = true, editbox = true, simplehtml = true, gametooltip = true }
+local function ownSize(self)
+    local kind = kindOf(self)
+    return CONTENT[kind] or kind ~= "frame" and W[self] and (W[self].texture ~= nil or slots(self).atlas ~= nil and W[self].picture ~= false)
 end
 computeRect = function(self, depth, memo)
     work.rectsComputed = work.rectsComputed + 1
@@ -329,24 +423,51 @@ computeRect = function(self, depth, memo)
     end
     local w, h = (W[self] and W[self].w or 0) * sc, (W[self] and W[self].h or 0) * sc
     local left, right, cx, bottom, top, cy
+    local measured = level10(self)
+    if measured then
+        local byName = {}
+        for _, p in ipairs(pts) do byName[p.point] = p end
+        pts = {}
+        for _, name in ipairs(POINT_ORDER) do pts[#pts + 1] = byName[name] end
+    end
     for _, p in ipairs(pts) do
         local rel = p.rel or parentOf(self) or rawget(_G, "UIParent")
         local r = rectOf(rel, depth, memo)
-        if not r then return nil end
+        if not r and (not measured or memo.cut or type(rel) == "table" and dependsOn(rel, self, {})) then return nil end -- in a circle and in a chain that is too long nothing has a place
+        if r then -- level 10: a point on a region without a place does not count, and the other points do
         local rs, s = SIDES[p.relPoint] or SIDES.CENTER, SIDES[p.point] or SIDES.CENTER
         local ax = rs[1] == "L" and r.l or (rs[1] == "R" and r.l + r.w or r.l + r.w / 2)
         local ay = rs[2] == "B" and r.b or (rs[2] == "T" and r.b + r.h or r.b + r.h / 2)
         local x, y = ax + p.x * sc, ay + p.y * sc
-        if s[1] == "L" then left = x elseif s[1] == "R" then right = x else cx = x end
-        if s[2] == "B" then bottom = y elseif s[2] == "T" then top = y else cy = y end
+        if measured then
+            if s[1] == "L" then left = left or x elseif s[1] == "R" then right = right or x else cx = cx or x end
+            if s[2] == "B" then bottom = bottom or y elseif s[2] == "T" then top = top or y else cy = cy or y end
+        else
+            if s[1] == "L" then left = x elseif s[1] == "R" then right = x else cx = x end
+            if s[2] == "B" then bottom = y elseif s[2] == "T" then top = y else cy = y end
+        end
+        end
     end
     local stretchW, stretchH = left and right, bottom and top
+    local sized = memo.textSize and kindOf(self) == "fontstring"
+    local textW, textH = sized and w == 0 and not stretchW, sized and h == 0 and not stretchH
+    local grow = textW and (left and 0 or right and 1 or .5) -- the side the text grows from
+    if textW then w = unbounded(self, nil, memo.textSize(self)) * sc end
+    -- Only a width that something else gives wraps the text.
+    if textH then h = textHeight(self, stretchW and (right - left) / sc or W[self] and W[self].w or 0, memo.textSize(self)) * sc end
+    if measured then
+        local own = ownSize(self)
+        local l, width, wide = axis(left, right, cx, w, own)
+        local b, height, high = axis(bottom, top, cy, h, own)
+        if not l or not b then return nil end
+        return { l = l, b = b, w = width, h = height, stretchW = wide, stretchH = high, textGrow = grow, textSized = textW or textH }
+    end
     if not left and not right and cx then left = cx - w / 2 end
     if left and not right then right = left + w elseif right and not left then left = right - w end
     if not bottom and not top and cy then bottom = cy - h / 2 end
     if bottom and not top then top = bottom + h elseif top and not bottom then bottom = top - h end
     if not left or not bottom then return nil end
-    return { l = left, b = bottom, w = right - left, h = top - bottom, stretchW = stretchW, stretchH = stretchH }
+    return { l = left, b = bottom, w = right - left, h = top - bottom, stretchW = stretchW, stretchH = stretchH, textGrow = grow, textSized = textW or textH }
 end
 
 -- Only opposing anchors override the requested dimensions. Keep raw dimensions
@@ -392,6 +513,8 @@ local function visibleLines(text, size)
     if text:find("|", 1, true) then
         text = text:gsub("||", "\1"):gsub("|H[^|]*|h(.-)|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub(NAMED_COLOR, "")
             :gsub("|r", ""):gsub("|n", "\n")
+        -- "2 |4Hour:Hours;" draws the word for the number before it.
+        text = text:gsub("(%d+)(%s*)|4([^:;]*):([^;]*);", function(n, gap, one, many) return n .. gap .. (tonumber(n) == 1 and one or many) end)
     end
     for line in (text .. "\n"):gmatch("(.-)\n") do
         local inline = 0
@@ -411,20 +534,29 @@ local function rawText(self)
     if W[self] and W[self].buttonLabel then return W[self].buttonLabel:GetText() end
     return rawget(self, "text")
 end
-local function unbounded(self, text)
-    local w, size = 0, fontSize(self)
+function unbounded(self, text, size)
+    local w = 0
+    size = size or fontSize(self)
     for _, line in ipairs(visibleLines(text or rawText(self), size)) do w = math.max(w, line.letters * size * 0.5 + line.inline) end
     return w
 end
 local function wraps(self) local v = slots(self).WordWrap; return v == nil or v[1] ~= false end
-local function lineCount(self)
+local function lineCount(self, width, size)
     if textOf(self) == "" then return 0 end
-    local n, width, size = 0, W[self] and W[self].w or 0, fontSize(self)
+    local n = 0
+    size = size or fontSize(self)
+    width = width or W[self] and W[self].w or 0
     for _, line in ipairs(visibleLines(rawText(self), size)) do
         local lw = line.letters * size * 0.5 + line.inline
         n = n + ((width > 0 and wraps(self) and lw > width) and math.ceil(lw / width) or 1)
     end
     return n
+end
+function textHeight(self, width, size)
+    local most = slots(self).MaxLines
+    local n = lineCount(self, width, size)
+    if most and most[1] and most[1] > 0 then n = math.min(n, most[1]) end
+    return n * size
 end
 local function boundedWidth(self)
     local w, width = unbounded(self), W[self] and W[self].w or 0
@@ -469,6 +601,8 @@ X.CanWordWrap = wraps
 -- W23: SetAlpha changes vertex alpha and FontString text reads back the vertex channels.
 function X.SetVertexColor(self, ...)
     record(self, "SetVertexColor", ...)
+    -- One color for all four corners replaces an earlier gradient (inferred, gap W23). The renderer reads this.
+    slots(self).gradientReplaced = rawget(self, "calls").SetGradient
     ctx.setColor(self, true, ...)
 end
 function X.GetVertexColor(self) return ctx.getColor(self, true) end
@@ -554,7 +688,7 @@ end
 -- The texture part a button's XML made (<NormalTexture file=.../>), and the part now, if any (nil: none made, nothing is made here).
 function M.setPart(self, p, r) local t = slots(self); t.parts = t.parts or {}; t.parts[p] = r end
 function M.getPart(self, p, initial) return part(self, p, initial and "default") end
-local function dependsOn(region, target, seen)
+function dependsOn(region, target, seen)
     if region == target then return true end
     if seen[region] or not W[region] then return false end
     seen[region] = true
@@ -601,13 +735,27 @@ function X.SetPoint(self, point, a, b, c, d)
     for i, p in ipairs(pts) do if p.point == point then pts[i] = entry; return end end
     pts[#pts + 1] = entry
 end
+-- Measured on both clients (CTSample points, #1108): the points come row by row from the top left, not in the order of the SetPoint calls.
+local READING = { "TOPLEFT", "TOP", "TOPRIGHT", "LEFT", "CENTER", "RIGHT", "BOTTOMLEFT", "BOTTOM", "BOTTOMRIGHT" }
+local function pointAt(self, i)
+    local points, frames = pointsOf(self), rawget(self, "_frames8")
+    if #points < 2 or not (frames and frames.st and frames.st.level10) then return points[i] end
+    for _, side in ipairs(READING) do
+        for _, p in ipairs(points) do
+            if p.point == side then
+                i = i - 1
+                if i == 0 then return p end
+            end
+        end
+    end
+end
 function X.GetPoint(self, i)
-    local p = pointsOf(self)[tonumber(i) or 1]
+    local p = pointAt(self, tonumber(i) or 1)
     if p then return p.point, p.rel, p.relPoint, p.x, p.y end
 end
 function X.GetPointByName(self, point)
-    for i, p in ipairs(pointsOf(self)) do
-        if p.point == point then return X.GetPoint(self, i) end
+    for _, p in ipairs(pointsOf(self)) do
+        if p.point == point then return p.point, p.rel, p.relPoint, p.x, p.y end
     end
 end
 function X.ClearPoint(self, point)
@@ -640,11 +788,12 @@ function X.SetAllPoints(self, rel)
     slots(self).points = { { point = "TOPLEFT", rel = rel, relPoint = "TOPLEFT", x = 0, y = 0 },
         { point = "BOTTOMRIGHT", rel = rel, relPoint = "BOTTOMRIGHT", x = 0, y = 0 } }
 end
-function X.GetLeft(self) local r = rectOf(self); if r then return r.l / effScale(self) end end
-function X.GetRight(self) local r = rectOf(self); if r then return (r.l + r.w) / effScale(self) end end
-function X.GetBottom(self) local r = rectOf(self); if r then return r.b / effScale(self) end end
-function X.GetTop(self) local r = rectOf(self); if r then return (r.b + r.h) / effScale(self) end end
-function X.GetCenter(self) local r = rectOf(self); if r then local s = effScale(self); return (r.l + r.w / 2) / s, (r.b + r.h / 2) / s end end
+local placeOf = rectOf -- the rectangle that a getter answers
+function X.GetLeft(self) local r = placeOf(self); if r then return r.l / effScale(self) end end
+function X.GetRight(self) local r = placeOf(self); if r then return (r.l + r.w) / effScale(self) end end
+function X.GetBottom(self) local r = placeOf(self); if r then return r.b / effScale(self) end end
+function X.GetTop(self) local r = placeOf(self); if r then return (r.b + r.h) / effScale(self) end end
+function X.GetCenter(self) local r = placeOf(self); if r then local s = effScale(self); return (r.l + r.w / 2) / s, (r.b + r.h / 2) / s end end
 function X.IsRectValid(self) return rectOf(self) ~= nil end
 function X.Intersects(self, region)
     local memo = {}
@@ -779,7 +928,11 @@ function X.IsMouseOver(self, top, bottom, left, right)
     if not r then return false end
     return x >= r.l - (left or 0) and x <= r.l + r.w + (right or 0) and y >= r.b - (bottom or 0) and y <= r.b + r.h + (top or 0)
 end
-function X.IsMouseMotionFocus(self) return M.mouseFoci()[1] == self end
+-- Test this frame first: Blizzard's micro buttons ask on every update, and the full search tests every frame in the client.
+function X.IsMouseMotionFocus(self)
+    local x, y = cursorXY()
+    return M.framesAt({ self }, x, y)[1] == self and M.mouseFoci()[1] == self
+end
 -- ctx.moveCursor(frame): the frame's center; (nil, x, y): a point in UI units; (): back to rest.
 function M.moveCursor(frame, x, y)
     local s = screen()
@@ -1324,7 +1477,18 @@ function H.takeChangedText(frames, visible)
     frames.textDirty = wait[1] and wait or nil
     return due
 end
+-- Measured on both clients (CTProbe session of 2026-12-24, #1074): the text region of an edit box gets the text of SetText in the next
+-- frame, and never in a box without a size. A hidden box waits until it is shown (chosen, gap W23).
+function H.drawBoxText(boxes, visible)
+    for _, box in ipairs(boxes) do
+        local label, text = W[box].editBoxLabel, rawget(box, "text")
+        if text ~= nil and rawget(label, "text") ~= text and visible(box) and box:GetWidth() > 0 and box:GetHeight() > 0 then
+            rawset(label, "text", text)
+        end
+    end
+end
 function X.SetText(self, v)
+    if type(v) == "number" and level10(self) then v = tostring(v) end -- GetText answers a text (measured on Forever 1.60.1.71619, #1108)
     if W[self] and W[self].buttonLabel then return W[self].buttonLabel:SetText(v) end
     local kind = kindOf(self)
     if (kind == "button" or kind == "checkbutton") and v ~= nil and v ~= "" then
@@ -1429,15 +1593,34 @@ function X.GetLineHeight(self)
 end
 function X.GetStringHeight(self) return lineCount(self) * fontSize(self) end
 function X.GetNumLetters(self) return letters(textOf(self)) end
-function X.GetNumLines(self) return lineCount(self) end
+-- The game keeps the count of a wrapped text after SetWordWrap(false) (#1234; fake_recorded.lua has the same rule for recorded sizes).
+-- Not measured (gap W7): when it counts again. Here a new text, font size or width does it.
+local function drawn(self) return table.concat({ tostring(rawText(self)), fontSize(self), W[self] and W[self].w or 0 }, "\1") end
+function X.SetWordWrap(self, v)
+    record(self, "SetWordWrap", v)
+    local on, t = v ~= false and v ~= nil, slots(self)
+    local lines = not on and wraps(self) and level10(self) and lineCount(self) or 0
+    if on then t.keptLines = nil elseif lines > 1 then t.keptLines = { lines = lines, of = drawn(self) } end
+    t.WordWrap = { on }
+end
+function X.GetNumLines(self)
+    local kept = slots(self).keptLines
+    return kept and kept.of == drawn(self) and kept.lines or lineCount(self)
+end
 function X.IsTruncated(self)
     local width = W[self] and W[self].w or 0
     return width > 0 and not wraps(self) and unbounded(self) > width
 end
 function X.SetFormattedText(self, fmt, ...)
     record(self, "SetFormattedText", fmt, ...)
-    local ok, s = pcall(string.format, fmt, ...)
-    X.SetText(self, ok and s or tostring(fmt))
+    local parts, args, secret = self._frames8 and self._frames8.st and self._frames8.st.secretParts, { ... }, false
+    for i = 1, parts and select("#", ...) or 0 do
+        local row = parts.row(args[i])
+        if row then args[i], secret = row.value, true end
+    end
+    local ok, s = pcall(string.format, fmt, unpack(args, 1, select("#", ...)))
+    s = ok and s or tostring(fmt)
+    X.SetText(self, secret and parts.hide(s) or s)
 end
 function X.ClearText(self) record(self, "ClearText"); X.SetText(self, nil) end
 function X.Insert(self, s)
@@ -1454,7 +1637,11 @@ function X.Insert(self, s)
     textChanged(self, text, true)
 end
 function X.SetNumber(self, n) record(self, "SetNumber", n); X.SetText(self, tostring(n)) end
-function X.GetNumber(self) return tonumber(rawget(self, "text")) or 0 end
+function X.GetNumber(self)
+    local text = rawget(self, "text")
+    -- The game reads the number that the text starts with: "12abc" gives 12 (measured on Forever 1.60.1.71619, #1108).
+    return tonumber(text) or level10(self) and tonumber(tostring(text or ""):match("^%s*[+-]?%d+")) or 0
+end
 -- SimpleMessageFrameAPI and UIErrorsMixin. The sixth argument identifies a message.
 function X.AddMessage(self, text, r, g, b, alpha, id)
     record(self, "AddMessage", text, r, g, b, alpha, id)
@@ -1577,7 +1764,7 @@ function X.GetTexCoord(self)
     local t = slots(self).texCoord or { 0, 0, 0, 1, 1, 0, 1, 1 }
     return unpack(t, 1, 8)
 end
-function X.SetAtlas(self, atlas, ...) record(self, "SetAtlas", atlas, ...); slots(self).atlas = atlas; slots(self).atlasArgs = pack(...) end
+function X.SetAtlas(self, atlas, ...) record(self, "SetAtlas", atlas, ...); slots(self).atlas = atlas; if W[self] then W[self].picture = nil end; slots(self).atlasArgs = pack(...) end
 function X.GetAtlas(self) return slots(self).atlas end
 -- A clear can affect multiple getter slots or a hand-written setter.
 local function clearSlots(method, ...)
@@ -1637,6 +1824,8 @@ function X.GetInterpolatedValue(self)
         if weight > 0.0001 then return s.value + (s.ease.from - s.value) * weight end
         s.ease = nil
     end
+    local frames = rawget(self, "_frames8")
+    if s.value == nil and frames and frames.st and frames.st.level10 then return s.lo or 0 end -- as GetValue answers (#1108)
     return s.value or 0
 end
 function X.IsInterpolating(self)
@@ -1689,7 +1878,11 @@ function X.GetCountdownFontString(self) return ws(self).countdown end
 -- CTProbe measured view radii at zoom levels 0 through 5 on both clients.
 function X.GetZoomLevels() return 6 end
 function X.SetButtonState(self, state, lock) record(self, "SetButtonState", state, lock); slots(self).buttonState = state end
-function X.GetButtonState(self) return slots(self).buttonState or "NORMAL" end
+function X.GetButtonState(self)
+    local frames = rawget(self, "_frames8")
+    if frames and frames.st and frames.st.level10 and self.IsEnabled and not self:IsEnabled() then return "DISABLED" end -- wiki: API Button GetButtonState (#1108)
+    return slots(self).buttonState or "NORMAL"
+end
 
 -- Animation: a group lists the animations it made, each one keeps its own duration, delay and order (wiki: API AnimationGroup
 -- CreateAnimation, GetAnimations; Animation SetDuration, GetDuration, GetElapsed).
@@ -2074,12 +2267,41 @@ X.GetFontObjectForAlphabet = function(self)
     local v = slots(self).FontObject
     return v and v[1] or kindOf(self) == "font" and self or nil
 end
+-- Measured on both clients (CTSample scroll, #1108): frames inside the frames of the child count too, and nothing in a hidden one. Assumed (gap W23):
+-- the same for more than two levels, for a hidden scroll child and for a scroll frame inside the child.
+local deepBounds
+function deepBounds(memo, l, b, right, top, ...)
+    l, b, right, top = includeBounds(memo, l, b, right, top, ...)
+    for i = 1, select("#", ...) do
+        local f = select(i, ...)
+        if rawget(f, "shown") ~= false and not memo[deepBounds][f] then -- parents can form a circle here
+            memo[deepBounds][f] = true
+            l, b, right, top = includeBounds(memo, l, b, right, top, f:GetRegions())
+            l, b, right, top = deepBounds(memo, l, b, right, top, f:GetChildren())
+        end
+    end
+    return l, b, right, top
+end
 local function scrollRange(self, h)
     local child = W[self] and W[self].scrollChild
     if type(child) ~= "table" then return 0 end
     local frames, t = rawget(self, "_frames8"), slots(self)
     if t.rangeTick and frames and t.rangeTick == (frames.tick9 or 0) then return 0 end -- measured: 0 until the next frame (gap W23)
     local cs, ss = (W[child] and (h and W[child].h or W[child].w)) or 0, (W[self] and (h and W[self].h or W[self].w)) or 0
+    if frames and frames.st and frames.st.level10 then -- the size that two anchors give, as GetWidth and GetHeight answer it (#1108)
+        local rw, rh = M.resolvedSize(self)
+        ss = (h and rh or not h and rw) or ss
+        rw, rh = M.resolvedSize(child)
+        cs = (h and rh or not h and rw) or cs
+        -- Measured on both clients (CTSample scroll, #1108): the range covers the child with the frames in it, in the child's own units.
+        local memo = { [deepBounds] = {} }
+        if not rectOf(self, 0, memo) then return 0 end -- measured: a scroll frame without a place has no range
+        local r = rectOf(child, 0, memo)
+        if r then
+            local l, b, right, top = deepBounds(memo, r.l, r.b, r.l + r.w, r.b + r.h, child)
+            cs = math.max(cs, (h and top - b or right - l) / effScale(child))
+        end
+    end
     return math.max(0, cs - ss)
 end
 function X.GetVerticalScrollRange(self) return scrollRange(self, true) end
@@ -2220,7 +2442,7 @@ local function scrolledAway(f, x, y)
 end
 function M.framesAt(list, x, y, includePassive)
     local hits = {}
-    for i, f in ipairs(list or {}) do
+    local function look(f, i)
         if type(f) == "table" and f ~= rawget(_G, "UIParent") then
             local ok, on = pcall(function() return (includePassive or f:IsMouseEnabled()) and f:IsVisible() end)
             local r = ok and on and rectOf(f)
@@ -2228,6 +2450,11 @@ function M.framesAt(list, x, y, includePassive)
                 hits[#hits + 1] = hitInfo(f,i)
             end
         end
+    end
+    if list and list == frameList then
+        for f, i in pairs(H.shownFrames(list)) do look(f, i) end
+    else
+        for i, f in ipairs(list or {}) do look(f, i) end
     end
     sortHits(hits)
     local out = {}

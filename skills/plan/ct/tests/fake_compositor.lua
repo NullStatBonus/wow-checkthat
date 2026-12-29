@@ -17,7 +17,10 @@ local pools={}
 local function defaults(r)
     r:SetToDefaults()
     -- Native SetToDefaults clears widget state that the census method leaves intact.
-    if rawget(r,"scripts") then r.scripts,r.hooks={},{} end
+    if rawget(r,"scripts") then
+        for ev in pairs(r.scripts) do r.scripts[ev]=nil end -- the same table: it reports a new OnUpdate to the clock (H.scriptTable)
+        r.hooks={}
+    end
     r:ClearAllPoints()
     r:SetAlpha(1)
     local kind=r:GetObjectType()

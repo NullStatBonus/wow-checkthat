@@ -27,14 +27,44 @@ function ns.Command(parent, label, width, height, run, tip, options)
     return view.frame
 end
 
+-- The shared window look of LibThatThat 1.0.21. An older library that another addon loaded has neither the glyphs nor this style.
+function ns.CloseStyle(lib) return lib.NewGlyphButton and "glyph" or nil end
+
+-- Neutral text follows the theme. Verdict colors keep their meaning in every theme.
+local GREY, BODY = { .67, .67, .67 }, { 1, .94, .81 }
+function ns.Ink(f, color)
+    f.ctColor = color
+    local style = (color == BODY or color == GREY) and ns.Settings.Style(true)
+    local c = style and (color == BODY and style.text or color == GREY and style.muted) or color
+    f:SetTextColor(c[1], c[2], c[3])
+end
+ns.INK = BODY
+
 function ns.DisableCommand(frame, reason) frame.ctCommand.SetDisabled(reason) end
 
 local function textAction(parent, label, width, align, run, indicator)
     return ns.Command(parent, label, width, 22, run, nil, { emphasis = "quiet", align = align, indicator = indicator })
 end
 
-local function headerAction(label, run, tip)
-    return ns.Command(card, label, 24, 22, run, tip, { emphasis = "quiet" })
+-- A small button in the card's header: a shared glyph, or its letter with an older library.
+local function headerAction(glyph, letter, run, tip)
+    local lib = ns.LTTProvider(17, "NewControl")
+    if not lib.NewGlyphButton then
+        local button = ns.Command(card, letter, 24, 22, run, tip, { emphasis = "quiet" })
+        button.SetSymbol = function(_, sign) button.ctCommand.SetText(sign) end
+        return button
+    end
+    local blocked
+    local button = assert(lib.NewGlyphButton(card, { glyph = glyph, title = tip, quiet = true, run = function(self)
+        if self:IsVisible() and not blocked then run(self) end
+    end }))
+    local function paint() button.SetGlyph(glyph, blocked or tip) end
+    button.ctCommand = { buttons = { button },
+        SetDisabled = function(reason) blocked = reason; button.glyph.frame:SetAlpha(reason and .4 or 1); paint() end,
+        SetOpacity = function(_, ink) button:SetAlpha(ink) end,
+    }
+    function button:SetSymbol(_, name, title) glyph, tip = name, title; paint() end
+    return button
 end
 
 local function accent(frame, side)
@@ -69,7 +99,7 @@ local function copyBox(parent)
             text:SetPoint("LEFT", row, "LEFT", 17 + label:GetStringWidth(), 0)
             text:SetWidth(math.max(60, 238 - label:GetStringWidth() - copy:GetStringWidth()))
             text:SetWordWrap(true); text:SetNonSpaceWrap(true); text:SetMaxLines(0)
-            text:SetTextColor(1, .94, .81)
+            ns.Ink(text, BODY)
         end
         wrap()
         local height = math.max(38, text:GetStringHeight() + 12)
@@ -118,18 +148,25 @@ function Card.ApplyPosition()
     if pos then card:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else card:SetPoint("RIGHT", UIParent, "RIGHT", -20, 0) end
 end
 
--- Scale, fill opacity (pure black, nothing drawn at zero), text opacity and lock. Safe to call at any time.
+-- Scale, fill opacity (nothing drawn at zero), text opacity, theme colors and lock. Safe to call at any time.
 function Card.ApplyAppearance()
-    if not card then return end
+    if not card then -- Categories can be open without the card
+        if ns.Tracker then ns.Tracker.ApplyAppearance() end
+        if ns.Picker then ns.Picker.Appearance() end
+        return
+    end
     local c = cfg()
     card:SetScale((c.scale or 100) / 100)
     Card.PlaceSecure()
-    local bg = (c.backgroundOpacity or 90) / 100
+    local bg = (c.backgroundOpacity or 100) / 100
     card.paint.fill:SetAlpha(bg)
     card.paint.edge(bg, bg > 0)
     local ta = (c.textOpacity or 100) / 100
     card.close:SetAlpha(ta)
-    for _, f in ipairs(card.texts or {}) do f:SetAlpha(ta) end
+    for _, f in ipairs(card.texts or {}) do
+        f:SetAlpha(ta)
+        if f.ctColor then ns.Ink(f, f.ctColor) end
+    end
     for _, key in ipairs({"headBtn", "catBtn", "fold", "addNote", "prevBtn", "nextBtn", "collapse",
             "pass", "partial", "fail", "skip", "undo"}) do
         card[key].ctCommand.SetOpacity(bg, ta, ta, bg)
@@ -146,7 +183,6 @@ function Card.ApplyAppearance()
 end
 
 local INNER = 356
-local GREY, BODY = { .67, .67, .67 }, { 1, .94, .81 }
 local AMBER, GREEN, RED = { 1, 0.67, 0 }, { 0.6, 1, 0.6 }, { 1, 0.4, 0.4 }
 local blindNow -- set below: does the step read the Lua error list while CheckThat cannot see errors?
 
@@ -167,7 +203,7 @@ end
 
 local function fs(font, color, width, justify)
     local f = content:CreateFontString(nil, "OVERLAY", font)
-    if color then f:SetTextColor(color[1], color[2], color[3]) end
+    if color then ns.Ink(f, color) end
     if width then f:SetWidth(width) end
     f:SetJustifyH(justify or "LEFT"); f:SetJustifyV("TOP")
     card.texts[#card.texts + 1] = f
@@ -272,7 +308,7 @@ function Card.StartPicked()
     end
     if not before or not plan then return start() end
     local ask = L["Start %s? This replaces your active run. Your history limit may remove older runs."]:format(ns.Slash.Esc(plan.plan.title))
-    if not A.Confirm(ask, start) then
+    if not A.Confirm(ask, start, nil, { confirm = L["Start run"] }) then
         ns.Slash.Print(L["The confirmation window is not available. The run stays active."])
     end
 end
@@ -280,7 +316,7 @@ end
 local function build()
     local lib = assert(ns.LTTProvider(17, "NewPanel", "NewControl", "NewForm", "NewCloseButton",
         "NewInlineActions", "NewProgress", "NewScrollArea", "NewStatus", "NewMove"))
-    local root, paint = lib.NewPanel(UIParent, {0, 0, 0})
+    local root, paint = lib.NewPanel(UIParent, nil, ns.Settings.Style(true))
     card = assert(root)
     card.paint = paint
     _G.CheckThatCard = card
@@ -296,13 +332,14 @@ local function build()
     -- Header: where we are, and the controls that always stay in the same place.
     card.head = fs("GameFontHighlightSmall", GREY, 120); card.head:SetPoint("TOPLEFT", 12, -9)
     card.headBtn = textAction(card, L["Menu"], 68, "left", Card.RunMenu, true)
-    card.close = assert(lib.NewCloseButton(card, {onClose = Card.Hide, inset = 2}))
-    card.collapse = headerAction("-", function() cfg().collapsed = not cfg().collapsed; Card.Refresh() end)
-    card.collapse:SetPoint("RIGHT", card.close, "LEFT", -2, 0)
-    card.nextBtn = headerAction(">", function() Card.Go(1) end, L["Next"])
-    card.nextBtn:SetPoint("RIGHT", card.collapse, "LEFT", -2, 0)
-    card.prevBtn = headerAction("<", function() Card.Go(-1) end, L["Previous"])
-    card.prevBtn:SetPoint("RIGHT", card.nextBtn, "LEFT", -1, 0)
+    card.close = assert(lib.NewCloseButton(card, {onClose = Card.Hide, inset = lib.NewGlyphButton and 4 or 2, closeStyle = ns.CloseStyle(lib)}))
+    card.collapse = headerAction("minus", "-", function() cfg().collapsed = not cfg().collapsed; Card.Refresh() end, lib.NewGlyphButton and L["Collapse"])
+    local apart = lib.NewGlyphButton and -4 or -2
+    card.collapse:SetPoint("RIGHT", card.close, "LEFT", apart, 0)
+    card.nextBtn = headerAction("chevron-right", ">", function() Card.Go(1) end, L["Next"])
+    card.nextBtn:SetPoint("RIGHT", card.collapse, "LEFT", apart, 0)
+    card.prevBtn = headerAction("chevron-left", "<", function() Card.Go(-1) end, L["Previous"])
+    card.prevBtn:SetPoint("RIGHT", card.nextBtn, "LEFT", lib.NewGlyphButton and -4 or -1, 0)
 
     card.progress = assert(lib.NewProgress(card))
     card.progress.frame:SetPoint("TOPLEFT", 12, -26)
@@ -522,7 +559,7 @@ function Card.ConfirmEnd()
         local ended, why = App.End(runId)
         if ended then ns.Slash.Print(L["Run ended."]) else ns.Slash.Print(why) end
         Card.Refresh()
-    end)
+    end, nil, { confirm = L["End run"] })
     if not shown then ns.Slash.Print(L["The confirmation window is not available. The run stays active."]) end
 end
 
@@ -538,7 +575,7 @@ function Card.ConfirmClear()
         if cleared then ns.Slash.Print(L["Plan cleared. The run ended."]) else ns.Slash.Print(why) end
         if ns.Options and ns.Options.Notify then ns.Options.Notify() end
         Card.Refresh()
-    end)
+    end, nil, { confirm = L["Clear plan"] })
     if not shown then ns.Slash.Print(L["The confirmation window is not available. The run stays active."]) end
 end
 
@@ -651,7 +688,7 @@ end
 
 local function setText(f, str, color)
     f:SetText(str or "")
-    if color then f:SetTextColor(color[1], color[2], color[3]) end
+    if color then ns.Ink(f, color) end
     f:Show()
 end
 
@@ -751,7 +788,7 @@ function Card.ConfirmRerun(id, n, title)
         elseif reopened == 1 then ns.Slash.Print(L["Reopened 1 step in %s."]:format(title))
         else ns.Slash.Print(L["Reopened %d steps in %s."]:format(reopened, title)) end
         Card.Refresh()
-    end)
+    end, nil, { confirm = L["Rerun"] })
     if not shown then ns.Slash.Print(L["The confirmation window is not available. The run stays as it is."]) end
 end
 
@@ -818,21 +855,29 @@ function Card.ToggleSetup(key) if key then card.setupOpen[key] = not Card.SetupO
 
 -- After every recorded result the card keeps the step on screen with the result and fades to the next step
 -- (Card.HOLD seconds). A press on the card or a result key ends it. Without timers there is no hold.
-Card.HOLD, Card.FADE_STEPS = 3, 6
+-- A plan's resultPause shortens the pause after a result that CheckThat recorded. The player's own press keeps the full one.
+Card.HOLD, Card.FADE_STEPS = ns.Plan.PAUSE, 6
+Card.TICK, Card.QUICK = 0.5, 0.1 -- seconds between two looks at an auto step, and in a plan with a pause below TICK
+local function planPause()
+    local _, ctx = App.Current()
+    return ctx and ns.Plan.ResultPause(ctx.plan)
+end
+local function quick() local pause = planPause(); return pause ~= nil and pause < Card.TICK end
 function Card.EndHold()
     if not card then return end
     hold = nil
     card:SetAlpha(1)
 end
 function Card.Hold(stepId, verdict, by)
-    if Card.HOLD <= 0 then return false end
+    local seconds = math.min(Card.HOLD, by == "auto" and planPause() or Card.HOLD)
+    if seconds <= 0 then return false end
     local h = { id = stepId, verdict = verdict, by = by }
     hold = h
-    if not A.After(Card.HOLD, function() if hold == h then Card.EndHold(); Card.Refresh() end end) then hold = nil; return false end
+    if not A.After(seconds, function() if hold == h then Card.EndHold(); Card.Refresh() end end) then hold = nil; return false end
     for i = 1, Card.FADE_STEPS - 1 do
-        A.After(Card.HOLD * i / Card.FADE_STEPS, function() if hold == h then card:SetAlpha(1 - 0.6 * i / Card.FADE_STEPS) end end)
+        A.After(seconds * i / Card.FADE_STEPS, function() if hold == h then card:SetAlpha(1 - 0.6 * i / Card.FADE_STEPS) end end)
     end
-    App.Log(("card holds %s for %d s"):format(stepId, Card.HOLD))
+    App.Log(("card holds %s for %s s"):format(stepId, tostring(seconds)))
     return true
 end
 
@@ -843,6 +888,7 @@ function Card.ResultSound(step, verdict, by)
     if not (step and ns.Sound) then return end
     local run, _, now = App.Current()
     local name = ns.Sound.For(verdict, by, run ~= nil and now == nil)
+    if name == "chime-up" and quick() then return end -- many passes a second would be noise; a fail and the end of the run still sound
     if name then pcall(ns.Sound.Cue, name, step.id) end
 end
 
@@ -928,8 +974,7 @@ function refreshCard()
     local inner = mini and 256 or INNER
     card.title:SetWidth(inner)
     fit(card.title, mini and 1 or 2)
-    local symbol = collapsed and "+" or "-"
-    card.collapse.ctCommand.SetText(symbol)
+    card.collapse:SetSymbol(collapsed and "+" or "-", collapsed and "plus" or "minus", collapsed and L["Expand"] or L["Collapse"])
     card.head:SetText(L["CheckThat"])
     if run and not run.endedAt and not starting then
         card.headBtn:ClearAllPoints()
@@ -1370,13 +1415,13 @@ local function tick()
     Card.AutoSettle()
     local ok, err = pcall(Card.UpdateChecks)
     if not ok and ns.Log then ns.Log.Failure("card", "update checks: " .. tostring(err)) end
-    if not A.After(0.5, tick) then card.ticking = false end
+    if not A.After(openAuto() and quick() and Card.QUICK or Card.TICK, tick) then card.ticking = false end
 end
 
 function kick()
     if card and not card.ticking and (card:IsShown() or openAuto()) then
         card.ticking = true
-        if not A.After(0.5, tick) then card.ticking = false end
+        if not A.After(quick() and Card.QUICK or Card.TICK, tick) then card.ticking = false end
     end
 end
 

@@ -260,6 +260,7 @@ function api.FCF_CreateMinimizedFrame(f)
         b.Text:SetJustifyH("LEFT")
         b.Text:SetPoint("LEFT",b,"LEFT",30,0)
     else b.conversationIcon:Hide() end
+    if st.chatFlashAnim and b.glow then st.chatFlashAnim(b.glow) end
     FCFMin_UpdateColors(b)
     return b
 end
@@ -365,6 +366,7 @@ local function temporary()
     t.conversationIcon=t:CreateTexture(name.."TabConversationIcon")
     t.conversationIcon:SetPoint("RIGHT",t.Text,"LEFT",0,-2)
     t.glow=t:CreateTexture()
+    if st.chatFlashAnim then st.chatFlashAnim(t.glow) end
     for _,side in ipairs({"Left","Middle","Right"}) do
         t[era and side:lower().."SelectedTexture" or "Active"..side]=t:CreateTexture()
         t[era and side:lower().."HighlightTexture" or "Highlight"..side]=t:CreateTexture()

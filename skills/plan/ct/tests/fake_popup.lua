@@ -295,6 +295,7 @@ function st.installPopupCallbacks()
     -- Blizzard_UIParent/Vanilla/UIParent.lua handles the Era event directly.
     if not forever and not g.UIParent:IsEventRegistered("DELETE_ITEM_CONFIRM") then
         local frame = g.CreateFrame("Frame")
+        st.eraDeletePrompt = frame
         frame:RegisterEvent("DELETE_ITEM_CONFIRM")
         frame:SetScript("OnEvent", function(_, _, name, quality)
             local good = quality >= g.LE_ITEM_QUALITY_RARE and quality ~= g.LE_ITEM_QUALITY_HEIRLOOM

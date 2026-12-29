@@ -15,20 +15,31 @@ Use companions only to test the client loader. `!CTEarly` observes startup order
 ## Running the tests
 
 - `make test` runs build, Lua, Python and policy tests in order. Python reads `build/export-runs.json`, `build/hits-run.json` and `build/ctprobe-gaps-run.json` from Lua. `JOBS=N` sets the local worker count for each suite. The default uses up to eight cores. Use `JOBS=1` for serial scheduling.
+- `make` keeps decoded copies of the large JSON files in `build/decoded`, so each test process does not decode them again. The name of a copy is a hash of the file, so a changed file never reads an old one. Delete the folder at any time. `make test CT_DECODED=` runs without it. `ct test` never makes copies.
 - `tools/slots.py` limits test processes across every run, worktree and terminal of one user. `ct.py` (`run_luajit`), `tests/run.lua`, `run_py_tests.py` and `mutate.py` each hold a slot for a process, and a nested run reuses its parent's slot. See [Share one computer](addon-tests.md#share-one-computer) for the limit and settings. A checkout from before this file ignores the slots. CI turns them off.
-- Manual Linux CI splits by language to keep cross-client assertions together. To reproduce one job use `make ci-lua SHARD=1/3` or `make ci-python SHARD=1/2` with the partition shown in GitHub. Use separate checkouts for concurrent jobs. Each builds plans. Each Python job also regenerates all three fixtures and fails if any are empty or missing. Update this Makefile target when adding another fixture. The required `test` status waits for all partitions, packaging, policy, UI source, plan and applicable PR checks. On PRs, the gates job compares the actual merge commit with its first parent. Paths that trigger the Windows push workflow also trigger the reusable Windows job on PRs. CI workflow edits also trigger it. Only an explicit exclusion permits a skipped Windows job. Missing scope, cancellation and failed jobs block the aggregate. Each full Python run logs the identity and reason for each skip. Keep the Windows push filters and PR path check aligned.
+- **Affected tests.** `make test-affected` compares your files with the merge base of `origin/main` (or `BASE=ref`), picks the tests that the change can affect, prints the reason for each group and runs them. `LIST=1` only prints them.
+  - It needs a record of which test calls which Lua function and reads which file. `make test-affected-record` runs the suite once in a marked copy of the checkout and writes `build/affected.json`. That takes about 15 minutes on 24 cores, or longer with Blizzard's code. Without a record, a change to any other Lua file than a test picks everything.
+  - A changed function picks the tests that called it. When the code around it changed too, the callers of the outer function run, so a new top-level function picks every test that loads the file. Comments and spacing pick only the tests that read the file as text.
+  - Other files pick the tests that read them, and more by the fixed rules in `tools/affected.py`. A file without a reader or a rule picks everything. A test that did not pass while it was recorded always runs.
+  - The record does not know calls that are newer than itself. The output says how many commits old it is.
+  - Blizzard's code calls other functions of the fake client. Set `CT_UI_SOURCE_ERA` and `CT_UI_SOURCE_FOREVER` for both commands: the record then covers that mode, and the picked level 9 tests run in both modes. Without them, the output tells you when to run `make test-uisource` as well.
+  - It is on trial until 2027-01-21 (#1087). When the full suite fails on `main`, the issue names each failed test that the picker would have missed. `affected.yml` makes a new record each week. The one full run for each piece of work stays until the owner decides.
+- **Full suite on GitHub.** Each push to `main` runs the full suite in five jobs (`suites` in `ci.yml`). `tools/main_report.py` then opens the issue "The full suite fails on main" with the failed tests, or adds to it. It closes the issue when `main` passes again. A newer merge cancels an unfinished run and is tested instead. Pull requests do not run the full suite. To run it on a branch, start the CI workflow by hand. That run does not write an issue.
+- **Scheduled run with Blizzard's UI code.** `.github/workflows/ui-source.yml` runs the level 9 tests on both pinned sources, the source checks of `make ui-source` and the packaged toolkit each day that `main` has changed since the last clean run. A missing source fails the run. The toolkit check runs an author's tests from the package at level 10, and fails when none ran on Era or Forever. `CT_TIME_LIMIT` fails a test file or event step that takes longer than that number of seconds, and lists the slowest files. A failure opens its own issue, in the same way as the full suite. To run it on a branch, start the workflow by hand. That run does not write an issue. Never cache or upload the sources.
+- Linux CI splits by language to keep cross-client assertions together. To reproduce one job use `make ci-lua SHARD=1/3` or `make ci-python SHARD=1/2` with the partition shown in GitHub. Use separate checkouts for concurrent jobs. Each builds plans. Each Python job also regenerates all three fixtures and fails if any are empty or missing. Update this Makefile target when adding another fixture. The required `test` status waits for all partitions, packaging, policy, UI source, plan and applicable PR checks. On PRs, the gates job compares the actual merge commit with its first parent. Paths that trigger the Windows push workflow also trigger the reusable Windows job on PRs. CI workflow edits also trigger it. Only an explicit exclusion permits a skipped Windows job. Missing scope, cancellation and failed jobs block the aggregate. Each full Python run logs the identity and reason for each skip. Keep the Windows push filters and PR path check aligned.
 - Partition assignment uses the same file sizes or Python scheduling estimates in every checkout. Local timings affect only worker order inside a partition. The Python runner compares returned test IDs with discovery. Use the job logs to check for a slow final worker before adjusting `COLD_SECONDS` or the matrix.
 - Python classes run together unless they declare `parallel_methods = True`. Use that option only when each method owns its fixtures and has no shared class state. The next full run uses the times in `build/py-test-times.json` to balance work. Use `.venv/bin/python tools/run_py_tests.py --list` to inspect the distribution.
 - On macOS, the gate tests resolve the system Git launcher once per module with `xcrun --find git` and keep its helper directory. A custom Git on `PATH` stays in use. The optimization ends when the module finishes.
 - For each `ct test` run, Python reads `measured-gaps.json` once and writes temporary files for the requested clients. Each Lua worker reads only its client’s I6, S3, S4, S5 and S13 groups. Keep `addon_snapshots` in sync with `recordedGaps` in the harness. Bundled readings still require matching builds.
 - Seeded faults and `ct test` batches with more than eight files per worker across clients reuse verified client snapshots when LuaJIT provides `string.buffer`. Each process reads only its client and reconstructs widget aliases. Preparation errors fail the batch. Small batches and LuaJIT builds without serialization read JSON directly. No snapshot survives the run.
 - Level 9 caches compiled local UI files in memory for the test process. Each sandbox gets fresh closures, globals and private addon tables. Restart the process after changing local UI files.
-- `make test-uisource` forwards `CT_UI_SOURCE_ERA` and `CT_UI_SOURCE_FOREVER` to level 9 workers. The default Lua runner clears both variables unless `CT_UI_SOURCE_ALLOW_TESTS=1`.
+- `make test-uisource` forwards `CT_UI_SOURCE_ERA` and `CT_UI_SOURCE_FOREVER` to level 9 workers. The default Lua runner clears both variables unless `CT_UI_SOURCE_ALLOW_TESTS=1`. `REQUIRED=1` fails when a pinned source is missing or changed, and `SHARD=1/4` runs one part. `make test-full` runs it on both pinned sources, so a release needs every level 9 test to pass with and without Blizzard's UI Lua. Give a run `uiSource = false` only when it checks the hand-written model itself.
 - During development, run only focused tests such as `make test-fast FOCUS=test_plan.lua` or `.venv/bin/python -m unittest tools.test_ct.Validate.test_good`. Build plan fixtures with `make build` when needed. Follow the [push requirements](#change-gates).
 - `make ci` checks the addon and policy, exercises plan validation and settings startup, and verifies the packaged toolkit on both clients. GitHub also packages the player addon and checks PR scope, coverage and Windows inputs.
-- Run the full suite (`make test`) once per piece of work. A merge needs only the GitHub `test` check and the owner's approval. Before a release tag, run `make verify-release` from the clean commit. Its `make test-full` stage runs `make verify`, `make integration` (plan handoff and pinned Blizzard UI) and the mutation comparison. Fetch the PR base first. For stacked branches set `GATE_BASE=origin/<base-branch>` on the command. Mutation testing defaults to the merge base with origin/main, or HEAD^1 on main. Verify the receipt with `make verify-status` before the tag. The manual CI workflow reproduces the exhaustive Linux jobs. The optional visual workflow remains separate.
-- `luajit tests/run.lua [-j N] [file-pattern [test-name]]` runs a subset. Each file prints its output as one block when it ends. A file that never reports a result fails the run. `CT_JOBS` sets the number of processes like `-j`. With no override the runner tries `nproc`, `sysctl` and then `getconf` to count available CPUs. It uses at most eight workers by default and falls back to two when all three checks fail. A very large file runs in up to eight parts side by side (`test_level9_core.lua@2-8`). A run by test name keeps the file whole.
+- Run the full suite (`make test`) once per piece of work. A merge needs only the GitHub `test` check and the owner's approval. Before a release tag, run `make verify-release` from the clean commit. Its `make test-full` stage runs `make verify`, `make integration` (plan handoff and pinned Blizzard UI), `make test-uisource` on the pinned UI and the mutation comparison. Fetch the PR base first. For stacked branches set `GATE_BASE=origin/<base-branch>` on the command. Mutation testing defaults to the merge base with origin/main, or HEAD^1 on main. Verify the receipt with `make verify-status` before the tag. The manual CI workflow reproduces the exhaustive Linux jobs. The optional visual workflow remains separate.
+- `luajit tests/run.lua [-j N] [file-pattern [test-name]]` runs a subset. Each file prints its output as one block when it ends. A file that never reports a result, or ends before its summary line, fails the run. `CT_JOBS` sets the number of processes like `-j`. With no override the runner tries `nproc`, `sysctl` and then `getconf` to count available CPUs. It uses at most eight workers by default and falls back to two when all three checks fail. A very large file runs in up to eight parts side by side (`test_level9_core.lua@2-8`). A run by test name keeps the file whole.
 - Level 9 tests that use `at`, `withState`, `final` or `both` without their own spec share one loaded client per file. Each function runs in a copy of the process, so changes to globals, frames and saved variables never reach the next test. A function that changes a local it reads later runs the ordinary way, with its own client. `CT_FORK=0` turns the sharing off. Use it when you suspect that the sharing hides or causes a failure.
+- On macOS and Linux the Lua suite starts from work that is done once. Each test runs in a copy of the process, and the parent keeps up to four finished clients that a copy uses up (`H.pool` in `tests/harness.lua`). A file on its own runs its first tests without a copy (`Pool.FIRST`), so one of them can depend on an earlier one there and fail in the full suite. `tests/run.lua` runs the level 9 files in copies of one warmed process (`tests/zygote.lua`), which copies from the first test. A test that changes something a client is built from gets a new client. To look for a fault in this, compare with `CT_POOL=0 CT_ZYGOTE=0`; `CT_FORK=0` turns every copy off.
 - For more than two level 9 files per worker, the runner prepares both client snapshots once if LuaJIT provides `string.buffer`. It verifies the decoded data before starting workers. Each process gets its own copy. Direct runs and alternate roots still read JSON.
 - The character tests use four files under `tests/character/`. The runner schedules each file independently. The original `tests/test_level9_character.lua` filter still selects all four. Direct invocation with `luajit tests/test_level9_character.lua` runs them in order in one process. Add new parts to `tests/character/parts.lua` so both entry points include them.
 - `make test` ends with `make test-rego`, the change-gate rule tests (`conftest verify --policy policy`). Without conftest they print one skip line; CI and release jobs install it before running the suite. Installation errors stop the job.
@@ -63,14 +74,72 @@ The process rules in `AGENTS.md` that govern a change as a whole are checked by 
 
 ## Plans in this repository
 
-- **`plans/<addon>.yaml`** are short sample plans (4 to 7 steps each) compiled by `make build` into `build/*.ct`. KeepThat and ClosestVendor keep their plans of record in their own repositories (`tests/fixtures/keepthat.yaml` is a short test fixture; the Python suite also validates `../wow-keepthat/plans/` when that checkout exists).
+- **`plans/<addon>.yaml`** are short sample plans (4 to 7 steps each) compiled by `make build` into `build/plans/*.ct`. KeepThat and ClosestVendor keep their plans of record in their own repositories (`tests/fixtures/keepthat.yaml` is a short test fixture; the Python suite also validates `../wow-keepthat/plans/` when that checkout exists).
 - **`plans/selftest.yaml`** is CheckThat's own self-test plan (16 steps, 17 after `cases` expand) exercising every check type: log lines, fact operators, counts, state probes, quiet error sources, and `cases`. Run `make builtin` after editing `plans/selftest.yaml` to update the compiled string embedded in `CheckThat/Model/BuiltIn.lua` (`tools/test_ct.py` fails if they diverge).
 - **`plans/full/`** holds full conversions of sibling test plans. Tests validate them; `make build` does not compile them. Compile one manually with `.venv/bin/python tools/ct.py compile plans/full/<name>.yaml -o build/<name>-full.ct`.
 - **`plans/checkthat-0.16.yaml`** tests Remove from run and result key bindings on `forever-camelot`.
 - **`plans/checkthat-0.16-picker.yaml`** tests the category picker and paged Home list alongside `plans/checkthat-picker-fixture.yaml` (a 26-category fixture plan for inspecting the start screen).
 - **`plans/checkthat-0.21.yaml`** tests the action checklist, result pause, async start-of-run checks, class-gated steps, and run-scoped error checks (run on a non-Mage character on each client).
 - **`plans/checkthat-openrun.owner.yaml` and `plans/checkthat-openrun.viewer.yaml`** are a two-character role set verifying that another character cannot open a run owned by the first character while Export run and Delete run still work. Run the owner plan first.
-- **Replay hooks.** `tests/replay/checkthat-0.17.lua` is an example hooks file for `luajit tests/replay_plan.lua build/<plan>.ct [hooks.lua]` (or `ct replay-flow --hooks`). `tests/test_replay.lua` replays it on every `make test`.
+- **`plans/compare-forever.yaml`** and **`plans/compare-era.yaml`** compare the game with the simulator in 118 and 114 automatic steps (#1108). See [Compare the game with the simulator](#compare-the-game-with-the-simulator).
+- **Replay hooks.** `tests/replay/checkthat-0.17.lua` is an example hooks file for `luajit tests/replay_plan.lua build/plans/<plan>.ct [hooks.lua]` (or `ct replay-flow --hooks`). `tests/test_replay.lua` replays it on every `make test`.
+
+## Compare the game with the simulator
+
+The addon `tools/ctprobe/CTCompare` holds 118 small checks in `Checks.lua`. Each check makes a few ordinary calls and answers with a short text. `tools/ctprobe/gen_compare.py --write` asks the simulator for its answers (level 10, with Blizzard's code set up) and writes them into `plans/compare-forever.yaml`, `plans/compare-era.yaml` and `CTCompare/tests/test_compare.lua`. So every expectation is written down before anybody plays, and `ct drift --tests` compares each step.
+
+- On Classic Era four checks and the notes are left out: they ask the client for an item, spell, bag or map that does not exist, or read many client tables. Era has crashed on a wrong number, and `pcall` does not catch that. `NOT_ON_ERA` in `Core.lua` lists the checks. Other collection on Era stays passive. If the game closes during a run, do not repeat it.
+- Outside a run the checks do nothing.
+- The answers need an English client and no other addons. The first step checks the version and the language.
+- The player presses Start and stands still. Each step calls one check and moves on by itself. A different answer fails its step after 5 seconds, and the run goes on. A check that raises answers `(error)`, and one that waits for the game more than 4 seconds answers `(no answer)`, so they fail too. A step without any report stays open as unverified, and drift leaves it out: look at both counts.
+- A check uses no protected action, money, message, setting or other player's unit, and its answer names no character. It never passes an index 0 where the game expects a real one ([Client crash evidence](contracts.md#client-crash-evidence)).
+- Do not add a check whose answer depends on the character, the screen or the realm.
+- **Known gaps are left out.** The simulator does not model texture file numbers and spell ranges (#1220). Font colors, clamping and unknown templates follow the game from level 10 up, but version 2 of the plan has no step for them. On Forever the addon writes the game's answers for all five into `CTCompareDB.notes` and no step counts them. Say so when you report the agreement.
+- After a run, never change an expectation to what the game answered. Find the cause of each difference first. When the simulator is wrong, fix it, raise the version in the TOC and write new files.
+- One offline test links all steps, so all predictions share its result. Run `ct drift` on the commit that wrote the plan. After a change of the simulator's answers the test fails, and drift would call every step a disagreement.
+- Compare one run. Drift adds up all runs of the same version.
+
+Copy the TOC, `Core.lua` and `Checks.lua` into `Interface/AddOns/CTCompare` of `_forever_` or `_classic_era_`. After the run, collect the saved variables and compare:
+
+```sh
+.venv/bin/python tools/ct.py drift plans/compare-forever.yaml --tests tools/ctprobe/CTCompare --dest evidence --expect-version 5 --format json > build/drift-compare.json # for Classic Era: plans/compare-era.yaml
+.venv/bin/python tools/ct.py drift-total build/drift-compare.json
+```
+
+`CTCompareDB` keeps the build, every answer, the text of every error and the notes of the last run, so a difference can be studied without another run.
+
+### Random cases of one area
+
+The fixed checks show single faults. They do not say how often the simulator is wrong. `tools/ctprobe/CTSample` does that for one area at a time. An area is a finite list of cases, a seed picks 3,000 of them, and one step of `plans/sample.yaml` runs them all in a few seconds. The areas:
+
+| Area | Cases |
+|---|---|
+| `layout` | Two to four frames and textures with sizes, scales and one or two points |
+| `points` | Three to five points for each frame, `SetAllPoints`, `ClearPoint` and points that are set again |
+| `scroll` | The range, the offset and the child of a scroll frame, with frames and textures in the child |
+| `visible` | The order of `OnShow` and `OnHide` while frames show, hide and change their parent |
+| `values` | Sliders and status bars with limits, steps and values |
+| `hooks` | Scripts that are set, hooked and removed, and secure hooks on a method |
+| `strings` | The client's functions for texts, numbers and bits |
+
+The last step, `collect`, compares nothing. It measures the letters for each pixel size, the look of the stock fonts, and four batches of 4,100 random texts. The simulator estimates the size of texts (gap W7). The first batch (seed 72) serves to find the rules. Read a later batch only after the rules are committed, one batch at a time. The three tries share the 5% of doubt, so each needs 4,095 texts without a difference.
+
+```sh
+.venv/bin/python tools/ctprobe/gen_sample.py --write --seed 20270110 # the simulator's answers, before anybody plays
+.venv/bin/python tools/ctprobe/gen_sample.py --bound 3000 0           # what a run proves: at most 0.1% of the cases differ, with 95% confidence
+.venv/bin/python tools/ctprobe/gen_sample.py --case era layout 17     # the simulator's answer to one case
+```
+
+- **The goal for each area** is at most 0.1% different at 95% confidence. That takes 2,995 random cases without a difference, or 4,742 with one.
+- **The seed and one hash for each answer are committed before the run.** `CTSampleDB` keeps the build, the screen, the count, and the game's answer for each different case.
+- **Fix the simulator, then use a new seed.** A repeat of the same seed proves nothing, because the fix was made for its cases. Raise the version in both TOC files too.
+- **The bound covers the list of cases only,** on that build and screen. It says nothing about calls or values that the area does not contain. State the area with the number.
+- **State the number of tries with the bound.** Each new seed after a fix is one more chance to pass by luck.
+- **An error counts as different,** also when the simulator had the same one. Only in the area `strings` a refusal of the game's function is an answer. The step passes only when the game compared every case.
+- **A tenth of the cases run twice** in another order. An answer that changes counts as unstable: the cases then influence each other, and the bound does not hold.
+- **Plant faults before a run.** Break the model of the area in many small ways. The sample must notice them.
+- **All cases of a seed come from one row of random numbers.** A new area must take its picks from the same row. Cases that depend on each other make the bound wrong.
+- **A case uses only frames that the addon made.** Type `/reload` after a run, because the game never frees them. It asks the client for no record by number, so it is safe on Era.
 
 ## Single-session inventory
 
@@ -223,6 +292,77 @@ The same check rebuilds the [window inventory](stock-windows.html) in memory and
 
 After an intentional change, export both verified source paths from `build/ui-source.env` or prepare each pin with `tools/ui_source.py --prepare` and export its printed variable. From the checkout run `.venv/bin/python tools/window_report.py --write`, inspect the changed rows in `docs/stock-windows.html`, then rerun `make ui-source`. Edit `tools/window_report.html` for page changes. The browser workflow also checks filtering, keyboard use and offline export.
 
+`make ui-source` also runs `tools/level_gaps.py`. It runs one scenario from `tools/level_gaps.lua` for each copied function that 2 or more addon families use, with and without Blizzard's code, and compares the result with [What level 9 cannot test](level-9-gaps.md). Each scenario runs in its own copy of the client, then again with the function emptied out. It fails when a scenario is missing, raises (also inside Blizzard's code), comes from the wrong provider or reads the same with the empty function. It also writes the differences to `tools/clients/level10-needs.json`, which the level 9 reports read (`tests/fake_level10.lua`). A new difference needs a sentence in `DIFFERENCES`, and a changed reading changes a mark at the end of the table. After you check the change, run `.venv/bin/python tools/level_gaps.py --write` with both source paths exported.
+
+#### The evidence list
+
+`tools/clients/evidence.tsv` has one row for each function, event and frame that 2 or more addon families use, for each client. A row says who answers, whether game readings back the answer, their build, the situation that gives the missing evidence, and whether the probe can read it alone. `tools/evidence.py` writes the list, checks it, and explains each state at its top.
+
+An answer counts as verified in two cases only:
+
+- A test compares it with a reading of the pinned build, and the reading holds more than an empty, zero or false value.
+- Blizzard's own code gives it, and every answer of ours below that code is verified. A call that the tool cannot follow blocks the credit.
+
+A window or frame is verified by neither yet. `W13` in its row shows only that the probe saw the frame. A window that a test opens stays `blizzard-open`.
+
+#### Models compared with the readings
+
+At level 9 a stored reading often answers the exact call that the probe made, so a wrong model below it stays hidden. `tools/compare_readings.py` takes the readings away, rebuilds the tester's character from `tools/testers.lua` and asks each model the same questions. A model counts as verified in the evidence list when every reading agrees and one holds more than an empty, zero or false value. The credit is for the build of the readings.
+
+A function where only a default or an empty stub stands is listed under `placeholder`: a stored reading replaces it, and there is no model to correct. Every other model that differs has a reason in `tools/clients/compared-readings.json`: the tester's setup, the moment, the server, missing game data, or a model that may be wrong. The check fails for a difference without a reason and for a reason that is no longer needed. A difference never counts as verified. Do not copy an answer into `tools/testers.lua` to make a model match. When a function only gives back a value from that file, add it to `copied` there, and it gets no credit. A model that agrees only on empty values, or only on private texts of the right length, gets no credit either. The list does not name these.
+
+After new readings, run `python tools/compare_readings.py`. Use `--show NAME` to see the readings of one function, correct the model or write the reason, then run it with `--write` and refresh the evidence list.
+
+#### Refresh the evidence list
+
+A new build takes the credit away until the game is read again. To see what one situation can still give, run `.venv/bin/python tools/evidence.py --need vendor`. The situations and the name patterns that choose them are in `tools/clients/situations.json`. Correct a pattern there when a name lands in the wrong place.
+
+`make ui-source` rebuilds the list with Blizzard's code and fails when a row is missing or out of date. `tools/test_evidence.py` rebuilds it without that code and keeps the two columns that need it (`answer` and `rests`). Never edit those columns by hand: only a run with both sources can check them. After you check a change, run `.venv/bin/python tools/evidence.py --write` with both source paths exported.
+
+#### The lasting probe
+
+`tools/ctprobe/CTJournal` is the one probe to run after each patch. Copy the folder into `Interface/AddOns` and play. It starts by itself, notes how the game answers and says in one line at login what is still wanted. `/ctj` prints that list again. Nothing has to be typed.
+
+What it does:
+
+- It reads a short reviewed list at login, one call in a frame and never in combat. Reads that need a window run only while that window is open.
+- It listens when a window, the player or another addon calls a listed function. It repeats a read with the same arguments and notes the answer. For an action it notes the arguments, the state before and after, and the events of the next 3 seconds with their order, frame and time. The hook runs after the call, so `before` is the last look at the state (`beforeAge` seconds old). Events of the same frame have `same`: they came during the call or shortly before it. `with` names other actions whose results can mix in.
+- On Classic Era it only listens (`listenOnly` in `journal.json`). One of its own reads crashed 1.15.9.71313 twice on 2026-12-26, and `pcall` cannot catch that. A third login made the same reads without a crash, so a clean run proves nothing. The likely read is `GetQuestLogLeaderBoard(0)` (see [Client crash evidence](contracts.md#client-crash-evidence)), and nobody should try it in the game. The lists of both clients leave out a lone index 0, except for bags and item classes. So on Classic Era it makes no read, repeats none, measures no window and notes only the open windows, the level and combat beside an action. Function answers for Classic Era come from other sources and count as documented, not measured.
+- Where it reads, the call stands as text in the local `reading`, so a crash report of the game names it.
+- It never buys, sells, sends, deletes or changes anything. The withdrawn 485-query scan (#844) and the table-key probe are not in it.
+- It never saves names, realms, guilds, chat, accounts or the sum of money. `tools/ctprobe/journal.json` decides that for each function, action and event by name, never by a pattern. A character is a random number.
+
+What it takes from the list: `tools/ctprobe/gen_journal.py --write` builds `JournalList.lua` from the evidence list and `journal.json`. That file holds what may be saved of each name (`personal`, `content`, `own`, `plain`), what is skipped and why, the reviewed argument lists, the needs of each situation, and which situations a new, a low-level (6 to 39) and a high-level character (40 and up) is asked for. The generator fails on a name without a decision. When you add one, ask: can it return or take something that a player wrote, a name, an account, a setting or money? Then it is `personal`.
+
+Four CheckThat plans guide the player: `plans/journal-new.yaml`, `journal-low.yaml` and `journal-high.yaml` for one player, and `journal-together.yaml` for situations with other players. The generator writes them from `tour` in `journal.json`. Compile the one you need and import it. Any class and race will do, and every step can be skipped. A card moves on when the probe has noted the situation. What was noted before on the same build passes when the run starts, so a second tour shows only what is left.
+
+After a session, log out and run:
+
+```sh
+.venv/bin/python tools/journal.py add "<WoW>/_classic_era_/WTF/Account/<account>/SavedVariables/CTJournal.lua"
+.venv/bin/python tools/journal.py report
+.venv/bin/python tools/evidence.py --write   # needs both Blizzard sources
+.venv/bin/python tools/journal.py page       # the tables of docs/journal.md, from both
+```
+
+`add` does not trust the file. It applies the same decisions again and keeps a text, a token or a field name only when the game's own data holds it. It counts the rest and writes the left-out texts to a local file for a review. It keeps the clean copy outside Git in `../shared-addon-resources/journal` and merges the short form into `tools/clients/journal.json`. Read that diff before you commit it. The same file twice changes nothing. Each different observation stays, by build, with the characters that saw it. `journal.py page` updates the tables in [Share how the game answers](journal.md), the page for other testers. `journal.py pack` builds the zip for them. `report` shows what is noted and wanted, and where two builds or characters answered differently. For a new question, `tools/journal.py ask <function or event>` prints every kept observation, so nobody has to play again.
+
+After a patch:
+
+1. Refresh the census and Blizzard's source for the new build.
+2. Run `tools/journal.py patch era <old source> <new source>`. It names the situations whose functions stand on a changed line. Review them and put them into `again` in `journal.json`.
+3. Run the generator, copy the folder and play.
+
+The probe also compares by itself: it asks for a situation again when one of its functions came or went, or when a repeated read answers with another number of values. Other notes stay, marked as older, and do not count as current.
+
+The file is written at `/reload` or logout, so a crash loses that session only. The probe leaves a file that it cannot read as it is and tells the player to move it. It warns when the file gets large. When it is full, it stops and gives no credit.
+
+#### Level 9 stays as it is
+
+`tests/test_level9_golden.lua` compares level 9 with `tests/fixtures/Level9Golden/`, on both clients: names, globals, table fields, widget methods, events, CVars, templates and the answers of the gap scenarios. It cannot see new behavior of a function without a scenario. `make test` checks the lists without Blizzard's code and `make test-uisource` the lists with it. A change for a higher level must not change them. After an intended level 9 change, such as a new measurement, write both lists again with the two commands at the top of that test and check the difference before you commit.
+
+Repository tests that name no level run at level 9: `tools/run_py_tests.py` sets `CT_TEST_LEVEL=9`. A test of level 10 or 11 goes in a `tests/test_level10_*.lua` file and needs Blizzard's code. `make test-uisource` plays it on each client whose code is configured, and the daily run needs both. In `make test` it checks only that level 10 stops without the code.
+
 To reproduce the pinned UI job in CI, run these commands from the repository root.
 
 ```sh
@@ -237,6 +377,25 @@ Setup regenerates level 9 templates in a temporary directory and checks both cli
 `luajit tools/templates_from_source.lua era=build/wus-classic_era forever=build/wus-forever`.
 Supply both clients together. The extractor preserves earlier levels and retains entries absent from the source tree, so this check cannot prove that every old entry is still in use.
 Setup also compares the packaged nine-slice layout data with the two trusted checkouts. After reviewing changes to `Blizzard_SharedXML` and the Camelot adjustments, regenerate with `luajit tools/slice_layouts.lua build/wus-classic_era build/wus-forever tools/clients/slice-layouts.json`. This maintainer command executes the pinned layout files. Use only the verified source trees.
+Setup compares the list of names that a client never has in the same way. Regenerate it with `luajit tools/absent_names.lua build/wus-classic_era build/wus-forever tools/clients/absent-names.json` and review each removed or added name.
+
+#### Published item tables
+
+`tools/clients/published-items.json` holds item descriptions and the list of items whose older I6 reading still holds (#1208). Regenerate it with each census build and each new I6 reading:
+
+1. Download `https://wago.tools/db2/ItemSparse/csv?build=<build>` as `ItemSparse-<build>.csv` into an empty folder. Get the census build of each client, and the build of the last complete Forever I6 reading.
+2. Run `.venv/bin/python -I tools/published_items.py <folder>`.
+
+The command refuses a table whose names or item levels differ from the recorded items, or whose descriptions differ from a reading. The file names its source, build and SHA-256. Do not commit the CSV files.
+
+#### Published spell tables
+
+`tools/clients/published-spells.json` holds the cast time and range of each recorded spell (#1220). Regenerate it with each census build:
+
+1. Download `SpellMisc`, `SpellRange` and `SpellCastTimes` from `https://wago.tools/db2/<table>/csv?build=<build>` as `<table>-<build>.csv` into an empty folder, for the census build of each client.
+2. Run `.venv/bin/python -I tools/published_spells.py <folder>`.
+
+The file names each source, build and SHA-256. Do not commit the CSV files.
 
 Update the pins with each census build. See [local setup](offline-and-recordings.md#run-blizzards-own-ui-lua-optional).
 
@@ -340,6 +499,7 @@ The Forever comparison also checks the method names in `tools/clients/player-cho
 - `tools/clients/undocumented-returns.json` holds signatures of the most-used globals missing from generated documentation (the `"undocumented"` category in `tools/coverage.py`) for level 9 typed defaults. Entries were collected on 2026-12-05 from warcraft.wiki.gg `API <Name>` pages until remaining undocumented calls fell under 2% of total usage. Each entry has `{ returns = [[name, type, nilable]], args = [[name, type]], wiki = "<page title>" }`; `lookup` marks ID-based lookups. Returns marked `?`, documented as nilable, or returning links, textures, or item IDs are nilable (when the first return is nilable, all are). Hand-written entries derived from Blizzard UI call sites carry `"source": "hand"` and either `wiki` or `blizzard` (`flavor:file:line`). Verify the wiki page by hand when adding new entries.
 
 - `luajit tools/frame_fields_from_source.lua era=<dir> forever=<dir>` reads the XML and Lua of each wow-ui-source branch and writes `tools/clients/frame-fields.json`: for each frame the census names, the fields its mixin `OnLoad` or `Init` sets on `self` with a simple constructor and its `parentKey` children, nested (#399). `luajit tools/frame_fields_from_source.lua --parents` rebuilds only its `parents` key from the gap W13 data of `tools/clients/measured-gaps.json` for offline level 9. Each client needs one complete scan matching its census build. Partial scans must match that build and can supply a missing parent only when their usable readings agree. Run `luajit tests/test_level9_frame_parent_calibration.lua` after regeneration.
+- `.venv/bin/python tools/font_colors.py --write` writes `tools/clients/font-colors.json` from Blizzard's XML: the colors of the stock fonts, and the templates that the census lacks. Set `CT_UI_SOURCE_ERA` and `CT_UI_SOURCE_FOREVER`. `--measured <CTCompare.lua>` compares Forever with the colors that CTCompare noted in the game.
 - `luajit tools/frame_fields_from_source.lua --layout era=<dir> forever=<dir>` writes `tools/clients/frame-layout.json`: the XML size and anchors of the same frames and their `parentKey` children, and which registered panels start closed. It leaves out the anchors of a frame that Edit Mode places. Run it again when the pinned UI sources change.
 
 Committed: `tools/corpus.json`, `tools/clients/usage.json`, `tools/clients/function-returns.json`, `tools/clients/undocumented-returns.json` and `tools/clients/templates.json`. Local only (in `build/`, ignored by Git): the downloaded corpus, the coverage results and any `--local` ranking. Run `scan` again after you change `tools/corpus.json` or a client slice, and review the diff of `usage.json` for names that are not game names. `tools/test_corpus_scan.py` tests the scan and the coverage measure.
@@ -450,6 +610,10 @@ Entries not recorded directly in game carry `"source": { "kind": "source" | "wik
 - **Provenance notes:** Class trainer rows, Forever thread vendor rows, and Forever auction rows were measured in game on 2026-11-27. Forever's gear vendor rows (`gear:C_MerchantFrame.GetItemInfo(1..3)`: Shortsword, Bastard Sword, Hand Axe at 54, 104, and 82 copper) are `database` entries from DB2 `ItemSparse` and `Item` (build `1.60.1.71139`).
 - **Trainer rank differences:** On Era, `GetTrainerServiceInfo` returns `nil` for rank text (return 2) on many class spells; on Forever, rank is return 5 and may be `""`.
 - **Legacy mock allow-list:** Below offline level 5, only APIs in `Runner.MOCKABLE` (`tools/entry_runner.lua`) can be mocked; from level 5 onward, any client surface function outside `Runner.UNMOCKABLE` and Lua builtins is mockable. See [Measured contracts](contracts.md#vendor-trainer-and-auction-calls-source-reviewed-2026-11-26).
+
+## Server rules
+
+`tools/server-rules/` says in plain words how a game server answers each request, with a source for each rule. Offline server replies are built from these sheets. The logic of an emulator can guide a rule, but never copy or translate its code. Read `tools/server-rules/README.md` for the licence rules before you add or use a sheet. `tools/test_server_rules.py` checks the form.
 
 ## Changing the run-results format
 

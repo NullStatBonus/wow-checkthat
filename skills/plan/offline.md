@@ -4,9 +4,9 @@ Read this file only when the scope has logic that can run in the fake client (`o
 
 ## Check Blizzard UI Lua before level 9 tests
 
-Use the CheckThat tools Python for pin preparation. If you have existing pinned trees, set `CT_UI_SOURCE_ERA` and `CT_UI_SOURCE_FOREVER` to their paths. With no path set, preparation checks out the pin under `$CT/build/`, which may be replaced when an installed skill updates. See `$CT/docs/verification.md` for setup.
+Use the CheckThat tools Python for pin preparation. If you have existing pinned trees, set `CT_UI_SOURCE_ERA` and `CT_UI_SOURCE_FOREVER` to their paths. With no path set, preparation downloads the pin once to a folder of the user, which stays when an installed skill updates (`ct setup --ui-source` does both clients). See `$CT/docs/verification.md` for setup.
 
-For each target run `"$PY" "$CT/tools/ui_source.py" --prepare era --helper Accumulate` or use `--prepare forever`. Replace the example helper with the exact census name each test depends on. Repeat `--helper` as needed. Run from the addon folder so the command reads its `.ct.env`. Reuse the configured local checkout for each client. A missing or incorrect configured checkout blocks preparation. Correct the path or clear that variable to use the toolkit cache. Git downloads missing pinned UI files once. The probe checks the client build and loads providers through the harness.
+For each target run `"$PY" "$CT/tools/ui_source.py" --prepare era --helper Accumulate` or use `--prepare forever`. Replace the example helper with the exact census name each test depends on. Repeat `--helper` as needed. Run from the addon folder so the command reads its `.ct.env`. Reuse the configured local checkout for each client. A missing or incorrect configured checkout blocks preparation. Correct the path or clear that variable to use the user's download. Git downloads missing pinned UI files once. The probe checks the client build and loads providers through the harness.
 
 Pass the printed `CT_UI_SOURCE_ERA` or `CT_UI_SOURCE_FOREVER` path explicitly to both `ct test` and `ct offline` in the same environment. Set both for a combined run. Quote paths and never evaluate command output. See `$CT/docs/offline-and-recordings.md` for setup and recovery.
 
@@ -28,7 +28,9 @@ If setup fails, report the affected client and reason. For packaged checks set i
 
 A plan's `offline:` block calls the addon's `CheckThat.Entry` functions in the fake client (`$PY $CT/tools/ct.py offline <plan> --addons <folder above the addon>`) and is cheaper than a player step. Draft offline steps first, then ask for player steps only for what a fake game cannot prove.
 
-- **Level 9 for new blocks.** Always set `level: 9` on a new `offline:` block, and mock only functions the TOC's client has.
+- **Level 11 for new blocks.** Set `level: 11` on a new `offline:` block, and mock only functions the TOC's client has.
+  - Level 11: level 10 with a server that replies later. After a purchase, a turn-in or another request the addon must wait for the event. A test of such a request gets PARTIAL at most, because the replies follow rules, not a reading of the game.
+  - Level 10: level 9 with Blizzard's own UI code on every load. Level 11 needs it too. If the run says that the code is not set up, ask the author before you run `ct setup --ui-source` (about 50 MB for each client). If they do not want it, set `level: 9` and say so in the report.
   - Level 9: documented game functions that nothing models return a typed default (marked `(typed default)` in the answered-nothing list; mock or record when a step depends on the answer).
   - Level 8: TOC dependencies load first from sibling folders, XML frames are created, and the client supplies default answers (character, place, CVars, Settings, addon messages); mock only what a step checks.
   - Level 7: frames answer as in game (`GetName`, `GetAttribute`, `IsEventRegistered`, `OnUpdate` on the clock), and `ctx.combat` fires `PLAYER_REGEN_DISABLED` and `PLAYER_REGEN_ENABLED`.
@@ -70,7 +72,7 @@ Run `ct check-plan ADDON PLAN [PLAN ...] --out build/review.json`. Include `--ui
 
 ## Optional verification and player handoff
 
-For declared per-client coverage, run `ct test ADDON --require-scenarios FILE`. Add `--confidence` to inspect grades and their evidence, or `--confidence-min HIGH` if the project requires that threshold. See `$CT/docs/support-rubric.md` for what inferred answers and injected events can establish.
+For declared per-client coverage, run `ct test ADDON --require-scenarios FILE`. Add `--confidence` to inspect grades and their evidence, or `--confidence-min HIGH` if the project requires that threshold. Read the level of each type of claim. When a change affects a type that is not HIGH or says `not checked`, give it a check: layout and drawing in the browser preview and then in the game, event order and server answers in the game. Never skip a visual check because the overall level is HIGH. See `$CT/docs/support-rubric.md` for what inferred answers and injected events can establish.
 
 With tests under `ADDON/tests/`, run `ct verify-addon ADDON PLAN --expect-version VERSION --offline-only --faults FILE` to check that named assertions detect author-selected mutations. Supply `--faults` when the author has declared a fault file.
 

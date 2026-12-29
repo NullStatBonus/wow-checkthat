@@ -159,6 +159,12 @@ function markup(label, text) {
 function rgba([r,g,b,a=1]) {
   return 'rgba('+[r*255,g*255,b*255,a].join(',')+')'
 }
+// Colors run from left to right or from bottom to top. A flipped image flips its element, so the gradient turns back.
+function gradient([direction,first,last],flipped,pick) {
+  const colors=[first,last].map(pick)
+  if (flipped) colors.reverse()
+  return 'linear-gradient('+(direction==='VERTICAL'?'to top':'to right')+','+colors.join(',')+')'
+}
 function asset(key,type) {
   const url = data.assets?.[key]
   return typeof url === 'string' && url.startsWith('data:'+type+'/') ? url : null
@@ -180,7 +186,7 @@ function paint(n, fonts, styled) {
     el.setAttribute('aria-disabled',String(n.enabled === false))
     if (role === 'checkbox') el.setAttribute('aria-checked',String(!!n.checked))
     if (n.text || n.name) el.setAttribute('aria-label', n.text || n.name)
-    if (n.kind === 'EditBox') el.classList.add('field')
+    if (n.kind === 'EditBox') { if (!n.plain) el.classList.add('field') }
     else if (n.text && !n.asset && !n.styled && !styled.has(n.id)) el.classList.add('skin')
   }
   if (interactive(n) && !separateHit(n)) el.classList.add('interactive')
@@ -215,12 +221,30 @@ function paint(n, fonts, styled) {
     Object.assign(img.style,{width:100/u+'%',height:100/v+'%',left:-100*Math.min(l,r)/u+'%',top:-100*Math.min(t,b)/v+'%'})
     if (l>r || t>b) s.transform='scale('+(l>r?-1:1)+','+(t>b?-1:1)+')'
     el.append(img)
+    if (n.gradient) {
+      const flipped=n.gradient[0]==='VERTICAL' ? t>b : l>r
+      // The colors multiply the image where it has pixels. The opacity fades the whole element.
+      const mask=document.createElement('div'), tint=document.createElement('div')
+      Object.assign(mask.style,{position:'absolute',width:img.style.width,height:img.style.height,left:img.style.left,top:img.style.top,
+        maskImage:'url("'+src+'")',maskSize:'100% 100%',mixBlendMode:'multiply'})
+      Object.assign(tint.style,{position:'absolute',left:100*Math.min(l,r)+'%',top:100*Math.min(t,b)+'%',width:100*u+'%',height:100*v+'%',
+        backgroundImage:gradient(n.gradient,flipped,c=>rgba(c.slice(0,3)))})
+      mask.append(tint)
+      el.append(mask)
+      s.isolation='isolate'
+      s.maskImage=gradient(n.gradient,flipped,c=>rgba([0,0,0,c[3]]))
+    }
   } else if (n.texture || n.atlas || n.asset) {
     el.classList.add('missing')
     el.append('?')
-  } else if (n.kind === 'Texture' && n.color) s.backgroundColor = rgba(n.color)
+  } else if (n.kind === 'Texture' && n.color) {
+    if (n.gradient) s.backgroundImage = gradient(n.gradient,false,rgba)
+    else s.backgroundColor = rgba(n.color)
+  }
   if (n.text != null) {
     if (n.color && n.enabled !== false) s.color = rgba(n.color)
+    // Without the key (an older recording, or a game font whose shadow is not known) the usual shadow stays.
+    if (n.shadow != null) s.textShadow = n.shadow ? n.shadow[0]+'px '+n.shadow[1]+'px '+rgba(n.shadow.slice(2)) : 'none'
     const font = asset(n.fontAsset,'font')
     if (font) {
       if (!fonts.has(font)) fonts.set(font,'face'+fonts.size)
