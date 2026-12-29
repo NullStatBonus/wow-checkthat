@@ -29,7 +29,7 @@ Maintainers with a local `wow-addon-ux` checkout can consult **CheckThat, Settin
 ## Testing
 
 - For UI changes, check the affected flow on Classic Era and WoW Forever with CheckThat `--confidence`.
-- Read the level of each type of claim under **What this result covers**. Skip the browser check only when the change cannot affect layout or drawing, or when the score for that type is HIGH on both clients. For a lower level or `not checked`, inspect the gap and use a focused browser check only where it can add evidence. Keep live-only checks for playtesting. This does not replace owner approval of a new visual design.
+- Read confidence per claim under **What this result covers**. Keep owner approval of new visual designs and live-only checks.
 
 - Fill real gaps only. Before adding a level 9 model, run `make ui-source`, check the matching source inventory and CTProbe evidence, and reuse existing providers. Fix loader, XML wiring or engine dependencies where needed. Do not port working Blizzard Lua or add behavior to intentional empty hooks. Before committing new models run `make ui-source BASE=<trusted pre-change tree>` and resolve overlaps (see docs/maintaining.md).
 - Cover each new behavior with a focused test. Confirm it fails for the intended reason before the fix and passes after it. If the code already exists, temporarily break the behavior to confirm the test catches it.
@@ -91,7 +91,7 @@ Maintainers with a local `wow-addon-ux` checkout can consult **CheckThat, Settin
 
 - **Change gates.** Keep the checks in `policy/gates.rego` for commits, pushes, tags and PRs. Fix a false block in the rule and its test. Never bypass a hook. See `docs/maintaining.md` (Change gates).
 - **Working branches.** Run the tests for what changed (see Testing), then push the branch by name: `feature/`, `feat/`, `fix/`, `docs/`, `perf/`, `refactor/`, `test/`, `chore/`, `build/` or `ci/`. The hook checks the rules. Neither the push nor the merge needs `make verify` or `make verify-release`.
-- **Merge checks.** Require the green GitHub `test` check and the owner's approval. Do not add a local full run. Keep post-merge CI on `main`.
+- **Merge checks.** Follow Testing by development stage. Keep post-merge CI on `main`. No additional local run for merge.
 - **Stacked PRs.** Merge each child PR into its parent branch first. Then merge the parent into `main` once, so GitHub checks the whole stack in one run.
 - **Releases, tags and all other pushes.** Require a passing `make verify` stamp for the exact tree being pushed or tagged. This includes direct pushes to `main` and any push the hook cannot read. Reuse a valid stamp. `make verify` already runs `make test` and `make check`. Use `JOBS=2` to limit memory.
 - Follow the matching workflow under `.claude/skills/`. The archive procedure is in `.claude/skills/openspec-archive-change/SKILL.md` (`/opsx:archive` in Claude Code).
@@ -121,8 +121,16 @@ Maintainers with a local `wow-addon-ux` checkout can consult **CheckThat, Settin
 ## Testing by development stage
 
 - **During development, run FOCUSED tests only.** Use `make test-fast FOCUS=...` or the smallest relevant test command. Exercise affected player flows on both simulated clients. Do not run exhaustive suites on intermediate edits, saves, pushes or playtest installs.
-- `make ci` reproduces the routine automated checks. GitHub runs these on PRs and main. After each merge, GitHub also runs the full suite on `main` and opens an issue when it fails. Fix that issue before you merge more work.
-- **Run the full suite once per piece of work.** Run `make test` when the code is complete and name the commit in the PR. Fix a failure and rerun only the tests that failed.
-- **Do not repeat the full suite** after a merge from the base branch, a conflict fix, a review fix or a docs edit. Run focused tests for the files that changed. Repeat it only when the owner asks.
-- Before merge, require the green GitHub `test` check, the owner's approval and any required owner playtest. Do not run `make verify-release` for a merge.
-- Run `make verify-release` only before a release tag. A failure blocks the tag.
+- When the code is complete, use CT Visual in a browser to test the affected addon window on Era and Forever.
+  Verify the changed state, clipping, overlap and expected interaction. HIGH confidence never waives this.
+  Fix defects and recheck affected cases. Missing, failed or incomplete browser checks block playtesting.
+- After direct and visual checks pass, prepare the final build for an authorized install on both clients.
+- `make ci` runs routine checks. PR CI skips full Linux shards. Keep Windows checks and full CI on main. Fix any failure issue from main before merging more work.
+- After owner playtest approval, open the PR and run the full suite once per piece of work alongside CI.
+  Use `make test`. Record the tested commit in the PR. Count equivalent required checks where permitted.
+  Do not repeat the full suite for pushes, merges or fixes. Rerun failed and affected cases. Get fresh playtest approval for player-facing fixes.
+  When the full result and required GitHub `test` check are green, ask for separate merge approval.
+- For work with no playable changes, keep the applicable checks and approvals. Skip the game install and playtest.
+- Before a release tag, require a passing `make verify-release` record for the exact clean commit.
+  Reuse a valid record. Join an active run. Otherwise run it once. A missing or failed result blocks the tag.
+  A playtest, PR or merge alone never requires release verification.
