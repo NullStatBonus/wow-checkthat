@@ -86,6 +86,10 @@ Maintainers with a local `wow-addon-ux` checkout can consult **CheckThat, Settin
 - Track deferred work and future ideas as GitHub issues (`gh issue create`), not in repo files. When a change or review defers something, open the issue in the same session and name it in the change's `design.md` (Non-Goals) when there is one.
 - Issue text describes the gap, the code involved and a possible approach; no personal names.
 - Check open issues (`gh issue list`) before proposing new work.
+- When ranking work, identify the affected author or player, supported version
+  and client, available evidence and a check for success. Include external addon
+  authors. Check open issues and recent fixes for duplicates. Label uncertain
+  reports as needing reproduction.
 
 ## OpenSpec, Git, and releases
 
