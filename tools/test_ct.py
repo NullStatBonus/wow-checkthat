@@ -4916,13 +4916,13 @@ end)
                 return ct.addon_tests(self.folder(files, bare=True), **options)
         for sizes, first in (({"a": 1, "b": 2, "fails": 1, "slow": 1, "z": 9}, "test_z.lua"), ({"a": 9, "b": 2, "fails": 1, "slow": 1, "z": 1}, "test_a.lua")):
             with self.subTest(first=first):
-                paths = ["tests/test_%s.lua" % n for n in sorted(sizes)]
+                paths = [os.path.join("tests", "test_%s.lua" % n) for n in sorted(sizes)]
                 parallel = run(sizes, jobs=2)
                 order = [first, "test_b.lua"] + [os.path.basename(p) for p in paths if os.path.basename(p) not in (first, "test_b.lua")]
-                self.assertEqual(submitted, [(n, cl, 2 * paths.index("tests/" + n) + i) for n in order for i, cl in enumerate(("era", "forever"))])
+                self.assertEqual(submitted, [(n, cl, 2 * paths.index(os.path.join("tests", n)) + i) for n in order for i, cl in enumerate(("era", "forever"))])
                 self.assertEqual(sorted(started), sorted(s[:2] for s in submitted))
                 self.assertEqual([(r["client"], r["file"]) for r in parallel["results"]], [(cl, p) for cl in ("era", "forever") for p in paths])
-                self.assertEqual(parallel["skipped"], ["tests/test_other_runner.lua"])
+                self.assertEqual(parallel["skipped"], [os.path.join("tests", "test_other_runner.lua")])
                 serial = run(sizes, jobs=1)
                 self.assertEqual(started, [(os.path.basename(p), cl) for cl in ("era", "forever") for p in paths])
                 self.assertEqual(serial["results"], parallel["results"])
