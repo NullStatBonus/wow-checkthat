@@ -2921,7 +2921,6 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             from concurrent.futures import ThreadPoolExecutor
             from itertools import product
             ex = ThreadPoolExecutor(max_workers=workers)
-            cancelled = False
             try:
                 # Dispatch each file across clients first, then restore client-major report order. The file with the most tests starts
                 # first, so that a long one does not run alone at the end (#1265). The number of a job stays the one of the path order.
@@ -2929,13 +2928,9 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 futs = {(cl, path): ex.submit(run_one, i, cl, path) for i, (path, cl) in order}
                 for task in tasks:
                     completed.append(futs[task].result())
-            except KeyboardInterrupt:
-                cancelled = True
-                ex.shutdown(wait=False, cancel_futures=True)
-                raise
             finally:
-                if not cancelled:
-                    ex.shutdown(wait=True, cancel_futures=True)
+                # Also after Ctrl+C: a job that still runs writes to the folder that is removed next (#1281).
+                ex.shutdown(wait=True, cancel_futures=True)
         else:
             for idx, (cl, path) in enumerate(tasks):
                 item = run_one(idx, cl, path)
