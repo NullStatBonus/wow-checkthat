@@ -35,7 +35,7 @@ Maintainers with a local `wow-addon-ux` checkout can consult **CheckThat, Settin
 - Cover each new behavior with a focused test. Confirm it fails for the intended reason before the fix and passes after it. If the code already exists, temporarily break the behavior to confirm the test catches it.
 - During edits, run only affected tests. Once behavior and output formats settle, run the affected callers together and each affected end-to-end workflow once. Reuse passing results until a relevant input changes or a failure needs investigation.
 - `make test-affected` picks and runs the tests that your change can affect, and prints the reason for each one. `LIST=1` only prints them. It is on trial until 2027-01-21 (#1087): the list below and the one full run still count. See docs/maintaining.md (Affected tests).
-- Before you push a working branch, run the tests for what changed. The full suite runs once per piece of work (see Testing by development stage):
+- Before you push a working branch, run the tests for what changed. Count the full suite separately under Testing by development stage.
   - Docs, `README.md`, `CONTRIBUTING.md`: `.venv/bin/python tools/run_py_tests.py test_ct.ToolkitLinks test_ct.AgentContract test_ct.NamedTools test_ct.ReadmeSkills`, `luajit tests/test_readme.lua` and `luajit tests/test_docs_settings.lua` (a few seconds).
   - `CheckThat/`: the module's tests, `test_smoke`, `test_layers`, `test_locale` and `make check`.
   - `tests/harness.lua`, `tests/fake_*.lua`: the level 9 files that use the changed model.
@@ -129,10 +129,20 @@ Maintainers with a local `wow-addon-ux` checkout can consult **CheckThat, Settin
   Verify the changed state, clipping, overlap and expected interaction. HIGH confidence never waives this.
   Fix defects and recheck affected cases. Missing, failed or incomplete browser checks block playtesting.
 - After direct and visual checks pass, prepare the final build for an authorized install on both clients.
-- `make ci` runs routine checks. PR CI skips full Linux shards. Keep Windows checks and full CI on main. Fix any failure issue from main before merging more work.
-- After owner playtest approval, open the PR and run the full suite once per piece of work alongside CI.
-  Use `make test`. Record the tested commit in the PR. Count equivalent required checks where permitted.
-  Do not repeat the full suite for pushes, merges or fixes. Rerun failed and affected cases. Get fresh playtest approval for player-facing fixes.
+- Keep automatic full CI on main. Resolve any main failure issue before merging more work.
+- After owner playtest approval, open the PR. Account for the full suite once per piece of work.
+  PR CI covers `make ci`, packaging, gates and applicable Windows checks.
+  For full Linux coverage, use `make test` on the test host over SSH once
+  unless equivalent full results already exist or are running for these inputs.
+  Count a qualifying manual CI run with all Linux shards and policy checks.
+  A preview, focused selection or future main run cannot stand in for a required result.
+- Record the commit, results and any skips in the PR. Before a broad run, name the missing
+  gate or explicit request. Rejoin pending jobs. Reuse passing results only for matching
+  inputs and pins where allowed. Keep independent local requirements and push safeguards.
+- Do not repeat the full suite for pushes, merges or fixes. Confirm the selected cases ran,
+  preserve the exit status and recheck only failed or affected cases before returning to CI.
+  Profile a timeout at the original limit. Preserve assertions, coverage and timeouts unless approved.
+  Get fresh playtest approval for player-facing fixes.
   When the full result and required GitHub `test` check are green, ask for separate merge approval.
 - For work with no playable changes, keep the applicable checks and approvals. Skip the game install and playtest.
 - Before a release tag, require a passing `make verify-release` record for the exact clean commit.
