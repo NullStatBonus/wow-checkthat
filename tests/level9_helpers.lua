@@ -174,7 +174,7 @@ local function forked(level, fn, toc, withClient)
     if not forkFile then forkFile = tmpname(); remove(forkFile) end -- on first use: a copy of a warmed process needs a name of its own
     local c = held(level, toc)
     if c.failed then return nil end
-    return Fork.call(function()
+    local r, why, broken = Fork.call(function()
         local before = Fork.fingerprint({ fn }, skip)
         c.enter(true)
         c.fn = withClient and function(ctx) return fn(ctx, c.st) end or fn
@@ -182,6 +182,8 @@ local function forked(level, fn, toc, withClient)
         if H.unwind() then return nil end -- the ordinary run reports a cleanup that fails
         if ok and before and Fork.fingerprint({ fn }, skip) == before then return r end
     end, forkFile)
+    if broken then error("the copy of the process that ran this function did not finish: " .. why, 0) end -- never run it again: it could pass
+    return r
 end
 local function at(level, fn, toc, spec)
     local shared = spec == nil and forked(level, fn, toc or ERA)

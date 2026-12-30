@@ -369,7 +369,7 @@ for index, t in ipairs(tests) do
             if #group > 1 then
                 local own = { chosenDefaults = {}, windowAnswers = {}, mockAnswers = {}, measuredCalls = calls.measuredCalls and {} }
                 for k, v in pairs(own) do options[k] = v end
-                local done = Fork.run(group, job.out .. ".fork", function(forkPoint)
+                local done, broken, why, printed = Fork.run(group, job.out .. ".fork", function(forkPoint)
                     options.forkPoint = forkPoint
                     local fine, got = pcall(Runner.run, spec, options)
                     local kept = { ran = fine, problem = not fine and tostring(got) or nil, calls = own, r = {} }
@@ -377,6 +377,8 @@ for index, t in ipairs(tests) do
                     return kept
                 end, function(test) options.hooks.test, options.testName = test.fn, test.name end, roots, { [ct] = true, [_G] = true })
                 for test, result in pairs(done) do shared[test] = result end
+                -- A second run could pass and hide the crash.
+                if broken then shared[broken] = { ran = false, problem = "the copy of the process that ran this test did not finish: " .. why, calls = {}, printed = printed } end
                 for k in pairs(own) do options[k] = calls[k] end
                 options.forkPoint = nil
             end

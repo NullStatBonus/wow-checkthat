@@ -1106,6 +1106,91 @@ ct.test("sees the global", function(ctx) assert(Made.n == 0, "global changed") e
                 "ct.test('reads it', function() assert(count == 1) end)\n")
             self.assertEqual([r["ok"] for r in ct.addon_tests(folder)["results"]], [True, True, True])
 
+    def test_a_copy_that_crashes_fails_its_test_and_is_not_run_again(self):
+        # Each test crashes on its first run only: a second run would pass and hide it (#1253).
+        for crash, reason in (("ffi.C.raise(9)", "it ended with signal 9"), ("ffi.C._exit(7)", "it ended with exit code 7"),
+                              ("ffi.C._exit(0)", "it gave no result")):
+            with self.subTest(crash), tempfile.TemporaryDirectory() as folder:
+                os.mkdir(os.path.join(folder, "tests"))
+                for suffix, number in (("Vanilla", 11509), ("Camelot", 16001)):
+                    Path(folder, "One_%s.toc" % suffix).write_text("## Interface: %d\nCore.lua\n" % number)
+                Path(folder, "Core.lua").write_text("OneLoaded = true\n")
+                Path(folder, "tests", "test_one.lua").write_text("""local ct = ...
+local ffi, open = require("ffi"), io.open
+pcall(ffi.cdef, "int raise(int s); void _exit(int code);")
+local seen = %r .. ct.client
+ct.test("before", function() if not OneLoaded then error("not loaded") end end)
+ct.test("crashes once", function()
+    local f = open(seen)
+    if not f then open(seen, "w"):close(); %s end
+end)
+ct.test("fails", function() error("on purpose") end)
+ct.test("after", function() if not OneLoaded then error("not loaded") end end)
+""" % (os.path.join(folder, "seen-"), crash))
+                got = ct.addon_tests(folder)["results"]
+                self.assertEqual([r["ok"] for r in got], [True, False, False, True] * 2)
+                for r in got[1::4]:
+                    self.assertIn("did not finish: " + reason, r["detail"])
+                for r in got[2::4]:
+                    self.assertIn("on purpose", r["detail"])
+
+    def test_a_result_counts_only_when_its_copy_ended_normally(self):
+        script = """local path, dir = "tools/fork_tests.lua", arg[1]
+local ffi = require("ffi")
+ffi.cdef("int raise(int s); int kill(int pid, int s); int getppid(void);")
+local f = assert(io.open(path)); local text = f:read("*a"); f:close()
+local function change(from, to)
+    local a, b = text:find(from, 1, true)
+    return assert(loadstring(text:sub(1, assert(a, from) - 1) .. to .. text:sub(b + 1)))()
+end
+local plain = change("local M = {}", "local M = {}")
+local late = change("C._exit(0) end", "C._exit(7) end") -- after the result is complete
+local cut = change("f:write(text)", "f:write(text:sub(1, -2))")
+local lost = change("got ~= pid", "true")
+local function call(Fork, fn)
+    local r, why, broken = Fork.call(fn, dir .. "/call")
+    print("call", r and r.n or "nil", why or "-", broken and "broken" or "-")
+end
+call(plain, function() return { n = 1 } end)
+call(plain, function() return nil end)
+call(plain, function() ffi.C.raise(9) end)
+call(late, function() return { n = 1 } end)
+call(cut, function() return { n = 1 } end)
+call(lost, function() return { n = 1 } end)
+local function run(Fork, fn)
+    local tests, current = { { 1 }, { 2 }, { 3 } }
+    local results, broken, why, printed = Fork.run(tests, dir .. "/run", function(forkPoint)
+        io.write("load ")
+        forkPoint()
+        io.write("test", current[1], " ")
+        fn(current[1])
+        return { n = current[1] }
+    end, function(test) current = test end, {}, {})
+    local n = {}
+    for _, test in ipairs(tests) do n[#n + 1] = results[test] and results[test].n .. "[" .. results[test].printed .. "]" or "-" end
+    print("run", table.concat(n, ","), broken and broken[1] or "-", why or "-", broken and printed or "-")
+end
+run(plain, function() end)
+run(plain, function(n) if n == 2 then io.flush(); ffi.C.raise(9) end end)
+run(late, function() end)
+run(cut, function() end)
+run(plain, function(n) if n == 2 then ffi.C.kill(ffi.C.getppid(), 9) end end)
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "run.lua").write_text(script)
+            env = {k: v for k, v in os.environ.items() if k != "CT_FORK"}
+            run = subprocess.run(["luajit", os.path.join(folder, "run.lua"), folder], cwd=ROOT, env=env, capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            lines = [line.split("\t") for line in run.stdout.splitlines()]
+            self.assertEqual(lines[:6], [
+                ["call", "1", "-", "-"], ["call", "nil", "it gave no result", "-"], ["call", "nil", "it ended with signal 9", "broken"],
+                ["call", "nil", "it ended with exit code 7", "broken"], ["call", "nil", "it wrote an incomplete result", "broken"],
+                ["call", "nil", "its end could not be read", "broken"]])
+            self.assertEqual(lines[6:10], [
+                ["run", "1[load test1 ],2[load test2 ],3[load test3 ]", "-", "-", "-"], ["run", "1[load test1 ],-,-", "2", "it ended with signal 9", "load test2 "],
+                ["run", "-,-,-", "1", "it ended with exit code 7", "load test1 "], ["run", "-,-,-", "1", "it wrote an incomplete result", "load test1 "]])
+            self.assertEqual(lines[10][3], "it ended with signal 9")
+
     def test_item_data_is_decoded_once_for_the_copies_that_follow(self):
         # The loader stands in for the harness: one client data table whose items are built on the first read.
         script = """local Fork, dir = dofile("tools/fork_tests.lua"), arg[1]
