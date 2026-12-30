@@ -12,7 +12,7 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-30 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+## 2026-12-30 · [#1283](https://github.com/NullStatBonus/wow-checkthat/pull/1283)
 
 - Changed: **Reloads and long test files are faster.** A test file with 31 settings tests took 206 seconds and not 259 on Forever, and 109 and not 131 on Classic Era (level 11).
 - Fixed: **Memory after `ctx.reload`.** The fake client before the reload stayed in memory until the end of the test. Each one held 120 to 220 MB.
