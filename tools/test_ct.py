@@ -1,4 +1,4 @@
-import contextlib, glob, io, json, os, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock, zipfile, zlib
+import contextlib, glob, io, json, os, re, shutil, subprocess, sys, tempfile, time, unittest, unittest.mock, zipfile, zlib
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ct
@@ -1198,6 +1198,45 @@ ct.test("after", function() if not OneLoaded then error("not loaded") end end)
                     self.assertIn("did not finish: " + reason, r["detail"])
                 for r in got[2::4]:
                     self.assertIn("on purpose", r["detail"])
+
+    def test_timing_counts_a_shared_result_when_the_report_uses_it(self):
+        # One load for the group, one for the test between and, when that one changes state, one more for the last test (#1263).
+        for change, loads, line in (("count = count + 1", 3, "1 shared result used, 0 discarded, 1 thrown away later (another test changed the state)"),
+                                    ("local _ = count", 2, "2 shared results used, 0 discarded")):
+            with self.subTest(change), tempfile.TemporaryDirectory() as folder:
+                os.mkdir(os.path.join(folder, "tests"))
+                for suffix, number in (("Vanilla", 11509), ("Camelot", 16001)):
+                    Path(folder, "One_%s.toc" % suffix).write_text("## Interface: %d\n## SavedVariables: OneDB\nCore.lua\n" % number)
+                Path(folder, "Core.lua").write_text("")
+                Path(folder, "tests", "test_one.lua").write_text(
+                    "local ct = ...\nlocal count = 0\nct.test('first', function() assert(count == 0) end)\n"
+                    "ct.test('own options', { savedVariables = { OneDB = {} } }, function() %s end)\n"
+                    "ct.test('last', function() assert(count <= 1) end)\n" % change)
+                got = []
+                for more in ((), ("--timing",)):
+                    out, err = io.StringIO(), io.StringIO()
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        code = ct.main(["test", folder, "--format", "json", *more])
+                    got.append((code, out.getvalue()))
+                self.assertEqual(got[0], got[1])
+                self.assertEqual(got[0][0], 0, got[0][1])
+                text = [row.strip() for row in err.getvalue().splitlines()]
+                self.assertEqual(text.count(line), 2, err.getvalue())
+                self.assertEqual(len([row for row in text if ": %d client loads, 0 reloads" % loads in row]), 2, err.getvalue())
+
+    def test_timing_measures_a_run_that_reports_no_seconds(self):
+        # The live preview starts the process itself (tools/visual/live.py).
+        def slow(cmd, cwd=None, timeout=None, **_):
+            time.sleep(.05)
+            return subprocess.CompletedProcess(cmd, 1, "", "")
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(os.path.join(folder, "tests"))
+            Path(folder, "One.toc").write_text("## Interface: 11509\nCore.lua\n")
+            Path(folder, "Core.lua").write_text("")
+            Path(folder, "tests", "test_one.lua").write_text("local ct = ...\nct.test('a', function() end)\n")
+            with unittest.mock.patch.object(ct, "run_luajit", slow):
+                rows = ct.addon_tests(folder, timing=True)["timing"]
+        self.assertGreaterEqual(rows[0]["seconds"], .05)
 
     def test_a_crashed_copy_stays_failed_when_a_test_between_changes_state(self):
         # c crashes on its first run only and shares a load with a. b has its own options and changes what c reads (#1264).

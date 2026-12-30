@@ -12,6 +12,12 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
+## 2026-12-30 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+
+- Fixed: **`--timing` counts a shared result when the report uses it.** Before, it also counted results that were thrown away after another test changed the state. The line now names those apart.
+- Fixed: **More tests share with `CT_FORK=1`.** A test with other options no longer ends the sharing when it changes nothing.
+- Fixed: **Time of a live preview.** `--timing` with `--live` or `--replay-input` showed 0 seconds.
+
 ## 2026-12-30 · [#1267](https://github.com/NullStatBonus/wow-checkthat/pull/1267)
 
 - Fixed: **A crash stays a failure with `CT_FORK=1`.** When a test with other options changed state in between, the crashed test ran again and could pass. It now keeps its failure and does not run again.
