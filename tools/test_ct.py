@@ -1136,6 +1136,41 @@ ct.test("sees the global", function(ctx) assert(Made.n == 0, "global changed") e
                 "ct.test('reads it', function() assert(count == 1) end)\n")
             self.assertEqual([r["ok"] for r in ct.addon_tests(folder)["results"]], [True, True, True])
 
+    def test_timing_counts_the_work_and_leaves_the_report_alone(self):
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(os.path.join(folder, "tests"))
+            for suffix, number in (("Vanilla", 11509), ("Camelot", 16001)):
+                Path(folder, "One_%s.toc" % suffix).write_text("## Interface: %d\nCore.lua\n" % number)
+            Path(folder, "Core.lua").write_text("")
+            Path(folder, "tests", "test_one.lua").write_text("""local ct = ...
+local count = 0
+ct.test("secret name a", function() end)
+ct.test("secret name b", function(ctx) ctx.reload() end)
+ct.test("secret name c", function() print("printed text"); count = count + 1 end)
+ct.test("secret name d", function(ctx) assert(count == 1); ctx.advance(1); error("on purpose") end)
+""")
+            got = {}
+            for fork in ("0", "1"):
+                os.environ["CT_FORK"] = fork
+                for timing in ((), ("--timing",)):
+                    out, err = io.StringIO(), io.StringIO()
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        code = ct.main(["test", folder, "--format", "json", "--confidence", *timing])
+                    got[fork, bool(timing)] = code, out.getvalue(), err.getvalue()
+                self.assertEqual(got[fork, False][:2], got[fork, True][:2])
+                self.assertEqual(got[fork, True][0], 1)
+                self.assertNotIn("Time in test files", got[fork, False][2])
+                text = got[fork, True][2]
+                self.assertNotIn("secret name", text)
+                self.assertNotIn("printed text", text)
+                rows = re.findall(r"(era|forever) +tests/test_one\.lua: (\d+) client loads?, (\d+) reloads?, (\d+) frame steps", text)
+                self.assertEqual(sorted(r[0] for r in rows), ["era", "forever"])
+                # Shared: one load for a, b and the discarded try of c, then one for c and one for d.
+                self.assertEqual([r[1:3] for r in rows], [("3" if fork == "1" else "4", "1")] * 2, text)
+                self.assertTrue(all(int(r[3]) >= 32 for r in rows), text)
+                shared = text.count("2 shared results used, 1 discarded (a test left state behind: 1)")
+                self.assertEqual(shared, 2 if fork == "1" else 0, text)
+
     def test_a_copy_that_crashes_fails_its_test_and_is_not_run_again(self):
         # Each test crashes on its first run only: a second run would pass and hide it (#1253).
         for crash, reason in (("ffi.C.raise(9)", "it ended with signal 9"), ("ffi.C._exit(7)", "it ended with exit code 7"),
