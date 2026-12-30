@@ -211,29 +211,28 @@ end
 local hostType, getmeta, setmeta = type, debug and debug.getmetatable, debug and debug.setmetatable
 local function meta(v, name) local mt = getmeta(v); return hostType(mt) == "table" and rawget(mt, name) or nil end
 local OLD = {} -- what install replaced, { table, key, value }
--- P gives row(v), the record of a secret, hide(...), which makes values secret, and trusted(level), whether the simulator or Blizzard's code calls.
+-- P gives secrets, the table from a secret to its record, hide(...), which makes values secret, and trusted(level), whether the simulator or Blizzard's code calls.
 function M.install(P)
     M.remove()
-    local row = P.row
-    local function check(v, what)
-        local r = row(v)
-        if r then error(("attempt to %s a secret %s value"):format(what, hostType(r.value)), 3) end
-    end
+    -- Read directly: this runs for each comparison and table write of an addon, and a call costs a budget hook (#1248).
+    local secrets = P.secrets
+    local function refuse(r, what) error(("attempt to %s a secret %s value"):format(what, hostType(r.value)), 3) end
     M.old = getmeta(0)
     setmeta(0, { __call = function(n, a, b)
         local kind = n - BASE
         if kind == TEST then
-            local r = row(a)
+            local r = secrets[a]
             if not r then return a end
             -- Only a secret boolean fails. The type of a secret is no secret, so nil is false and every other value is true.
             if hostType(r.value) == "boolean" then error("attempt to perform boolean test on a secret boolean value", 2) end
             if r.value == nil then return nil end
             return a
-        elseif kind == LEN then check(a, "get length of"); return a
-        elseif kind == KEY then check(a, "store a table key that is"); return a end
+        elseif kind == LEN then if secrets[a] then refuse(secrets[a], "get length of") end; return a
+        elseif kind == KEY then if secrets[a] then refuse(secrets[a], "store a table key that is") end; return a end
         if kind > SWAPPED then kind, a, b = kind - SWAPPED, b, a end
         if not (kind >= 3 and kind <= 8) then error("attempt to call a number value", 2) end
-        check(a, "compare"); check(b, "compare")
+        local r = secrets[a] or secrets[b]
+        if r then refuse(r, "compare") end
         if kind == 3 then return a == b elseif kind == 4 then return a ~= b end
         local x, y = hostType(a), hostType(b)
         -- The message names the addon's line. A pair with a metamethod is left to Lua.
@@ -253,7 +252,7 @@ function M.install(P)
     end
     -- type names the real type of a secret.
     replace(_G, "type", function(old) return function(...)
-        local r = row((...))
+        local r = secrets[(...)]
         if r and not P.trusted(2) then return old(r.value) end
         return old(...)
     end end)
@@ -267,7 +266,7 @@ function M.install(P)
         return function(...)
             local values, n, secret = { ... }, select("#", ...), false
             for i = 1, n do
-                local r = row(values[i])
+                local r = secrets[values[i]]
                 if r then values[i], secret = r.value, true end
             end
             if not secret or P.trusted(2) then return old(...) end

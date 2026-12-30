@@ -205,7 +205,12 @@ return function(st, H, folder, load, open, M)
     for _, f in ipairs(st.frames) do st.frames.recorded10[f] = true end
     -- Every template first: a frame can use one of an addon that this order builds later.
     -- Blizzard's scripts write globals here. st.clientWrite comes after the login, with the taint record.
-    local scope = setmetatable({}, { __index = _G, __newindex = function(_, k, v) if st.clientWrite then st.clientWrite(k, v) else rawset(_G, k, v) end end })
+    -- The parsed files outlive the client and keep its compiled scripts until the next one, so the scope does not hold the client (#1248).
+    local held = setmetatable({ st = st }, { __mode = "v" })
+    local scope = setmetatable({}, { __index = _G, __newindex = function(_, k, v)
+        local write = held.st and held.st.clientWrite
+        if write then write(k, v) else rawset(_G, k, v) end
+    end })
     for _, item in ipairs(parsed[key]) do
         H.compileXmlScripts(item.def, item.path, nil, nil, scope)
         if item.def.virtual then H.xmlWidget(item.def) end

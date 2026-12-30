@@ -253,7 +253,7 @@ test("secret answers: the rewriter reads every Lua file of the repository", func
     T.eq(n > 300, true)
 end)
 test("secret answers: expressions keep their value and order", function()
-    Guard.install({ row = function() end })
+    Guard.install({ secrets = {} })
     T.finally(Guard.remove)
     local cases = { "1 + 2 == 3 and 'x' or 'y'", "not 1 == 2", "not (1 == 2)", "2 ^ 3 ^ 2 == 512", "-2 ^ 2 == -4", "'a' .. 'b' .. 'c' == 'abc'", "1 < 2 == true", "nil == false",
         "f() == 1", "1 == f()", "(f()) and select('#', f())", "select('#', (f()))", "select('#', n() == nil)", "#t == 2 and t[#t]", "t.x and t.x.y or t['z'] == nil", "{ a = 1 == 1, [1 == 1] = 2, not nil }[true]",

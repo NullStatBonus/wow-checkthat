@@ -1169,16 +1169,24 @@ local function run(spec, opts)
                 end
             end
         end
-        for _, f in ipairs(cur.st.frames) do -- ipairs: a frame a handler creates gets the event too, as before
-            local evs, units = rawget(f, "events"), rawget(f, "units")
-            local forUnit = not (units and units[ev]) or units[ev][(...)]
-            if l9 and type(evs) == "table" and type(evs[ev]) == "function" and forUnit then
+        -- By index: a frame a handler creates gets the event too. Few of the thousands of frames listen, so the first test drops the others.
+        local frames, index, allEvents = cur.st.frames, 0, H.state9.ALL_EVENTS
+        while true do
+            index = index + 1
+            local f = frames[index]
+            if f == nil then break end
+            local evs = rawget(f, "events")
+            local heard = type(evs) == "table" and (evs[ev] or evs[allEvents])
+            local units = heard and rawget(f, "units")
+            local forUnit = heard and (not (units and units[ev]) or units[ev][(...)])
+            if not forUnit then -- not registered, or for another unit
+            elseif l9 and type(evs[ev]) == "function" then
                 local fn = evs[ev]
                 observe(fn)
                 local ok, err = cur.st.pathCall(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, f, ...)
                 if not ok then return nil, tostring(err) end
                 if not rawget(f, "_blizzard") then fired = fired + 1 end
-            elseif type(evs) == "table" and (evs[ev] or evs[H.state9.ALL_EVENTS]) and forUnit and f.scripts.OnEvent then
+            elseif f.scripts.OnEvent then
                 observe(f.scripts.OnEvent)
                 -- WorldMapFrame forwards events to addon providers. Registration alone is not delivery.
                 local st = cur.st
@@ -1292,6 +1300,16 @@ local function run(spec, opts)
     end
     local uiSource = l9 and surface and H.uiSourceDir(surface.client, opts.uiSource) or nil
     local madeClients = {} -- the fake clients of every load, for the templates no data knows (#391)
+    -- What the report below reads of a client. A reload replaces the client by this, because a whole one holds 100 to 200 MB (#1248).
+    -- The lists are the client's own, so an old frame that the test still holds can add to them.
+    local function reportOf(st)
+        local frames, source = st.frames, st.uiSource
+        for _, name in ipairs({ "onLoadErrors", "guessedKeysList", "guessed9", "unknownTemplates" }) do frames[name] = frames[name] or {} end
+        return { handled = st.handled, stockErrors = st.stockErrors, errors = st.errors, installedFrom = st.installedFrom, interactions = st.interactions,
+            needsLevel10 = st.needsLevel10,
+            frames = { onLoadErrors = frames.onLoadErrors, guessedKeysList = frames.guessedKeysList, guessed9 = frames.guessed9, unknownTemplates = frames.unknownTemplates },
+            uiSource = source and { error = source.error, skipped = source.skipped, late = source.late and { skipped = source.late.skipped } } }
+    end
     local function client(reloading)
         H.budgetFakeFree = l9 and true or false
         local st = H.stubClient({ taint = level >= 6, scriptBudget = strict and H.DEFAULT_BUDGET or nil, toc = level >= 2 and tocIface() or nil, allInsecure = level < 2, loggedIn = not lifecycle,
@@ -1318,11 +1336,14 @@ local function run(spec, opts)
 
     -- One load of the addon. sv is what the saved-variables file holds; mocks and counts belong to the group.
     local function load(chunks, mocks, counts, sv, reloading, liveChar, itemGUIDs, switched)
-        if loads > 0 then stopLoad(); restoreGlobals(true) end -- a reload: a frame the test holds keeps its widget state (dropped at the end of the run)
+        if loads > 0 then stopLoad(); restoreGlobals("carry") end -- a reload: a frame the test holds keeps its widget state (dropped at the end of the run)
         loads = loads + 1
         local st = client(reloading)
         local previous = reloading and cur and cur.st
-        if previous then st.itemGUIDSerial = previous.itemGUIDSerial end
+        if previous then
+            st.itemGUIDSerial = previous.itemGUIDSerial
+            madeClients[#madeClients - 1] = reportOf(previous)
+        end
         cur = { st = st, entries = {}, counts = counts, saved = {}, boxes = {}, mocks = mocks, facts = {}, runErrs = {} }
         local rok, rerr = pcall(replayState, st)
         if not rok then return false, tostring(rerr) end

@@ -988,12 +988,20 @@ test("a frame the test holds across ctx.reload keeps its widget state", function
     local seen = {}
     local r = tested(function(ctx)
         local f = CreateFrame("Frame")
+        local child = CreateFrame("Frame", nil, f)
         f:SetSize(37, 41); f:SetAlpha(0.5)
+        f.mine = "own"
+        local function fields() local n = 0; for _ in pairs(f) do n = n + 1 end; return n end
+        local before = fields()
         ctx.reload()
-        seen.w, seen.h, seen.a = f:GetWidth(), f:GetHeight(), f:GetAlpha()
+        ctx.reload()
+        seen.added = fields() - before
+        seen.w, seen.h, seen.a, seen.child, seen.own = f:GetWidth(), f:GetHeight(), f:GetAlpha(), child:GetParent() == f, f.mine
+        f:SetWidth(12)
+        seen.set = f:GetWidth()
     end)
     T.ok(r.ok, tostring(r.steps[1] and r.steps[1].detail))
-    same(seen, { w = 37, h = 41, a = 128 / 255 })
+    same(seen, { w = 37, h = 41, a = 128 / 255, child = true, own = "own", added = 0, set = 12 })
 end)
 
 test("ctx.reload raises with the handler's error when the logout fails", function()
