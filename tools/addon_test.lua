@@ -256,9 +256,11 @@ local expected, notLoaded = {}, {}
 local Fork = dofile(here .. "/tools/fork_tests.lua")
 -- Off unless asked for: state that the fingerprint cannot see (a coroutine, the random numbers) can change what a later test finds (#1257).
 local share = Fork.available and os.getenv("CT_FORK") == "1"
+-- The harness loads these on first use (string.buffer only with CT_DECODED). Loaded later than now, they would look like modules that a test loaded.
+if share then for _, name in ipairs({ "jit.util", "string.buffer" }) do pcall(require, name) end end
 -- ct test --timing: counts only, never a name from a test or the game. Each process adds the work that it did itself, so a load that a
 -- group shares counts once. A copy that crashed adds nothing.
-local timing, open = job.timing and { loads = 0, reloads = 0, frames = 0, kept = 0, discarded = 0, reasons = {} }, io.open
+local timing, open = job.timing and { loads = 0, reloads = 0, frames = 0, kept = 0, stale = 0, discarded = 0, reasons = {} }, io.open
 out.timing = timing
 local function handOver()
     local f = open(job.out .. ".timing", "ab")
@@ -268,7 +270,6 @@ end
 local function collect(group, done, broken)
     local f, kept, reason = open(job.out .. ".timing", "rb"), 0, nil
     for _ in pairs(done) do kept = kept + 1 end
-    timing.kept = timing.kept + kept
     if f then
         for loads, reloads, frames in f:read("*a"):gmatch("(%d+) (%d+) (%d+)\n") do
             timing.loads, timing.reloads, timing.frames = timing.loads + loads, timing.reloads + reloads, timing.frames + frames
@@ -414,7 +415,12 @@ for index, t in ipairs(tests) do
             end
         end
         -- State that changed since makes a shared result stale, but never a crash: that test does not run again (#1264).
-        if shared[t] and (not carries or shared[t].broken) then
+        local use = shared[t] and (not carries or shared[t].broken)
+        if timing and shared[t] and not shared[t].broken then
+            local kind = use and "kept" or "stale"
+            timing[kind] = timing[kind] + 1
+        end
+        if use then
             local got = shared[t]
             rok, r = got.ran, got.ran and got.r or got.problem
             for k, v in pairs(got.calls) do addCounts(calls[k], v) end

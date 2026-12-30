@@ -2889,12 +2889,13 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 json.dump(payload, f)
             try:
                 command = [os.path.join(ROOT, "tools", "addon_test.lua"), job]
+                began = time.monotonic()
                 if visual and visual.live:
                     r = visual.run(command, folder, payload["visual"], limit)
                 else:
                     r = run_luajit(command, folder, limit)
                 printed = (r.stdout or "") + (r.stderr or "")
-                spent += getattr(r, "seconds", 0)
+                spent += getattr(r, "seconds", time.monotonic() - began)   # a live run waits for no slot
             except subprocess.TimeoutExpired as e:
                 spent += limit
                 r, printed = None, e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
@@ -3064,9 +3065,10 @@ def timing_lines(rows):
         if "loads" in r:
             line += ": " + ", ".join((count(r["loads"], "client load"), count(r["reloads"], "reload"), count(r["frames"], "frame step")))
         lines.append(line)
-        if r.get("kept") or r.get("discarded"):
+        if r.get("kept") or r.get("stale") or r.get("discarded"):
             why = ", ".join("%s: %d" % x for x in sorted(dict(r.get("reasons") or {}).items()))
-            lines.append("%12s%s, %d discarded%s" % ("", count(r["kept"], "shared result") + " used", r["discarded"], " (%s)" % why if why else ""))
+            lines.append("%12s%s, %d discarded%s" % ("", count(r["kept"], "shared result") + " used", r["discarded"], " (%s)" % why if why else "")
+                         + (", %d thrown away later (another test changed the state)" % r["stale"] if r.get("stale") else ""))
     return lines
 
 def known_scenario_event(item, known):
