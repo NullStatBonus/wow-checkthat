@@ -256,7 +256,8 @@ local expected, notLoaded = {}, {}
 local Fork = dofile(here .. "/tools/fork_tests.lua")
 -- Off unless asked for: state that the fingerprint cannot see (a coroutine, the random numbers) can change what a later test finds (#1257).
 local share = Fork.available and os.getenv("CT_FORK") == "1"
-if share then pcall(require, "jit.util") end -- the harness needs it: loaded later, it would look like a module that a test loaded
+-- The harness loads these on first use (string.buffer only with CT_DECODED). Loaded later than now, they would look like modules that a test loaded.
+if share then for _, name in ipairs({ "jit.util", "string.buffer" }) do pcall(require, name) end end
 -- ct test --timing: counts only, never a name from a test or the game. Each process adds the work that it did itself, so a load that a
 -- group shares counts once. A copy that crashed adds nothing.
 local timing, open = job.timing and { loads = 0, reloads = 0, frames = 0, kept = 0, stale = 0, discarded = 0, reasons = {} }, io.open
