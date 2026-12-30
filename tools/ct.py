@@ -2798,11 +2798,12 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
     # test_x.lua or x_test.lua. A file that never names ct.test belongs to another runner (such as the addon's own harness): it is skipped.
     pat = glob.escape(tests_dir)
     named = sorted(p for p in set(glob.glob(os.path.join(pat, "test_*.lua")) + glob.glob(os.path.join(pat, "*_test.lua"))) if os.path.isfile(p))
-    files, skipped = [], []
+    files, skipped, size = [], [], {}
     for path in named:
         try:
             with open(path, encoding="utf-8", errors="replace") as f:
-                (files if CT_TEST_NAMED.search(f.read()) else skipped).append(path)
+                size[path] = len(CT_TEST_NAMED.findall(f.read()))
+            (files if size[path] else skipped).append(path)
         except OSError as e:
             raise ValueError("cannot read %s: %s" % (path, e))
     if not files:
@@ -2921,9 +2922,10 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             ex = ThreadPoolExecutor(max_workers=workers)
             cancelled = False
             try:
-                # Dispatch each file across clients first, then restore client-major report order.
-                futs = {(cl, path): ex.submit(run_one, i, cl, path)
-                        for i, (path, cl) in enumerate(product(files, clients))}
+                # Dispatch each file across clients first, then restore client-major report order. The file with the most tests starts
+                # first, so that a long one does not run alone at the end (#1265). The number of a job stays the one of the path order.
+                order = sorted(enumerate(product(files, clients)), key=lambda job: -size[job[1][0]])
+                futs = {(cl, path): ex.submit(run_one, i, cl, path) for i, (path, cl) in order}
                 for task in tasks:
                     completed.append(futs[task].result())
             except KeyboardInterrupt:

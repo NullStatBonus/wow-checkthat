@@ -12,6 +12,10 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
+## 2026-12-30 · [#1269](https://github.com/NullStatBonus/wow-checkthat/pull/1269)
+
+- Changed: **Long test files start first.** `ct test` starts the files with the most tests first when it runs files in parallel, so that a long file does not run alone at the end. The report keeps its order.
+
 ## 2026-12-30 · [#1267](https://github.com/NullStatBonus/wow-checkthat/pull/1267)
 
 - Fixed: **A crash stays a failure with `CT_FORK=1`.** When a test with other options changed state in between, the crashed test ran again and could pass. It now keeps its failure and does not run again.
