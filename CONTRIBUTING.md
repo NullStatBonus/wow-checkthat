@@ -11,7 +11,7 @@ Thanks for helping. CheckThat tests World of Warcraft Classic Era and Forever ad
 ## Setup
 
 1. Install Python 3 and LuaJIT ([Set up the tools](docs/setup.md)). On Windows, LuaJIT installs with `scoop install luajit`; `make` still needs WSL or Git Bash.
-2. Set up and run the tests:
+2. Set up the tools, then choose the check for your stage. PR CI runs `make ci`. See [the testing rules](docs/maintaining.md#running-the-tests) for full Linux coverage and release verification.
 
    ```
    python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
@@ -61,7 +61,7 @@ To draft a plan for a change or review finished runs, use the `ct-test-plan` and
 
 - One logical change per commit. Subject line in the imperative, under about 70 characters; name the new version in a release commit.
 - In the pull request, say what changed, why, and how you tested it. Include screenshots for anything on a settings page.
-- Before you open it: the tests and checks pass, and you have not committed secrets, saved variables or screenshots.
+- Before opening a PR, confirm focused tests and required local checks passed and you have not committed secrets, saved variables or screenshots.
 - Be kind in reviews. Disagree about the change, not the person.
 
 ## License
