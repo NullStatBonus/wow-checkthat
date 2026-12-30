@@ -196,7 +196,7 @@ if job.testDir then package.path = job.testDir .. "/?.lua;" .. package.path end
 local chunk, lerr = loadfile(job.file)
 if not chunk then out.error = "the test file cannot be loaded: " .. tostring(lerr); finish(1) end
 -- Bind the observer only during a test. Keep the native chunk as a fallback.
-local callbacks = {}
+local callbacks = { busy = false } -- set from the start: the first call in a test would look like changed state
 local source = assert(io.open(job.file, "rb"))
 local text = source:read("*a")
 source:close()
@@ -254,6 +254,8 @@ local HEAP_KB = 200 * 1024
 local seen, failed, empty, warned, seenHandled, seenGuessed = {}, false, {}, {}, {}, {}
 local expected, notLoaded = {}, {}
 local Fork = dofile(here .. "/tools/fork_tests.lua")
+-- Off unless asked for: state that the fingerprint cannot see (a coroutine, the random numbers) can change what a later test finds (#1257).
+local share = Fork.available and os.getenv("CT_FORK") == "1"
 local CARRIED = { "ok", "level", "steps", "interface", "build", "uiSourceProviders", "uiSourceNotLoaded", "nilReads", "freshSavedReads", "absenceEvidence", "emptyCalls",
     "handledErrors", "guessedKeys", "interactions", "warnings", "needsLevel10" }
 local shared, carries, roots = {}, false, {}
@@ -358,7 +360,7 @@ for index, t in ipairs(tests) do
         local options = { visual = visual, prepare = visual and visual.prepare, uiSource = pinnedSource(t), eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, windowAnswers = calls.windowAnswers, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early", observer = observer,
             testCallbacks = callbacks, gapTrace = trace, testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true }
-        local plain = Fork.available and not (checks or observer or visual or trace or sequence)
+        local plain = share and not (checks or observer or visual or trace or sequence)
         local rok, r
         if plain and not shared[t] and not carries then
             -- The tests from here on with these options share one load.
@@ -369,7 +371,7 @@ for index, t in ipairs(tests) do
             if #group > 1 then
                 local own = { chosenDefaults = {}, windowAnswers = {}, mockAnswers = {}, measuredCalls = calls.measuredCalls and {} }
                 for k, v in pairs(own) do options[k] = v end
-                local done = Fork.run(group, job.out .. ".fork", function(forkPoint)
+                local done, broken, why, printed = Fork.run(group, job.out .. ".fork", function(forkPoint)
                     options.forkPoint = forkPoint
                     local fine, got = pcall(Runner.run, spec, options)
                     local kept = { ran = fine, problem = not fine and tostring(got) or nil, calls = own, r = {} }
@@ -377,6 +379,8 @@ for index, t in ipairs(tests) do
                     return kept
                 end, function(test) options.hooks.test, options.testName = test.fn, test.name end, roots, { [ct] = true, [_G] = true })
                 for test, result in pairs(done) do shared[test] = result end
+                -- A second run could pass and hide the crash.
+                if broken then shared[broken] = { ran = false, problem = "the copy of the process that ran this test did not finish: " .. why, calls = {}, printed = printed } end
                 for k in pairs(own) do options[k] = calls[k] end
                 options.forkPoint = nil
             end
@@ -389,7 +393,7 @@ for index, t in ipairs(tests) do
         else
             -- A test that leaves state for later ones has to run here, and so do the tests after it.
             if plain and groupSize(index) > 1 then carries = true end
-            local watch = Fork.available and not carries
+            local watch = share and not carries
             local before = watch and Fork.fingerprint(roots, { [ct] = true, [_G] = true })
             rok, r = pcall(Runner.run, spec, options)
             if watch and (not before or Fork.fingerprint(roots, { [ct] = true, [_G] = true }) ~= before) then carries = true end

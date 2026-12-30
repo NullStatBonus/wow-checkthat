@@ -38,7 +38,7 @@ From the toolkit root, run:
 ct test examples/HelloCT --require-scenarios examples/HelloCT/tests/scenarios.json
 ```
 
-Tests with the same options share one load of the addon on macOS and Linux. Each one then runs in its own copy, so nothing leaks between them. Twenty tests cost little more than one. The first test that needs item data loads it for the tests after it in the same group. When a test changes a local that a later test reads, `ct test` loads the addon for each remaining test instead. Set `CT_FORK=0` to always do that. Windows does it by default.
+By default, `ct test` loads the addon again for each test, so nothing leaks between them. On macOS and Linux, `CT_FORK=1` makes tests with the same options share one load. Each test then runs in its own copy of the process. This can be faster, but it is off by default because it cannot see all state that one test leaves for a later one, such as a coroutine or the random numbers. Such a test can then get another result than in a normal run. Confirm a result with a normal run before you rely on it. The first test that needs item data loads it for the tests after it in the same group. When a test changes a local that a later test reads, `ct test` loads the addon for each remaining test instead. A test whose copy crashes or runs too long fails with the reason, and does not run again. On Windows `CT_FORK` has no effect.
 
 HelloCT ships both Classic Era and WoW Forever TOCs, so the runner executes both tests on each client. A fresh load can list `HelloCTDB` under `Globals read as nil in this run`. The saved variable starts as `nil` until the addon initializes it.
 
