@@ -1056,7 +1056,37 @@ class NextStep(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
 class SharedLoad(unittest.TestCase):
-    """Tests with equal options share one load (tools/fork_tests.lua). CT_FORK=0 loads the addon for each test, as before."""
+    """With CT_FORK=1, tests with equal options share one load (tools/fork_tests.lua). By default the addon loads for each test."""
+    def setUp(self):
+        patch = unittest.mock.patch.dict(os.environ, CT_FORK="1")
+        patch.start(); self.addCleanup(patch.stop)
+
+    def test_only_ct_fork_1_shares_a_load(self):
+        # A shared test runs in another process than the one that read the test file.
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(os.path.join(folder, "tests"))
+            for suffix, number in (("Vanilla", 11509), ("Camelot", 16001)):
+                Path(folder, "One_%s.toc" % suffix).write_text("## Interface: %d\nCore.lua\n" % number)
+            Path(folder, "Core.lua").write_text("")
+            Path(folder, "tests", "test_one.lua").write_text("""local ct = ...
+local ffi = require("ffi")
+pcall(ffi.cdef, "int getpid(void);")
+local first = ffi.C.getpid()
+for i = 1, 3 do
+    ct.test("test " .. i, function(ctx)
+        ctx.ok(type(ctx) == "table", "a call that ct test observes")
+        assert(ffi.C.getpid() ~= first, "not shared")
+    end)
+end
+""")
+            for mode, shared in (("1", True), ("0", False), (None, False)):
+                with self.subTest(mode):
+                    if mode is None: os.environ.pop("CT_FORK")
+                    else: os.environ["CT_FORK"] = mode
+                    got = ct.addon_tests(folder)["results"]
+                    self.assertEqual([r["ok"] for r in got], [shared] * 6)
+                    for r in got:
+                        if not shared: self.assertIn("not shared", r["detail"])
     TESTS = """local ct = ...
 local count, opts = 0, { savedVariables = { SharedDB = { n = 5 } } }
 local helper = require("helper")

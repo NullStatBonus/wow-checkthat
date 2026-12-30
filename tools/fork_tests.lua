@@ -1,7 +1,7 @@
--- ct test loads the addon once for each group of tests with equal options, then runs each test in a copy of that process (fork).
+-- With CT_FORK=1, ct test loads the addon once for each group of tests with equal options, then runs each test in a copy of that process (fork).
 -- A copy starts with the client and the addon as a fresh load leaves them, so tests stay isolated without a new load for each.
--- Without fork (Windows, a Lua without ffi) M.available is false and the runner loads the addon for each test, as it always did.
--- CT_FORK=0 turns it off.
+-- Without fork (Windows, a Lua without ffi) M.available is false and the runner loads the addon for each test, as it does by default.
+-- CheckThat's own Lua suite uses the copies, too. CT_FORK=0 turns them off there.
 local M = {}
 -- Taken now: the fake client hides these from the addon while a test runs.
 local io, os, debug, package, table, string = io, os, debug, package, table, string
