@@ -4926,6 +4926,50 @@ end)
         code, _, err = self.run_test(f, "--client", "forever")
         self.assertEqual(code, 2); self.assertIn("has no TOC for forever (its TOCs are for era)", err)
 
+    def test_the_file_with_the_most_tests_starts_first_and_the_report_keeps_its_order(self):
+        """#1265. A stand-in for the Lua process. The order in which the workers get the jobs is checked, not the clock."""
+        from concurrent.futures import ThreadPoolExecutor
+        submitted = []
+        class Pool(ThreadPoolExecutor):
+            def submit(self, fn, *args):
+                submitted.append((os.path.basename(args[2]), args[1], args[0]))
+                return super().submit(fn, *args)
+        def body(tests): return "local ct = ...\n" + "".join("ct.test('t%d', function() end)\n" % i for i in range(tests))
+        started = []
+        def fake(cmd, cwd=None, timeout=None, **_):
+            with open(cmd[1], encoding="utf-8") as f: job = json.load(f)
+            name = os.path.basename(job["file"])
+            started.append((name, job["client"]))
+            if name == "test_stop.lua": raise KeyboardInterrupt
+            if name == "test_slow.lua": raise subprocess.TimeoutExpired(cmd, timeout)
+            fails = name == "test_fails.lua"
+            with open(job["out"], "w", encoding="utf-8") as f:
+                json.dump({"format": 1, "tests": [{"name": "t", "ok": not fails, "detail": "broken" if fails else ""}], "nilReads": []}, f)
+            return subprocess.CompletedProcess(cmd, int(fails), "", "")
+        def run(sizes, **options):
+            started.clear(); submitted.clear()
+            files = {"tests/test_%s.lua" % n: body(k) for n, k in sizes.items()}
+            files["tests/test_other_runner.lua"] = "print('no ct test')\n"
+            with unittest.mock.patch.object(ct, "run_luajit", fake), unittest.mock.patch.object(ct, "prepare_surfaces", return_value=None), \
+                    unittest.mock.patch("concurrent.futures.ThreadPoolExecutor", Pool):
+                return ct.addon_tests(self.folder(files, bare=True), **options)
+        for sizes, first in (({"a": 1, "b": 2, "fails": 1, "slow": 1, "z": 9}, "test_z.lua"), ({"a": 9, "b": 2, "fails": 1, "slow": 1, "z": 1}, "test_a.lua")):
+            with self.subTest(first=first):
+                paths = [os.path.join("tests", "test_%s.lua" % n) for n in sorted(sizes)]
+                parallel = run(sizes, jobs=2)
+                order = [first, "test_b.lua"] + [os.path.basename(p) for p in paths if os.path.basename(p) not in (first, "test_b.lua")]
+                self.assertEqual(submitted, [(n, cl, 2 * paths.index(os.path.join("tests", n)) + i) for n in order for i, cl in enumerate(("era", "forever"))])
+                self.assertEqual(sorted(started), sorted(s[:2] for s in submitted))
+                self.assertEqual([(r["client"], r["file"]) for r in parallel["results"]], [(cl, p) for cl in ("era", "forever") for p in paths])
+                self.assertEqual(parallel["skipped"], [os.path.join("tests", "test_other_runner.lua")])
+                serial = run(sizes, jobs=1)
+                self.assertEqual(started, [(os.path.basename(p), cl) for cl in ("era", "forever") for p in paths])
+                self.assertEqual(serial["results"], parallel["results"])
+                run(sizes, jobs=2, fail_fast=True)
+                self.assertEqual(started, [(n, "era") for n in ("test_a.lua", "test_b.lua", "test_fails.lua")])
+        with self.assertRaises(KeyboardInterrupt):
+            run({"a": 1, "stop": 5}, jobs=2)
+
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_parallel_jobs_fail_fast_and_formats(self):
         f = self.folder({
