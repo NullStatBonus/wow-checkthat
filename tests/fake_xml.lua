@@ -47,8 +47,24 @@ local function ciWalk(children)
     end
 end
 
+-- One client start reads most of Blizzard's files several times (templates, load order, windows), each time with its own copy of this
+-- module. So the process keeps each parsed text, packed, and every caller gets a tree of its own that it can change (#1277).
+local host = type(package) == "table" and package.loaded or {}
+local store = host["checkthat.parsedXml"]
+if not store then
+    local ok, buffer = pcall(require, "string.buffer") -- only the first copy sees require. LuaJIT builds without this module parse each time
+    store = { buffer = ok and type(buffer) == "table" and buffer or nil, trees = {} }
+    host["checkthat.parsedXml"] = store
+end
 function M.parse(text, ci)
-    local out = M.parseExact(text)
+    local out
+    local buffer, packed = store.buffer, store.trees[text]
+    if packed then out = buffer.decode(packed)
+    else
+        out = M.parseExact(text)
+        local ok, tree = pcall(buffer and buffer.encode, out) -- string.buffer refuses more than 100 levels: such a text parses each time
+        if ok then store.trees[text] = tree end
+    end
     if ci then ciWalk(out) end
     return out
 end

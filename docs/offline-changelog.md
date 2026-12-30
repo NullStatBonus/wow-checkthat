@@ -12,6 +12,10 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
+## 2026-12-30 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+
+- Changed: **Faster start of each test file at level 9 and up.** Blizzard's XML files are parsed once for each test file and not up to five times. A small test file took 10.5 seconds and not 11.2 on Forever, and 5.5 and not 5.7 on Classic Era (level 11).
+
 ## 2026-12-30 · [#1283](https://github.com/NullStatBonus/wow-checkthat/pull/1283)
 
 - Changed: **Reloads and long test files are faster.** A test file with 31 settings tests took 206 seconds and not 259 on Forever, and 109 and not 131 on Classic Era (level 11).
