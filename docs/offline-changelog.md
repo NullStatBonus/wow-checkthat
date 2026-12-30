@@ -12,6 +12,10 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
+## 2026-12-30 · [#hint: if you need to wait for this pull request to be reviewed, merged, or closed before continuing, use this instead of polling:](https://github.com/NullStatBonus/wow-checkthat/pull/hint: if you need to wait for this pull request to be reviewed, merged, or closed before continuing, use this instead of polling:)
+
+- Changed: **`ct test` loads the addon for each test again.** Since 1.9.0, shared loads were thrown away and done twice. CheckThat's own 24 tests now take 107 seconds instead of about 130. `CT_FORK=1` turns sharing on. It is faster for some addons, but it can miss state that one test leaves for the next.
+
 ## 2026-12-30 · [#1260](https://github.com/NullStatBonus/wow-checkthat/pull/1260)
 
 - Fixed: **A test that crashes its process fails.** On macOS and Linux, `ct test` could run such a test again and report a pass. It now names the signal or the exit code and does not run the test again.
