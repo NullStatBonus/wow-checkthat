@@ -12,7 +12,11 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-28 · [#1247](https://github.com/NullStatBonus/wow-checkthat/pull/1247)
+## 2026-12-30 · [#1260](https://github.com/NullStatBonus/wow-checkthat/pull/1260)
+
+- Fixed: **A test that crashes its process fails.** On macOS and Linux, `ct test` could run such a test again and report a pass. It now names the signal or the exit code and does not run the test again.
+
+## 2026-12-28 · [`3b9e1dbd`](https://github.com/NullStatBonus/wow-checkthat/commit/3b9e1dbd) · [#1247](https://github.com/NullStatBonus/wow-checkthat/pull/1247)
 
 - Fixed: **The range of a scroll frame.** At level 10 and up, frames at every depth of the scroll child count. A scroll frame without a place has no range. Before, 596 of 3,000 random cases differed from the game.
 - Fixed: **Text and number functions.** At level 10 and up, `strcmputf8i`, `strupper`, `BreakUpLargeNumbers`, the `bit` functions and `%x` answer as in the game. Before, 213 of 3,000 random cases differed on Classic Era and 181 on Forever.
