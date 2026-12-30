@@ -519,7 +519,11 @@ for index, t in ipairs(tests) do
         touchTest(t)
         out.tests[#out.tests + 1] = res
         -- A finished client is garbage. Collected here, the heap stays near one client however many tests the file holds.
-        if collectgarbage("count") > HEAP_KB then collectgarbage("collect") end
+        -- Compiled code holds the objects it was made for, a whole client among them, so it goes first (#1248).
+        if collectgarbage("count") > HEAP_KB then
+            if jit then jit.flush() end
+            collectgarbage("collect")
+        end
     end
 end
 out.freshSavedReads = seen

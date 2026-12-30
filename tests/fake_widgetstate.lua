@@ -1615,7 +1615,7 @@ function X.SetFormattedText(self, fmt, ...)
     record(self, "SetFormattedText", fmt, ...)
     local parts, args, secret = self._frames8 and self._frames8.st and self._frames8.st.secretParts, { ... }, false
     for i = 1, parts and select("#", ...) or 0 do
-        local row = parts.row(args[i])
+        local row = parts.secrets[args[i]]
         if row then args[i], secret = row.value, true end
     end
     local ok, s = pcall(string.format, fmt, unpack(args, 1, select("#", ...)))

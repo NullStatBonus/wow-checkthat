@@ -31,7 +31,7 @@ return function(st, client, root, SECRET_VALUES, makeSecret)
         for i = 1, n do values[i] = makeSecret(values[i]) end
         return unpack(values, 1, n)
     end
-    st.secretParts = { row = function(v) return SECRET_VALUES[v] end, hide = hide, trusted = trusted, pass = function(fn) pass[fn] = true end }
+    st.secretParts = { secrets = SECRET_VALUES, hide = hide, trusted = trusted, pass = function(fn) pass[fn] = true end }
 
     local marks, on = setmetatable({}, { __mode = "k" }), false
     -- The methods are shared by all frames of a type. So one that an addon stored before the mark answers like the others.

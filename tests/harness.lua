@@ -131,6 +131,7 @@ end
 -- The host's newproxy, read before a level 9 run wraps it to count the finalizers addon code makes: the fake client's own proxies
 -- (tests/fake_secure.lua's restricted tables) use this one, so they do not count as the addon's (tools/entry_runner.lua).
 H.hostNewproxy = newproxy
+H.hostSetfenv, H.hostGetfenv = debug.setfenv, debug.getfenv
 local osdate, osclock, ostime0 = os.date, os.clock, os.time
 -- The folder of this file: the level 8 modules (fake_*.lua) sit beside it.
 local here = (debug.getinfo(1, "S").source:match("^@(.*)[/\\][^/\\]+$") or ".")
@@ -2566,7 +2567,7 @@ end
 do
     local constant = require("jit.util").funck
     local named = setmetatable({}, { __mode = "k" })
-    H.hookOriginal = setmetatable({}, { __mode = "k" }) -- what a hooksecurefunc wrapper replaced
+    H.hookOriginal = setmetatable({}, { __mode = "kv" }) -- what a hooksecurefunc wrapper replaced (the wrapper holds it, a strong value would keep a reloaded client)
     function H.codeNames(fn, name, frame, method)
         local known = named[fn]
         if not known then
@@ -7666,6 +7667,8 @@ function H.snapshot()
     -- keepWidgets: the globals go back but the widget states stay (the runner's reload: a frame the test file holds across
     -- ctx.reload keeps answering what it was set to, as it did before the states were dropped). Without it, the widget states
     -- made since the snapshot belong to the fake client it removes: they are dropped, so that client can be collected.
+    -- "carry" does the same for a reload, but the states go with their frames, so what the test does not hold can be collected.
+    local carried = false
     return function(keepWidgets)
         for t, serial in next, frozenPlain do
             if serial > frozenAt then
@@ -7677,8 +7680,27 @@ function H.snapshot()
         put(_G, g)
         setmetatable(_G, gmt)
         for t, c in pairs(libs) do put(t, c) end
-        if not keepWidgets then
-            for f, n in pairs(WBORN) do if n > born then W[f] = nil; WBORN[f] = nil end end
+        -- At a reload each old frame takes its state along: in W the states would keep the whole old client (#1248).
+        -- They go into the environment of the frame's own userdata (f[0], as in the game), which no addon code can see.
+        -- An object without one keeps its state here.
+        local carry = keepWidgets == "carry"
+        if carry or not keepWidgets then
+            for f, n in pairs(WBORN) do
+                if n > born then
+                    local ud = carry and rawget(f, 0)
+                    if type(ud) == "userdata" then H.hostSetfenv(ud, { frame = f, state = W[f] }) end
+                    if not carry or type(ud) == "userdata" then W[f] = nil; WBORN[f] = nil end
+                end
+            end
+        end
+        if carry then
+            carried, getmetatable(W).__index = true, function(_, f)
+                local ud = type(f) == "table" and rawget(f, 0)
+                local env = type(ud) == "userdata" and H.hostGetfenv(ud)
+                return env and rawget(env, "frame") == f and rawget(env, "state") or nil
+            end
+        elseif carried and not keepWidgets then
+            carried, getmetatable(W).__index = false, nil
         end
     end
 end
@@ -7773,6 +7795,25 @@ function H.offBudget(fn, ...)
     if not r[1] then error(r[2], 0) end
     return (unpack or table.unpack)(r, 2, r.n)
 end
+-- Whose code a function is, for the hook below. Found once for each function: the hook runs millions of times while a client starts (#1248).
+-- Fields of H, because this file is at Lua's limit of 200 locals. Not of budgetState: harnesses with other paths share that one.
+H.codeOwners = setmetatable({}, { __mode = "k" })
+function H.codeOwnerAt(level)
+    local info = debug.getinfo(level + 1, "f")
+    local fn = info and info.func
+    if not fn then return nil end
+    local owners = H.codeOwners
+    local owner = owners[fn]
+    if not owner then
+        info = debug.getinfo(fn, "S")
+        local src = info.short_src
+        owner = info.what == "C" and "C" or src:find("AddOns/Blizzard_", 1, true) and "stock"
+            or (src == HARNESS_SRC or src:find("tests/fake_", 1, true) or src:find("tools/entry_runner", 1, true)
+            or src:find("tools/lua51_check", 1, true) or src:find("tools/secret_guard", 1, true)) and "client" or "addon"
+        owners[fn] = owner
+    end
+    return owner
+end
 function H.budgeted(budget, fn, ...)
     -- A nested call (a handler that fires another budgeted callback) is counted by the outer call, so it is a plain pcall.
     if not budget or not debug.sethook or budgetState.owner then return pcall(fn, ...) end
@@ -7783,7 +7824,7 @@ function H.budgeted(budget, fn, ...)
         if jitWasOn or jitDirty then jit.flush(); jitDirty = false end
         jit.off()
     end
-    local spent, callBatch = 0, 0
+    local spent, callBatch, ownerAt = 0, 0, H.codeOwnerAt
     budgetState.owner = H
     -- The hook stays on once it trips, so a script that catches the error with pcall and loops again is stopped again.
     -- It never raises in this file's own code or in a C function, so it cannot fire after fn returns, while the hook is
@@ -7807,17 +7848,14 @@ function H.budgeted(budget, fn, ...)
         -- Blizzard's own files counts.
         if H.budgetFakeFree then
             local level = 2
-            local fs = debug.getinfo(2, "S")
-            if fs and fs.what == "C" and ev ~= "count" then level = 3; fs = debug.getinfo(3, "S") end -- a C function counts for the code that called it
-            local src = fs and fs.short_src
+            local owner = ownerAt(2)
+            if owner == "C" and ev ~= "count" then level = 3; owner = ownerAt(3) end -- a C function counts for the code that called it
             -- Blizzard's Lua counts for the code that called it too: the fake client's layout reads CVars through CvarUtil.lua.
-            while src and (src:find("AddOns/Blizzard_", 1, true) or level > 3 and fs.what == "C") do
+            while owner == "stock" or level > 3 and owner == "C" do
                 level = level + 1
-                fs = debug.getinfo(level, "S")
-                src = fs and fs.short_src
+                owner = ownerAt(level)
             end
-            if src and (src == HARNESS_SRC or src:find("tests/fake_", 1, true) or src:find("tools/entry_runner", 1, true)
-                or src:find("tools/lua51_check", 1, true) or src:find("tools/secret_guard", 1, true)) then return end
+            if owner == "client" then return end
         end
         spent = spent + cost
         if spent > budget then
