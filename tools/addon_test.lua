@@ -408,12 +408,13 @@ for index, t in ipairs(tests) do
                 -- The first test without a result left state behind. Another copy would only find that again.
                 for _, test in ipairs(group) do if not shared[test] and test ~= broken then alone[test] = true; break end end
                 -- A second run could pass and hide the crash.
-                if broken then shared[broken] = { ran = false, problem = "the copy of the process that ran this test did not finish: " .. why, calls = {}, printed = printed } end
+                if broken then shared[broken] = { ran = false, problem = "the copy of the process that ran this test did not finish: " .. why, calls = {}, printed = printed, broken = true } end
                 for k in pairs(own) do options[k] = calls[k] end
                 options.forkPoint = nil
             end
         end
-        if shared[t] and not carries then
+        -- State that changed since makes a shared result stale, but never a crash: that test does not run again (#1264).
+        if shared[t] and (not carries or shared[t].broken) then
             local got = shared[t]
             rok, r = got.ran, got.ran and got.r or got.problem
             for k, v in pairs(got.calls) do addCounts(calls[k], v) end

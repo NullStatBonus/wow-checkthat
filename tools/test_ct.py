@@ -1199,6 +1199,53 @@ ct.test("after", function() if not OneLoaded then error("not loaded") end end)
                 for r in got[2::4]:
                     self.assertIn("on purpose", r["detail"])
 
+    def test_a_crashed_copy_stays_failed_when_a_test_between_changes_state(self):
+        # c crashes on its first run only and shares a load with a. b has its own options and changes what c reads (#1264).
+        def files(folder, c, between=True):
+            os.mkdir(os.path.join(folder, "tests"))
+            for suffix, number in (("Vanilla", 11509), ("Camelot", 16001)):
+                Path(folder, "One_%s.toc" % suffix).write_text("## Interface: %d\n## SavedVariables: OneDB\nCore.lua\n" % number)
+            Path(folder, "Core.lua").write_text("OneLoaded = true\n")
+            Path(folder, "tests", "test_one.lua").write_text("""local ct = ...
+local ffi, open = require("ffi"), io.open
+pcall(ffi.cdef, "int raise(int s); void _exit(int code);")
+local runs, count = %r .. ct.client, 0
+local function crash_once()
+    local f = open(runs)
+    if f then f:close() end
+    local g = open(runs, "a"); g:write("x"); g:close()
+    if not f then ffi.C._exit(7) end
+end
+ct.test("a", function() assert(OneLoaded) end)
+%sct.test("c", function() %s end)
+ct.test("d", function() assert(OneLoaded) end)
+""" % (os.path.join(folder, "runs-"), 'ct.test("b", { savedVariables = { OneDB = {} } }, function() count = count + 1 end)\n' if between else "", c))
+
+        def run(folder, *more):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = ct.main(["test", folder, "--format", "json", *more])
+            return code, json.loads(out.getvalue())["tests"]
+
+        for timing in ((), ("--timing",)):
+            for between in (True, False):
+                with self.subTest(timing=timing, between=between), tempfile.TemporaryDirectory() as folder:
+                    files(folder, "crash_once()", between)
+                    code, got = run(folder, *timing)
+                    names = ["a", "b", "c", "d"] if between else ["a", "c", "d"]
+                    self.assertEqual(code, 1)
+                    self.assertEqual([(r["client"], r["name"], r["ok"]) for r in got],
+                                     [(cl, n, n != "c") for cl in ("era", "forever") for n in names])
+                    for r in got:
+                        if r["name"] == "c": self.assertIn("did not finish: it ended with exit code 7", r["detail"])
+                    for cl in ("era", "forever"):
+                        self.assertEqual(Path(folder, "runs-" + cl).read_text(), "x", "c ran once")
+            # A shared result that did not crash is stale after b: c has to see the change.
+            with self.subTest(timing=timing, c="sees b"), tempfile.TemporaryDirectory() as folder:
+                files(folder, "assert(count == 1)")
+                code, got = run(folder, *timing)
+                self.assertEqual((code, [r["ok"] for r in got]), (0, [True] * 8))
+
     def test_a_result_counts_only_when_its_copy_ended_normally(self):
         script = """local path, dir = "tools/fork_tests.lua", arg[1]
 local ffi = require("ffi")
