@@ -4928,6 +4928,7 @@ end)
 
     def test_the_file_with_the_most_tests_starts_first_and_the_report_keeps_its_order(self):
         """#1265. A stand-in for the Lua process. The order in which the workers get the jobs is checked, not the clock."""
+        import threading
         from concurrent.futures import ThreadPoolExecutor
         submitted = []
         class Pool(ThreadPoolExecutor):
@@ -4935,19 +4936,25 @@ end)
                 submitted.append((os.path.basename(args[2]), args[1], args[0]))
                 return super().submit(fn, *args)
         def body(tests): return "local ct = ...\n" + "".join("ct.test('t%d', function() end)\n" % i for i in range(tests))
-        started = []
+        started, ended, running = [], [], threading.Event()
         def fake(cmd, cwd=None, timeout=None, **_):
             with open(cmd[1], encoding="utf-8") as f: job = json.load(f)
             name = os.path.basename(job["file"])
             started.append((name, job["client"]))
-            if name == "test_stop.lua": raise KeyboardInterrupt
+            if name == "test_stop.lua":
+                running.wait(10)
+                raise KeyboardInterrupt
+            if name == "test_writes_late.lua":
+                running.set()
+                time.sleep(.3)
             if name == "test_slow.lua": raise subprocess.TimeoutExpired(cmd, timeout)
             fails = name == "test_fails.lua"
             with open(job["out"], "w", encoding="utf-8") as f:
                 json.dump({"format": 1, "tests": [{"name": "t", "ok": not fails, "detail": "broken" if fails else ""}], "nilReads": []}, f)
+            ended.append((name, job["client"]))
             return subprocess.CompletedProcess(cmd, int(fails), "", "")
         def run(sizes, **options):
-            started.clear(); submitted.clear()
+            started.clear(); submitted.clear(); ended.clear()
             files = {"tests/test_%s.lua" % n: body(k) for n, k in sizes.items()}
             files["tests/test_other_runner.lua"] = "print('no ct test')\n"
             with unittest.mock.patch.object(ct, "run_luajit", fake), unittest.mock.patch.object(ct, "prepare_surfaces", return_value=None), \
@@ -4967,8 +4974,11 @@ end)
                 self.assertEqual(serial["results"], parallel["results"])
                 run(sizes, jobs=2, fail_fast=True)
                 self.assertEqual(started, [(n, "era") for n in ("test_a.lua", "test_b.lua", "test_fails.lua")])
+        # An interruption waits for the jobs that run: their folder is removed next (#1281).
         with self.assertRaises(KeyboardInterrupt):
-            run({"a": 1, "stop": 5}, jobs=2)
+            run({"stop": 5, "writes_late": 1}, jobs=3)
+        self.assertIn(("test_writes_late.lua", "era"), started)
+        self.assertEqual(sorted(ended), sorted(s for s in started if s[0] != "test_stop.lua"))
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_parallel_jobs_fail_fast_and_formats(self):
