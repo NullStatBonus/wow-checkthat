@@ -68,14 +68,38 @@ ct.test("ending a run names the action on the button", function(ctx)
     ctx.ok(ctx.ns.App.db.runs[run.runId].endedAt, "the run ended")
 end)
 
+-- A text that only this page or tab shows. where() names every place whose text is on the screen, so a page that stays open is seen, too.
+local PLACES = {
+    { "home", "Open checklist" }, { "plans", "Imported plans" }, { "profiles", "Choose a profile" },
+    { "appearance: Theme", "Use its own theme" }, { "appearance: Card", "Lock position" }, { "appearance: Sound", "Play result sounds" },
+    { "advanced: Runs & macro", "Stored runs" }, { "advanced: Self-check", "Run addon self-checks after login" }, { "advanced: Debug", "Show debug report" },
+    { "about: About", "Getting started" }, { "about: CLI", "Find the right command" },
+}
+local function where()
+    local texts, found = {}, {}
+    local function read(frame)
+        if not frame:IsVisible() then return end
+        for _, region in ipairs({ frame:GetRegions() }) do
+            if region:GetObjectType() == "FontString" and region:IsVisible() then texts[region:GetText() or ""] = true end
+        end
+        for _, child in ipairs({ frame:GetChildren() }) do read(child) end
+    end
+    read(UIParent)
+    for _, place in ipairs(PLACES) do if texts[place[2]] then found[#found + 1] = place[1] end end
+    return table.concat(found, " + ")
+end
+
 ct.test("every settings page and tab opens", function(ctx)
     for _, page in ipairs({ "home", "plans", "appearance", "advanced", "profiles", "about" }) do
+        local tabs = ({ appearance = { "Theme", "Card", "Sound" }, advanced = { "Runs & macro", "Self-check", "Debug" }, about = { "About", "CLI" } })[page] or {}
         ctx.slash("/ct settings " .. page)
         ctx.advance(.5)
         ctx.ok(ctx.ns.Options.IsOpen(), page)
-        for _, tab in ipairs(({ appearance = { "Theme", "Card", "Sound" }, advanced = { "Runs & macro", "Self-check", "Debug" }, about = { "About", "CLI" } })[page] or {}) do
+        ctx.eq(where(), tabs[1] and page .. ": " .. tabs[1] or page, "the page after /ct settings " .. page)
+        for _, tab in ipairs(tabs) do
             ctx.ok(press(tab), page .. ": " .. tab)
             ctx.advance(.3)
+            ctx.eq(where(), page .. ": " .. tab, "the tab after a click on " .. tab)
         end
     end
 end)
