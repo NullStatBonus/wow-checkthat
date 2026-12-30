@@ -90,4 +90,31 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(GetSpellTexture(1, "pet"), GetSpellBookItemTexture(1, "pet"))
     end) end
 end
+
+-- #1277: one client start loads the reader many times and reads the same files with each copy.
+test("a second copy of the XML reader does not parse the same text again, and its tree is its own", function()
+    local text = '<Ui><Frame name="CTParsedOnce" parentkey="A"><Size x="1"/></Frame></Ui>'
+    local first = assert(loadfile("tests/fake_xml.lua"))()
+    local tree = first.parse(text)
+    if not package.loaded["checkthat.parsedXml"].buffer then return end -- a LuaJIT without string.buffer parses each time
+    tree[1].children[1].attrs.name = "changed"
+    tree[1].children[1].children[1] = nil
+    local second = assert(loadfile("tests/fake_xml.lua"))("runtime")
+    second.parseExact = function() error("parsed again") end
+    local again = second.parse(text, true)
+    T.eq(again[1].children[1].attrs.name, "CTParsedOnce")
+    T.eq(again[1].children[1].attrs.parentKey, "A", "a caller that ignores case")
+    T.eq(#again[1].children[1].children, 1)
+    T.eq(rawget(second.parse(text)[1].children[1].attrs, "parentkey"), "A")
+    T.eq(second.parse(text)[1].children[1].attrs.parentKey, nil, "a caller that reads the exact case")
+end)
+
+test("the XML reader reads elements that are nested deeper than string.buffer allows", function()
+    local reader = assert(loadfile("tests/fake_xml.lua"))()
+    for _ = 1, 2 do
+        local el, depth = reader.parse(("<Frame>"):rep(80) .. ("</Frame>"):rep(80))[1], 0
+        while el do el, depth = el.children[1], depth + 1 end
+        T.eq(depth, 80)
+    end
+end)
 finish()
