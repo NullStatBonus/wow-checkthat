@@ -256,9 +256,32 @@ local expected, notLoaded = {}, {}
 local Fork = dofile(here .. "/tools/fork_tests.lua")
 -- Off unless asked for: state that the fingerprint cannot see (a coroutine, the random numbers) can change what a later test finds (#1257).
 local share = Fork.available and os.getenv("CT_FORK") == "1"
+-- ct test --timing: counts only, never a name from a test or the game. Each process adds the work that it did itself, so a load that a
+-- group shares counts once. A copy that crashed adds nothing.
+local timing, open = job.timing and { loads = 0, reloads = 0, frames = 0, kept = 0, discarded = 0, reasons = {} }, io.open
+out.timing = timing
+local function handOver()
+    local f = open(job.out .. ".timing", "ab")
+    if f then f:write(timing.loads, " ", timing.reloads, " ", timing.frames, "\n"); f:close() end
+    timing.loads, timing.reloads, timing.frames = 0, 0, 0
+end
+local function collect(group, done, broken)
+    local f, kept, reason = open(job.out .. ".timing", "rb"), 0, nil
+    for _ in pairs(done) do kept = kept + 1 end
+    timing.kept = timing.kept + kept
+    if f then
+        for loads, reloads, frames in f:read("*a"):gmatch("(%d+) (%d+) (%d+)\n") do
+            timing.loads, timing.reloads, timing.frames = timing.loads + loads, timing.reloads + reloads, timing.frames + frames
+        end
+        f:close()
+        os.remove(job.out .. ".timing")
+    end
+    if broken then reason = "a copy did not finish" elseif not f then reason = "the addon did not load" elseif kept < #group then reason = "a test left state behind" end
+    if reason then timing.discarded, timing.reasons[reason] = timing.discarded + 1, (timing.reasons[reason] or 0) + 1 end
+end
 local CARRIED = { "ok", "level", "steps", "interface", "build", "uiSourceProviders", "uiSourceNotLoaded", "nilReads", "freshSavedReads", "absenceEvidence", "emptyCalls",
     "handledErrors", "guessedKeys", "interactions", "warnings", "needsLevel10" }
-local shared, carries, roots = {}, false, {}
+local shared, alone, carries, roots = {}, {}, false, {}
 for i, t in ipairs(tests) do roots[2 * i - 1], roots[2 * i] = t.fn, t.options end
 for _, value in ipairs(made) do roots[#roots + 1] = value end
 -- Equal options give equal loads. A function is equal only to itself.
@@ -359,10 +382,10 @@ for index, t in ipairs(tests) do
         local visual = job.visual and (not job.visual.verify or review) and assert(loadfile(here .. "/tools/visual/capture.lua"))(here, Json, job.visual, t.name, review, t.options.scenario)
         local options = { visual = visual, prepare = visual and visual.prepare, uiSource = pinnedSource(t), eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, windowAnswers = calls.windowAnswers, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early", observer = observer,
-            testCallbacks = callbacks, gapTrace = trace, testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true }
+            testCallbacks = callbacks, gapTrace = trace, testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true, timing = timing or nil }
         local plain = share and not (checks or observer or visual or trace or sequence)
         local rok, r
-        if plain and not shared[t] and not carries then
+        if plain and not shared[t] and not carries and not alone[t] then
             -- The tests from here on with these options share one load.
             local key, group = groupKey(t.options), {}
             for j = index, #tests do
@@ -372,13 +395,18 @@ for index, t in ipairs(tests) do
                 local own = { chosenDefaults = {}, windowAnswers = {}, mockAnswers = {}, measuredCalls = calls.measuredCalls and {} }
                 for k, v in pairs(own) do options[k] = v end
                 local done, broken, why, printed = Fork.run(group, job.out .. ".fork", function(forkPoint)
-                    options.forkPoint = forkPoint
+                    options.forkPoint = timing and function() handOver(); forkPoint() end or forkPoint
+                    if timing then timing.loads, timing.reloads, timing.frames = 0, 0, 0 end -- this process has its own count
                     local fine, got = pcall(Runner.run, spec, options)
                     local kept = { ran = fine, problem = not fine and tostring(got) or nil, calls = own, r = {} }
                     if fine then for _, k in ipairs(CARRIED) do kept.r[k] = got[k] end end
+                    if timing and fine then handOver() end
                     return kept
                 end, function(test) options.hooks.test, options.testName = test.fn, test.name end, roots, { [ct] = true, [_G] = true })
                 for test, result in pairs(done) do shared[test] = result end
+                if timing then collect(group, done, broken) end
+                -- The first test without a result left state behind. Another copy would only find that again.
+                for _, test in ipairs(group) do if not shared[test] and test ~= broken then alone[test] = true; break end end
                 -- A second run could pass and hide the crash.
                 if broken then shared[broken] = { ran = false, problem = "the copy of the process that ran this test did not finish: " .. why, calls = {}, printed = printed } end
                 for k in pairs(own) do options[k] = calls[k] end

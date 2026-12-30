@@ -1299,6 +1299,11 @@ local function run(spec, opts)
             addons = real and addonList() or nil, name = curChar and curChar.name, realm = curChar and curChar.realm, reloadingUI = reloading and not freshLogin })
         interface = select(4, _G.GetBuildInfo())
         madeClients[#madeClients + 1] = st
+        local timing = opts.timing -- the counters of ct test --timing
+        if timing then
+            local kind = reloading and "reloads" or "loads"
+            timing[kind], st.timing = timing[kind] + 1, timing
+        end
         return st
     end
 

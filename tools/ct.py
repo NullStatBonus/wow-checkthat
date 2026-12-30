@@ -1693,7 +1693,10 @@ def run_luajit(cmd, cwd=None, timeout=None, *, env=None):
         with slots.slot(os.path.basename(cmd[0]) if cmd else "") as held:  # the timeout starts after the wait
             if held:
                 env = dict(os.environ if env is None else env, **held)
-            return subprocess.run(["luajit"] + cmd, capture_output=True, text=True, cwd=cwd, timeout=timeout, env=env)
+            start = time.monotonic()
+            r = subprocess.run(["luajit"] + cmd, capture_output=True, text=True, cwd=cwd, timeout=timeout, env=env)
+            r.seconds = time.monotonic() - start
+            return r
     except FileNotFoundError:
         raise ValueError("this command needs luajit, which is not installed. Install it with: %s (ct doctor checks the tools)" % luajit_hint())
 
@@ -2753,7 +2756,7 @@ def default_level():
     with open(os.path.join(ROOT, "tools", "entry_runner.lua"), encoding="utf-8") as f:
         return int(re.search(r"^Runner\.DEFAULT = (\d+)$", f.read(), re.M).group(1))
 
-def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False, ui_helpers=(), gap_trace=None, checkpoints=None, surfaces=None, visual=None, level=None):
+def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False, force_errors=False, static_snapshot=None, require_ui_source=(), track_measurements=False, exact_name=False, pin_ui_source=False, ui_helpers=(), gap_trace=None, checkpoints=None, surfaces=None, visual=None, level=None, timing=False):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
     its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
     "outputs": {(client, file): what the file wrote}, "nilReads": {client: (interface, names)}, "skipped": [files], "builds": {client: build},
@@ -2848,13 +2851,13 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 # Let the harness read a missing, partial or malformed bundle as before.
                 pass
 
-        def run_one(idx, cl, path):
+        def run_one(idx, cl, path, spent=0):
             job = os.path.join(d, "job_%d.json" % idx)
             out = os.path.join(d, "result_%d.json" % idx)
             t = tocs[cl]
             payload = {k: v for k, v in {"toc": t["toc"], "client": cl, "interface": t["interface"], "addon": t["addon"], "file": path, "out": out,
                                          "testDir": tests_dir, "level": level and int(level), "name": name, "exactName": exact_name, "recordings": recordings, "failOnError": fail_on_error,
-                                         "forceErrors": force_errors, "trackMeasurements": track_measurements, "checkScenarios": bool(check_scenarios)}.items() if v}
+                                         "forceErrors": force_errors, "trackMeasurements": track_measurements, "checkScenarios": bool(check_scenarios), "timing": timing}.items() if v}
             if visual:
                 payload["visual"] = visual.job(idx, cl, path, d)
             if surfaces:
@@ -2890,7 +2893,9 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 else:
                     r = run_luajit(command, folder, limit)
                 printed = (r.stdout or "") + (r.stderr or "")
+                spent += getattr(r, "seconds", 0)
             except subprocess.TimeoutExpired as e:
+                spent += limit
                 r, printed = None, e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
             try:
                 with open(out, encoding="utf-8") as f:
@@ -2901,11 +2906,14 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             if res.get("needsUiSource") and "pinnedSource" not in payload:
                 pinned_source(cl)   # raises with the setup command when there is none
                 os.remove(out)      # a restart that writes nothing must not leave the first answer
-                return run_one(idx, cl, path)
+                return run_one(idx, cl, path, spent)
             if visual:
                 visual.collect(idx, payload["visual"])
+            if timing:
+                times.append({"client": cl, "file": shown(path), "seconds": spent, **(res.get("timing") or {})})
             return cl, path, res, printed
 
+        times = []
         completed = []
         if workers > 1 and not fail_fast:
             from concurrent.futures import ThreadPoolExecutor
@@ -3030,7 +3038,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         pins = {**pins, cl: ui_source.PINS[cl][1]}
     explain_missing_libraries(folder, results)
     got = {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "skippedScenarios": skipped_scenarios, "filteredScenarios": filtered_scenarios, "clients": clients,
-            **({"gapTrace": traces} if gap_trace is not None else {}),
+            **({"gapTrace": traces} if gap_trace is not None else {}), **({"timing": times} if timing else {}),
             "measuredCalls": measured, "mockAnswers": mocks, "touched": {cl: sorted(v) for cl, v in touched.items()},
             "freshSavedReads": {cl: sorted(names - unexplained[cl] - expected[cl]) for cl, names in names_by_client.items()},
             "expectedAbsent": {cl: sorted(group - unexplained[cl]) for cl, group in expected.items() if group},
@@ -3043,6 +3051,21 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         KEPT.append((folder, got))
     return got
 
+
+def timing_lines(rows):
+    """ct test --timing: where the time went, slowest file first. Counts and file names only."""
+    def count(n, what):
+        return "%d %s%s" % (n, what, "" if n == 1 else "s")
+    lines = ["Time in test files: %.1f s (added up over the workers, without the wait for a free slot)" % sum(r["seconds"] for r in rows)]
+    for r in sorted(rows, key=lambda r: (-r["seconds"], r["client"], r["file"])):
+        line = "%8.1f s  %-8s %s" % (r["seconds"], r["client"], r["file"])
+        if "loads" in r:
+            line += ": " + ", ".join((count(r["loads"], "client load"), count(r["reloads"], "reload"), count(r["frames"], "frame step")))
+        lines.append(line)
+        if r.get("kept") or r.get("discarded"):
+            why = ", ".join("%s: %d" % x for x in sorted(dict(r.get("reasons") or {}).items()))
+            lines.append("%12s%s, %d discarded%s" % ("", count(r["kept"], "shared result") + " used", r["discarded"], " (%s)" % why if why else ""))
+    return lines
 
 def known_scenario_event(item, known):
     if isinstance(item, dict):
@@ -7843,7 +7866,7 @@ def main(argv=None):
     p.add_argument("--preview", action="store_true", help="check calibration after merging with existing readings in memory; write nothing")
     p = sub.add_parser("values", help=MAINTAINER_NOTE + "merge the return values that /ctp values saved (CTProbe.lua after /reload) into tools/clients/measured-values.json: numbers, booleans, tables of those and only the strings the game writes, re-checked here"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-values.json)")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")
-    p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=(*CLIENT_ALIAS, "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships"); p.add_argument("-j", "--jobs", type=int, default=None, help="parallel test processes (default at least one per client, up to 8 by CPU count, 1 runs serially)"); p.add_argument("--fail-fast", action="store_true", help="stop after the first failing test file"); p.add_argument("--no-optional-deps", dest="optional_deps", action="store_false", default=True, help="skip OptionalDeps sibling addons (load RequiredDeps only)"); p.add_argument("--strict", action="store_true", help="fail on errors reaching the error handler, unmodeled stub calls, and census globals read as nil"); p.add_argument("--confidence", action="store_true", help="print a behavioral confidence summary (unmodeled stubs, typed defaults, guessed keys, nil reads, handled errors per client)"); p.add_argument("--confidence-min", dest="confidence_min", choices=("LOW", "PARTIAL", "HIGH"), help="exit 1 when any client's behavioral confidence is below this level"); p.add_argument("--format", choices=("text", "json", "junit"), default="text", help="output format (default: text)"); p.add_argument("-o", "--out", metavar="FILE", help="write output to this file instead of stdout"); p.add_argument("--watch", action="store_true", help="re-run tests when addon or test files change (#475)"); p.add_argument("--watch-interval", dest="watch_interval", type=float, default=1.0, help="seconds between file polls in --watch mode (default: 1.0)"); p.add_argument("--once", action="store_true", help="with --watch: exit after one run")
+    p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=(*CLIENT_ALIAS, "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships"); p.add_argument("-j", "--jobs", type=int, default=None, help="parallel test processes (default at least one per client, up to 8 by CPU count, 1 runs serially)"); p.add_argument("--fail-fast", action="store_true", help="stop after the first failing test file"); p.add_argument("--timing", action="store_true", help="also print to stderr how long each test file took, and how often it loaded and reloaded the client"); p.add_argument("--no-optional-deps", dest="optional_deps", action="store_false", default=True, help="skip OptionalDeps sibling addons (load RequiredDeps only)"); p.add_argument("--strict", action="store_true", help="fail on errors reaching the error handler, unmodeled stub calls, and census globals read as nil"); p.add_argument("--confidence", action="store_true", help="print a behavioral confidence summary (unmodeled stubs, typed defaults, guessed keys, nil reads, handled errors per client)"); p.add_argument("--confidence-min", dest="confidence_min", choices=("LOW", "PARTIAL", "HIGH"), help="exit 1 when any client's behavioral confidence is below this level"); p.add_argument("--format", choices=("text", "json", "junit"), default="text", help="output format (default: text)"); p.add_argument("-o", "--out", metavar="FILE", help="write output to this file instead of stdout"); p.add_argument("--watch", action="store_true", help="re-run tests when addon or test files change (#475)"); p.add_argument("--watch-interval", dest="watch_interval", type=float, default=1.0, help="seconds between file polls in --watch mode (default: 1.0)"); p.add_argument("--once", action="store_true", help="with --watch: exit after one run")
     p.add_argument("--ui-helper", action="append", default=[], help="require this Blizzard UI helper on each load (repeatable, implies --ui-source)")
     p.add_argument("--ui-source", action="store_true", help="require pinned Blizzard UI providers on every selected test load")
     p.add_argument("--require-current-measurements", action="store_true",
@@ -8118,7 +8141,7 @@ def main(argv=None):
                     got = addon_tests(a.folder, None if a.client == "both" else a.client, a.name, a.recordings, a.tests,
                                       jobs=1 if visual and visual.live else a.jobs, fail_fast=a.fail_fast, fail_on_error=a.strict,
                                       optional_deps=a.optional_deps, check_scenarios=required, track_measurements=audit,
-                                      pin_ui_source=a.ui_source, ui_helpers=a.ui_helper, visual=visual)
+                                      pin_ui_source=a.ui_source, ui_helpers=a.ui_helper, visual=visual, timing=a.timing)
                     if visual and (visual.results or all(row["ok"] for row in got["results"])):
                         visual.finish(got["results"])
                 finally:
@@ -8126,6 +8149,8 @@ def main(argv=None):
                         visual.assets.close()
             except (ValueError, OSError) as e:
                 print("error:", e, file=sys.stderr); return 2
+            if a.timing:
+                print("\n".join(timing_lines(got["timing"])), file=sys.stderr)
             res = got["results"]
             if not required and not any(r["name"] for r in res) and all(r["ok"] for r in res):
                 ran = " or ".join(got["clients"])

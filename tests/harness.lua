@@ -5736,6 +5736,7 @@ function H.clock(st, clock)
             local start = st.now
             if frames <= 0 then runDue(target); deliver() end -- a wait of 0 still runs the timers due now (C_Timer.After(0, fn)), and no OnUpdate
             for i = 1, frames do
+                if st.timing then st.timing.frames = st.timing.frames + 1 end -- ct test --timing
                 local stop = math.min(start + i * st.frameStep, target)
                 local before = math.max(start + (i - 1) * st.frameStep, start)
                 if i > 1 then deliver() end
