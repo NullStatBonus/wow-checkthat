@@ -12,7 +12,7 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-30 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+## 2026-12-30 · [#1282](https://github.com/NullStatBonus/wow-checkthat/pull/1282)
 
 - Fixed: **Ctrl+C in a parallel run.** `ct test` now waits for the running jobs before it removes its temporary folder. Before, it could end with "Directory not empty".
 
