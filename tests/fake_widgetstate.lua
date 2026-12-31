@@ -315,6 +315,7 @@ local function setter(frames, k, role, slot, defaults)
 end
 -- W23 distinguishes no values from a single nil or a tuple of zeros.
 local emptyBeforeSet = { GetStartPoint = true, GetEndPoint = true, GetTextureSliceMode = true, GetTextureSliceMargins = true }
+local function take1(...) return select("#", ...), (...) end
 local function getter(frames, k, slot, defaults)
     local spec = frames.returns and frames.returns[k] or {}
     local nspec = #spec
@@ -339,8 +340,8 @@ local function getter(frames, k, slot, defaults)
             local val
             if v and v.n >= 1 then val = v[1]
             elseif dflt then
-                local dv = dflt(self)
-                if dv ~= nil then val = dv
+                local dn, dv = take1(dflt(self))
+                if dn >= 1 then val = dv
                 elseif def1 ~= nil then val = def1
                 else val = H.defaultReturn(frames, k, rtype, rnil) end
             elseif def1 ~= nil then val = def1

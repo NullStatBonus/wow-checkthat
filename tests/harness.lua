@@ -2710,12 +2710,15 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
     local intrinsic = frames.intrinsicBase and frames.intrinsicBase[kind] and kind -- level 10: its frame answers with the type it extends
     if intrinsic then kind = frames.intrinsicBase[intrinsic] end
     local kindLower = type(kind) == "string" and kind:lower() or nil
-    local isRegion = kindLower ~= nil and REGION_KINDS[kindLower] == true
+    local slim = frames.st and frames.st.level10
+    local isRegion = slim and kindLower ~= nil and REGION_KINDS[kindLower] == true
     local f
     if isRegion then
         f = { shown = true, template = template, name = name, kind = kind }
-    else
+    elseif slim then
         f = { shown = true, hooks = {}, attrs = {}, events = {}, template = template, name = name, kind = kind }
+    else
+        f = { shown = true, hooks = {}, attrs = {}, drivers = {}, events = {}, template = template, name = name, kind = kind }
     end
     if frames.l9 then ws(f).widgetName, ws(f).census = name or false, census or nil end
     if parent then ws(f).parent = parent end
@@ -6801,7 +6804,8 @@ local function animGroupMeta(frames)
     return mt
 end
 function H.makeAnimGroup(frames, parent)
-    local g = stubFrame(frames, nil, nil, "AnimationGroup", parent)
+    local level10 = frames.st and frames.st.level10
+    local g = stubFrame(frames, nil, nil, level10 and "AnimationGroup" or nil, parent)
     local ownerState = ws(g)
     ownerState.noChild = true -- a parent has the group, but GetChildren gives frames only
     local state = { playing = false, paused = false, done = false, looping = "NONE", anims = {}, parent = parent }
@@ -6813,7 +6817,7 @@ function H.makeAnimGroup(frames, parent)
     end
     ownerState.s9 = ownerState.s9 or {}
     ownerState.s9.anims = state.anims
-    local mt = animGroupMeta(frames)
+    local mt = level10 and animGroupMeta(frames)
     if mt then
         setmetatable(g, mt)
         -- Preserve rawget checks on CreateAnimation, GetAnimations, and GetLooping using the shared function references.
