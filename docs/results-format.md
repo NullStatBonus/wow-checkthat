@@ -1,6 +1,12 @@
-# Results format
+# CheckThat — Results format
 
-The saved run record is the contract between CheckThat and every tool that reads a run: `ct`, `ct browse`, `ct-verify`, and your own scripts. It uses the same layout in three places: `CheckThatDB.global.runs` in saved variables, the string produced by `/ct export`, and `evidence/runs/<id>/r<revision>.json` after `ct collect`. Its JSON Schema is `schema/run-results.schema.json`. For in-game behavior of these fields, see [Feature reference](features.md).
+![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
+
+**[Overview](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
+
+---
+
+The saved run record is the contract between CheckThat and every tool that reads a run: `ct`, `ct browse`, `ct-verify`, and your own scripts. It uses the same layout in three places: `CheckThatDB.global.runs` in saved variables, the string produced by `/ct export`, and `evidence/runs/<id>/r<revision>.json` after `ct collect`. Its JSON Schema is `schema/run-results.schema.json` (in the repository). For in-game behavior of these fields, see [Feature reference](features.md).
 
 Current: **ct 1, formatRev 10.**
 
@@ -24,7 +30,7 @@ Other stamps on a run record:
 1. **Refuse a higher `ct`, or a non-integer `ct`** (`2.0` counts as `2`; `"2"` and `1.5` are refused). An absent `ct` means an early revision-1 run: read it. Check `ct` before reading any other key, and report the file name and version so the user knows to update their tools.
 2. **Accept a higher `formatRev`.** Higher revisions only add optional keys. Ignore keys you do not recognize.
 3. **A missing key means unknown.** Never treat a missing key as `0`, `false`, or `""`, and do not invent a `formatRev` when none is present.
-4. **Accept unknown values in open lists.** `by`, `evidence`, `at`, and `errorCoverage` on an attempt, and `kind`, `scope`, and `since` on an outcome, are open lists that may grow without raising `ct`: display unknown values as-is. `verdict` and `result` are closed lists.
+4. **Accept unknown values in open lists.** `by`, `evidence`, `at`, and `errorCoverage` on an attempt, and `kind` (`"log"`, `"log-sequence"`, `"fact"`, `"state"`, `"snapshot"`), `scope`, and `since` on an outcome, are open lists that may grow without raising `ct`: display unknown values as-is. `verdict` and `result` are closed lists.
 5. **Do not assume a key exists from `formatRev` alone.** An attempt can drop text to stay within size limits (`trimmed`), and normalized older runs gain `categories`. Always check for the key you need.
 6. **Never write back into a collected run file.**
 
@@ -57,11 +63,11 @@ Runs saved before `formatRev` existed have no `formatRev` stamp. The table below
 | (no stamp) | 0.10.0 | `categories`, `cat`, and `selected`. |
 | (no stamp) | before | `kind`, `ct`, `runId`, `revision`, `addon`, `planDigest`, `planTitle`, `client`, `build`, `character`, `started`, `updated`, `order`, `steps`, and per-attempt `n`, `started`, `finished`, `verdict`, `claimed`, `by`, `note`, `evidence`, `outcomes` (`result`, `why`, `diagnostic`). |
 
-Run records also include `current` (the step currently viewed on the card, which browsing changes without bumping `revision`—do not use it to compare revisions), `history` (step IDs in recorded order), and `build` on attempts.
+Run records also include `current` (the step currently viewed on the card, which browsing changes without bumping `revision`—do not use it to compare revisions), `endedAt` (timestamp set when a run ends explicitly, absent while open), `history` (step IDs in recorded order), `build` on attempts, and `bg` (saved variables only: tracks active background steps while a run is open).
 
 ## Privacy
 
-`character` stores `Name-Realm`, so every results string identifies the tester's character and realm. Plan `logs`, `global-value` checks, and `frame-text` checks can also copy observed values into results (the start screen lists them before a run starts). Failed `money` checks never store the copper amount. A `capture` check copies the value it matched in an addon log into `captures`.
+`character` stores `Name-Realm`, so every results string identifies the tester's character and realm. Plan `logs` and failed value checks (`global-value`, `frame-text`, `bind-location`, `cvar-value`, `tooltip-line`, `frame-rect`, `frame-strata`, `frame-texture`, and `snapshot`) can also copy up to 80 characters of observed values into `outcomes[].observed` (the start screen lists checked logs and state probes before a run starts). Failed `money` checks never store the copper amount. A `capture` check copies the value it matched in an addon log into `captures`.
 
 ## Other versions
 

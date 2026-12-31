@@ -9,7 +9,7 @@ logs:
     global: CheckThatDB
     path: global.facts
     format: strings
-    cap: 100
+    cap: 300
   debug:
     global: ClosestVendorCharDB
     path: log.entries
@@ -99,10 +99,10 @@ sections:
     assertions:
     - kind: log
       source: errors
-      contains: ''
+      contains: '[ClosestVendor]'
       absent: true
       scope: run
-      label: No Lua errors recorded during the run
+      label: No ClosestVendor Lua errors recorded during the run
 offline:
   toc: ClosestVendor/ClosestVendor_Vanilla.toc
   level: 11

@@ -1,11 +1,11 @@
-"""Tests for the local agent guide renderer."""
+"""Tests for the Markdown visual setup guide validator."""
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
-from subprocess import run
-import sys
 
-from build_agent_guide import render
+from build_agent_guide import validate
 
 
 SOURCE = """# Setup guide
@@ -15,15 +15,12 @@ SOURCE = """# Setup guide
 
 ---
 
-Intro <unsafe>.
+Intro text.
 
 ## Requirements
 
 - Install **Python**.
 - Run `ct --help`.
-
-<!-- tabs -->
-[Claude](#claude) · [Codex](#codex)
 
 ## Claude Code
 
@@ -45,60 +42,46 @@ echo '<hello> & world'
 ## Verify the setup
 
 OK.
-
-## Troubleshooting
-
-[Unsafe](javascript:alert)
 """
 
 
 class AgentGuide(unittest.TestCase):
-    def test_renderer_escapes_and_keeps_supported_markup(self):
-        output = render(SOURCE)
-        self.assertIn("<h1>Setup guide</h1>", output)
-        self.assertNotIn("banner.png", output)
-        self.assertNotIn("Navigation", output)
-        self.assertIn("Intro &lt;unsafe&gt;.", output)
-        self.assertIn("<strong>Python</strong>", output)
-        self.assertIn("<code>ct --help</code>", output)
-        self.assertIn('<h3>Commands</h3>', output)
-        self.assertIn('<pre><code class="language-sh">echo &#x27;&lt;hello&gt; &amp; world&#x27;\n## not a heading', output)
-        self.assertIn('href="setup.md#codex"', output)
-        self.assertIn('href="https://example.com/setup"', output)
-        self.assertNotIn('href="javascript:', output)
-        self.assertNotIn('href="#claude"', output)
+    def test_validator_accepts_valid_markdown_guide(self):
+        sections = validate(SOURCE)
+        for name in ("Claude Code", "Codex", "Antigravity (agy)", "Requirements", "Verify the setup"):
+            self.assertIn(name, sections)
 
-    def test_accessible_tabs_and_default_selection(self):
-        output = render(SOURCE)
-        self.assertLess(output.index('id="tab-claude"'), output.index('id="tab-codex"'))
-        self.assertLess(output.index('id="tab-codex"'), output.index('id="tab-agy"'))
-        for name in ("tablist", "tabpanel", "aria-selected", "aria-controls", "aria-labelledby",
-                     "ArrowLeft", "ArrowRight", "Home", "End", "select(0, false)", "focus-visible"):
-            self.assertIn(name, output)
-        self.assertIn('<section id="claude">', output)
-        self.assertIn('<section id="codex">', output)
-        self.assertIn('<section id="agy">', output)
+    def test_validator_rejects_bad_structure_and_unsafe_links(self):
+        with self.assertRaisesRegex(ValueError, "level 1 heading"):
+            validate("No heading\n")
+        with self.assertRaisesRegex(ValueError, "Unclosed fenced block"):
+            validate(SOURCE + "\n```sh\nunclosed\n")
+        with self.assertRaisesRegex(ValueError, "Unsafe link scheme"):
+            validate(SOURCE + "\n[Unsafe](javascript:alert)\n")
+        with self.assertRaisesRegex(ValueError, "Duplicate section"):
+            validate(SOURCE + "\n## Codex\nagain\n")
+        with self.assertRaisesRegex(ValueError, "needs Claude Code"):
+            validate(SOURCE.replace("## Codex", "## Other"))
 
-    def test_packaged_guide_matches_the_published_instructions(self):
+    def test_published_guide_is_markdown_only_with_all_agent_instructions(self):
         docs = Path(__file__).resolve().parents[1] / "docs"
         md = (docs / "visual-setup.md").read_text(encoding="utf-8")
-        self.assertEqual((docs / "visual-setup.html").read_text(encoding="utf-8"), render(md))
+        validate(md)
+        self.assertFalse((docs / "visual-setup.html").exists(), "docs/visual-setup.html should stay retired")
         for command in ("claude", "codex", "agy"):
             self.assertIn(command + " mcp add", md)
             self.assertIn("AGENT=" + command, md)
 
-    def test_missing_agent_is_rejected(self):
-        with self.assertRaisesRegex(ValueError, "needs Claude Code"):
-            render(SOURCE.replace("## Codex", "## Other"))
-
-    def test_cli_writes_output(self):
+    def test_cli_validates_without_writing_html(self):
+        script = Path(__file__).with_name("build_agent_guide.py")
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "source.md"
             output = Path(tmp) / "guide.html"
             source.write_text(SOURCE, encoding="utf-8")
-            run([sys.executable, str(Path(__file__).with_name("build_agent_guide.py")),
-                 str(source), str(output)], check=True)
-            self.assertEqual(output.read_text(encoding="utf-8"), render(SOURCE))
+            done = subprocess.run([sys.executable, str(script), str(source), str(output)],
+                                  capture_output=True, text=True, check=True)
+            self.assertFalse(output.exists(), "CLI must not generate an HTML file")
+            self.assertIn("Markdown-only", done.stderr)
 
 
 if __name__ == "__main__":

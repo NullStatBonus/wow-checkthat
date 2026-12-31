@@ -18,7 +18,7 @@ The tools root holds `tools/ct.py`, `tools/sv2json.lua`, `CheckThat/Model/Json.l
 1. Try `ct/` beside this file.
 2. Else try `../ct-test-plan/ct`, the bundle `make install-skill` puts next to this skill. Use `../ct-test-plan/.venv/bin/python` as `$PY` if it exists. A plugin or toolkit install has no private Python: use the per-user Python that `ct setup` creates when it exists: `$XDG_DATA_HOME/checkthat/venv/bin/python` (default `~/.local/share/checkthat/venv/bin/python`; on Windows `%LOCALAPPDATA%\checkthat\venv\Scripts\python.exe`), else `python3` when `python3 -c "import yaml, jsonschema"` succeeds. If neither works, stop and tell the author to run `python3 $CT/tools/ct.py setup` once.
 3. Else try two folders up from this file (the skill runs inside the checkout). Use `$CT/.venv/bin/python` as `$PY` if it exists, else `python3` under the same import check and stop rule as step 2.
-4. If none is a root, ask: "Where is your CheckThat checkout?" Say that `make install-skill` in it sets up both skills. Do not use the working directory.
+4. If none is a root, ask: "Where is your CheckThat checkout?" Say that `make install-skill` in it sets up all three skills (`ct-test-plan`, `ct-verify`, and `ct-write-tests`). Do not use the working directory.
 
 Read `$CT/VERSION` and tell the author which tools version you use. Only an installed bundle has that file; in a checkout say that you use the checkout. `collect` needs no `luajit`. For a plan about another addon, run `collect --plan <plan>` so that addon's saved variables are collected. If it is missing, say so and stop; do not guess results from raw files.
 

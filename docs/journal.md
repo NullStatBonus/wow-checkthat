@@ -2,7 +2,7 @@
 
 ![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
 
-**[Overview](../README.md)** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
+**[Overview](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
 
 ---
 
@@ -10,13 +10,13 @@ CheckThat tests addons in a copy of the game that needs no game. That copy must 
 
 ## What you do
 
-1. Unpack `CTJournal.zip`. Copy the folder `CTJournal` into `Interface/AddOns` of your game.
+1. From a repository checkout, build `build/CTJournal.zip` with `.venv/bin/python tools/journal.py pack` (or copy `tools/ctprobe/CTJournal/` directly) and copy the `CTJournal` folder into `Interface/AddOns` of your game. *(If a maintainer shared a prebuilt `CTJournal.zip` archive with you, unpack that instead.)*
 2. Start the game and log in. CTJournal starts by itself. It has nothing to set up.
 3. Play as you like, for as long as you like. `/ctj` shows what is still wanted from this character.
 4. Log out to the character screen. Only then does the game write the file.
 5. Send the file `CTJournal.lua`. It is in `WTF/Account/<your account>/SavedVariables`. Put it in a zip file and attach that to a GitHub issue. Send only this file, not the folder: the folder name can show your account.
 
-Would you like a guided tour? Install CheckThat too, open the text file in `tours` for your character, type `/ct`, press **Import a plan** and paste the text. Use `new` for level 1 to 5, `low` for level 6 to 39, `high` for level 40 and up, and `together` when you play with others. You can skip every step.
+Would you like a guided tour? Install CheckThat too, open the text file in `tours` (inside the packed `CTJournal.zip` archive) for your character, type `/ct`, press **Import a plan** and paste the text. Use `new` for level 1 to 5, `low` for level 6 to 39, `high` for level 40 and up, and `together` when you play with others. You can skip every step.
 
 ## What the file holds
 

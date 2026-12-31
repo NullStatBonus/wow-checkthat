@@ -1,4 +1,10 @@
-# Make your addon testable
+# CheckThat — Make your addon testable
+
+![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
+
+**[Overview](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
+
+---
 
 A CheckThat plan can verify steps automatically when your addon writes clear debug log lines or calls CheckThat's guarded public API. Without objective evidence, a tester has to judge steps by eye and reports have nothing to prove.
 
@@ -14,7 +20,7 @@ Add one line to each of your addon's `.toc` files:
 
 This tells WoW to load CheckThat before your addon whenever both are installed, while keeping CheckThat completely optional. Keep all `CheckThat.*` calls in one file (for example `CheckThatBridge.lua`), and check each method before calling it.
 
-If you prefer not to add `OptionalDeps`, register `CheckThat.Entry`, `CheckThat.Commands`, and `CheckThat.OnRun` inside a `PLAYER_LOGIN` handler so CheckThat is already loaded even if your addon sorts alphabetically before it. For later loading, register once when CheckThat becomes available via `ADDON_LOADED`. Read the active provider at each call. With no provider, omit the optional reporting and registration. An older provider may support some methods and lack others. `API_VERSION` is for diagnostics and tests.
+If you prefer not to add `OptionalDeps`, register `CheckThat.Entry`, `CheckThat.Commands`, and `CheckThat.OnRun` inside a `PLAYER_LOGIN` handler so CheckThat is already loaded even if your addon sorts alphabetically before it. Avoid registering inside `ADDON_LOADED("CheckThat")`: CheckThat exports `_G.CheckThat` inside its AceAddon `OnInitialize` callback, so a frame created before Ace3 loads still sees `CheckThat` as `nil` during its own `ADDON_LOADED` handler. Read the active provider at each call. With no provider, omit the optional reporting and registration. An older provider may support some methods and lack others. `API_VERSION` is for diagnostics and tests.
 
 ## CheckThat's debug report
 
@@ -98,7 +104,7 @@ if CheckThat and type(CheckThat.Snapshot) == "function" then
 end
 ```
 
-A plan assertion can read `kind: snapshot`, `addon: MyAddon`, `key: ui`, `path: rows`, `op: eq`, `value: 3`. The API copies bounded primitive data in memory. Publish fresh data after reload. A value comparison without available snapshot data stays unverified. API 5 also supports `step.suite`, which runs ordered registered entry functions in combat-aware batches. See [public API](contracts.md#public-api-of-checkthat).
+A plan assertion can read `kind: snapshot`, `addon: MyAddon`, `key: ui`, `path: rows`, `op: eq`, `value: 3`. Limits: `addon` is 1–32 characters, `key` is 1–42 characters, up to 64 snapshots in memory, up to 64 keys per table, depth 4, and strings are truncated at 100 characters. `CheckThat.Snapshot` works even outside an active run, is kept in memory only (publish fresh data after `/reload`), and never raises. A value comparison without available snapshot data stays unverified. API 5 also supports `step.suite`, which runs 1–20 ordered registered entry functions in combat-aware batches with optional `teardown` steps. See [public API](contracts.md#public-api-of-checkthat).
 
 ## Expose entry points
 
@@ -114,7 +120,7 @@ end
 
 - `CheckThat.Entry(addon, name, fn)` returns `true` when stored and `false` on an invalid name or non-function. It never raises.
 - `addon` is 1–32 characters (`A-Z`, `a-z`, `0-9`, `_`, `-`). `name` is 1–42 characters (the same characters plus `.`, as in `selftest.add`).
-- In WoW, a step with `call: { addon: MyAddon, entry: count }` (an `auto: true` step, or one the player judges) calls the function once when the step opens (outside combat) and records the result as the fact `[MyAddon] entry.count=<result>`.
+- In WoW, a step with `call: { addon: MyAddon, entry: count, args: [...] }` (up to 8 literal arguments, `auto: true` or player-judged) calls the function once when the step opens (retrying automatically after combat ends if opened in combat) and records the result as the fact `[MyAddon] entry.count=<result>` (`(none)` for nil, comma-joined for multiple returns, truncated at 100 characters, or `threw: <message>` on error).
 - In `ct offline` and `ct test`, `call:` steps and `ctx.entry("count")` invoke the same registered function directly.
 
 ## Declare slash commands
@@ -127,8 +133,8 @@ if CheckThat and CheckThat.Commands then
 end
 ```
 
-- Pass 1 to 8 prefixes, each one word starting with `/`. A later call replaces the earlier list.
-- Any denied command (`/run`, `/script`, `/dump`, `/console`, debug tools, etc.) causes the whole call to return `false`. It never raises.
+- Pass 1 to 8 prefixes, each one word starting with `/` (addon name 1–64 characters). A later call replaces the earlier list.
+- Any denied command (`/run`, `/script`, `/dump`, `/console`, debug tools, or CheckThat's reserved prefixes such as `/ct`) causes the whole call to return `false`. It never raises.
 - List the same prefixes under `commands:` in your plan YAML so `ct validate` accepts them.
 
 ## React to run start and end

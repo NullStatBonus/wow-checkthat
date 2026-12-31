@@ -170,7 +170,7 @@ def render(data):
         lines.append(f"| {label[client]} | {r['gained']['api']:,} | {r['gained']['cApi']:,} | {r['gained']['tableMethods']:,} | " + ", ".join(f"`{n}` {v}" for n, v in top) + " |")
     lines += ["", "## Windows", "",
               "These real windows have tests only with Blizzard's code: " + ", ".join(f"`{n}`" for n in sorted({n for r in data.values() for n in r["hosts"]})) + ".", ""]
-    lines += ["Most other window frames exist after login either way, so a frame that exists proves nothing about its controls. For the evidence on each window, open the [window inventory](stock-windows.html).", "",
+    lines += ["Most other window frames exist after login either way, so a frame that exists proves nothing about its controls. For the evidence on each window, see the [window inventory](stock-windows.md).", "",
               "## What Blizzard's code does not add", "",
               "Server answers, artwork and combat limits still need the game. See [the support rubric](support-rubric.md)."]
     return "\n".join(lines) + "\n"

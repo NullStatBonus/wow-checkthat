@@ -6,9 +6,9 @@
 
 ---
 
-CheckThat 1.6.0 can catch a clipped label even when the Lua test says the right text is present. Start with a preview. Then run a browser check that can fail your build. The examples run on Classic Era and Forever without WoW. LootCheck shows a saved drop and a scroll regression. RowCheck is the minimal selection regression example. When you read the HTML guide locally, links to Markdown and example files open their source. Use your editor to find the named section.
+CheckThat 1.9.0 can catch a clipped label even when the Lua test says the right text is present (in-game version 2 plans require CheckThat 1.6.0 or newer). Start with a preview. Then run a browser check that can fail your build. The examples run on Classic Era and Forever without WoW. LootCheck shows a saved drop and a scroll regression. RowCheck is the minimal selection regression example.
 
-**Does your addon attach to a Blizzard window?** Open [Search Blizzard windows](stock-windows.html) in a browser from the unpacked toolkit. Choose your client and search for the frame name. Check which tabs and callbacks ran, then [try the stock window example](addon-tests.md#test-against-a-blizzard-window).
+**Does your addon attach to a Blizzard window?** See [Blizzard windows](stock-windows.md) for the reviewed hosts, tabs, and triggers (or open `docs/stock-windows.html` locally in a browser for full filtering across all frames), then [try the stock window example](addon-tests.md#test-against-a-blizzard-window).
 
 ## Preview a test without installing Playwright
 
@@ -45,7 +45,7 @@ Get-ChildItem examples\RowCheck, examples\LootCheck, SampleAddon -Recurse -File 
 Get-Location
 ```
 
-Run `ct doctor --tools`. The first line should name CheckThat 1.6.0 or newer and the toolkit you selected. [Resolve missing tools](setup.md#4-verify-your-installation) before continuing.
+Run `ct doctor --tools`. The first line should name CheckThat 1.9.0 or newer (version 2 rendered plans work from 1.6.0; default level 11 and `ct setup --ui-source` require 1.9.0+) and the toolkit you selected. [Resolve missing tools](setup.md#4-verify-your-installation) before continuing.
 
 ```sh
 ct test examples/RowCheck --render build/first-look --name "last row survives reload"
@@ -55,7 +55,7 @@ Open `build/first-look/index.html` locally. Choose **Classic Era** or **Forever*
 
 ### Track a loot drop
 
-LootCheck uses the included TGA artwork in both the native addon and the browser. The preview needs neither Pillow nor local game art.
+LootCheck uses included uncompressed 32-bit TGA artwork in both the native addon and the browser. Uncompressed 32-bit TGA uses CheckThat's built-in decoder, so the preview needs neither Pillow nor local game art (RLE/24-bit TGA and BLP files require Pillow).
 
 ```sh
 ct test examples/LootCheck --name "tracked drop survives reload" --render build/loot-first-look
@@ -69,11 +69,11 @@ Open `build/loot-first-look/index.html` and compare `loot.track` with `loot.visi
 - **Players** need only the CheckThat addon. Use CheckThat 1.6.0 or newer to import a version 2 plan. Existing version 1 plans still work.
 - **Automated visual checks** need a matching [CheckThat toolkit](setup.md), Python 3, PyYAML, jsonschema, LuaJIT, Node.js 22, npm, Playwright and Chromium. CheckThat calls Playwright directly. Ordinary Lua tests need no browser.
 - **Agent browser access** uses [Playwright MCP](https://github.com/microsoft/playwright-mcp). Install it to let an agent inspect a local preview, take a snapshot or try a click. Install the Playwright library for automated checks even if MCP is already connected.
-- **Local fidelity** needs matching game assets. Use [local assets](addon-tests.md#optional-browser-review) for a real addon. The synthetic examples need no game files. Their fallback font is suitable for testing the harness only.
+- **Local fidelity** needs matching game assets. Use [local assets](addon-tests.md#optional-browser-review) for a real addon. `--visual-profile synthetic` strips `Fonts\FRIZQT__.TTF` so the bundled examples run without game files (other WoW fonts or custom fonts still require local assets). Its fallback font is suitable for testing the harness only.
 
 ### Install the browser once
 
-Install the Playwright library and its matching Chromium build. These commands use a dedicated folder. On Linux, [install the Chromium system dependencies](https://playwright.dev/docs/browsers) if needed.
+Install the Playwright library and its matching Chromium build. These commands use a dedicated folder. On Linux (especially clean CI runners), pass `--with-deps` to `install` (`node "$CT_BROWSER/node_modules/playwright/cli.js" install --with-deps chromium`) so Chromium's system libraries are installed too.
 
 **macOS or Linux**
 
@@ -125,7 +125,7 @@ Expect a Playwright version and a Chromium version. The last command confirms th
 
 Use the copy of [SampleAddon](../evals/ct-test-plan/fixtures/SampleAddon/tests/test_foundation.lua) in your working folder. Its [display card](../evals/ct-test-plan/fixtures/SampleAddon/plans/rendered.yaml) requires “Sample alert” to fit, paint visibly and sit within one pixel of center.
 
-`SampleAddon` runs at default offline level 11, which needs Blizzard's UI code once (`ct setup --ui-source`; [Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional)), or set `CT_TEST_LEVEL=9` to run without it.
+`SampleAddon` runs at default offline level 11, which needs Blizzard's UI code once (`ct setup --ui-source`; [Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional)), or set `CT_TEST_LEVEL=9` (`$env:CT_TEST_LEVEL = "9"` in PowerShell) to run without it.
 
 ```sh
 ct check-plan SampleAddon SampleAddon/plans/rendered.yaml --visual --visual-profile synthetic --build-dir build/alert --out build/alert.json
@@ -198,8 +198,7 @@ $CT_MCP = "$CT_BROWSER\node_modules\@playwright\mcp\cli.js"
 $CT_CHROMIUM = node -p "require('playwright').chromium.executablePath()"
 ```
 
-<!-- tabs -->
-Open `docs/visual-setup.html` from the toolkit for keyboard-accessible tabs, or jump to **[Claude Code](#claude-code)** · **[Codex](#codex)** · **[Antigravity (agy)](#antigravity-agy)**.
+Jump to **[Claude Code](#claude-code)** · **[Codex](#codex)** · **[Antigravity (agy)](#antigravity-agy)**.
 
 ## Claude Code
 

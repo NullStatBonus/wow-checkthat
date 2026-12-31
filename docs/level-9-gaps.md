@@ -67,7 +67,7 @@ Without Blizzard's code these return nothing or a default value. The addon surve
 
 These real windows have tests only with Blizzard's code: `AuctionFrame`, `AuctionHouseFrame`, `ClassTrainerFrame`, `ColorPickerFrame`, `MacroFrame`, `MailFrame`, `MerchantFrame`.
 
-Most other window frames exist after login either way, so a frame that exists proves nothing about its controls. For the evidence on each window, open the [window inventory](stock-windows.html).
+Most other window frames exist after login either way, so a frame that exists proves nothing about its controls. For the evidence on each window, see the [window inventory](stock-windows.md).
 
 ## What Blizzard's code does not add
 

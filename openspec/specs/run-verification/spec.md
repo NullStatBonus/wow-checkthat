@@ -156,7 +156,7 @@ When two runs have different plan digests, a step SHALL be compared only when bo
 - **THEN** 1.13.0 is the expected version
 
 ### Requirement: ct.py JSON names its format
-Every JSON output of `tools/ct.py` (`--format json` or `--json`) and every JSON file it writes for a reader SHALL carry `"format"`, a whole number that rises only when a key changes meaning or is removed. `docs/tools-guide.md` SHALL list the stable commands. The help of a maintainer tool SHALL say that its output may change.
+Every JSON output of `tools/ct.py` (`--format json` or `--json`) and every JSON file it writes for a reader SHALL carry `"format"`, a whole number starting at `1` that rises for additive report extensions while preserving existing keys' meanings so readers can ignore unknown keys. `docs/tools-guide.md` SHALL list the stable commands. The help of a maintainer tool SHALL say that its output may change.
 
 #### Scenario: Report as JSON
 - **WHEN** a tool runs `ct.py report --format json`
@@ -164,7 +164,7 @@ Every JSON output of `tools/ct.py` (`--format json` or `--json`) and every JSON 
 
 #### Scenario: Maintainer tool
 - **WHEN** the author reads `ct.py --help`
-- **THEN** `recordings` and `census` say "maintainer tool, output may change"
+- **THEN** maintainer tools such as `census` say "maintainer tool, output may change"
 
 ### Requirement: Doctor compares the installed version
 `ct.py doctor` SHALL, for each client folder it reports, compare the `## Version:` of the installed CheckThat with the checkout's. It SHALL print a warning naming both versions when they differ and SHALL treat a missing install as a note. It SHALL NOT change its exit code for a mismatch.

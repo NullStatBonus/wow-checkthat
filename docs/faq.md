@@ -16,12 +16,12 @@ Looking for a specific error message or CLI fix (`ct doctor`, `ct test`, `ct off
 
 ## Categories, tracker & card UI
 
-- **What happens when a plan has many categories?** A plan with more than 8 categories shows one overall bar on the card. Its start screen has a **Choose categories** button that opens a paged checklist, with All, None and Start run. Home pages its list 24 at a time. Use `/ct tracker` to see each category.
+- **What happens when a plan has many categories?** A plan with more than 8 categories shows one overall bar on the card. Its start screen has a **Choose categories** button that opens a paged checklist, with All, None and Start run. **Settings → Plans** pages its category list 24 at a time. Use `/ct tracker` to see each category.
 - **What do the tracker colors mean?** Blue means untested (also while some steps have results). Yellow means partial or unverified. Red means fail, green means pass, and grey means all skipped. ([Details](features.md#categories-and-the-tracker))
 - **Why is a title cut off with `...`?** A long plan or step title ends with `...` and shows in full when you hover over it.
 - **Can I use key bindings for verdicts?** Yes. Pass, Partial, Fail, and Skip have optional key bindings under **Key Bindings → AddOns → CheckThat**. No key is set by default. They work while the card shows a step with Settings, Results, copy windows and confirmations closed.
 - **Can I read past results without opening that run?** On Home, choose a run under Past runs and select **View results**. Review the verdicts, filter and export there. The active card keeps its step.
-- **Why does a page or newer control look different?** CheckThat bundles its shared library. If a needed control is unavailable, its original dialog can still open for supported pages. Profiles requires the shared Profiles control. Check **Settings → About → Show versions and providers** and include the version details when reporting the problem.
+- **Why does a page or newer control look different?** CheckThat bundles its shared library (LibThatThat). Profiles requires the shared Profiles control. If the shared settings window is unavailable, CheckThat prints `"Shared settings are unavailable."` in chat—reinstall the full `CheckThat` folder and reload. Check the **Libraries** table on **Settings → About** (or copy `/ct log`, which includes the library versions) when reporting a display problem.
 
 ## Profiles
 

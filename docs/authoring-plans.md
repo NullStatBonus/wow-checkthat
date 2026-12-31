@@ -1,4 +1,10 @@
-# Write a plan
+# CheckThat — Write a plan
+
+![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
+
+**[Overview](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
+
+---
 
 A CheckThat plan is a YAML file that defines the in-game steps a tester runs in WoW, the evidence CheckThat verifies automatically, and an optional `offline:` block for fake-client checks. `ct compile` turns the YAML file into a `!CT1!` string that CheckThat imports in game.
 
@@ -21,7 +27,7 @@ All commands below use `ct` ([Set up the tools](setup.md)). For `offline:` block
 
 ## Minimal plan
 
-Here is the two-step plan from the `HelloCT` starter addon (`examples/HelloCT/plans/hello.yaml`). It checks the addon version and resets the counter first, tests a live bag update second, and includes an `offline:` block at `level: 9`:
+Here is the two-step plan from the `HelloCT` starter addon (`examples/HelloCT/plans/hello.yaml`). It checks the addon version and resets the counter first, tests a live bag update second, and keeps its `offline:` block at `level: 9` so it can run without Blizzard UI source (declare `level: 11` on new offline blocks when Blizzard UI source is installed via `ct setup --ui-source`):
 
 ```yaml
 ct: 1
@@ -119,7 +125,7 @@ offline:
 
 Run these steps from the folder that holds your addon folder (for example the parent of `HelloCT/` or your addon repository root):
 
-1. **Draft the plan.** Write a YAML file in `plans/`, ask a coding agent with [Plan skills](skills.md) to interview you and draft it, or convert an existing Markdown checklist to a starting draft:
+1. **Draft the plan.** Write a YAML file in `plans/`, ask a coding agent with [Coding-agent skills](skills.md) to interview you and draft it, or convert an existing Markdown checklist to a starting draft:
 
    ```sh
    ct from-md docs/my-checklist.md --addon MyAddon -o plans/myaddon.yaml
@@ -239,7 +245,7 @@ When a plan sets `purpose`, `ct validate` warns (without failing) about:
 - a manual step that has required assertions and no `notes` explaining why player judgment is still needed (suggesting `auto: true`);
 - a manual step with different verdict prompts in separate `expect` items. The card makes each item a checkbox. Put the decision in one sentence, such as “Press Pass if the entire label is visible.”
 - a manual step whose `expect` does not end with a button press (for example `Press Pass.`);
-- an `auto: true` absence step (`absent: true` or `missing: true`) with `timeout` above 60 seconds and no `notes` explaining the wait.
+- an `auto: true` absence step (`absent: true` on a log check, or `op: missing` on a fact check) with `timeout` above 60 seconds and no `notes` explaining the wait.
 
 ## Plan sets
 
@@ -250,7 +256,7 @@ When a feature plan would exceed 25 steps, split it into a set of plans by area�
 - Name every partner file in each plan's `preamble`.
 - CheckThat stores one active plan per addon and starts runs from the last imported plan. Import, start, and finish one plan before importing the next.
 
-For checks requiring multiple characters (such as bank and alt characters), write one plan per role (`<name>.<role>.yaml`). See [Plan skills](skills.md).
+For checks requiring multiple characters (such as bank and alt characters), write one plan per role (`<name>.<role>.yaml`). See [Coding-agent skills](skills.md).
 
 ## Test settings
 
@@ -339,7 +345,8 @@ ct replay-flow plans/myaddon.yaml --hooks plans/myaddon_hooks.lua
 
 - a step asserts the line its own result press writes (`[ct] step <id> ...`), which leaves the step unverified and stuck;
 - an automatic step never settles, or a step ends with no result;
-- a step loops endlessly or is never reached on either client.
+- a step loops endlessly or is never reached on either client;
+- a plan declares `purpose` and a manual step has no `notes` while all its required assertions already pass before the button press (make it `auto: true` or explain in `notes` why the player must judge it).
 
 It prints a warning when the card visits a step a second time so you can confirm the step text makes sense on both visits. If a plan has steps that intentionally click Undo, Fail, jump categories, or revisit a step, pass `--hooks <file>.lua` defining `verdict`, `revisits`, `action`, or `unmet`.
 

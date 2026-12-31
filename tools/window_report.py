@@ -12,6 +12,7 @@ from window_inventory import discover
 
 ROOT = Path(__file__).resolve().parents[1]
 REPORT = ROOT / "docs/stock-windows.html"
+SUMMARY = ROOT / "docs/stock-windows.md"
 
 
 def startup(client, checkout, interface, rows):
@@ -319,15 +320,150 @@ def render(data):
             .replace("@@ROWS@@", ",\n".join(lines).replace("<", "\\u003c")))
 
 
+def load_report(text):
+    """Parse builds metadata and per-client window rows from an existing reviewed stock-windows.html."""
+    builds_match = re.search(r"const builds=(.*?)\n", text)
+    if not builds_match:
+        raise ValueError("missing builds metadata in window report")
+    builds = json.loads(builds_match.group(1))
+    rows_by_client = {client: [] for client in builds}
+    for line in text.splitlines():
+        if line.startswith('{"addon":'):
+            row = json.loads(line.rstrip(","))
+            rows_by_client.setdefault(row["client"], []).append(row)
+    return {client: {**meta, "rows": rows_by_client.get(client, [])} for client, meta in builds.items()}
+
+
+def _md_cell(value):
+    return str(value).replace("|", "\\|").replace("\n", " ").strip()
+
+
+def _md_code(value):
+    text = str(value).replace("|", "\\|").replace("\n", " ").strip()
+    if not text:
+        return ""
+    fence = "``" if "`" in text else "`"
+    return f"{fence}{text}{fence}"
+
+
+def render_markdown(data):
+    """Render a concise GitHub-readable Markdown summary of tested Blizzard windows from reviewed report data."""
+    if not data:
+        raise ValueError("empty window inventory")
+    labels = {"era": "Classic Era", "forever": "WoW Forever"}
+    lines = [
+        "# CheckThat — Blizzard windows",
+        "",
+        "![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)",
+        "",
+        "**[Overview](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**",
+        "",
+        "---",
+        "",
+        "Find a Blizzard frame before you write an addon test. At offline levels 10 and 11, CheckThat loads pinned Blizzard UI code (`ct setup --ui-source`). This summary lists the reviewed stock hosts, tabs, common windows, and checked windows from the pinned builds below.",
+        "",
+        "For interactive filtering and JSON export across all frames (including dialog models, partial, unknown, and off-track candidates), open `docs/stock-windows.html` locally in a browser from a checkout or unpacked toolkit.",
+        "",
+        "## Build summary",
+        "",
+        "| Client | Build | Stock hosts | Stock tabs | Checked windows | Dialog models | Partial | Unknown |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for client in sorted(data):
+        result = data[client]
+        counts = Counter(r["status"] for r in result["rows"])
+        lines.append(
+            f"| {labels.get(client, client)} | `{result['build']}` | {counts['Stock host']} | {counts['Stock tab']} "
+            f"| {counts['Checked window']} | {counts['Dialog model']} | {counts['Partial']} | {counts['Unknown']} |"
+        )
+
+    lines += [
+        "",
+        "## Stock hosts and tabs",
+        "",
+        "These stock windows and their tabs have dedicated interaction scenarios (open, interact, switch tabs, close, reopen, and reload). See [Test against a Blizzard window](addon-tests.md#test-against-a-blizzard-window) for an example.",
+        "",
+        "| Client | Window / Tab | Kind | Trigger | What ran | Limits |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for client in sorted(data):
+        rows = sorted(
+            (r for r in data[client]["rows"] if r["status"] in ("Stock host", "Stock tab")),
+            key=lambda r: (0 if r["status"] == "Stock host" else 1, r["name"]),
+        )
+        for r in rows:
+            lines.append(
+                f"| {labels.get(client, client)} | {_md_code(r['name'])} | {_md_cell(r['status'])} "
+                f"| {_md_code(r['trigger'])} | {_md_cell(r['proof'])} | {_md_cell(r['missing'])} |"
+            )
+
+    lines += [
+        "",
+        "## Common reviewed windows",
+        "",
+        "Frequently hooked windows with dedicated scenarios or reviewed open/close triggers.",
+        "",
+        "| Client | Window | Status | Trigger | What ran | Limits |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for client in sorted(data):
+        rows = sorted(
+            (r for r in data[client]["rows"] if r["name"] in COMMON and r["status"] not in ("Off track", "Unavailable")),
+            key=lambda r: r["name"],
+        )
+        for r in rows:
+            lines.append(
+                f"| {labels.get(client, client)} | {_md_code(r['name'])} | {_md_cell(r['status'])} "
+                f"| {_md_code(r['trigger'])} | {_md_cell(r['proof'])} | {_md_cell(r['missing'])} |"
+            )
+
+    lines += [
+        "",
+        "## All checked windows",
+        "",
+        "Windows below open, show their named controls, close, and reopen at level 10/11 with Blizzard's UI code. Artwork, native screen placement, and live server responses still need the game.",
+        "",
+    ]
+    for client in sorted(data):
+        rows = sorted(
+            (r for r in data[client]["rows"] if r["status"] == "Checked window"),
+            key=lambda r: r["name"],
+        )
+        if not rows:
+            continue
+        lines += [
+            "<details>",
+            f"<summary>{labels.get(client, client)} — {len(rows)} checked windows</summary>",
+            "",
+            "| Window | Addon | Trigger | Named controls |",
+            "| --- | --- | --- | ---: |",
+        ]
+        for r in rows:
+            lines.append(
+                f"| {_md_code(r['name'])} | {_md_code(r['addon'])} | {_md_code(r['trigger'])} | {len(r.get('controls') or ())} |"
+            )
+        lines += ["", "</details>", ""]
+
+    lines += [
+        "## Full local searchable inventory",
+        "",
+        "GitHub renders raw HTML files as source text, so this Markdown page covers the reviewed windows and triggers directly. To search all frames, filter by addon family or load path, inspect `Dialog model`, `Partial`, `Unknown`, and `Off track` entries, or export JSON, open `docs/stock-windows.html` locally in a browser from a repository checkout or unpacked toolkit.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def verify(pins, *, write=False):
     data = collect(pins)
     page = render(data)
+    summary = render_markdown(data)
     for client, result in data.items():
         counts = Counter(r["status"] for r in result["rows"])
         print(f"{client}: {len(result['rows'])} window candidates, {dict(sorted(counts.items()))}")
     if write:
         REPORT.write_text(page, encoding="utf-8")
-    elif not REPORT.exists() or REPORT.read_text(encoding="utf-8") != page:
+        SUMMARY.write_text(summary, encoding="utf-8")
+    elif not REPORT.exists() or REPORT.read_text(encoding="utf-8") != page or not SUMMARY.exists() or SUMMARY.read_text(encoding="utf-8") != summary:
         def records(html):
             return {line.rstrip(",") for line in html.splitlines() if line.startswith('{"addon":')}
         old = records(REPORT.read_text(encoding="utf-8")) if REPORT.exists() else set()
@@ -341,7 +477,11 @@ if __name__ == "__main__":
     import argparse
     import ui_source
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--write", action="store_true", help="refresh the reviewed report after checking source changes")
+    parser.add_argument("--write", action="store_true", help="refresh the reviewed report and Markdown summary after checking source changes")
+    parser.add_argument("--write-md", action="store_true", help="refresh docs/stock-windows.md from the reviewed docs/stock-windows.html without UI source checkouts")
     args = parser.parse_args()
-    ui_source.cov.load_env()
-    verify(ui_source.verified_pins(), write=args.write)
+    if args.write_md:
+        SUMMARY.write_text(render_markdown(load_report(REPORT.read_text(encoding="utf-8"))), encoding="utf-8")
+    else:
+        ui_source.cov.load_env()
+        verify(ui_source.verified_pins(), write=args.write)

@@ -6,42 +6,42 @@
 
 ---
 
-**Visual testing** · [Setup and Playwright MCP commands](visual-setup.md) · [Open the tabbed guide locally](visual-setup.html) for Claude Code, Codex or agy.
+**Visual testing** · [Setup and Playwright MCP commands](visual-setup.md) (Claude Code, Codex, and Antigravity).
 
 The CheckThat command-line tools (`ct`) run on macOS, Linux, and Windows. You only need them to write tests, validate and compile plans, and collect reports. Players who only run plans in WoW do not need any of these tools.
 
-Run `ct doctor --tools` to identify the toolkit on your path. Use the examples and [integration contract](agent-integration.md#current-contract) that came with that version. The first line names the version and its source commit, such as `1.5.0+36e86780ed2e`. Copy it into a bug report: two toolkits with the same version can come from different commits. `.modified` means that the files differed from that commit. An older toolkit says `source commit unknown`. A development checkout can include commands that the latest published download lacks.
+Run `ct doctor --tools` to identify the toolkit on your path. Use the examples and [integration contract](agent-integration.md#current-contract) that came with that version. The first line names the version and its source commit, such as `1.9.0+36e86780ed2e`. Copy it into a bug report: two toolkits with the same version can come from different commits. `.modified` means that the files differed from that commit. An older toolkit says `source commit unknown`. A development checkout can include commands that the latest published download lacks.
 
-For a first test use the [Quick Start](getting-started.md). Offline tests run at level 11 by default and need Blizzard's UI code once per game version: run `ct setup --ui-source` with Git after setup ([Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional)), or use `level = 9` (`CT_TEST_LEVEL=9`) without it.
+For a first test use the [Quick Start](getting-started.md). Offline tests run at level 11 by default and need Blizzard's UI code once per game version: run `ct setup --ui-source` with LuaJIT, Git, and network access after setup ([Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional)), or use `level = 9` (`CT_TEST_LEVEL=9`) without it.
 
 ## What you need
 
 | What you want to run | Required tools |
 | --- | --- |
-| `validate`, `compile`, `lines`, `decode`, `from-md`, `sv2json`, `collect`, `doctor`, `status`, `report`, `show`, `diff`, `trend`, `import-results`, `recordings`, `slots`, `coverage` (source only) | Python 3.9 or newer, with PyYAML and jsonschema |
-| `init`, `test`, `check`, `check-plan`, `verify-addon`, `offline`, `replay`, `replay-flow`, `drift`, `capture-drift`, `mutate`, `coverage --harness` | The above, plus **LuaJIT** (and **Git** once for `ct setup --ui-source` at default level 11; use `level = 9` without it) |
+| `validate`, `compile`, `lines`, `decode`, `from-md`, `sv2json`, `collect`, `doctor`, `status`, `report`, `show`, `diff`, `trend`, `import-results`, `recordings --src`, `slots`, `coverage` (source only) | Python 3.9 or newer, with PyYAML and jsonschema |
+| `init`, `test`, `check`, `check-plan`, `verify-addon`, `offline`, `replay`, `replay-flow`, `drift`, `capture-drift`, `mutate`, `recordings --suggest`, `coverage --harness`, `setup --ui-source` | Python 3.9+, PyYAML, jsonschema, and **LuaJIT** (plus **Git** once for `ct setup --ui-source` at default level 11; use `level = 9` without it) |
 | `ct test --render` | Python and LuaJIT. Open the saved HTML in a browser. |
 | `ct check-plan --visual` | Python, LuaJIT, Node.js, Playwright and Chromium. [Run the first browser check](visual-setup.md). |
-| `browse` | The above, plus **Textual** (`requirements-tui.txt`) |
+| `browse` | Python 3.9+, PyYAML, jsonschema, and **Textual** (`requirements-tui.txt`); no LuaJIT or browser needed |
 | `make test`, `make check` (CheckThat contributors) | Python, LuaJIT, and `make` (macOS, Linux, or WSL on Windows) |
 
-## 1. Install Python 3 and LuaJIT
+## 1. Install Python 3, LuaJIT, and Git
 
-Install Python 3 and LuaJIT using your system's package manager:
+Install Python 3, LuaJIT, and Git (needed once by `ct setup --ui-source` for default level 11 tests) using your system's package manager:
 
 - **macOS:**
   ```sh
-  brew install python luajit
+  brew install python luajit git
   ```
-  (Xcode Command Line Tools also provide `python3`.)
+  (Xcode Command Line Tools also provide `python3` and `git`.)
 - **Linux (Debian / Ubuntu):**
   ```sh
-  sudo apt install python3 python3-venv luajit
+  sudo apt install python3 python3-venv luajit git
   ```
   (Use your distribution's package manager elsewhere.)
 - **Windows (PowerShell):**
   ```powershell
-  winget install Python.Python.3.12
+  winget install Python.Python.3.12 Git.Git
   scoop install luajit
   ```
   You can also install Python from python.org and tick **Add python.exe to PATH**. Open a new PowerShell window afterwards and confirm `py --version` prints a version.
@@ -101,7 +101,7 @@ Run these commands inside the CheckThat repository folder:
   .venv\Scripts\python -m pip install -r requirements.txt
   ```
 
-To also install the coding-agent skills and link `ct` from a checkout (macOS/Linux), run `make install-skill BIN_DIR=$HOME/bin` (see [Plan skills](skills.md#install)).
+To also install the coding-agent skills and link `ct` from a checkout (macOS/Linux), run `make install-skill BIN_DIR=$HOME/bin` (see [Coding-agent skills](skills.md#install)).
 
 ## 3. Put `ct` on your `PATH`
 
@@ -174,7 +174,7 @@ tools: CheckThat <version> at <path>
   luajit: <path to luajit>
 ```
 
-`ct doctor --tools` also reports whether Blizzard's UI code for offline levels 10 and 11 is ready. Run `ct setup --ui-source` once (needs Git and network access) to download and verify it for both clients ([Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional)).
+`ct doctor --tools` also reports whether Blizzard's UI code for offline levels 10 and 11 is ready. Run `ct setup --ui-source` once (needs LuaJIT, Git, and network access) to download and verify it for both clients ([Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional)).
 
 ### `ct doctor` vs `ct doctor --tools`
 

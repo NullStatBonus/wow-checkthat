@@ -1,10 +1,16 @@
-# Testing cookbook
+# CheckThat — Testing cookbook
+
+![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
+
+**[Overview](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
+
+---
 
 Copy-pasteable recipes for the problems WoW Classic addon developers hit most often. Run the Lua snippets on Classic Era and WoW Forever with `ct test MyAddon` ([Test your addon's Lua](addon-tests.md)).
 
 ## 1. Test an Era vs. Forever API split
 
-Blizzard moved many globals into `C_*` namespaces on WoW Forever (for example, `GetItemInfo` exists on Era while Forever uses `C_Item.GetItemInfo`). Check `ct.client` at file scope so you only mock the API that exists on the running client—mocking a missing function fails the load.
+Blizzard removed many top-level globals on WoW Forever in favor of `C_*` namespaces: for example, Classic Era has both `GetItemInfo` and `C_Item.GetItemInfo`, while Forever has only `C_Item.GetItemInfo`; similarly, Forever uses `C_AuctionHouse` where Era uses `GetAuctionItemInfo`. Check `ct.client` at file scope so you only mock APIs that exist on the running client—mocking a missing function fails the load.
 
 ```lua
 -- MyAddon/tests/test_item_api.lua
@@ -23,9 +29,9 @@ ct.test("reads item name on both clients", {
     ctx.eq(ctx.mockCalls(itemApi), 1, "mock called once")
 end)
 
-ct.test("uses Forever game rules when available", { clients = { "forever" } }, function(ctx)
-    ctx.mock("C_GameRules.IsGameRuleActive", { returns = { true } })
-    ctx.eq(ctx.ns.IsRPRealm(), true, "RP rule active on Forever")
+ct.test("uses Forever auction house API when available", { clients = { "forever" } }, function(ctx)
+    ctx.mock("C_AuctionHouse.HasFullBrowseResults", { returns = { true } })
+    ctx.eq(ctx.ns.IsBrowseComplete(), true, "Forever browse check")
 end)
 ```
 
@@ -57,10 +63,10 @@ ct.test("retries after uncached item data arrives", {
     ctx.eq(loaded, true, "callback ran after item load")
 end)
 
-ct.test("handles a failed item load cleanly", {
-    uncachedItems = { 999999 },
-}, function(ctx)
-    ctx.fire("ITEM_DATA_LOAD_RESULT", 999999, false)
+ct.test("handles a failed item load cleanly", function(ctx)
+    -- Item IDs above 9999999 simulate missing items at level 9 and up.
+    C_Item.RequestLoadItemDataByID(999999999)
+    ctx.advance(0)
     ctx.eq(ctx.ns.LastError, nil, "no crash on failed item load")
 end)
 ```
@@ -150,7 +156,16 @@ ct.test("/my status prints a summary line to chat", function(ctx)
 end)
 
 ct.test("chat filter hides matching whisper lines", function(ctx)
-    ctx.fire("CHAT_MSG_WHISPER", "secret keyword", "Bob-Realm", "", "", "Bob-Realm", "", 0, 0, "", 0, 1, "Player-1-0001", 0, false, false, false, false)
+    -- Use ctx.state incomingChat instead of raw ctx.fire so Era (17 args) and Forever (18 args) both match.
+    ctx.state({
+        incomingChat = {
+            distribution = "WHISPER",
+            name = "Bob-Realm",
+            guid = "Player-1-0001",
+            lineID = 1,
+            text = "secret keyword",
+        },
+    })
     for _, line in ipairs(ctx.said()) do
         ctx.ok(not line:find("secret keyword", 1, true), "filtered line did not reach chat")
     end
@@ -213,4 +228,4 @@ To explore a UI before writing those assertions, [drive a paused Lua test in the
 At offline level 11 (the default for `ct test`), server requests reply later and WoW Forever hides non-group unit identities in party and raid dungeons ([Level 11](addon-tests.md#level-11)).
 
 - **Delayed server replies:** call `ctx.settle()` or `ctx.advance(seconds)` after a request such as `BuyMerchantItem` before checking money or bags. Use `ctx.server.plan`, `ctx.server.act`, `ctx.server.happen`, `ctx.server.orders`, and `ctx.server.log` to test failed, late, dropped, or reordered replies ([Shared server](addon-tests.md#shared-server)).
-- **Forever secret values:** pass `secrets = true` and call `ctx.secretAnswers(frame, "IsVisible")` to verify that your addon guards secret widget values with `issecretvalue` before testing or comparing them ([Secret values](addon-tests.md#secret-values)).
+- **Forever secret values:** pass `secrets = true` in the test options (required on dual-client tests so `ctx.secretAnswers` returns `false` on Era instead of raising) and call `ctx.secretAnswers(frame, "IsVisible")` to verify that your addon guards secret widget values with `issecretvalue` before testing or comparing them ([Secret values](addon-tests.md#secret-values)).

@@ -14,26 +14,24 @@ Thanks for helping. CheckThat tests World of Warcraft Classic Era and Forever ad
 2. Set up the tools, then choose the check for your stage. PR CI runs `make ci`. See [the testing rules](docs/maintaining.md#running-the-tests) for full Linux coverage and release verification.
 
    ```
-   python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+   python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-tui.txt
    make test-fast FOCUS=test_plan.lua  # during development, select only the affected test file
    make ci       # routine Linux checks and the packaged toolkit smoke test
-   make verify-release  # only before a release tag
-   make check    # TOC, embeds and version checks; CI and the release workflow run the same
-   make verify   # make test and make check, then a stamp of the tested tree (build/verify.json)
+   make check    # TOC, embeds, LibThatThat, and version checks; CI and release run the same
    make gates    # the change rules (policy/gates.rego) on your branch against main
    ```
 
-   `make gates` and the rule tests need [conftest](https://www.conftest.dev/install/) (`brew install conftest` on macOS). Without it, `make test` skips the rule tests with one line.
+   `make gates` and the rule tests need [conftest](https://www.conftest.dev/install/) (`brew install conftest` on macOS). Without it, `make test` skips the rule tests with one line. *(Maintainers also use `make verify` and `make verify-release` before release tags.)*
 
-3. In game, `/reload` after a change, and `/console scriptErrors 1` so errors show as popups.
+3. To test addon changes in game, copy or symlink `CheckThat/` into your WoW AddOns folder (`_classic_era_/Interface/AddOns/CheckThat` and/or `_forever_/Interface/AddOns/CheckThat`), `/reload` after a change, and run `/console scriptErrors 1` so errors show as popups.
 
 ## How changes are made
 
-Behavior is specified in `openspec/specs/`. A change to behavior goes through an OpenSpec change under `openspec/changes/` (proposal, design, spec deltas, tasks), is implemented against its tasks, and is archived when done. Archiving applies the deltas to the main specs and bumps the version. Bug fixes that restore specified behavior can skip the proposal; add a test that fails without the fix.
+**Outside contributors:** Open a GitHub issue for larger changes, write focused tests for your change, and open a pull request directly—you do **not** need to write an OpenSpec proposal or bump the addon version / `CHANGELOG.md`. Maintainers handle OpenSpec archiving, version bumps, and release notes on merge.
 
-The change rules (version bump, changelog, tests, additive schemas, no active OpenSpec change) are checked by `make gates` and by the `gates` CI job on each pull request. See [Change gates](docs/maintaining.md#change-gates).
+CheckThat's behavior specifications live in `openspec/specs/`. Maintainer feature changes go through an OpenSpec change under `openspec/changes/` (archived before commit; active changes fail PR gate G1). The change rules (`policy/gates.rego`) are checked by `make gates` and by the `gates` CI job on each pull request. See [Change gates](docs/maintaining.md#change-gates).
 
-For a UI change, include the player task, an interactive example and evidence for the affected behavior. The local UX guidance and test paths in the repository’s `AGENTS.md` under “Addon UX” are sufficient for contributing.
+For a UI change, include the player task, an interactive example, and evidence for the affected behavior. All host addon UI uses public `LibThatThat-1.0` controls (`tools/check_ltt.py` enforces this in `make check`).
 
 ## Code
 
@@ -48,12 +46,11 @@ For a UI change, include the player task, an interactive example and evidence fo
 
 Plans live in `plans/*.yaml` and follow `schema/test-plan.schema.json`. `tools/ct.py validate` checks one; `make build` compiles them to import strings.
 
-To draft a plan for a change or review finished runs, use the `ct-test-plan` and `ct-verify` skills in `skills/ct-test-plan/` and `skills/ct-verify/`. Run `make install-skill` to install both skills side by side into `~/.claude/skills/` (set `AGENT=codex`, `AGENT=agy`, or `AGENT=all` for Codex and Antigravity user-scope installs, `SKILL_DIR` to use another folder outside this checkout, and `BIN_DIR=$HOME/bin` to link the `ct` launcher). The install copies a full bundle of the tools and addon into `ct-test-plan/ct/` and creates a private Python virtual environment with PyYAML and jsonschema. Re-run `make install-skill` after updating your checkout; see [Plan skills](docs/skills.md).
+To draft offline tests, author test plans, or review finished runs, use the `ct-write-tests`, `ct-test-plan`, and `ct-verify` skills in `skills/`. Run `make install-skill` to install all three skills side by side into `~/.claude/skills/` (set `AGENT=codex`, `AGENT=agy`, or `AGENT=all` for Codex and Antigravity user-scope installs, `SKILL_DIR` to use another folder outside this checkout, and `BIN_DIR=$HOME/bin` to link the `ct` launcher). The install copies a full bundle of the tools and addon into `ct-test-plan/ct/` and creates a private Python virtual environment with PyYAML and jsonschema. Re-run `make install-skill` after updating your checkout; see [Coding-agent skills](docs/skills.md).
 
 ## Versions and releases
 
-- Bump `## Version:` in **both** TOC files to the same value when addon code under `CheckThat/` changes and specs are applied. Follow semantic versioning (patch for a fix, minor for a new capability or player-visible feature, major for a breaking change to saved settings or data). Changes that touch only tools, tests, skills, docs, or CI do not bump the version.
-- Add a `## X.Y.Z` section to `CHANGELOG.md`.
+- Maintainers handle version bumps and releases (external PRs should leave TOC versions and `CHANGELOG.md` unchanged). When bumping `## Version:` in **both** TOC files to the same value for `CheckThat/` addon code changes, also set `checkthat:` in `docs/agent-integration.md` to match (enforced by gate G5) and add a `## X.Y.Z` section to `CHANGELOG.md` following the ordered `New:`/`Changed:`/`Fixed:`/`Removed:` <=20-word rules (gate G4). Changes that touch only tools, tests, skills, docs, or CI do not bump the version.
 - Releases are tagged `vX.Y.Z` on the commit that carries the bump; see `docs/publishing.md`. Maintainers publish.
 - For maintaining CheckThat's own plans, client census, bundled recordings, run-results format revisions, and built-in log sources, see [Maintain CheckThat](docs/maintaining.md).
 

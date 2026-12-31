@@ -150,7 +150,8 @@ class WindowReport(unittest.TestCase):
         original = data(classified("First"), classified("Second"))
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "report.html"
-            with patch.object(report, "REPORT", path), contextlib.redirect_stdout(io.StringIO()):
+            md_path = Path(temp) / "report.md"
+            with patch.object(report, "REPORT", path), patch.object(report, "SUMMARY", md_path), contextlib.redirect_stdout(io.StringIO()):
                 with patch.object(report, "collect", return_value=original):
                     report.verify({"era": "pin"}, write=True)
                     report.verify({"era": "pin"})
@@ -274,12 +275,21 @@ class WindowReport(unittest.TestCase):
     def test_failed_collection_leaves_reviewed_report(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "report.html"
+            md_path = Path(temp) / "report.md"
             path.write_text("prior review")
-            with patch.object(report, "REPORT", path), patch.object(
+            md_path.write_text("prior summary")
+            with patch.object(report, "REPORT", path), patch.object(report, "SUMMARY", md_path), patch.object(
                     report, "collect", side_effect=subprocess.CalledProcessError(1, ["luajit"])):
                 with self.assertRaises(subprocess.CalledProcessError):
                     report.verify({"era": "pin"}, write=True)
             self.assertEqual(path.read_text(), "prior review")
+            self.assertEqual(md_path.read_text(), "prior summary")
+
+    def test_markdown_summary_matches_reviewed_html_report(self):
+        parsed = report.load_report(report.REPORT.read_text(encoding="utf-8"))
+        self.assertEqual(report.SUMMARY.read_text(encoding="utf-8"), report.render_markdown(parsed))
+        self.assertIn("AuctionFrame", report.SUMMARY.read_text(encoding="utf-8"))
+        self.assertIn("AuctionHouseFrame", report.SUMMARY.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

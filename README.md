@@ -88,7 +88,7 @@ See the full list of in-game and developer commands in [Commands](docs/commands.
 - [Test your addon's Lua (`ct test`)](docs/addon-tests.md) · [Testing cookbook](docs/recipes.md) · [Offline checks & CTProbe](docs/offline-and-recordings.md)
 - [Visual testing setup](docs/visual-setup.md) · [Test a rendered card](docs/addon-tests.md#verify-rendered-plan-cards) · [Compare screenshots](docs/addon-tests.md#compare-approved-screenshots)
 - [Write a plan](docs/authoring-plans.md) · [Make your addon testable](docs/debug-logging.md) · [Collect evidence](docs/harvesting.md)
-- [Add CheckThat to an existing addon](docs/adopting.md) · [Coding-agent integration](docs/agent-integration.md) · [Plan skills](docs/skills.md) · [Results format](docs/results-format.md)
+- [Add CheckThat to an existing addon](docs/adopting.md) · [Coding-agent integration](docs/agent-integration.md) · [Coding-agent skills](docs/skills.md) · [Results format](docs/results-format.md)
 
 ### Contributors
 - [Contributing](CONTRIBUTING.md) · [Share how the game answers](docs/journal.md) · [Maintain CheckThat](docs/maintaining.md) · [Release checks](docs/test-plan.md) · [Publishing](docs/publishing.md) · [Localization](docs/localization.md) · [Measured contracts](docs/contracts.md)
