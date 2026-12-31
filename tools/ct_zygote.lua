@@ -135,9 +135,34 @@ local function itemData(build)
     return true
 end
 
--- Boot the ONE clean client for this client track (era or forever), precompile TOC, and freeze CoW pages.
+-- Count reload/quit/crash/character calls across test files so we pre-warm a 2nd clean client slot only when reloads exceed one worker wave.
+local function countReloads(jobList)
+    local n = 0
+    for _, job in ipairs(jobList or {}) do
+        local f = job.file and io.open(job.file, "rb")
+        if f then
+            local txt = f:read("*a")
+            f:close()
+            if txt then
+                for _ in txt:gmatch("%.reload%s*%(") do n = n + 1 end
+                for _ in txt:gmatch("%.quit%s*%(") do n = n + 1 end
+                for _ in txt:gmatch("%.crash%s*%(") do n = n + 1 end
+            end
+        end
+    end
+    return n
+end
+
+local workDir = manifest.workDir
+local timeout = tonumber(manifest.timeout) or 300
+local maxWorkers = math.max(1, tonumber(manifest.maxWorkers) or 1)
+-- Boot the clean client slot(s) for this client track (era or forever), precompile TOC, and freeze CoW pages.
 local tBoot0 = now()
 if manifest.init then
+    if not manifest.init.slots then
+        local envSlots = tonumber(os.getenv("CT_ZYGOTE_SLOTS"))
+        manifest.init.slots = envSlots or (countReloads(manifest.jobs) > maxWorkers and 2 or 1)
+    end
     Runner.warmClient(manifest.init)
 end
 local bootSeconds = now() - tBoot0
@@ -145,9 +170,6 @@ collectgarbage("collect")
 collectgarbage("stop")
 local hadItems = itemData(false)
 
-local workDir = manifest.workDir
-local timeout = tonumber(manifest.timeout) or 300
-local maxWorkers = math.max(1, tonumber(manifest.maxWorkers) or 1)
 local jobs = manifest.jobs or {}
 local seqId = 0
 local function nextTag()

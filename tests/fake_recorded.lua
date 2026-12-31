@@ -731,6 +731,12 @@ return function(st, rec, ctx)
                 if not isTexture(self) then return NO end
                 state(self).atlas = name
                 if type(name) ~= "string" or name == "" then return end
+                local frames = rawget(self, "_frames8")
+                if frames and frames.recorded10 then
+                    if not useAtlasSize then return end
+                    local e = atlas(name)
+                    if e and e.width and e.height then self:SetSize(e.width, e.height); return end
+                end
                 local info = type(rawget(_G, "C_Texture")) == "table" and _G.C_Texture.GetAtlasInfo and _G.C_Texture.GetAtlasInfo(name)
                 if useAtlasSize and type(info) == "table" and info.width and info.height then self:SetSize(info.width, info.height) end
             end

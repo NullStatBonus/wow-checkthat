@@ -2703,6 +2703,10 @@ def _bin_cache_stamps(cl, ui_src):
     hash_paths(sh, surf_files)
     stamps["surface:" + cl] = sh.hexdigest()
 
+    ch = hashlib.sha256()
+    hash_paths(ch, ["tools/lua51_check.lua", "tools/secret_guard.lua", "tools/entry_runner.lua"])
+    stamps["tocCompiler"] = ch.hexdigest()
+
     if ui_src:
         ui_folder = str(ui_src)
         addons_root = None
@@ -2746,9 +2750,28 @@ def _bin_cache_stamps(cl, ui_src):
     return stamps
 
 
-def addon_snapshots(directory, clients):
+def addon_snapshots(directory, clients, cache_dir=None):
     # Only recordedGaps in tests/harness.lua consumes this bundle during addon tests.
-    with open(os.path.join(ROOT, "tools/clients/measured-gaps.json"), encoding="utf-8") as f:
+    src_path = os.path.join(ROOT, "tools/clients/measured-gaps.json")
+    if cache_dir:
+        st = os.stat(src_path)
+        tag = hashlib.sha256(("%d:%d" % (st.st_size, st.st_mtime_ns)).encode("utf-8")).hexdigest()[:12]
+        cached = {name: os.path.join(cache_dir, "gaps_%s_%s.json" % (name, tag)) for name in clients}
+        if all(os.path.isfile(p) for p in cached.values()):
+            return cached
+        os.makedirs(cache_dir, exist_ok=True)
+        with open(src_path, encoding="utf-8") as f:
+            bundle = json.load(f)["clients"]
+        for name, dst in cached.items():
+            data = bundle[name]
+            groups = {key: data["gaps"][key] for key in ("I6", "S3", "S4", "S5", "S13") if key in data["gaps"]}
+            snapshot = {"clients": {name: {"build": data["build"], "gaps": groups}}}
+            tmp = "%s.%d.tmp" % (dst, os.getpid())
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(json.dumps(snapshot, separators=(",", ":"), allow_nan=False))
+            os.replace(tmp, dst)
+        return cached
+    with open(src_path, encoding="utf-8") as f:
         bundle = json.load(f)["clients"]
     paths = {}
     for name in clients:
@@ -2908,9 +2931,18 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 raise ValueError(unpinned[cl])
             return pinned[cl]
     if int(level or default_level()) >= 10:
-        for cl in clients:
-            with contextlib.suppress(ValueError):
-                pinned_source(cl)
+        if len(clients) > 1:
+            # Verify both pinned UI sources concurrently before spawning the zygotes.
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=len(clients)) as pool:
+                futs = [pool.submit(pinned_source, cl) for cl in clients]
+                for fut in futs:
+                    with contextlib.suppress(ValueError):
+                        fut.result()
+        else:
+            for cl in clients:
+                with contextlib.suppress(ValueError):
+                    pinned_source(cl)
     tasks = [(cl, path) for cl in clients for path in files]
     workers = 1 if fail_fast else test_workers(jobs, tasks, clients)
     rules = absence_rules(check_scenarios)
@@ -2950,7 +2982,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         snapshots = {}
         if not static_snapshot:
             try:
-                snapshots = addon_snapshots(d, tocs)
+                snapshots = addon_snapshots(d, tocs, cache_dir=cache_dir)
             except (OSError, KeyError, TypeError, ValueError):
                 # Let the harness read a missing, partial or malformed bundle as before.
                 pass

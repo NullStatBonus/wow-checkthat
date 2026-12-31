@@ -494,9 +494,10 @@ return function(env)
             def("GetUITextureKitInfo", function(id) return (S.textures.kits or {})[id] end)
         end
         local function atlas(name)
-            if type(name) ~= "string" then return end
+            local atlases = S.textures.atlases
+            if not atlases or type(name) ~= "string" then return end
             local key = name:lower()
-            for n, row in pairs(S.textures.atlases or {}) do if n:lower() == key then return row end end
+            for n, row in pairs(atlases) do if n:lower() == key then return row end end
         end
         env.fixtureAtlas = function(name) return copy(atlas(name)) end
         local recorded = {}

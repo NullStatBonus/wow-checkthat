@@ -1719,24 +1719,33 @@ end
 -- The names a frame of this widget type made from these templates (a comma or space list) answers to: the type's methods, and
 -- the methods and child keys of each template the surface lists. Returns the allowed names and the child keys among them. A template the surface does not list (an addon's own, or one
 -- nobody read from Blizzard's source) makes the frame take any method, so this returns nil.
-function H.templateMethods(surface, kind, template)
+function H.templateMethods(surface, kind, template, kindLower)
     local cache = surface.templateCache
     if not cache then cache = {}; surface.templateCache = cache end
-    local key = kind:lower() .. "\0" .. template
-    if cache[key] ~= nil then
-        if cache[key] == false then return nil end
-        return cache[key].methods, cache[key].keys
+    local kl = kindLower or kind:lower()
+    local byTpl = cache[kl]
+    if not byTpl then byTpl = {}; cache[kl] = byTpl end
+    local hit = byTpl[template]
+    if hit ~= nil then
+        if hit == false then return nil end
+        return hit.methods, hit.keys, hit.extra
     end
-    local set, keys = {}, {}
-    for n in pairs(surface.widgetsByLower[kind:lower()]) do set[n] = true end
+    local typeSet = surface.widgetsByLower[kl]
+    local set, keys, extra = {}, {}, {}
+    for n in pairs(typeSet) do set[n] = true end
     for name in template:gmatch("[^,%s]+") do
         local t = surface.templates and surface.templates[name]
-        if not t then cache[key] = false; return nil end
-        for n in pairs(t.methods) do set[n] = true end
-        for n in pairs(t.keys) do set[n] = true; keys[n] = true end
+        if not t then byTpl[template] = false; return nil end
+        for n in pairs(t.methods) do
+            if not set[n] then set[n] = true; extra[#extra + 1] = n end
+        end
+        for n in pairs(t.keys) do
+            if not set[n] then set[n] = true; extra[#extra + 1] = n end
+            keys[n] = true
+        end
     end
-    cache[key] = { methods = set, keys = keys }
-    return set, keys
+    byTpl[template] = { methods = set, keys = keys, extra = extra }
+    return set, keys, extra
 end
 
 -- Level 8: the frames whose parent is this one, in the order they were made (GetChildren: frames; GetRegions: textures and
@@ -2716,7 +2725,19 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
         f.shown = not initial.hidden
         ws(f).id = initial.id
     end
-    f.protected = template and (template:find("Secure", 1, true) or frames.l9 and template:lower():find("%f[%a]secure")) and true or false
+    if template then
+        local pc = H.protectedTplCache
+        if not pc then pc = {}; H.protectedTplCache = pc end
+        local pkey = frames.l9 and (template .. "\1") or template
+        local prot = pc[pkey]
+        if prot == nil then
+            prot = (template:find("Secure", 1, true) or frames.l9 and template:lower():find("%f[%a]secure")) and true or false
+            pc[pkey] = prot
+        end
+        f.protected = prot
+    else
+        f.protected = false
+    end
     local idx = #frames + 1
     frames[idx] = f
     local places = frames.places
@@ -2725,8 +2746,8 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
     if not isRegion then f.scripts = H.scriptTable(frames, f) end
     if kindLower == "gametooltip" then setTipLines(f, {}); f.shown = false; rawset(f, "_frames", frames) end
     local methods = frames.surface and kindLower and frames.surface.widgetsByLower[kindLower]
-    local keys
-    if methods and template then methods, keys = H.templateMethods(frames.surface, kind, template) end
+    local keys, extra
+    if methods and template then methods, keys, extra = H.templateMethods(frames.surface, kind, template, kindLower) end
     if frames.l8 then
         rawset(f, "_frames8", frames)
         local mt = sharedMeta(frames, kind, census)
@@ -2734,9 +2755,12 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
         local made = setmetatable(f, mt)
         if register then register(made) end
         -- The census's template methods the type lacks (BackdropTemplate's SetBackdrop) go on the frame, as a mixin puts them.
-        local typeSet = kindLower and frames.surface and frames.surface.widgetsByLower[kindLower]
-        if methods and typeSet and methods ~= typeSet then
-            for k in pairs(methods) do if not typeSet[k] and rawget(f, k) == nil then rawset(f, k, (frames.l9 and TIP[f] and (TOOLTIP9[k] or TOOLTIP7[k])) or member(frames, k)) end end
+        if extra and extra[1] then
+            local tip9 = frames.l9 and TIP[f]
+            for i = 1, #extra do
+                local k = extra[i]
+                if rawget(f, k) == nil then rawset(f, k, (tip9 and (TOOLTIP9[k] or TOOLTIP7[k])) or member(frames, k)) end
+            end
         end
         -- Level 9 (#405): an EditBox has a text font string and a caret texture of its own, in that order, before any template's
         -- regions (a frame's GetRegions lists them; Blizzard's InputBoxTemplate regions follow).
@@ -2757,7 +2781,7 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
         end
         -- Level 9 (fix/l9-idle2): the intrinsic ItemButton makes its icon, Count and overlay regions (tests/fake_blizzard.lua), first.
         -- Level 9: every frame and region carries [0], its userdata handle in the game (OPie's Kindred asserts handler[0] on a frame).
-        if frames.l9 and rawget(f, 0) == nil then rawset(f, 0, newproxy()) end
+        if frames.l9 and rawget(f, 0) == nil then rawset(f, 0, H.hostNewproxy()) end
         if frames.l9 and frames.created9 then frames.created9(made, parent, kind) end -- level 9 (feat/l9-v17-consumers): the measured widget state starts here
         if eventType then H.applyTemplates(frames, made, eventType.name)
         elseif frames.l9 and kind == "DropdownButton" and frames.st and frames.st.setupDropdownButton then frames.st.setupDropdownButton(made)
@@ -6408,30 +6432,32 @@ applyDef = function(frames, f, onLoads, seen, def, depth, skipInherits)
             if fn then
                 -- Level 9 (#157): an intrinsic type's handlers (EventButton's OnLoad_Intrinsic) run with the frame's own, the OnLoad first and
                 -- the others after (the XML's intrinsicOrder="postcall"): a later definition no longer replaces them.
-                onLoads.intrinsic = onLoads.intrinsic or {}
-                local mark = onLoads.intrinsic
                 local inherit = s.inherit
-                local key = frames.l9 and (tostring(s.handler) .. "\0") or nil
-                local kept = key and s.handler ~= "OnLoad" and W[f] and W[f].intrinsicScripts and W[f].intrinsicScripts[s.handler]
-                if def.intrinsic and key and s.handler~="OnLoad" then
-                    local state=ws(f)
-                    state.intrinsicScripts=state.intrinsicScripts or {}
-                    state.intrinsicScripts[s.handler]={run=fn,pre=s.intrinsicOrder=="precall",combined=fn}
-                elseif def.intrinsic and key then mark[f] = { fn = fn }
-                elseif kept and (inherit == "append" or inherit == "prepend") then
-                    -- H.eventScript adds the built-in part again, so only the frame's own part joins.
-                    local before, now = kept.own, fn
-                    if before and inherit == "prepend" then fn = function(...) before(...); return now(...) end
-                    elseif before then fn = function(...) now(...); return before(...) end end
-                    inherit = nil
-                elseif key and s.handler == "OnLoad" and mark[f] then
-                    -- Two templates can both have an OnLoad. The built-in one stays first, and only the frame's own is replaced or joined.
-                    local m, now = mark[f], fn
-                    local builtin, before, own = m.fn, m.own, now
-                    if before and inherit == "prepend" then own = function(...) before(...); return now(...) end
-                    elseif before and inherit == "append" then own = function(...) now(...); return before(...) end end
-                    m.own, inherit, fn = own, nil, nil
-                    onLoads.fn[f] = function(...) builtin(...); return own(...) end
+                if frames.l9 then
+                    local isOnLoad = s.handler == "OnLoad"
+                    local kept = not isOnLoad and W[f] and W[f].intrinsicScripts and W[f].intrinsicScripts[s.handler]
+                    if def.intrinsic and not isOnLoad then
+                        local state = ws(f)
+                        state.intrinsicScripts = state.intrinsicScripts or {}
+                        state.intrinsicScripts[s.handler] = { run = fn, pre = s.intrinsicOrder == "precall", combined = fn }
+                    elseif def.intrinsic then
+                        onLoads.intrinsic = onLoads.intrinsic or {}
+                        onLoads.intrinsic[f] = { fn = fn }
+                    elseif kept and (inherit == "append" or inherit == "prepend") then
+                        -- H.eventScript adds the built-in part again, so only the frame's own part joins.
+                        local before, now = kept.own, fn
+                        if before and inherit == "prepend" then fn = function(...) before(...); return now(...) end
+                        elseif before then fn = function(...) now(...); return before(...) end end
+                        inherit = nil
+                    elseif isOnLoad and onLoads.intrinsic and onLoads.intrinsic[f] then
+                        -- Two templates can both have an OnLoad. The built-in one stays first, and only the frame's own is replaced or joined.
+                        local m, now = onLoads.intrinsic[f], fn
+                        local builtin, before, own = m.fn, m.own, now
+                        if before and inherit == "prepend" then own = function(...) before(...); return now(...) end
+                        elseif before and inherit == "append" then own = function(...) now(...); return before(...) end end
+                        m.own, inherit, fn = own, nil, nil
+                        onLoads.fn[f] = function(...) builtin(...); return own(...) end
+                    end
                 end
                 if not fn then -- chained into the OnLoad already queued
                 elseif s.handler == "OnLoad" then
@@ -6631,12 +6657,15 @@ local ANIM_TRANS_GET_OFFSET = function(a)
     local info = W[a].animInfo
     return info.dx or 0, info.dy or 0
 end
+local ANIM_TRANS_METHODS = {}
+for k, fn in pairs(ANIM_METHODS) do ANIM_TRANS_METHODS[k] = fn end
+ANIM_TRANS_METHODS.SetOffset, ANIM_TRANS_METHODS.GetOffset = ANIM_TRANS_SET_OFFSET, ANIM_TRANS_GET_OFFSET
 local function animMetaFor(frames, animType)
     local cache = frames.animMetaCache
     if not cache then cache = {}; frames.animMetaCache = cache end
     local key = animType or "Animation"
     local mt = cache[key]
-    if mt then return mt end
+    if mt ~= nil then return mt or nil end
     local base = sharedMeta(frames, key)
     if base.__factory then
         cache[key] = false
@@ -6665,10 +6694,22 @@ local ANIM_GROUP_METHODS = {
         if amt then
             setmetatable(a, amt)
         else
-            for k, fn in pairs(ANIM_METHODS) do rawset(a, k, fn) end
-            if animType == "Translation" then
-                rawset(a, "SetOffset", ANIM_TRANS_SET_OFFSET)
-                rawset(a, "GetOffset", ANIM_TRANS_GET_OFFSET)
+            local mset = animType == "Translation" and ANIM_TRANS_METHODS or ANIM_METHODS
+            local curMt = getmetatable(a)
+            local curIdx = curMt and curMt.__index
+            local origMeta = type(curIdx) == "table" and getmetatable(curIdx)
+            local origIdx = origMeta and origMeta.__index
+            if type(origIdx) == "function" then
+                setmetatable(curIdx, {
+                    __index = function(t, k)
+                        local fn = mset[k]
+                        if fn ~= nil then return fn end
+                        return origIdx(t, k)
+                    end,
+                    __newindex = origMeta.__newindex,
+                })
+            else
+                for k, fn in pairs(mset) do rawset(a, k, fn) end
             end
         end
         return a
@@ -8195,7 +8236,18 @@ end
 -- are gone. It works in one Lua state, so a change elsewhere (such as a type's metatable) is not undone.
 local LIBRARY_TABLES = { "string", "table", "math", "bit", "coroutine" }
 function H.wSerial() return wSerial, freezeSerial end
-function H.isDeadWidget(t) return type(t) == "table" and rawget(t, "_frames8") ~= nil and W[t] == nil end
+function H.isDeadWidget(t)
+    return type(t) == "table" and rawget(t, "_frames8") ~= nil
+        and (W[t] == nil or (H.deadBornCutoff ~= nil and (WBORN[t] or 0) > H.deadBornCutoff))
+end
+function H.dropBornAfter(born)
+    if born then
+        for f, n in pairs(WBORN) do
+            if n > born then W[f] = nil; WBORN[f] = nil end
+        end
+    end
+    H.deadBornCutoff = nil
+end
 do
     local cells = {}
     for i = 1, 255 do
@@ -8241,9 +8293,12 @@ function H.snapshot(bornOverride, frozenOverride)
     -- made since the snapshot belong to the fake client it removes: they are dropped, so that client can be collected.
     -- "carry" does the same for a reload, but the states go with their frames, so what the test does not hold can be collected.
     local carried = false
-    return function(keepWidgets)
+    return function(keepWidgets, skipBornLo, skipBornHi, skipFrozenLo, skipFrozenHi)
+        local fastCarry = keepWidgets == "fastCarry"
+        local fastEnd = keepWidgets == "fastEnd"
+        local carry = keepWidgets == "carry" or fastCarry
         for t, serial in next, frozenPlain do
-            if serial > frozenAt then
+            if serial > frozenAt and not (carry and skipFrozenLo and serial > skipFrozenLo and serial <= skipFrozenHi) then
                 if debug.getmetatable(t) == freezeGuard then debug.setmetatable(t, nil) end
                 frozenPlain[t] = nil
             end
@@ -8252,13 +8307,18 @@ function H.snapshot(bornOverride, frozenOverride)
         put(_G, g)
         setmetatable(_G, gmt)
         for t, c in pairs(libs) do put(t, c) end
+        -- Single-shot forked workers skip touching W/WBORN to avoid CoW page faults on 65k-132k shared widget states before _exit(0).
+        if fastEnd then
+            H.deadBornCutoff = born
+            return
+        end
+        if fastCarry then return end
         -- At a reload each old frame takes its state along: in W the states would keep the whole old client (#1248).
         -- They go into the environment of the frame's own userdata (f[0], as in the game), which no addon code can see.
         -- An object without one keeps its state here.
-        local carry = keepWidgets == "carry"
         if carry or not keepWidgets then
             for f, n in pairs(WBORN) do
-                if n > born then
+                if n > born and not (carry and skipBornLo and n > skipBornLo and n <= skipBornHi) then
                     local ud = carry and rawget(f, 0)
                     if type(ud) == "userdata" then H.hostSetfenv(ud, { frame = f, state = W[f] }) end
                     if not carry or type(ud) == "userdata" then W[f] = nil; WBORN[f] = nil end

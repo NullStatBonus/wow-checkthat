@@ -740,49 +740,76 @@ function M.setPart(self, p, r) local t = slots(self); t.parts = t.parts or {}; t
 function M.getPart(self, p, initial) return part(self, p, initial and "default") end
 function dependsOn(region, target, seen)
     if region == target then return true end
-    if seen[region] or not W[region] then return false end
+    local wr = W[region]
+    if not wr or seen[region] then return false end
+    local s9 = wr.s9
+    local pts = s9 and s9.points
+    if not pts or not pts[1] then return false end
     seen[region] = true
-    for _, p in ipairs(slots(region).points or {}) do
-        if type(p.rel) == "table" and dependsOn(p.rel, target, seen) then return true end
+    for i = 1, #pts do
+        local rel = pts[i].rel
+        if type(rel) == "table" and dependsOn(rel, target, seen) then return true end
     end
     return false
+end
+local function hasCycle(rel, self)
+    if rel == self then return true end
+    local wr = W[rel]
+    local s9 = wr and wr.s9
+    local pts = s9 and s9.points
+    if not pts or not pts[1] then return false end
+    if #pts == 1 then
+        local r1 = pts[1].rel
+        if r1 == self then return true end
+        if type(r1) ~= "table" then return false end
+        local wr1 = W[r1]
+        local s91 = wr1 and wr1.s9
+        local p1 = s91 and s91.points
+        if not p1 or not p1[1] then return false end
+    end
+    return dependsOn(rel, self, {})
+end
+local function pointOffset(v)
+    if type(v) == "number" then return v end
+    if v == nil then return 0 end
+    local issec = rawget(_G, "issecretvalue")
+    if issec and issec(v) then return v end
+    return tonumber(v) or 0
 end
 -- An anchor can change the size, so the next frame lays out again.
 local function relayout(self)
     local frames = rawget(self, "_frames8")
     if frames and frames.l9 then frames.sizeDirty = true end
-    if W[self] then W[self].xmlPlaced = nil end
+    local w = W[self]
+    if w then w.xmlPlaced = nil end
 end
 function X.SetPoint(self, point, a, b, c, d)
     record(self, "SetPoint", point, a, b, c, d)
     relayout(self)
     local rel, relPoint, x, y
-    if type(a) == "number" or (_G.issecretvalue and _G.issecretvalue(a)) then x, y = a, b
+    if type(a) == "number" or (rawget(_G, "issecretvalue") and _G.issecretvalue(a)) then x, y = a, b
     else
         rel = a
         if type(b) == "string" or (b == nil and d ~= nil) then relPoint, x, y = b, c, d else x, y = b, c end
     end
     if type(rel) == "string" then rel = rawget(_G, rel) end
     if rel == true then rel = nil end
-    local side = type(point) == "string" and point:upper()
+    local side = SIDES[point] and point or (type(point) == "string" and point:upper())
     if not SIDES[side] then error(kindName(self) .. (point == nil and ':SetPoint(): Usage: ("point" [, region or nil] [, "relativePoint"] [, offsetX, offsetY]'
         or ":SetPoint(): Invalid region point " .. tostring(point)), 2) end
     point = side
-    if type(relPoint) == "string" then
-        if not SIDES[relPoint:upper()] then error(kindName(self) .. ":SetPoint(): Unknown region point " .. relPoint, 2) end
-        relPoint = relPoint:upper()
+    if type(relPoint) == "string" and not SIDES[relPoint] then
+        local up = relPoint:upper()
+        if not SIDES[up] then error(kindName(self) .. ":SetPoint(): Unknown region point " .. relPoint, 2) end
+        relPoint = up
     end
     if rel == self then error("Action[SetPoint] failed because[Cannot anchor to itself]: attempted from: " .. kindName(self) .. ":SetPoint.", 2) end
-    if type(rel) == "table" and dependsOn(rel, self, {}) then
+    if type(rel) == "table" and hasCycle(rel, self) then
         error("Action[SetPoint] failed because[Cannot anchor to a region dependent on it]: attempted from: " .. kindName(self) .. ":SetPoint.", 2)
     end
     local pts = pointsOf(self)
-    local function offset(v)
-        if _G.issecretvalue and _G.issecretvalue(v) then return v end
-        return tonumber(v) or 0
-    end
-    local entry = { point = point, rel = rel or parentOf(self), relPoint = relPoint or point, x = offset(x), y = offset(y) }
-    for i, p in ipairs(pts) do if p.point == point then pts[i] = entry; return end end
+    local entry = { point = point, rel = rel or parentOf(self), relPoint = relPoint or point, x = pointOffset(x), y = pointOffset(y) }
+    for i = 1, #pts do if pts[i].point == point then pts[i] = entry; return end end
     pts[#pts + 1] = entry
 end
 -- Measured on both clients (CTSample points, #1108): the points come row by row from the top left, not in the order of the SetPoint calls.
@@ -829,7 +856,12 @@ function X.ClearPointsOffset(self)
         if p.baseX ~= nil then p.x, p.y, p.baseX, p.baseY = p.baseX, p.baseY, nil, nil end
     end
 end
-function X.ClearAllPoints(self) record(self, "ClearAllPoints"); slots(self).points = {} end
+function X.ClearAllPoints(self)
+    record(self, "ClearAllPoints")
+    local w = W[self]
+    local s9 = w and w.s9
+    if s9 and s9.points and s9.points[1] then s9.points = {} end
+end
 function X.SetAllPoints(self, rel)
     record(self, "SetAllPoints", rel)
     relayout(self)

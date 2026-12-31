@@ -239,6 +239,7 @@ return function(st, H, folder, load, open, M)
         parsed[key .. "\0scope"] = scopeEntry
     end
     scopeEntry.held.st = st
+    st.stockScopeHeld = scopeEntry.held
     if not scopeEntry.compiled then
         local scope = scopeEntry.scope
         for _, item in ipairs(parsed[key]) do

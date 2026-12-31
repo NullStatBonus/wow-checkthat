@@ -272,14 +272,37 @@ local function compileToc(Lua51, H, path, tocOpts)
     local secrets = tocOpts and tocOpts.secrets
     local found, warnings, fix = {}, cacheKey and ownWarn or (tocOpts and tocOpts.warnings or {}), {}
     local sources, usesFreeze = {}, false
+    local bc = hostPackage.loaded["checkthat.binCache"]
+    local compilerStamp = type(bc) == "table" and bc.enabled() and bc.stamps.tocCompiler or nil
+    local fileHits, fileStamps, fileFindings, fileFreezes = {}, {}, {}, {}
     for _, file in ipairs(files) do
         if type(file) == "table" then -- level 8 (#374): an XML widget or inline script; its file was scanned as XML
         else
-            local findings, _, text = Lua51.check(file)
+            local hit, findings, text
+            if compilerStamp then
+                local fh = io.open(file, "rb")
+                if fh then
+                    local raw = fh:read("*a"); fh:close()
+                    local stKey = bc.hashBytes(raw .. "\0" .. file .. "\0" .. tostring(secrets and true or false) .. "\0" .. compilerStamp)
+                    fileStamps[file] = stKey
+                    local got = bc.get("tocf_" .. stKey:sub(1, 20), stKey)
+                    if type(got) == "table" and type(got.findings) == "table" and type(got.bytecode) == "string" then
+                        hit, findings = got, got.findings
+                        text = raw:sub(1, 3) == "\239\187\191" and raw:sub(4) or raw
+                        fileHits[file] = hit
+                    end
+                end
+            end
+            if not hit then
+                findings, _, text = Lua51.check(file)
+                fileFindings[file] = findings
+            end
             if tocOpts and tocOpts.l9 and text then
                 if tocOpts.scan then tocOpts.scan(text, file) end
                 sources[file] = text
-                usesFreeze = usesFreeze or text:find("%f[%w_]freeze%f[^%w_]")
+                local uf = hit and hit.usesFreeze or (text:find("%f[%w_]freeze%f[^%w_]") ~= nil)
+                fileFreezes[file] = uf
+                usesFreeze = usesFreeze or uf
             end
             for _, m in ipairs(findings) do
                 if Lua51.isWarning(m) then warnings[#warnings + 1] = m; fix[file] = true else found[#found + 1] = m end
@@ -291,13 +314,23 @@ local function compileToc(Lua51, H, path, tocOpts)
         if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = ferr, warnings = ownWarn } end
         return false, ferr
     end
-    local items, guardedText = {}, {}
+    local items, guardedText, fileGuardedWarn = {}, {}, {}
     for _, file in ipairs(secrets and files or {}) do
         local text = type(file) == "string" and sources[file]
-        if text then guardedText[file] = rewrite(Lua51.fixText(text), file) end
+        if text then
+            local hit = fileHits[file]
+            if hit then
+                if hit.guardedWarn then ownWarn[#ownWarn + 1] = hit.guardedWarn end
+            else
+                local beforeN = #ownWarn
+                guardedText[file] = rewrite(Lua51.fixText(text), file)
+                if #ownWarn > beforeN then fileGuardedWarn[file] = ownWarn[#ownWarn] end
+            end
+        end
     end
     for _, file in ipairs(files) do
         local chunk, lerr
+        local hit = type(file) == "string" and fileHits[file] or nil
         if type(file) == "table" and file.widget then
             items[#items + 1] = { widget = file.widget }
         elseif type(file) == "table" then -- an inline <Script> body: scanned and read as a .lua file is
@@ -316,6 +349,19 @@ local function compileToc(Lua51, H, path, tocOpts)
                 return false, lerr
             end
             items[#items + 1] = { chunk = chunk }
+        elseif hit then
+            chunk, lerr = compileChunk(hit.bytecode, "@" .. file, "b")
+            if not chunk then
+                if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = lerr, warnings = ownWarn } end
+                return false, lerr
+            end
+            local modFile
+            if hit.hasGuardedText or fix[file] then
+                modFile = hit.hasGuardedText and tocOpts.client == "forever" and file:gsub("\\", "/") or nil
+            else
+                modFile = tocOpts and tocOpts.l9 and tocOpts.client == "forever" and file:gsub("\\", "/")
+            end
+            items[#items + 1] = { chunk = chunk, moduleFile = modFile }
         elseif fix[file] or guardedText[file] then
             local f = assert(io.open(file, "rb")); local text = f:read("*a"); f:close()
             chunk, lerr = compileChunk(guardedText[file] or Lua51.fixText(text), "@" .. file)
@@ -324,6 +370,15 @@ local function compileToc(Lua51, H, path, tocOpts)
                 return false, lerr
             end
             items[#items + 1] = { chunk = chunk, moduleFile = guardedText[file] and tocOpts.client == "forever" and file:gsub("\\", "/") or nil }
+            if fileStamps[file] and string.dump then
+                bc.put("tocf_" .. fileStamps[file]:sub(1, 20), fileStamps[file], {
+                    findings = fileFindings[file] or {},
+                    usesFreeze = fileFreezes[file] or false,
+                    guardedWarn = fileGuardedWarn[file],
+                    hasGuardedText = guardedText[file] ~= nil,
+                    bytecode = string.dump(chunk),
+                })
+            end
         else
             chunk, lerr = loadfile(file)
             if not chunk then
@@ -343,9 +398,20 @@ local function compileToc(Lua51, H, path, tocOpts)
             end
             nojitChunk(chunk)
             items[#items + 1] = { chunk = chunk, moduleFile = tocOpts and tocOpts.l9 and tocOpts.client == "forever" and file:gsub("\\", "/") }
+            if fileStamps[file] and string.dump then
+                bc.put("tocf_" .. fileStamps[file]:sub(1, 20), fileStamps[file], {
+                    findings = fileFindings[file] or {},
+                    usesFreeze = fileFreezes[file] or false,
+                    guardedWarn = fileGuardedWarn[file],
+                    hasGuardedText = false,
+                    bytecode = string.dump(chunk),
+                })
+            end
         end
         if usesFreeze and sources[file] then
-            local text = guardedText[file] or fix[file] and Lua51.fixText(sources[file]) or sources[file]
+            local gtext = guardedText[file]
+            if not gtext and hit and hit.hasGuardedText then gtext = rewrite(Lua51.fixText(sources[file]), file) end
+            local text = gtext or fix[file] and Lua51.fixText(sources[file]) or sources[file]
             items[#items].guarded = nojitChunk(Lua51.guardWrites(text, "@" .. file))
         end
     end
@@ -379,6 +445,7 @@ local function acquireHarness(root)
             H = inst
             harnessPool[path] = H
         end
+        H.deadBornCutoff = nil
         return H, function()
             H.visual, H.visualXML, H.addonRoots, H.budgetNojit = nil, nil, {}, false
             H.activeFrames, H.errorState = nil, nil
@@ -422,6 +489,10 @@ function Runner.isDeadWidget(root, t)
     local H = harnessPool[root .. "/tests/harness.lua"]
     return H and H.isDeadWidget and H.isDeadWidget(t) or false
 end
+function Runner.dropDeadWidgets(root)
+    local H = harnessPool[root .. "/tests/harness.lua"]
+    if H and H.dropBornAfter and H.deadBornCutoff then H.dropBornAfter(H.deadBornCutoff) end
+end
 -- Pre-boots a clean level-9+ client once in a zygote process so forked test workers can activate it in ~3ms via CoW.
 function Runner.warmClient(init)
     restoreHostLoaders()
@@ -453,46 +524,61 @@ function Runner.warmClient(init)
     for k in next, _G do preGlobals[k] = true end
     local preSnap = H.snapshot()
     local preCells = H.captureStateCells()
-    -- Seed stock Blizzard preloaded addons so fake_stock.build() sees the exact same addon list as normal boot.
-    local baseAddons = {}
-    local function preloaded(suffix, demand)
-        baseAddons[#baseAddons + 1] = { name = "Blizzard_" .. suffix, fields = { loadondemand = demand and "1" or "0" },
-            stock = true, state = function() return true, true end }
+    local count = math.max(1, tonumber(init.slots) or 1)
+    local slots = {}
+    for i = 1, count do
+        -- Seed stock Blizzard preloaded addons so fake_stock.build() sees the exact same addon list as normal boot.
+        local baseAddons = {}
+        local function preloaded(suffix, demand)
+            baseAddons[#baseAddons + 1] = { name = "Blizzard_" .. suffix, fields = { loadondemand = demand and "1" or "0" },
+                stock = true, state = function() return true, true end }
+        end
+        for _, suffix in ipairs({ "CUFProfiles", "Communities", "Minimap", "TokenUI" }) do preloaded(suffix) end
+        preloaded("TimeManager", true)
+        if surface.client == "forever" then preloaded("ObjectiveTracker"); preloaded("PetBattleUI") end
+        local bornLo, frozenLo = H.wSerial()
+        H.budgetFakeFree = true
+        H.budgetNojit = true
+        local st = H.stubClient({
+            taint = true,
+            scriptBudget = H.DEFAULT_BUDGET,
+            toc = iface,
+            allInsecure = false,
+            loggedIn = false,
+            clock = { precise = true, frameStep = H.FRAME_STEP },
+            client = surface,
+            widgets = true,
+            gameData = true,
+            level8 = true,
+            level9 = true,
+            level10 = level >= 10,
+            level11 = level >= 11,
+            uiSource = uiSource,
+            events = events,
+            recordingsDirs = recDirs,
+            addonsRoot = addonsRoot,
+            addons = baseAddons,
+            rebindable = true,
+            name = "Tester",
+            realm = "Realm",
+            reloadingUI = false,
+        })
+        local bornHi, frozenHi = H.wSerial()
+        local postSnap = H.snapshot()
+        local postCells = H.captureStateCells()
+        -- Park _G back to clean Lua while keeping st and all frames/widget-states alive in CoW pages.
+        preSnap(true)
+        H.applyStateCells(preCells)
+        slots[i] = {
+            st = st,
+            bornLo = bornLo,
+            bornHi = bornHi,
+            frozenLo = frozenLo,
+            frozenHi = frozenHi,
+            postSnap = postSnap,
+            postCells = postCells,
+        }
     end
-    for _, suffix in ipairs({ "CUFProfiles", "Communities", "Minimap", "TokenUI" }) do preloaded(suffix) end
-    preloaded("TimeManager", true)
-    if surface.client == "forever" then preloaded("ObjectiveTracker"); preloaded("PetBattleUI") end
-    H.budgetFakeFree = true
-    H.budgetNojit = true
-    local st = H.stubClient({
-        taint = true,
-        scriptBudget = H.DEFAULT_BUDGET,
-        toc = iface,
-        allInsecure = false,
-        loggedIn = false,
-        clock = { precise = true, frameStep = H.FRAME_STEP },
-        client = surface,
-        widgets = true,
-        gameData = true,
-        level8 = true,
-        level9 = true,
-        level10 = level >= 10,
-        level11 = level >= 11,
-        uiSource = uiSource,
-        events = events,
-        recordingsDirs = recDirs,
-        addonsRoot = addonsRoot,
-        addons = baseAddons,
-        rebindable = true,
-        name = "Tester",
-        realm = "Realm",
-        reloadingUI = false,
-    })
-    local postSnap = H.snapshot()
-    local postCells = H.captureStateCells()
-    -- Park _G back to clean Lua while keeping st and all 65k frames/widget-states alive in CoW pages.
-    preSnap(true)
-    H.applyStateCells(preCells)
     releaseHarness()
     Runner.zygote = {
         root = root,
@@ -503,12 +589,11 @@ function Runner.warmClient(init)
         uiSource = uiSource,
         recordings = type(init.recordings) == "string" and init.recordings or false,
         addonsRoot = addonsRoot,
-        st = st,
         preBorn = preBorn,
         preFrozen = preFrozen,
         preGlobals = preGlobals,
-        postSnap = postSnap,
-        postCells = postCells,
+        slots = slots,
+        nextSlot = 1,
     }
     return Runner.zygote
 end
@@ -1068,7 +1153,7 @@ local function run(spec, opts)
     local activeZygote
     do
         local z = Runner.zygote
-        if z and z.H == H and surface and z.client == surface.client and z.level == level
+        if z and z.H == H and z.slots and z.nextSlot <= #z.slots and surface and z.client == surface.client and z.level == level
             and z.tocIface == tocIface() and z.uiSource == uiSource
             and z.recordings == (type(spec.recordings) == "string" and spec.recordings or false)
             and z.addonsRoot == (folder:match("^(.*)[/\\][^/\\]+$") or "..")
@@ -1490,18 +1575,22 @@ local function run(spec, opts)
     local function client(reloading)
         H.budgetFakeFree = l9 and true or false
         H.budgetNojit = l9 and opts.nojitUserCode and true or false
-        if not reloading and activeZygote and Runner.zygote == activeZygote then
+        if activeZygote and Runner.zygote == activeZygote and activeZygote.nextSlot <= #activeZygote.slots then
             local z = activeZygote
-            Runner.zygote = nil -- consumed once; any ctx.reload() builds a fresh client
+            local slot = z.slots[z.nextSlot]
+            z.slots[z.nextSlot] = nil
+            z.nextSlot = z.nextSlot + 1
+            if z.nextSlot > #z.slots then Runner.zygote = nil end
             local extraGlobals = {}
             for k, v in next, _G do
                 if z.preGlobals[k] == nil then extraGlobals[k] = v end
             end
             local wrappedNewproxy = rawget(_G, "newproxy")
-            z.postSnap(true)
-            H.applyStateCells(z.postCells)
+            slot.postSnap(true)
+            H.applyStateCells(slot.postCells)
             rawset(_G, "newproxy", wrappedNewproxy)
-            local st = z.st
+            local st = slot.st
+            if st.stockScopeHeld then st.stockScopeHeld.st = st end
             for k, v in next, extraGlobals do
                 if rawget(_G, k) == nil then
                     rawset(_G, k, v)
@@ -1511,13 +1600,25 @@ local function run(spec, opts)
             end
             st.scriptBudget = strict and H.DEFAULT_BUDGET or nil
             st.loadOnDemand = l9 and lodLoad or nil
+            st.reloadingUI = (reloading and not freshLogin) and true or false
+            if reloading or clockStart ~= nil or sessionStart ~= nil then
+                local newNow = clockStart or 1
+                local delta = newNow - (st.now or 1)
+                st.now = newNow
+                st.sessionStart = sessionStart or newNow
+                if st.profileStart then st.profileStart = st.profileStart + delta end
+                if delta ~= 0 and st.queue then
+                    for i = 1, #st.queue do st.queue[i].due = st.queue[i].due + delta end
+                end
+            end
             if real and st.setAddons then st.setAddons(addonList()) end
             if st.setPlayerIdentity then st.setPlayerIdentity(curChar and curChar.name, curChar and curChar.realm) end
             interface = select(4, _G.GetBuildInfo())
             madeClients[#madeClients + 1] = st
             local timing = opts.timing -- the counters of ct test --timing
             if timing then
-                timing.loads, st.timing = timing.loads + 1, timing
+                local kind = reloading and "reloads" or "loads"
+                timing[kind], st.timing = timing[kind] + 1, timing
             end
             return st
         end
@@ -1545,7 +1646,17 @@ local function run(spec, opts)
 
     -- One load of the addon. sv is what the saved-variables file holds; mocks and counts belong to the group.
     local function load(chunks, mocks, counts, sv, reloading, liveChar, itemGUIDs, switched)
-        if loads > 0 then stopLoad(); restoreGlobals("carry") end -- a reload: a frame the test holds keeps its widget state (dropped at the end of the run)
+        if loads > 0 then
+            stopLoad()
+            local mode = opts.singleShot and "fastCarry" or "carry"
+            local z = activeZygote
+            if z and Runner.zygote == z and z.nextSlot <= #z.slots then
+                local nxt, last = z.slots[z.nextSlot], z.slots[#z.slots]
+                restoreGlobals(mode, nxt.bornLo, last.bornHi, nxt.frozenLo, last.frozenHi)
+            else
+                restoreGlobals(mode)
+            end
+        end -- a reload: a frame the test holds keeps its widget state (dropped at the end of the run)
         loads = loads + 1
         local st = client(reloading)
         local previous = reloading and cur and cur.st
@@ -3295,7 +3406,7 @@ local function run(spec, opts)
     SecretGuard.remove()
     if lifecycle then
         local fake = l9 and finalizers > 0 and (function() local c = {}; for k, v in next, _G do c[k] = v end; return c end)()
-        restoreGlobals()
+        restoreGlobals((opts.singleShot and not fake) and "fastEnd" or nil)
         if fake then
             -- Level 9: an addon's __gc handler (OPie's Ware.lua calls InCombatLockdown) that runs once the run's globals are gone raised
             -- "ERROR in finalizer" at the end of the process. The objects nothing holds now are finalized here, with the run's globals visible.

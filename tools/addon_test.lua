@@ -498,7 +498,7 @@ local function writeOutFile(path, out)
     of:close()
 end
 
-local function runOnePayload(ctx, testIndex, overrideFailDetail)
+local function runOnePayload(ctx, testIndex, overrideFailDetail, singleShot)
     local job = ctx.job
     local t = ctx.tests[testIndex]
     local checks = job.checkScenarios and t.options.scenario and {}
@@ -506,6 +506,7 @@ local function runOnePayload(ctx, testIndex, overrideFailDetail)
     local timing = job.timing and { loads = 0, reloads = 0, frames = 0 } or nil
     local spec, options, foe, _, matched, review, observer = buildSpecAndOptions(ctx, t, calls, nil, timing)
     options.checks = checks
+    if singleShot then options.singleShot = true end
     local rok, r = pcall(Runner.run, spec, options)
     local keptR
     if rok then
@@ -585,11 +586,12 @@ function M.runSingle(job, testIndex, beforeLoadHook, afterLoadHook)
     local skip = { [loaded.ct] = true, [_G] = true }
     local function isDead(k) return Runner.isDeadWidget(here, k) end
     local before = Fork.fingerprint(loaded.roots, skip, isDead)
-    local payload = runOnePayload(loaded, testIndex)
+    local payload = runOnePayload(loaded, testIndex, nil, true)
     -- Skip dead widgets held only in weak-key tables (e.g. test_look's painted) without forcing GC across 300MB of CoW pages.
     local after = before and Fork.fingerprint(loaded.roots, skip, isDead)
     if before and after ~= before then
         Runner.zygote = nil
+        Runner.dropDeadWidgets(here)
         if jit then jit.flush() end
         collectgarbage("restart")
         collectgarbage("collect")
