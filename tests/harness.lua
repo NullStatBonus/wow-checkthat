@@ -7797,7 +7797,7 @@ function H.offBudget(fn, ...)
             jit.off()
         end
         -- Each new hook starts its count again. A loop of such calls would never leave the first instructions of H.budgeted.
-        if budgetState.exact then budgetState.exact()
+        if hook and budgetState.exact then budgetState.exact() -- no hook: a pause inside a pause
         elseif hook then debug.sethook(hook, mask, count) end
     end
     H.budgetPaused = paused

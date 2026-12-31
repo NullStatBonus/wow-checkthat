@@ -1104,6 +1104,8 @@ end
             "a field of ct": ("", "ct.seen = 1", "ct.seen == 1", False),
             "a table in a field of ct": ("ct.box = { n = 0 }", "ct.box.n = 1", "ct.box.n == 1", False),
             "the metatable of ct": ("", "setmetatable(ct, { __index = { seen = 1 } })", "ct.seen == 1", False),
+            "a key with the name of a library": ("local row = { debug = true, io = 1 }", "", "row.debug", True),
+            "a library under another name": ("local files = io", "", "true", False),
             "a text to stderr": ("local n = 0", "n = 1; io.stderr:write('once ')", "n == 1", False),
             "its own random numbers": ("math.randomseed(42)", "", "true", False),
             "io after a text that looks like a comment": ("local dash = '--'; local open = io.open", "", "true", False),

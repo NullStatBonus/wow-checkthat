@@ -26,8 +26,10 @@ local DONE = "done" -- the end of a copy that exited normally. Anything else, al
 local HIDDEN = { { "[sg]etfenv", "function environments" }, { "newproxy", "newproxy" }, { "__gc", "finalizers" },
     { "__mode", "weak tables" }, { "collectgarbage", "collectgarbage" }, { "[\"']ffi[\"']", "ffi" }, { "%f[%w_]jit%s*%.", "jit" },
     { "debug%s*%.%s*set", "debug.set functions" }, { "debug%s*%.%s*upvalue", "debug.upvalue functions" }, { "getregistry", "the registry" },
-    { "package%s*%.%s*%a*load", "package.loaded" }, { "[=,(]%s*package%s*%f[^%w_%s.]", "package" },
-    { "[=,(]%s*io%s*%f[^%w_%s.]", "io" }, { "[=,(]%s*os%s*%f[^%w_%s.]", "os" }, { "[=,(]%s*debug%s*%f[^%w_%s.]", "debug" }, { "%f[%w_]io%s*%.%s*[oplt]", "files" }, { "os%s*%.%s*[ret][exm]", "files or processes" } }
+    { "package%s*%.%s*%a*load", "package.loaded" },
+    -- The whole library as a value, such as local files = io. Not the key of a table: debug = true.
+    { "[=,(]%s*package%s*[\n,;)}]", "package" }, { "[=,(]%s*io%s*[\n,;)}]", "io" }, { "[=,(]%s*os%s*[\n,;)}]", "os" }, { "[=,(]%s*debug%s*[\n,;)}]", "debug" },
+    { "%f[%w_]io%s*%.%s*[oplt]", "files" }, { "os%s*%.%s*[ret][exm]", "files or processes" } }
 function M.hidden(text)
     for _, word in ipairs(HIDDEN) do if text:find(word[1]) then return word[2] end end
 end

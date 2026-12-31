@@ -555,6 +555,18 @@ test("OnUpdate runs whatever way the script was set", function()
     end
 end)
 
+test("a pause inside a pause keeps the count of the default budget", function()
+    local function twice() return H.offBudget(H.offBudget, function() return 5 end) end
+    local ok, value = H.budgeted(H.DEFAULT_BUDGET, function()
+        local v = twice()
+        for _ = 1, 3000000 do end
+        return v
+    end)
+    T.ok(ok, tostring(value)); T.eq(value, 5)
+    local bad, err = H.budgeted(H.DEFAULT_BUDGET, function() twice(); while true do end end)
+    T.ok(not bad and tostring(err):find("script ran too long", 1, true), tostring(err))
+end)
+
 test("each way to set an OnSizeChanged script tells the frame about its new size", function()
     local restore = H.snapshot()
     T.finally(restore)
