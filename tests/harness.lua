@@ -7841,7 +7841,7 @@ function H.budgeted(budget, fn, ...)
     -- The hook stays on once it trips, so a script that catches the error with pcall and loops again is stopped again.
     -- It never raises in this file's own code or in a C function, so it cannot fire after fn returns, while the hook is
     -- being taken off: the error always lands inside the script.
-    local sampled, scale, seen, gaps = budget >= SAMPLES.from, 1, 0, 0
+    local sampled, scale, seen, roll = budget >= SAMPLES.from, 1, 0, 0
     local gap, ticks, stalls, skip -- of the gap now: its length and what has run of it in steps, and the pauses in it; nil in a window
     local function exact(ev)
         if H.budgetPaused then return end
@@ -7850,8 +7850,8 @@ function H.budgeted(budget, fn, ...)
         if sampled and ev == "count" then
             seen = seen + 1
             if seen >= SAMPLES.window then
-                gaps = gaps + 1
-                gap, ticks, stalls = SAMPLES.gap + gaps * 7 % 5, 0, 0 -- not always the same, so that a loop is not met at the same place each time
+                roll = (roll * 421 + 1663) % 7875 -- the same in each run, but no short pattern, so that a loop is not met at the same place each time
+                gap, ticks, stalls = SAMPLES.gap + roll % 5, 0, 0
                 debug.sethook(skip, "", SAMPLES.step)
             end
         end
@@ -7899,7 +7899,7 @@ function H.budgeted(budget, fn, ...)
             if ticks >= gap then window() end
         end
         -- After a pause the gap goes on with what has run of it. Many pauses close together would hide the work between them from the steps:
-        -- such a script gets the full count for the rest of its run. Less than one step before each pause is not counted, never too much.
+        -- such a script gets the full count for the rest of its run. Less than one step before each pause is not counted.
         budgetState.look = function()
             if not gap then -- in a window: a pause starts its step again, so only the plain count goes on, and the gap is charged as instructions
                 if scale > 1 then spent = spent + (scale - 1) * (SAMPLES.window - seen) * COUNT_STEP; scale = 1 end
