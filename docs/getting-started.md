@@ -18,7 +18,9 @@ Install the CheckThat tools, Python, and LuaJIT by following [Set up the tools](
 ct doctor --tools
 ```
 
-Check the toolkit version on the first line. This guide needs 1.6.0 or newer. You should see `PyYAML and jsonschema found` and a path for `luajit`, with exit code `0`.
+Check the toolkit version on the first line. This guide needs 1.9.0 or newer for default level 11, `ct init`, and `ct check`. You should see `PyYAML and jsonschema found` and a path for `luajit`, with exit code `0`.
+
+`ct test` runs offline level 11 by default, which needs Blizzard's UI code once per game version. Run `ct setup --ui-source` once (needs Git and network access; [Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional)), or set `CT_TEST_LEVEL=9` to run `ct test` without it.
 
 Next, copy `examples/HelloCT` from your CheckThat toolkit (inside `ct-test-plan/ct/examples/HelloCT`, `skills/plan/ct/examples/HelloCT`, or a git checkout) into a clean working folder.
 
@@ -50,6 +52,8 @@ ct test HelloCT --require-scenarios HelloCT/tests/scenarios.json
 ```
 
 Look for `Scenarios: 4 of 4 verified`. The first test sends two bag events. If the second check disappears, the required scenario fails even if the callback finishes. [See how to catch a broken counter](verification.md#break-the-counter-in-a-copy).
+
+Add `--confidence` to see simulation assumptions and claim coverage ([Read confidence separately](verification.md#name-the-expected-outcomes)), or `--timing` when a test file is slow ([Run `ct test`](addon-tests.md#run-ct-test)).
 
 ## Use your own addon
 

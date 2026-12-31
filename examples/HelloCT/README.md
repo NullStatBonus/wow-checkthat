@@ -13,7 +13,7 @@ A tiny starter addon for CheckThat. It counts bag updates, saves the count and h
 
 ## Try it
 
-You need the CheckThat toolkit and LuaJIT (`ct doctor --tools` checks whether Python and LuaJIT are ready). Copy the `HelloCT` folder into a work folder. Run every command from the folder that holds `HelloCT`, not from inside it. `ct` is the toolkit's launcher (`tools/ct`); `tools/ct.py` takes the same arguments.
+You need the CheckThat toolkit and LuaJIT (`ct doctor --tools` checks whether Python and LuaJIT are ready). `HelloCT` tests run at default offline level 11, which needs Blizzard's UI code once per game version: run `ct setup --ui-source` ([Run Blizzard's own UI Lua](../../docs/offline-and-recordings.md#run-blizzards-own-ui-lua-optional)), or set `CT_TEST_LEVEL=9` for `ct test` alone. Copy the `HelloCT` folder into a work folder. Run every command from the folder that holds `HelloCT`, not from inside it. `ct` is the toolkit's launcher (`tools/ct`); `tools/ct.py` takes the same arguments.
 
 ```
 ct test HelloCT

@@ -31,7 +31,7 @@ Require `tools/ct.py`, `schema/test-plan.schema.json`, and `CheckThat/Model/Plan
 4. Missing `yaml` or `jsonschema`? Stop and recommend `python3 $CT/tools/ct.py setup`. Never claim validation.
 5. Report `$CT/VERSION` (or "checkout"). If it differs from `## Version:` in a known checkout's `CheckThat/CheckThat_Vanilla.toc`, warn that the bundle is stale and name the update: `claude plugin update checkthat@checkthat`, the newer toolkit zip, or `make install-skill`.
 
-If a trusted checkout is available, use its Python to check installed tools before running them, even at matching versions. Supply the directory containing both skills as `<skills-parent>`.
+If a trusted checkout is available, use its Python to check installed tools before running them, even at matching versions. Supply the directory containing the skills as `<skills-parent>`.
 
 - `$PY <checkout>/tools/ct.py doctor --tools --compare-skills <skills-parent>`
 - `$PY <checkout>/tools/verify_toolkit.py --installed "$CT"`
@@ -86,7 +86,7 @@ Core drafting rules:
 ## 4. Handoff gate
 
 For new plans, sets and revisions, follow `offline.md` and `reference.md`. Run repository checks.
-1. Run `$PY $CT/tools/ct.py validate <plan> --strict --addon-src <addon folder>`, then `compile` into `build/<name>.ct`. Inspect `lines` partial matches. Check Blizzard UI Lua for level 9. For a Blizzard window, check its host and tested interactions on each client in `$CT/docs/stock-windows.html`.
+1. Run `$PY $CT/tools/ct.py validate <plan> --strict --addon-src <addon folder>`, then `compile` into `build/<name>.ct`. Inspect `lines` partial matches. Check Blizzard UI Lua (`ct setup --ui-source` for levels 10–11, or `CT_UI_SOURCE_*` for level 9). For a Blizzard window, check its host and tested interactions on each client in `$CT/docs/stock-windows.html`.
 2. Review cards against `$CT/CheckThat/UI/Card.lua` and the rubric in `reference.md`. Use an independent reviewer when available. Report `coverage` and changes since the last run.
 3. Require `$PY $CT/tools/ct.py check-plan ADDON PLAN [PLAN ...] --out build/review.json` in import order. Rebuild after edits. Withhold ready status on missing tools, missing proof or failure. Flow replay alone assumes evidence. Report remaining live observations separately.
 4. For `ct: 2`, follow the rendered handoff in `reference.md`. Read `$CT/docs/visual-setup.md` for Playwright and MCP. Add `--visual` to the gate. Never substitute browser evidence for a player verdict.

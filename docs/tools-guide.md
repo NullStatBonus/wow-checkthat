@@ -17,6 +17,11 @@ For a working example, [verify a behavior, test a deliberate defect and hand off
 | Check simulated text fit, visible controls and callback delivery from a browser click | [`ct check-plan --visual`](visual-setup.md#run-your-first-rendered-plan) on a version 2 plan | No | Yes |
 | Review offline widget states and drive a paused test in a browser | [`ct test --render`, `ct visual` and `--live`](addon-tests.md#optional-browser-review) | No | Yes |
 | Your addon's Lua logic, events, frames, saved variables, mocks, and CheckThat integration work on Era and Forever, against each client's measured enums, constants and frames | `ct test` | No | Yes |
+| See where test time goes when a test file is slow | [`ct test --timing`](addon-tests.md#run-ct-test) | No | Yes |
+| Check simulation assumptions and per-claim coverage (`HIGH`, `PARTIAL`, `LOW`) | [`ct test --confidence`](addon-tests.md#good-to-know) (`--confidence-min`) | No | Yes |
+| Check whether your `ct test` suite catches code changes | [`ct mutate`](addon-tests.md#good-to-know) | No | Yes |
+| Check shared test slots, free memory, and load on this computer | [`ct slots`](addon-tests.md#share-one-computer) | No | No |
+| Download or verify Blizzard's UI code for offline levels 10 and 11 | [`ct setup --ui-source`](offline-and-recordings.md#run-blizzards-own-ui-lua-optional) | No | Yes |
 | Every required scenario and named assertion ran on each selected client | [`ct test` with required scenarios](verification.md#name-the-expected-outcomes) | No | Yes |
 | The expected assertion caught a known regression | [Author-selected faults](verification.md#break-the-counter-in-a-copy) | No | Yes |
 | Pinned stock UI providers loaded for the selected builds | [UI source verification](verification.md#use-blizzard-ui-code) | No | Yes |
@@ -86,7 +91,7 @@ CheckThat needs no other addon. These optional addons improve it when installed,
 - `CT_UI_SOURCE_ERA` for the Classic Era fake client.
 - `CT_UI_SOURCE_FOREVER` for the Forever fake client.
 
-At offline level 9, the fake client runs Blizzard's utility Lua from that folder in place of stubs and hand ports. Nothing is copied into CheckThat. `ct setup --ui-source` downloads both folders and prints the variables. Run `ct doctor` to list each folder it finds. See [Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional).
+Offline levels 10 and 11 (the default for `ct test`) require Blizzard's UI code and find the copy from `ct setup --ui-source` automatically. At offline level 9, the fake client loads Blizzard's utility Lua optionally from `CT_UI_SOURCE_ERA` and `CT_UI_SOURCE_FOREVER`. Nothing is copied into CheckThat. Run `ct doctor --tools` to check both clients. See [Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional).
 
 ## Stable commands
 

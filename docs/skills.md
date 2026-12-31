@@ -100,7 +100,7 @@ The first Sonnet run of `kill-counter` failed. The sample addon said that it cou
 
 ## Compare installed guidance
 
-From a trusted checkout, run `.venv/bin/python tools/ct.py doctor --tools --compare-skills "$HOME/.codex/skills"`. Substitute the parent directory of both skills for another installation. For an extracted toolkit, use the directory containing `ct-test-plan` and `ct-verify`. This check does not compare `ct-write-tests`. For a plugin, use its `skills` directory.
+From a trusted checkout, run `.venv/bin/python tools/ct.py doctor --tools --compare-skills "$HOME/.codex/skills"`. Substitute the parent directory of the skills for another installation. For an extracted toolkit, use the directory containing `ct-test-plan`, `ct-verify`, and `ct-write-tests`. The check compares all three skills. For a plugin, use its `skills` directory.
 
 This read-only check compares the Markdown guides and YAML examples even when both copies have the same version. It accounts for the plugin's renamed skills and Windows line endings. Exit 0 means the tools are ready and the files match. Exit 1 indicates a difference or missing prerequisite. Exit 2 means the comparison could not run. Review different files before replacing a local copy.
 
