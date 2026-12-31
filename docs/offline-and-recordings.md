@@ -8,7 +8,7 @@
 
 In addition to standalone Lua unit tests ([Test your addon's Lua](addon-tests.md)), a CheckThat plan YAML can include an `offline:` block that loads your addon's TOC files in the fake WoW client, runs scripted checks and Lua hooks, and replays real WoW API calls captured with CTProbe.
 
-All commands below use `ct` ([Set up the tools](setup.md)) and need LuaJIT (except `ct recordings`, which needs only Python).
+All commands below use `ct` ([Set up the tools](setup.md)) and need LuaJIT (except `ct recordings --src`, which needs only Python; `ct recordings --suggest FOLDER` runs `ct test` and needs LuaJIT).
 
 ## Check addon code offline
 
@@ -28,7 +28,7 @@ ct offline plans/myaddon.yaml --addons . --client both -o build/offline.xml
 ```yaml
 offline:
   toc: MyAddon/MyAddon_Vanilla.toc
-  level: 9
+  level: 11   # or level: 9 without Blizzard UI code
   tocs:
     era: MyAddon/MyAddon_Vanilla.toc
     forever: MyAddon/MyAddon_Camelot.toc
@@ -218,15 +218,16 @@ Vendor, trainer, and auction calls return nothing unless that game window is ope
 
 Unlike `/ctp record` calls, harvested static game data answers automatically when you set `offline.recordings` or pass `--recordings`. Run `ct recordings -o MyAddon/recordings --merge` after a harvest. It writes `<client>-<kind>.json` into your folder for each harvest you ran in game:
 
-- **Level 8 and 9:**
+- **Level 8 and up:**
   - `/ctp harvest maps` (`<client>-maps.json`): answers `C_Map.GetMapInfo`, `GetMapChildrenInfo`, `GetWorldPosFromMapPos`, `GetMapWorldSize`, and `GetMapRectOnMap`. At level 9, it also answers `C_Map.GetMapGroupID` and `GetMapGroupMembersInfo`. Without it, the fake client knows only a small map tree around Stormwind City.
   - `/ctp harvest spells <first> <last>` (`<client>-spells.json`): answers `GetSpellInfo`, `GetSpellTexture`, `C_Spell.GetSpellInfo`, `GetSpellName`, `GetSpellTexture`, and `DoesSpellExist`. Without it, the fake client knows no spells.
-- **Level 9 only:**
+- **Level 9 and up (including levels 10 and 11):**
   - `/ctp harvest items <first> <last>` (`<client>-items.json`): feeds `GetItemInfo`, `GetItemFamily`, `GetItemSpell`, `IsUsableItem`, `GetItemSetInfo`, `GetItemStats`, `GetItemInfoInstant`, `IsItemKeystoneByID`, and their `C_Item.*` forms. Revision 2 of the item file adds optional `maxStack` from the eighth return of `GetItemInfo`, plus `minLevel`, `sellPrice`, `expansionID`, `setID`, `isCraftingReagent` and `itemDescription`. Older files still load. The probe reads these fields from the existing call.
   - `/ctp harvest atlases` (`<client>-atlases.json`): answers `C_Texture.GetAtlasInfo`, `GetAtlasInfo`, `CreateAtlasMarkupWithAtlasSize`, and `Texture:SetAtlas`/`GetAtlas`.
   - `/ctp harvest spellflags <first> <last>` (`<client>-spellflags.json`): answers passive, harmful, helpful, range, auto-repeat, important, usable, subtext, description, base cooldown, power cost, and max-stack spell queries plus `GetSchoolString`.
   - `/ctp harvest traits` (`<client>-traits.json`): answers Era named talent tabs (`GetTalentInfo` and related calls) and Forever spec trees (`C_ClassTalents.GetTraitTreeForSpec`, `C_Traits.*`, and `GetSpecializationInfoForClassID`).
   - `/ctp harvest itemclasses` (`<client>-itemclasses.json`): answers `GetItemClassInfo`, `GetItemSubClassInfo`, and their `C_Item.*` forms.
+  - `/ctp harvest widgets` (`<client>-widgets.json`): feeds recorded default return values for widget methods.
 
 Plain `GetItemInfo` and `C_Item.GetItemInfo` call recordings in your `<client>.json` do not seed the item model automatically. To seed items from your folder, run `/ctp harvest items`. Otherwise, mock the call in your own test or plan with a recording or a value:
 
@@ -264,9 +265,11 @@ Detailed rules and fake-client limits for `offline:` blocks at level 9 and up (c
 - **How a `hooks:` file fails.** A missing file, a file that fails to load or raises when run, a file that does not return a table of functions, a `hook:` step whose name is missing from that table, or a `hook:` step without `offline.hooks` all fail the load step before any addon file runs. The hooks file executes only after the other load checks pass.
 - **Nil-read report and `--build`.** CheckThat lists every global read as `nil` by your addon's own files (excluding `Libs/`, `Libraries/`, and your `hooks:` file). This report is advisory and never fails a run. When local census manifests (`tests/manifests/*.json`) match the interface, `ct offline` splits nil reads into present in that build's census, set by addon code, and absent from it. When several builds share an interface, names stay unclassified until you pass `--build <build>` (run with `--client era` or `--client forever` rather than `--client both`, because `--build` names one build).
 
-## Run Blizzard's own UI Lua (optional)
+<a id="run-blizzards-own-ui-lua-optional"></a>
 
-Offline levels 10 and 11 (the default for `ct test`) require Blizzard's UI code and find the copy from `ct setup --ui-source` automatically. At level 9, the fake client loads Blizzard's utility Lua (math, table, color, aura, item, and pool helpers) optionally in place of stubs or hand-written ports when you point it at a local copy for each client. Each variable names a folder holding `Interface/AddOns/Blizzard_*`: a source checkout for that client's branch, or the client's exported interface files. Add them to `.ct.env` ([Local paths](harvesting.md#local-paths)):
+## Run Blizzard's own UI Lua
+
+Offline levels 10 and 11 (the default for `ct test`) **require** Blizzard's UI code and find the copy from `ct setup --ui-source` automatically. Passing `--ui-source` explicitly (on `ct test`, `ct offline`, `ct check-plan`, or `ct verify-addon`) validates explicit `CT_UI_SOURCE_ERA` / `CT_UI_SOURCE_FOREVER` pins and does not fall back to the default cache. At level 9, the fake client loads Blizzard's utility Lua (math, table, color, aura, item, and pool helpers) optionally in place of stubs or hand-written ports when you point it at a local copy for each client. Each variable names a folder holding `Interface/AddOns/Blizzard_*`: a source checkout for that client's branch, or the client's exported interface files. Add them to `.ct.env` ([Local paths](harvesting.md#local-paths)):
 
 ```
 CT_UI_SOURCE_ERA=/path/to/classic-era-ui-source
@@ -277,7 +280,7 @@ CT_UI_SOURCE_FOREVER=/path/to/forever-ui-source
 - **What runs.** Utility addons (`Blizzard_SharedXMLBase`, `Blizzard_SharedXML`, `Blizzard_FrameXMLBase`, `Blizzard_FrameXMLUtil`, `Blizzard_Colors`, and others) run in a sandbox backed by the fake client. No panel is built. Files that fail on missing engine behavior are skipped, keeping the older answer. Widget files (scroll bars, scroll boxes, help tips, tooltips) install too: the fake client reads source intrinsic types (`EventFrame`, `EventButton`) and runs child `OnLoad` handlers before parent `OnLoad` handlers.
 - **What it replaces.** Blizzard definitions replace census stubs and hand-written ports. Census tables keep their identity and gain real members. `tools/coverage.py` counts installed names as modeled (`"Blizzard UI Lua"`).
 
-**Get the code.** Run `ct setup --ui-source` once for each game version, or `ct setup --ui-source era` for one client. It needs Git, LuaJIT and network access, and downloads about 50 MB for each client. The copy goes to `~/.cache/checkthat/ui` (`%LOCALAPPDATA%\checkthat\ui` on Windows), in a folder named by the client and the pinned commit, so a toolkit upgrade keeps it. Set `CT_UI_CACHE` to use another folder. Later runs verify the copy without the network. Two runs at once share one download, and a stopped download leaves no half copy. After a toolkit upgrade with a new game version, run it again and replace the lines you saved. Level 10 finds the copy by itself. For level 9, set the printed variables before running [the verification example](verification.md#use-blizzard-ui-code).
+**Get the code.** Run `ct setup --ui-source` once for each game version, or `ct setup --ui-source era` for one client. It needs Git, LuaJIT and network access, and downloads about 50 MB for each client. The copy goes to `~/.cache/checkthat/ui` (`%LOCALAPPDATA%\checkthat\ui` on Windows), in a folder named by the client and the pinned commit, so a toolkit upgrade keeps it. Set `CT_UI_CACHE` to use another folder. Later runs verify the copy without the network. Two runs at once share one download, and a stopped download leaves no half copy. After a toolkit upgrade with a new game version, run it again and replace the lines you saved. Levels 10 and 11 find the cached copy automatically. For level 9 or explicit `--ui-source` verification runs, set the printed `CT_UI_SOURCE_ERA` and `CT_UI_SOURCE_FOREVER` variables ([the verification example](verification.md#use-blizzard-ui-code)).
 
 For one client, run `python3 tools/ui_source.py --prepare era --helper Accumulate --helper GetTime` from the tools root. Use `--prepare forever` for Forever. This works in the installed skill bundle with Git and LuaJIT. It checks the configured client folder first. The environment takes precedence over `CT_ENV`, the current directory’s `.ct.env` and `~/.checkthat.env`, in that order. From an addon folder use the full path to `tools/ui_source.py`. Preparation verifies that checkout and reports available level 9 providers for the requested names. Correct a missing or mismatched configured folder before continuing. An unset or empty client path selects the copy from `ct setup --ui-source` and downloads it when it is missing. A source checkout uses its `build/wus-*` folders first when they exist. An unclassified name has no matching inventory entry. A successful probe cannot show which code the addon exercised.
 

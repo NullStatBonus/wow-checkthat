@@ -55,7 +55,24 @@ Split CI into two jobs: fast offline checks on every pull request, and strict re
 
 ### On every pull request (no WoW needed)
 
-Run one command in any CI runner that has Python 3, PyYAML, jsonschema, and LuaJIT:
+Install Python 3, LuaJIT, Git (for level 11 Blizzard UI source), and a pinned CheckThat toolkit release on the CI runner, then run `ct check`:
+
+```yaml
+# .github/workflows/checkthat.yml (Ubuntu runner)
+- name: Install LuaJIT and CheckThat toolkit
+  run: |
+    sudo apt-get update && sudo apt-get install -y luajit python3 python3-venv unzip
+    curl -fsSL -o /tmp/checkthat.zip \
+      https://github.com/NullStatBonus/wow-checkthat/releases/download/v1.9.0/CheckThat-toolkit-1.9.0.zip
+    unzip -q /tmp/checkthat.zip -d "$RUNNER_TEMP/ct"
+    CT="$RUNNER_TEMP/ct/ct-test-plan/ct"
+    chmod +x "$CT/tools/ct"
+    python3 "$CT/tools/ct.py" setup
+    "$CT/tools/ct" setup --ui-source   # omit if tests declare level = 9
+    echo "$CT/tools" >> "$GITHUB_PATH"
+```
+
+Run one command once `ct` is on `PATH`:
 
 ```sh
 ct check MyAddon plans/myaddon.yaml --strict --report build/report.md
@@ -64,17 +81,22 @@ ct check MyAddon plans/myaddon.yaml --strict --report build/report.md
 It runs your tests on each client that the addon has a TOC for, checks the plan, its log lines and its `offline:` block, and replays the import. It exits with an error at the first failure. `--strict` also fails on a log line that the source lacks, a missing required scenario and a skipped stage. A stage that does not apply to your addon shows `n/a` and passes. Publish `build/report.md` with the build.
 
 - **No plan yet:** leave the plan out: `ct check MyAddon --strict`. Add `--tests tests` when the tests are outside the addon folder.
-- **With a plan:** keep the tests in `MyAddon/tests/` with `scenarios.json`, and put the `NAME.review.json` file beside the plan. See [Check a plan before handoff](verification.md#check-a-plan-before-handoff).
-- **Blizzard UI code in CI:** default level 11 runs need Git and `ct setup --ui-source` in the job before `ct check` or `ct test` (never upload or cache that code in CI; [Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional)). If the job cannot download it, set `level = 9` in tests and offline blocks (`CT_TEST_LEVEL=9` sets level 9 for `ct test` alone, not `ct verify-addon`).
+- **With a plan:** declare `purpose: foundation` or `purpose: feature` in the plan YAML, keep the tests in `MyAddon/tests/` with `scenarios.json` and `faults.json` (required by `ct check-plan` for foundation and critical feature scenarios), and put the `NAME.review.json` file beside the plan. See [Check a plan before handoff](verification.md#check-a-plan-before-handoff).
+- **Blizzard UI code in CI:** default level 11 runs need Git and `ct setup --ui-source` in the job before `ct check` or `ct test` (never upload or cache that code in CI; [Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional)). If the job cannot download it, set `level = 9` in tests and offline blocks (`CT_TEST_LEVEL=9` sets level 9 for `ct test` and `ct check-plan`, but `ct verify-addon` ignores it and still runs level 11 unless the tests themselves declare `level = 9`).
 - **Timeouts and cache in CI:** each test stops after 300 seconds by default (`CT_TEST_TIMEOUT` changes the limit; [Time and script limits](addon-tests.md#good-to-know)). Set `CT_CACHE=0` to disable the compiled test cache ([Fast test start and cache](addon-tests.md#fast-test-start-and-cache)).
 
 The single commands (`ct test`, `ct validate`, `ct lines`, `ct replay-flow`, `ct offline`) stay for when you work on one part.
 
-For format 2 plans, [set up visual testing](visual-setup.md#run-your-first-rendered-plan) on the CI runner, including `NODE_PATH` and Chromium. Keep the plan review, scenario manifest and applicable faults with your source. Use local assets and run the rendered gate:
+For format 2 plans, [set up visual testing](visual-setup.md#set-up-automated-browser-checks) on the CI runner, including `NODE_PATH`, Chromium (`playwright install --with-deps chromium` on Linux), and Pillow if your addon uses BLP or compressed/24-bit TGA textures. Keep the plan review, scenario manifest and applicable faults with your source.
 
-```sh
-ct check-plan MyAddon plans/rendered.yaml --visual --art /path/to/private/art --build-dir build/rendered --out build/rendered.json
-```
+- **Public cloud CI (no private WoW assets):** use `--visual-profile synthetic` (strips `Fonts\FRIZQT__.TTF` only; other WoW fonts still need local assets):
+  ```sh
+  ct check-plan MyAddon plans/rendered.yaml --visual --visual-profile synthetic --build-dir build/rendered --out build/rendered.json
+  ```
+- **Local or self-hosted runner with private game art:** `ct check --visual` does not take `--art` or `--wow`, so run `ct check-plan` directly with `--art`:
+  ```sh
+  ct check-plan MyAddon plans/rendered.yaml --visual --art /path/to/private/art --build-dir build/rendered --out build/rendered.json
+  ```
 
 Publish `build/rendered.junit.xml` with the other test results.
 
@@ -88,10 +110,10 @@ ct report --dest evidence --plan plans/myaddon.yaml --addon-src MyAddon --format
 
 `--strict` exits `1` if any step failed or is unverified, if there are no runs in `evidence/`, or if a run revision is unreadable. Publish `live.xml` as a JUnit report.
 
-Before a first live run, run the local gate below. For a two-client verification report, use the [verification guide](verification.md) with the required scenarios under `MyAddon/tests/`. Its offline gate checks assertion coverage, confidence and optional faults before you request player evidence. Use the version from both addon TOCs:
+Before a first live run, run the local gate below. For a two-client verification report, use the [verification guide](verification.md) with the required scenarios under `MyAddon/tests/`. Its offline gate checks assertion coverage, confidence, and author faults when you pass `--faults` (`ct verify-addon` does not auto-discover `faults.json` unless you pass it). Use the version from both addon TOCs:
 
 ```sh
-ct verify-addon MyAddon plans/myaddon.yaml --expect-version <addon-version> --offline-only --out build/verification.json
+ct verify-addon MyAddon plans/myaddon.yaml --expect-version <addon-version> --offline-only --faults MyAddon/tests/faults.json --out build/verification.json
 ```
 
 ## 4. Before sending a plan to a tester
@@ -108,18 +130,18 @@ For format 2 plans, run the rendered gate with the same browser and assets as CI
 
 To have a coding agent build or update the whole integration, point it at [CheckThat integration contract for coding agents](agent-integration.md). For an installed release, use the contract from the matching release tag. When reviewing a change, use the contract and toolkit from the same commit. Follow its Procedure to update the bridge file, tests and plans. Write the integration stamp only after every applicable Verify command passed. Keep an existing stamp if any required check remains open.
 
-If you use coding-agent skills ([Plan skills](skills.md)), paste this section into your addon repository's `AGENTS.md` and replace the placeholder names. (With the Claude Code plugin, the skill names are `/checkthat:plan`, `/checkthat:verify`, and `/checkthat:write-tests`; with the toolkit zip, they are `/ct-test-plan`, `/ct-verify`, and `/ct-write-tests`.)
+If you use coding-agent skills ([Coding-agent skills](skills.md)), paste this section into your addon repository's `AGENTS.md`, replace the placeholder names, and add the `CheckThat integration:` stamp from [agent-integration.md](agent-integration.md) once the Verify commands pass. (With the Claude Code plugin, the skill names are `/checkthat:plan`, `/checkthat:verify`, and `/checkthat:write-tests`; with the toolkit zip, they are `/ct-test-plan`, `/ct-verify`, and `/ct-write-tests`.)
 
 ```markdown
 ## CheckThat
 
-CheckThat runs fast offline Lua tests (`ct test`) and guided in-game test plans. Write plans with `/ct-test-plan` and read finished runs with `/ct-verify`.
+CheckThat runs fast offline Lua tests (`ct test`) and guided in-game test plans. Write offline tests with `/ct-write-tests`, author plans with `/ct-test-plan`, and read finished runs with `/ct-verify`.
 
-- **Unit tests first.** Put logic, event, saved-variable, and mock tests in `tests/test_*.lua` and run `ct test MyAddon --tests tests`. Reserve in-game plan steps for what the fake client cannot prove.
+- **Unit tests first.** Put logic, event, saved-variable, and mock tests in `MyAddon/tests/test_*.lua` (excluded in `.pkgmeta` `ignore:` when packaging) and run `ct test MyAddon`. (Only use a separate top-level `tests/` folder with `--tests tests` when you do not use plans, `ct check-plan`, or `ct verify-addon`.) Reserve in-game plan steps for what the fake client cannot prove.
 - **The plan lives here.** `plans/myaddon.yaml` is the plan of record. Update it in the same change as any log line, fact, or entry it checks. Keep the first step as a version check. Never renumber or rename a step id.
 - **Prefer automatic steps.** Any check proven by a log line, a fact, or an entry should be an `auto` step. Keep manual steps for what only eyes on screen can confirm.
 - **Stable log lines.** Write one log line at each decision point with the values that prove it. Rewording a checked line is a plan change. Never log character names or chat text.
 - **One integration file.** Keep all `CheckThat` calls in one file, each guarded, so the addon works without CheckThat.
-- **Declare slash commands.** Call `CheckThat.Commands("MyAddon", { "/my" })` at load and list the same prefixes in the plan's `commands:` so steps get Run buttons.
-- **Pre-run gate:** Run `ct check MyAddon plans/myaddon.yaml --strict`. It tests the addon on each client, checks the plan and writes `build/myaddon.ct`. Fix every finding before testing in WoW. For a format 2 plan, keep its tests in `MyAddon/tests/` and run `ct check-plan MyAddon plans/rendered.yaml --visual --art /path/to/private/art --build-dir build/rendered --out build/rendered.json` with the configured browser and local assets.
+- **Declare slash commands.** Call `CheckThat.Commands("MyAddon", { "/my" })` at load (or `PLAYER_LOGIN`) and list the same prefixes in the plan's `commands:` so steps get Run buttons.
+- **Pre-run gate:** Run `ct check MyAddon plans/myaddon.yaml --strict`. It tests the addon on each client, checks the plan and writes `build/myaddon.ct`. Fix every finding before testing in WoW. For a format 2 plan, run `ct check-plan MyAddon plans/rendered.yaml --visual --art /path/to/private/art --build-dir build/rendered --out build/rendered.json` with the configured browser and local assets (or `--visual-profile synthetic` in public CI when only `Fonts\FRIZQT__.TTF` is used).
 ```

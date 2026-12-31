@@ -47,7 +47,7 @@ For a working example, [verify a behavior, test a deliberate defect and hand off
 | Verify both clients with [offline and live evidence](addon-tests.md#verify-both-clients) | `ct verify-addon ADDON PLAN --expect-version VERSION` | Full check only | Yes |
 | Compare programmatic widget observations and available timer frame counts with the same offline build (maintainers) | `ct behavior --src <CTProbe.lua>` | Yes (once to collect) | Yes |
 | Check and merge one collection session's gap readings (maintainers) | `ct gaps --src <CTProbe.lua> [--check]` | Yes (once to collect) | No |
-| List the `/ctp record` lines for the calls your tests saw answer nothing | `ct recordings --suggest` | No | No |
+| List the `/ctp record` lines for the calls your tests saw answer nothing | `ct recordings --suggest FOLDER` | No | Yes |
 | Check Python, LuaJIT, and where `ct collect` looks for saved variables | `ct doctor --tools`, `ct doctor` | Only without `--tools` | No |
 
 ## Glossary
@@ -57,7 +57,7 @@ For a working example, [verify a behavior, test a deliberate defect and hand off
 - **Step:** One check inside a plan: what the tester does, what they expect to see on screen, and what CheckThat verifies.
 - **Auto / manual:** A `manual` step waits for the tester to click Pass, Partial, Fail, or Skip. An `auto` step records its own result as soon as its checks pass or fail (or its timeout expires); a tester's click still wins. (An `async` step is evaluated immediately when the run starts.)
 - **Evidence:** Objective data CheckThat reads while a step is open: addon debug log lines, reported facts, game-state probes, and Lua error counts.
-- **Verdict:** The outcome recorded for a step (`pass`, `partial`, `fail`, `skip`, `unverified`, or `inapplicable`).
+- **Verdict:** The outcome recorded for a step (`pass`, `partial`, `fail`, `skip`, `unverified`, `inapplicable`, `pending`, or `deselected`).
 - **Pass / fail / unverified / contradicted:**
   - **Pass:** The step succeeded and every required check passed.
   - **Fail:** The tester marked the step failed, an auto step failed a check, or a required check contradicted a tester's pass.
@@ -95,7 +95,7 @@ Offline levels 10 and 11 (the default for `ct test`) require Blizzard's UI code 
 
 ## Stable commands
 
-From 1.0 these `tools/ct.py` commands keep their arguments and output: a change only adds. `doctor --tools`, `-o` and `--out` creating missing folders, and the installed-copy `--dest` warning (on stderr) are such additions. Each JSON output and each JSON file they write for a reader has `"format": 1`. It rises only when a key changes meaning or goes. A new key does not raise it, so ignore keys you do not know.
+From 1.0 these `tools/ct.py` commands keep their arguments and output backward-compatible: changes are additive. `doctor --tools`, `-o` and `--out` creating missing folders, and the installed-copy `--dest` warning (on stderr) are such additions. Each JSON output and each JSON file written for a reader carries a whole-number `"format"` starting at `1`. Reports raise `"format"` when additive report sections or keys are introduced (for example, `ct test --format json` uses formats `1`–`11`, `ct drift` and `ct check-plan` use `1`–`2`, and `ct verify-addon` writes format `20`), while keeping existing keys unchanged so readers can safely ignore keys they do not recognize.
 
 - `validate`
 - `compile`

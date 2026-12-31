@@ -167,7 +167,7 @@ BUNDLE += tools/ctprobe/author/README.md tools/ctprobe/author/CTProbe/CTProbe.lu
           tools/ctprobe/CTProbe/Recorder.lua tools/ctprobe/CTProbe/ProbeLists.lua tools/ctprobe/CTProbe/FreezeWrites.lua \
           tools/ctprobe/behavior/test_behavior.lua tools/ctprobe/freeze_writes/test_freeze_writes.lua \
           tools/ctprobe/table_keys/test_table_keys.lua tools/ctprobe/gaps.json
-BUNDLE += tools/plan_check.py tools/plan_observer.lua schema/test-plan-v2.schema.json docs/visual-setup.html docs/stock-windows.html
+BUNDLE += tools/plan_check.py tools/plan_observer.lua schema/test-plan-v2.schema.json docs/stock-windows.html
 BUNDLE_DIR := CheckThat tools/events tools/clients tools/recordings tests/fixtures/Seeded examples/HelloCT examples/RowCheck examples/LootCheck evals/ct-test-plan/fixtures/SampleAddon
 
 # Keep bundle lists out of recipe command lines, which can exceed Windows shell limits.
@@ -194,7 +194,7 @@ build-plugin:
 	done; \
 	"$$PYTHON3" tools/bundle.py "$(PLUGIN_DIR)/skills/plan/ct" || exit 1; \
 	ver=$$(cat "$(PLUGIN_DIR)/skills/plan/ct/VERSION"); sha=$$(git rev-parse --short=12 HEAD 2>/dev/null); ver="$$ver$${sha:++$$sha}"; \
-	printf '{\n  "name": "checkthat",\n  "version": "%s",\n  "description": "Draft CheckThat test plans and read finished runs back against them.",\n  "license": "MIT"\n}\n' "$$ver" > "$(PLUGIN_DIR)/.claude-plugin/plugin.json"; \
+	printf '{\n  "name": "checkthat",\n  "version": "%s",\n  "description": "Write offline Lua tests, draft CheckThat test plans, and verify finished runs.",\n  "license": "MIT"\n}\n' "$$ver" > "$(PLUGIN_DIR)/.claude-plugin/plugin.json"; \
 	echo "built $(PLUGIN_DIR)"
 
 # Build the agent-neutral toolkit: ct-test-plan, ct-verify and ct-write-tests in the install-skill layout, without a private Python,

@@ -17,7 +17,7 @@ A plan SHALL be one YAML file per addon validated by the published JSON Schema s
 - **THEN** validation fails
 
 ### Requirement: Steps have a fixed deterministic shape
-Each step SHALL have a stable `id` independent of numbering, `title`, `action`, `expect` in player-visible words, and `verify` modes; and MAY have `clients`, `requires`, `setup`, `assertions`, `reviewer`, `cleanup`, `reload`, `notes`, `async`. `action.text` SHALL be a string or a list of two to six strings, one player action each. `expect` SHALL be a string or a list of two to six strings, one result each. Sections group steps and MAY add shared `requires`, `setup` and `clients`, which compilation SHALL merge into every member step. A plan MAY carry a once-per-run `preamble` and a `handoff`.
+Each step SHALL have a stable `id` independent of numbering, `title`, `action`, `expect` in player-visible words, and `verify` modes; and MAY have `clients`, `requires`, `setup`, `assertions`, `reviewer`, `cleanup`, `reload`, `notes`, `async`. `action.text` SHALL be a string or a list of one to six strings, one player action each (a one-item list requires plan revision 5). `expect` SHALL be a string or a list of one to six items (strings or `{ text, proof }` objects), one result each (a one-item list requires plan revision 5). Sections group steps and MAY add shared `requires`, `setup` and `clients`, which compilation SHALL merge into every member step. A plan MAY carry a once-per-run `preamble` and a `handoff`.
 
 #### Scenario: Section prerequisites inherited
 - **WHEN** a section declares a requirement
@@ -28,8 +28,8 @@ Each step SHALL have a stable `id` independent of numbering, `title`, `action`, 
 - **THEN** validation accepts it and the compiled step keeps the list
 
 #### Scenario: One-item list
-- **WHEN** `action.text` or `expect` is a list of one string
-- **THEN** validation fails and says to write a string
+- **WHEN** `action.text` or `expect` is a list of one item
+- **THEN** validation accepts it and raises plan revision (`needs`) to at least 5
 
 #### Scenario: Markdown in a list item
 - **WHEN** a list item uses backticks
@@ -51,7 +51,7 @@ Each step SHALL have a stable `id` independent of numbering, `title`, `action`, 
 - **THEN** validation fails
 
 ### Requirement: Assertions and probes are typed
-Assertions SHALL be `log` (named log source, one of equals, contains, pattern, with scope attempt, run or session, optional absent, optional `capture`), `log-sequence` (ordered matchers, and an item after the first MAY give `within`), or `state` (probe from a closed registry: addon-loaded, global-value, frame-shown, money, bag-free-slots, item-count, frame-text, bind-location, in-combat; operator; value). A `state` assertion MAY give `name` (an addon, a global or a frame), `path` (a dotted field of a table global), `id` (the item of `item-count`, a number) and `bag` (the one bag of `bag-free-slots`, a whole number). Scope `attempt` reads the lines written after the step's attempt opened, `run` the lines written after the current run started (across `/reload`), and `session` the whole retained log. Any assertion MAY be `diagnostic`, recorded but never gating. `verify` SHALL be a set of `player`, `assertions`, `reviewer`; `assertions` requires assertions to exist and vice versa; `reviewer` requires reviewer text kept verbatim.
+Assertions SHALL be `log` (named log source, one of equals, contains, pattern, with scope attempt, run or session, optional absent, optional `capture`), `log-sequence` (ordered matchers, and an item after the first MAY give `within`), `fact`, `snapshot` (plan revision 5), or `state` (probe from a closed registry: addon-loaded, global-value, frame-shown, money, bag-free-slots, item-count, frame-text, bind-location, in-combat, plus plan revision 5 probes frame-rect, frame-overlap, frame-alpha, frame-strata, frame-texture, frame-enabled, cvar-value, tooltip-line, is-secure; operator; value). A `state` assertion MAY give `name` (an addon, a global or a frame), `path` (a dotted field of a table global), `id` (the item of `item-count`, a number) and `bag` (the one bag of `bag-free-slots`, a whole number). Scope `attempt` reads the lines written after the step's attempt opened, `run` the lines written after the current run started (across `/reload`), and `session` the whole retained log. Any assertion MAY be `diagnostic`, recorded but never gating. `verify` SHALL be a set of `player`, `assertions`, `reviewer`; `assertions` requires assertions to exist and vice versa; `reviewer` requires reviewer text kept verbatim.
 
 #### Scenario: Unknown probe
 - **WHEN** an assertion names a probe absent from the registry

@@ -39,11 +39,9 @@ jobs:
           make build
           make build-toolkit
           .venv/bin/python tools/verify_toolkit.py --installed "$PWD/build/toolkit/ct-test-plan/ct"
-      - name: Agent guide tabs
+      - name: Window inventory
         if: matrix.client == 'era'
-        run: |
-          node tools/visual-tests/guide.cjs
-          node tools/visual-tests/windows.cjs
+        run: node tools/visual-tests/windows.cjs
       - name: Browser observations
         run: node tools/visual-tests/observe.cjs
       - name: Viewer and input

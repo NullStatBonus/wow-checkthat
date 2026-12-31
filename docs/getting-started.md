@@ -20,7 +20,7 @@ ct doctor --tools
 
 Check the toolkit version on the first line. This guide needs 1.9.0 or newer for default level 11, `ct init`, and `ct check`. You should see `PyYAML and jsonschema found` and a path for `luajit`, with exit code `0`.
 
-`ct test` runs offline level 11 by default, which needs Blizzard's UI code once per game version. Run `ct setup --ui-source` once (needs Git and network access; [Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional)), or set `CT_TEST_LEVEL=9` to run `ct test` without it.
+`ct test` runs offline level 11 by default, which needs Blizzard's UI code once per game version. Run `ct setup --ui-source` once (needs LuaJIT, Git, and network access; [Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional)), or set `CT_TEST_LEVEL=9` to run `ct test` without it.
 
 Next, copy `examples/HelloCT` from your CheckThat toolkit (inside `ct-test-plan/ct/examples/HelloCT`, `skills/plan/ct/examples/HelloCT`, or a git checkout) into a clean working folder.
 
@@ -34,6 +34,7 @@ Run the remaining commands **from the parent of `HelloCT/`**. If you see `Core.l
 - `HelloCT/tests/scenarios.json` — the expected assertions and events for each client
 - `HelloCT/tests/faults.json` — two deliberate defects for the [next exercise](verification.md#break-the-counter-in-a-copy)
 - `HelloCT/plans/hello.yaml` — a two-step in-game plan with an offline block
+- `HelloCT/plans/hello.review.json` — the step-to-scenario review map read by `ct check` and `ct check-plan`
 
 ## 1. Run fast Lua tests without WoW
 
@@ -65,7 +66,7 @@ When you have a plan, run one command before you give it to a player:
 ct check MyAddon MyAddon/plans/myaddon.yaml
 ```
 
-It runs the handoff steps in order and stops at the first failure. It prints one line for each step and tells you the next command. It writes the `.ct` file and the reports to `build/`. The plan needs a `.review.json` file beside it. [See how to check a plan](verification.md#check-a-plan-before-handoff). A version 2 plan also needs `--visual`.
+It runs the handoff steps in order and stops at the first failure. It prints one line for each step and tells you the next command. It writes the `.ct` file and the reports to `build/`. The plan needs a `.review.json` file beside it. [See how to check a plan](verification.md#check-a-plan-before-handoff). A version 2 plan also needs `--visual` (add `--visual-profile synthetic` without local game fonts, or run `ct check-plan --visual --art DIR` when passing local artwork).
 
 ## 2. Validate the plan and run its offline checks
 
@@ -139,5 +140,5 @@ If `ct collect` does not find your WoW folder automatically, see [Point CheckTha
 - **Pick the right command for each check:** [Which command proves what](tools-guide.md)
 - **Test both Classic Era and Forever and compare runs:** [Collect evidence](harvesting.md)
 - **Add CheckThat to your addon repo and CI:** [Add CheckThat to an existing addon](adopting.md)
-- **Draft plans and review runs with a coding agent:** [Plan skills](skills.md)
+- **Draft tests, plans, and reviews with a coding agent:** [Coding-agent skills](skills.md)
 - **Hit an error or warning?** [Troubleshooting](troubleshooting.md)

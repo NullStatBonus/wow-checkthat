@@ -3,11 +3,11 @@
   "owner": {
     "name": "NullStatBonus"
   },
-  "description": "CheckThat plan tools for World of Warcraft addon developers: draft test plans, run them in a fake client, and verify finished runs.",
+  "description": "CheckThat testing tools for World of Warcraft addon developers: write offline Lua tests, draft test plans, run them in a fake client, and verify finished runs.",
   "plugins": [
     {
       "name": "checkthat",
-      "description": "Draft CheckThat test plans and read finished runs back against them.",
+      "description": "Write offline Lua tests, draft CheckThat test plans, and verify finished runs.",
       "source": {
         "source": "github",
         "repo": "NullStatBonus/wow-checkthat",

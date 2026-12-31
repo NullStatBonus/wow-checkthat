@@ -16,12 +16,14 @@ Quick fixes for the most common CheckThat errors and warnings.
 | `ct test` finds no TOC or skips test files | [`ct test` finds no TOC or skips files](#ct-test-finds-no-toc-file-or-skips-test-files) |
 | `ct offline` fails on `--addons` or `tocs.<client>` | [`ct offline` TOC and `--addons` errors](#ct-offline-cannot-find-your-toc-or-tocsclient) |
 | `Globals read as nil in this run` lists your saved variable | [Nil-read report lists a saved variable](#globals-read-as-nil-in-this-run-lists-your-saved-variable) |
+| `Insecure scripts exceeded the execution limit` in WoW | [Insecure scripts exceeded the execution limit](#insecure-scripts-exceeded-the-execution-limit) |
 | Step stays `unverified` in WoW or in the report | [Steps stuck `unverified`](#steps-stuck-unverified) |
 | CheckThat does not receive the test error, or coverage is not `confirmed` | [Error coverage](#checkthat-did-not-receive-the-test-error) |
 | No **Run** button on a step card in WoW | [Missing Run button in WoW](#missing-run-button-on-a-step-card-in-wow) |
 | A game value is `nil` in a test; `answered nothing` lines | [A value from the game is nil](#a-value-from-the-game-is-nil-in-a-test) |
 | `warning: ... Lua 5.1 reads \M as the letter M` | [Escape warning](#an-addon-file-has-an-escape-warning) |
 | `ct test` says that Blizzard's UI code is not set up | [Set up the code](#the-run-stops-because-blizzards-ui-code-is-not-set-up) |
+| `Missing libraries` listed as `.pkgmeta` externals | [Missing `.pkgmeta` libraries](#missing-libraries-listed-in-pkgmeta) |
 | Tests are slow, wait on slots, or hit the time limit | [Tests are slow, wait on slots, or time out](#tests-are-slow-wait-on-slots-or-time-out) |
 | A test passes or fails differently after updating | [Test behaves differently at the newest level](#a-test-passes-or-fails-differently-at-the-newest-level) |
 | Addon version, CheckThat version, or plan digest warning | [Version-mismatch and stale-plan warnings](#version-mismatch-and-stale-plan-warnings) |
@@ -184,7 +186,7 @@ If the game names CheckThat, save the report from `/ct log` before reloading. In
 
 **Cause:** most client functions exist offline but answer nothing. The `answered nothing` lines after the run name each one your addon called.
 
-**Fix:** mock the function in the test, or record it in game: run `ct recordings --suggest` for the `/ctp record` lines ([Answered-nothing report](offline-and-recordings.md#answered-nothing-report)).
+**Fix:** mock the function in the test, or record it in game: run `ct recordings --suggest MyAddon` (passing your addon folder) for the `/ctp record` lines ([Answered-nothing report](offline-and-recordings.md#answered-nothing-report)).
 
 ## An addon file has an escape warning
 
@@ -196,11 +198,23 @@ If the game names CheckThat, save the report from `/ct log` before reloading. In
 
 ## The run stops because Blizzard's UI code is not set up
 
-**Symptom:** `ct test`, `ct offline`, `ct check-plan` or `ct verify-addon` stops with `offline level 11 runs Blizzard's own UI code, and the code for era is not set up`.
+**Symptom:** `ct test`, `ct offline`, `ct check-plan` or `ct verify-addon` stops with `offline level 10 runs Blizzard's own UI code, and the code for era is not set up` (or `offline level 11 ...`), or an explicit `--ui-source` run says `CT_UI_SOURCE_ERA` / `CT_UI_SOURCE_FOREVER` is not set.
 
-**Cause:** `ct test` runs level 11, which always uses Blizzard's own UI code, as level 10 does. CheckThat cannot ship that code.
+**Cause:** `ct test` runs level 11 by default, which requires Blizzard's own UI code (just like level 10). CheckThat cannot ship that code. In addition, passing `--ui-source` explicitly validates `CT_UI_SOURCE_ERA` and `CT_UI_SOURCE_FOREVER` pins and does not fall back to the default `~/.cache/checkthat/ui` folder.
 
-**Fix:** run `ct setup --ui-source` once. Run it again after a toolkit upgrade with a new game version. To run without the code, put `level = 9` in the test and `level: 9` in the plan's offline block. `CT_TEST_LEVEL=9` does it for `ct test` alone. When the message says that a copy is modified or has the wrong commit, delete that folder and run the setup again.
+**Fix:**
+- Run `ct setup --ui-source` once (needs LuaJIT, Git, and network access). Run it again after a toolkit upgrade with a new game version.
+- For explicit `--ui-source` runs, export `CT_UI_SOURCE_ERA` and `CT_UI_SOURCE_FOREVER` (or add the lines `ct setup --ui-source` prints to `~/.checkthat.env` / `.ct.env`).
+- To run without Blizzard's UI code, set `level = 9` in the test and `level: 9` in the plan's offline block. `CT_TEST_LEVEL=9` overrides the level for `ct test` and `ct check-plan`, but `ct verify-addon` ignores it unless tests declare `level = 9`.
+- When the message says a copy is modified or has the wrong commit, delete that folder and run `ct setup --ui-source` again.
+
+## Missing libraries listed in `.pkgmeta`
+
+**Symptom:** `ct test` or `ct check` fails with `Missing libraries: ... .pkgmeta lists them as externals and git does not fetch externals`.
+
+**Cause:** Your addon's TOC or `embeds.xml` loads libraries declared under `externals:` in `.pkgmeta`, which a plain `git clone` does not download.
+
+**Fix:** Fetch the external libraries into the addon folder before running `ct test` (for example with your packager or a CI cache step), or test against a staged package folder that includes the libraries.
 
 ## Tests are slow, wait on slots, or time out
 

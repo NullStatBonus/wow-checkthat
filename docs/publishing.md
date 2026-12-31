@@ -20,11 +20,11 @@ Releases are built by [BigWigsMods/packager](https://github.com/BigWigsMods/pack
 
    The packager skips any site whose ID is missing.
 3. Add these repository secrets (Settings > Secrets and variables > Actions): `CF_API_TOKEN`, `WAGO_API_TOKEN`. `GITHUB_TOKEN` is provided by GitHub and is passed to the packager as `GITHUB_OAUTH`.
-4. Pick MIT as the license on each site. The repository's `LICENSE` ships inside the package; the Ace3 libraries keep their own in `CheckThat/Libs/LICENSE-Ace3.txt`.
+4. Pick MIT as the license on each site. The repository's `LICENSE` ships inside the package; Ace3, LibDeflate, and LibThatThat keep their own license files under `CheckThat/Libs/`.
 
 ## Releasing
 
-1. Archive the change and bump `## Version:` in both TOC files (see `CLAUDE.md`), set `checkthat:` in `docs/agent-integration.md` to the same version, and add a `## X.Y.Z` section to `CHANGELOG.md`.
+1. Archive the change and bump `## Version:` in both TOC files (see `AGENTS.md`), set `checkthat:` in `docs/agent-integration.md` to the same version, and add a `## X.Y.Z` section to `CHANGELOG.md`.
 2. Commit, then tag the commit `vX.Y.Z` (the version without the `v` must equal the TOC version) and push the tag.
 3. The workflow refuses a tag that is not on `main`. It runs `make test` and `make check`, and checks the tag against both TOC versions with `sh tools/check-version.sh "$GITHUB_REF_NAME"`. It builds the plugin and the toolkit and checks them with `claude plugin validate` (the CLI version is pinned in the workflow: raise it on purpose). Then it packages and uploads to CurseForge and Wago, creates the GitHub release with the addon zip, attaches the toolkit zip, and commits the plugin to the `plugin` branch last. A failed test or check stops the run before anything is published. A failed toolkit validation holds back only the toolkit zip and the plugin: the addon release goes on.
 
@@ -34,8 +34,8 @@ Upload screenshots on CurseForge and Wago with the text from `docs/listing.md`: 
 
 ## How the package is laid out
 
-- The addon lives in `CheckThat/` inside the repository, so `.pkgmeta` moves it to the top of the zip and ignores everything else (tests, tools, docs, openspec, captures, screenshots and the root notices and requirement files). Only `LICENSE` and `CHANGELOG.md` ship from the repository root. The Ace3 and LibDeflate license files ship inside `CheckThat/Libs`; `THIRD_PARTY.md` only points to them. `tools/test_ct.py` fails when a new top-level file is neither listed in `ignore` nor one of those two.
-- The Ace3 libraries and LibDeflate are committed under `CheckThat/Libs`, so no externals are fetched.
+- The addon lives in `CheckThat/` inside the repository, so `.pkgmeta` moves it to the top of the zip and ignores everything else (tests, tools, docs, openspec, captures, screenshots and the root notices and requirement files). Only `LICENSE` and `CHANGELOG.md` ship from the repository root. The Ace3, LibDeflate, and LibThatThat license files (`LICENSE-Ace3.txt`, `LibDeflate/LICENSE.txt`, `LibThatThat-1.0/LICENSE`) ship inside `CheckThat/Libs`; `THIRD_PARTY.md` only points to them. `tools/test_ct.py` fails when a new top-level file is neither listed in `ignore` nor one of those two.
+- The Ace3, LibDeflate, and LibThatThat libraries are committed under `CheckThat/Libs`, so no externals are fetched (`tools/check_ltt.py` verifies LibThatThat checksums).
 - The packager treats `CheckThat_Camelot.toc` as the WoW Forever TOC (its name for the Forever client) and `CheckThat_Vanilla.toc` as Classic Era. A TOC named `_Forever` would not be recognized, so Forever would not be offered as a game version.
 - Both TOCs list the same files in the same order (`tools/check-tocs-match.sh`).
 - `CHANGELOG.md` is used as the changelog on every site (`manual-changelog` in `.pkgmeta`).
@@ -49,7 +49,7 @@ The skills and the plan tools ship outside the addon package, in two forms:
 
 ### Build the plugin and the toolkit
 
-`make build-plugin` builds the Claude Code plugin in `build/plugin/` (`PLUGIN_DIR=<dir>` changes the target) with both skills, the plan tools, and the version stamp. `make build-toolkit` builds the toolkit zip as `build/CheckThat-toolkit-<version>.zip` (`TOOLKIT_DIR=<dir>` changes the folder, and the zip goes beside it). `make install-skill`, `make build-plugin`, and `make build-toolkit` copy the bundle with one script (`tools/bundle.sh`), so all three hold the same files.
+`make build-plugin` builds the Claude Code plugin in `build/plugin/` (`PLUGIN_DIR=<dir>` changes the target) with all three skills (`plan`, `verify`, `write-tests`), the plan tools, and the version stamp. `make build-toolkit` builds the toolkit zip as `build/CheckThat-toolkit-<version>.zip` (`TOOLKIT_DIR=<dir>` changes the folder, and the zip goes beside it). `make install-skill`, `make build-plugin`, and `make build-toolkit` copy the bundle with one script (`tools/bundle.py`), so all three hold the same files.
 
 CI and release jobs install the same checksum-pinned Linux conftest before the test suite so the Rego holdouts run before publication. CI and release validation run RowCheck against both simulated clients from a fresh extraction of the toolkit ZIP. Run the same check locally after `make build-toolkit` with `.venv/bin/python tools/verify_toolkit.py build/CheckThat-toolkit-*.zip`. Supply exactly one trusted archive built from this checkout. If several versions exist, name the current ZIP explicitly.
 

@@ -1,4 +1,4 @@
-# CheckThat — Plan skills
+# CheckThat — Coding-agent skills
 
 ![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
 
@@ -6,7 +6,7 @@
 
 ---
 
-**Visual testing** · [Setup and Playwright MCP commands](visual-setup.md) · [Open the tabbed guide locally](visual-setup.html) for Claude Code, Codex or agy.
+**Visual testing** · [Setup and Playwright MCP commands](visual-setup.md) (Claude Code, Codex, and Antigravity).
 
 Three coding-agent skills help you. **`ct-test-plan`** drafts in-game test plans. **`ct-verify`** reviews open and finished runs. **`ct-write-tests`** writes offline tests. They are plain `SKILL.md` folders separate from the in-game `/ct` commands.
 

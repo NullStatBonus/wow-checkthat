@@ -249,7 +249,7 @@ Import `build/plans/selftest.ct` first (`/ct import`). It has 16 steps in five c
     Log: The report shows `handler: blocked` and no new `recorded an error` line.
 11. **A failed step keeps its log lines and the check that failed.** Type `/ct run self.exact`. Click Run twice in a row.
     Check: the step records Fail (red) and the game stays responsive.
-    Log: the failed attempt of `self.exact` in `CheckThatDB.global.runs` holds `excerpt` with the new fact lines (at most 20, each at most 200 characters), and `tools/ct.py report` prints them under the attempt. The outcome that failed also holds `rule`, `source`, `window`, `matched` and `hits` (each hit has `n` and `line`), and the report prints a `check` line and the lines that decided it, marked `>` in the excerpt. The run also holds `formatRev = 1` and `writerVersion` equal to the TOC version, and the finished attempt holds `formatRev`.
+    Log: the failed attempt of `self.exact` in `CheckThatDB.global.runs` holds `excerpt` with the new fact lines (at most 20, each at most 200 characters), and `tools/ct.py report` prints them under the attempt. The outcome that failed also holds `rule`, `source`, `window`, `matched` and `hits` (each hit has `n` and `line`), and the report prints a `check` line and the lines that decided it, marked `>` in the excerpt. The run also holds `formatRev` (`10`, matching `Run.FORMAT_REV`) and `writerVersion` equal to the TOC version, and the finished attempt holds `formatRev`.
 
 12. **Take a category out.** Start the self-test with every category. In the Categories window (`/ct tracker`), select **More** beside a category with no results. Choose **Remove from run**. Then open **More** beside a category with a passed step.
     Check: the first row turns grey and reads "not picked", and its steps no longer count. The second row has no Remove from run item.
@@ -742,8 +742,8 @@ Run this coordinated check on Classic Era and WoW Forever at 100% game UI scale.
 12. **Cancel destructive action.** Open the confirmation with `/ct log clear`. Select Cancel.
     Check: the debug report still has its earlier lines. Results and the active run remain available.
     Log: no clear or run change.
-13. **Provider report.** On **Settings → About**, select **Show versions and providers**.
-    Check: the addon and the embedded and active library versions appear.
+13. **Provider report.** Open **Settings → About** and inspect the **Libraries** table.
+    Check: the addon and the embedded and active library versions appear inline.
     Log: retain the matching `/ct log` library section.
 14. **Combat guard.** The picker fixture has no Run button. Use a command step when available, such as the first step of the built-in self-test. With Run visible, enter combat.
     Check: Run is unavailable and returns after combat.

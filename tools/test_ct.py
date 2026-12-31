@@ -8908,7 +8908,7 @@ CT_DOCS = ("skills/ct-test-plan/SKILL.md", "skills/ct-test-plan/schema-cheatshee
            "docs/settings.md", "docs/commands.md", "docs/faq.md", "docs/verification.md", "docs/fixture-notes.md",
            "docs/tools-guide.md", "docs/troubleshooting.md", "docs/adopting.md", "docs/addon-tests.md", "docs/recipes.md",
            "docs/authoring-plans.md", "docs/offline-and-recordings.md", "docs/debug-logging.md", "docs/harvesting.md", "docs/skills.md",
-           "docs/visual-setup.md")
+           "docs/visual-setup.md", "docs/stock-windows.md")
 STOP_WORDS = {"is", "in", "and", "runs", "to", "for", "from", "with", "or", "the", "a", "on", "commands"}
 
 
@@ -10125,7 +10125,7 @@ class ReadmeSkills(unittest.TestCase):
             with open(os.path.join(ROOT, name), encoding="utf-8") as f:
                 text += f.read()
         for needle in ("make install-skill", "AGENT=codex", "AGENT=agy", "AGENT=all", "~/.claude/skills", "~/.codex/skills",
-                       "~/.gemini/config/skills", "ct-test-plan", "ct-verify", "luajit", "<name>.<role>.yaml", "outside the checkout"):
+                       "~/.gemini/config/skills", "ct-test-plan", "ct-verify", "ct-write-tests", "luajit", "<name>.<role>.yaml", "outside the checkout"):
             self.assertIn(needle, text)
 
 

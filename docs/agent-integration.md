@@ -30,7 +30,7 @@ ctx_api: 11
 | `offline_level` | Newest `offline.level` of a plan's offline block. | `offline:` blocks. |
 | `ctx_api` | `ct.API` in `ct test` files: the `ctx` hook API. | `ct test` files. |
 
-CheckThat 1.9.0 adds themes for all its windows. `ct test` runs offline level 11 by default. `CT_TEST_LEVEL=9` gives the old default. The integration rules, bridge and plan format stay the same. Existing projects keep their contract stamps. For an in-game handoff, describe the [three category controls](features.md#categories-and-the-tracker) by action. Save or cancel an open note before changing steps or runs, importing, reloading or recording a verdict with a slash command.
+CheckThat 1.9.0 raises `doc` to `12` and defaults `ct test` to offline level 11 (requiring `ct setup --ui-source` for Blizzard's UI code, or `level = 9` / `CT_TEST_LEVEL=9` without it), with delayed server replies and Forever dungeon secret values (see `doc 12` in [Upgrades](#upgrades)). The bridge API (`api: 5`) and plan format (`plan_revision: 6`) stay backward compatible. For an in-game handoff, describe the [three category controls](features.md#categories-and-the-tracker) by action. Save or cancel an open note before changing steps or runs, importing, reloading or recording a verdict with a slash command.
 
 ### Which CheckThat each feature needs
 
@@ -53,7 +53,7 @@ A tester's CheckThat must be at least this version for a plan to import, and the
 | ctx 7 (`ct.test` options `delayedServer` and `scenario`, `ctx.settle()`, `ct test --confidence-min`, `guessedKeys` reporting) | 1.4.0 (toolkit) |
 | ctx 8 (explicit spellcast results in `ctx.character`, `ctx.namedTextColors` and Forever `ctx.itemTextColors`) | 1.5.0 (toolkit) |
 | plan major 2, revision 6 (rendered requirements) and ctx 9 (optional checkpoint bindings) | 1.6.0 |
-| ctx 10 (`savedVariablesFile`, `ctx.quit`, `ctx.crash`, `ctx.savedText`) | the toolkit after 1.7.4 |
+| ctx 10 (`savedVariablesFile`, `ctx.quit`, `ctx.crash`, `ctx.savedText`) | 1.8.0 (toolkit) |
 | plan key `resultPause` (older versions ignore it and pause for 3 seconds) | 1.9.0 |
 | offline level 10 (Blizzard's own UI code on every load), `ct setup --ui-source` and `CT_TEST_LEVEL` | 1.9.0 |
 | offline level 11 (level 10 with a server that replies later, and secret unit identities in a Forever dungeon) | 1.9.0 |
@@ -132,7 +132,7 @@ local function register()
         end)
     end
     -- No open run, or a CheckThat without the run hook: give back what an earlier run left
-if ns.LeaveTestMode and not (CT.OnRun and CT.ActiveRun and CT.ActiveRun(addonName)) then ns.LeaveTestMode() end
+    if ns.LeaveTestMode and not (CT.OnRun and CT.ActiveRun and CT.ActiveRun(addonName)) then ns.LeaveTestMode() end
 end
 
 -- Registering at PLAYER_LOGIN works whether CheckThat loads before or after this addon.
@@ -165,7 +165,7 @@ Details and examples: [debug-logging.md](https://raw.githubusercontent.com/NullS
 
 A plan is `plans/<name>.yaml`, compiled with `ct compile` to `build/<name>.ct`, a `!CT1!` string the tester imports with `/ct import`.
 
-- Write and revise plans with the `ct-test-plan` skill when it is installed ([skills.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/skills.md)); read finished runs with `ct-verify`. Without the skills, follow [authoring-plans.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/authoring-plans.md) and validate with the format in [test-plan.schema.json](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/schema/test-plan.schema.json).
+- Write offline unit tests with `ct-write-tests`, write and revise plans with `ct-test-plan`, and read finished runs with `ct-verify` when the skills are installed ([skills.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/skills.md)). Without the skills, follow [authoring-plans.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/authoring-plans.md) and validate with the format in [test-plan.schema.json](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/schema/test-plan.schema.json).
 - **First step: the version check.** With a `version` entry, an `auto` step that calls it and checks the fact. `value` is the version under test as `major*10000 + minor*100 + patch` (1.2.3 is 10203); raise it with each release (`ct validate --addon-src` warns when it is older than the TOC):
   ```yaml
   - id: my.version

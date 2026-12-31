@@ -28,7 +28,7 @@ logs:
     global: CheckThatDB
     path: global.facts
     format: strings
-    cap: 100
+    cap: 300
   errors:
     global: CheckThatDB
     path: global.errors

@@ -39,7 +39,7 @@ Starting from Plans, the checklist or Choose categories asks before replacing an
 
 ## Appearance
 
-Under **Theme**, choose a theme for every CheckThat window. New profiles and reset profiles start with Classic. Profiles from CheckThat 1.8.1 or earlier keep the Black theme and the opacity they had. The size and opacity in this tab apply to the settings, results, import and report windows.
+Under **Theme**, choose a theme for every CheckThat window. New profiles and reset profiles start with **LTT Classic**. Profiles from CheckThat 1.8.1 or earlier keep the **Black** theme and the opacity they had. You can toggle **Use its own theme** to separate CheckThat from the theme shared across compatible LibThatThat addons, pick a **Background color**, adjust size, background opacity, **Text opacity** (minimum 20%), and **Icon opacity**, or click **Default look**. The size and opacity in this tab apply to the settings, results, import and report windows.
 
 Under **Card**, set the look of the checklist, Categories and Choose categories. Use the sliders or exact number fields for size (25–250%), background opacity, and text opacity. Press Enter to accept a typed value or Escape to discard the draft. At 0% background opacity these windows lose their fill and borders. Action and selection cues retain their shared styling. Turn on the position lock to prevent moving these windows. **Show sample** opens the checklist, **Reset position** moves it back, and **Default look** restores size and opacity.
 
@@ -68,10 +68,10 @@ If the shared control is missing, opening Profiles shows a message in chat. Othe
 
 ## Run retention (`Runs to keep`)
 
-- **Runs to keep** accepts values from **5 to 100** (default **20**) across all profiles.
+- **Runs to keep** accepts values from **5 to 100** (default **20**) across all profiles via either its slider or its exact number field.
 - The oldest runs are deleted first, while any character's current run always stays.
 - Extra runs are deleted when you start a new run, whether exported or not, and chat prints: `Deleted the oldest run (<plan>) to keep 20.`
-- The debug report prints every setting and `Stored: <n> runs (limit <n>), <n> plan copies`.
+- The debug report (`/ct log`) prints every saved setting (including `theme`, `card.soundChannel`, window look, and saved positions), library versions, and `Stored: <n> runs (limit <n>), <n> plan copies`. Note that `card.soundChannel` is configured in Settings and is not exposed through `/ct get` / `/ct set`.
 
 ## Key bindings
 
