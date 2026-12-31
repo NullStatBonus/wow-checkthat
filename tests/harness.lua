@@ -8469,7 +8469,7 @@ function H.budgeted(budget, fn, ...)
             if spent > budget then
                 local where = debug.getinfo(2, "S")
                 if where and (where.short_src == HARNESS_SRC or where.what == "C") then return end
-                error(("script ran too long: it used more than %d units of work (an instruction counts 1, a call 20); the game stops a script that runs too long"):format(budget), 0)
+                error(("script ran too long: it used more than %d instructions; the game stops a script that runs too long"):format(budget), 0)
             end
         end, "", step)
         local function done(...)

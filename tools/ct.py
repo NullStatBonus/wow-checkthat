@@ -2779,6 +2779,16 @@ def _bin_cache_stamps(cl, ui_src):
     return stamps
 
 
+def prune_cache(folder, days=14):
+    """Remove the old entries of the cache: each edit of an addon file adds one, and an entry in use is only made again."""
+    oldest = time.time() - days * 86400
+    with contextlib.suppress(OSError):
+        for entry in os.scandir(folder):
+            with contextlib.suppress(OSError):
+                if entry.is_file(follow_symlinks=False) and entry.stat().st_mtime < oldest:
+                    os.remove(entry.path)
+
+
 def addon_snapshots(directory, clients, cache_dir=None):
     # Only recordedGaps in tests/harness.lua consumes this bundle during addon tests.
     src_path = os.path.join(ROOT, "tools/clients/measured-gaps.json")
@@ -3001,6 +3011,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         and os.path.exists(os.path.join(ROOT, "tools", "ct_zygote.lua"))
     )
     cache_dir = None if os.environ.get("CT_CACHE") == "0" else (os.environ.get("CT_CACHE_DIR") or os.path.join(slots.cache(), "bin-v1"))
+    if cache_dir and not os.environ.get("CT_CACHE_DIR"):   # never in a folder that the user chose
+        prune_cache(cache_dir)
     cache_env = dict(os.environ, CT_CACHE_DIR=cache_dir) if cache_dir else None
     stamps_cache, stamps_lock = {}, threading.Lock()
 
@@ -3184,7 +3196,14 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                     env.update(held)
                 try:
                     proc = subprocess.Popen(cmd, cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, start_new_session=True)
-                    _, z_stderr = proc.communicate(timeout=limit * max(1, sum(size[path] for _, path in client_tasks)) + 60)   # it stops each test itself
+                    quiet = limit + 60   # it stops each test at the limit, and each test makes files in d when it starts and ends
+                    while True:
+                        try:
+                            _, z_stderr = proc.communicate(timeout=quiet)
+                            break
+                        except subprocess.TimeoutExpired:
+                            if time.time() - os.stat(d).st_mtime > quiet:
+                                raise ValueError("the test runner for %s hangs: no test started or ended for %d seconds. CT_ZYGOTE=0 runs the tests without it" % (cl, quiet)) from None
                 except FileNotFoundError:
                     raise ValueError("this command needs luajit, which is not installed. Install it with: %s (ct doctor checks the tools)" % luajit_hint())
                 except BaseException:
