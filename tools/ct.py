@@ -1701,6 +1701,9 @@ def run_luajit(cmd, cwd=None, timeout=None, *, env=None):
         raise ValueError("this command needs luajit, which is not installed. Install it with: %s (ct doctor checks the tools)" % luajit_hint())
 
 
+_ORIG_RUN_LUAJIT = run_luajit
+
+
 # ---------------------------------------------------------------- tool prerequisites (setup, doctor)
 
 def luajit_hint(platform=None, which=shutil.which):
@@ -2852,8 +2855,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 # Let the harness read a missing, partial or malformed bundle as before.
                 pass
 
-        def run_one(idx, cl, path, spent=0):
-            job = os.path.join(d, "job_%d.json" % idx)
+        def build_payload(idx, cl, path):
             out = os.path.join(d, "result_%d.json" % idx)
             t = tocs[cl]
             payload = {k: v for k, v in {"toc": t["toc"], "client": cl, "interface": t["interface"], "addon": t["addon"], "file": path, "out": out,
@@ -2885,6 +2887,11 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                     payload["absenceRules"] = rules[cl]
             if optional_deps is False:
                 payload["optionalDeps"] = False
+            return payload, out
+
+        def run_one(idx, cl, path, spent=0):
+            job = os.path.join(d, "job_%d.json" % idx)
+            payload, out = build_payload(idx, cl, path)
             with open(job, "w", encoding="utf-8") as f:
                 json.dump(payload, f)
             try:
@@ -2915,9 +2922,152 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 times.append({"client": cl, "file": shown(path), "seconds": spent, **(res.get("timing") or {})})
             return cl, path, res, printed
 
+        eff_level = int(level or default_level())
+        use_zygote = (
+            os.name != "nt"
+            and os.environ.get("CT_FORK") not in ("0", "1")
+            and os.environ.get("CT_ZYGOTE") != "0"
+            and not fail_fast
+            and not visual
+            and gap_trace is None
+            and run_luajit is _ORIG_RUN_LUAJIT
+            and eff_level >= 9
+            and os.path.exists(os.path.join(ROOT, "tools", "ct_zygote.lua"))
+        )
+
         times = []
         completed = []
-        if workers > 1 and not fail_fast:
+        if use_zygote:
+            import signal
+            from concurrent.futures import ThreadPoolExecutor
+            if jobs is not None:
+                total_w = jobs
+            else:
+                try:
+                    avail_cpus = len(os.sched_getaffinity(0))
+                except (AttributeError, OSError):
+                    avail_cpus = os.cpu_count() or 1
+                total_w = max(len(clients), min(avail_cpus, 8))
+
+            def client_budget(cl):
+                if len(clients) == 1:
+                    return max(1, total_w)
+                if jobs is not None:
+                    fw = max(1, (total_w * 2) // 3) if total_w >= 3 else 1
+                    return fw if cl == "forever" else max(1, total_w - fw)
+                fw = max(1, min(total_w, (total_w * 3) // 4))
+                ew = max(1, min(total_w - fw + 1, max(2, total_w // 3)))
+                return fw if cl == "forever" else ew
+
+            def run_zygote_client(cl, client_tasks):
+                manifest_path = os.path.join(d, "zygote_%s.json" % cl)
+                boot_out = os.path.join(d, "zygote_%s.boot" % cl)
+                job_list = []
+                meta_list = []
+                for idx, path in client_tasks:
+                    payload, out = build_payload(idx, cl, path)
+                    print_out = os.path.join(d, "print_%d.txt" % idx)
+                    elapsed_out = os.path.join(d, "elapsed_%d.txt" % idx)
+                    payload["printOut"] = print_out
+                    payload["elapsedOut"] = elapsed_out
+                    job_list.append(payload)
+                    meta_list.append((idx, path, payload, out, print_out, elapsed_out))
+                t = tocs[cl]
+                ui_src = pinned.get(cl) if eff_level >= 10 else (os.path.realpath(os.environ["CT_UI_SOURCE_" + cl.upper()]) if cl in pins else None)
+                init_cfg = {k: v for k, v in {
+                    "root": ROOT,
+                    "client": cl,
+                    "toc": t["toc"],
+                    "interface": t["interface"],
+                    "addon": t["addon"],
+                    "level": eff_level,
+                    "recordings": recordings,
+                    "surfaces": surfaces,
+                    "staticSnapshot": static_snapshot,
+                    "bundledSnapshot": snapshots.get(cl) if not static_snapshot else None,
+                }.items() if v is not None}
+                if ui_src:
+                    init_cfg["uiSource"] = ui_src
+                elif eff_level >= 10:
+                    init_cfg["uiSource"] = False
+                # Only boot a shared client in the zygote if pinned UI source is available when needed (level >= 10).
+                manifest = {
+                    "client": cl,
+                    "jobs": job_list,
+                    "maxWorkers": client_budget(cl),
+                    "timeout": limit,
+                    "workDir": d,
+                    "bootOut": boot_out,
+                }
+                if eff_level < 10 or ui_src:
+                    manifest["init"] = init_cfg
+                with open(manifest_path, "w", encoding="utf-8") as f:
+                    json.dump(manifest, f)
+                cmd = ["luajit", os.path.join(ROOT, "tools", "ct_zygote.lua"), manifest_path]
+                proc = None
+                z_stderr = ""
+                z_rc = 0
+                with slots.slot("ct_zygote") as held:
+                    env = dict(os.environ, **held) if held else None
+                    try:
+                        proc = subprocess.Popen(cmd, cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, start_new_session=True)
+                        _, z_stderr = proc.communicate(timeout=max(60, limit * max(1, len(client_tasks)) + 60))
+                        z_rc = proc.returncode
+                    except FileNotFoundError:
+                        raise ValueError("this command needs luajit, which is not installed. Install it with: %s (ct doctor checks the tools)" % luajit_hint())
+                    except BaseException:
+                        if proc is not None and proc.poll() is None:
+                            with contextlib.suppress(OSError):
+                                os.killpg(proc.pid, signal.SIGKILL)
+                            with contextlib.suppress(Exception):
+                                proc.wait(timeout=5)
+                        raise
+                out_map = {}
+                for idx, path, payload, out, print_out, elapsed_out in meta_list:
+                    printed = ""
+                    if os.path.exists(print_out):
+                        with open(print_out, encoding="utf-8", errors="replace") as pf:
+                            printed = pf.read()
+                    spent = 0.0
+                    if os.path.exists(elapsed_out):
+                        with contextlib.suppress(OSError, ValueError):
+                            with open(elapsed_out, encoding="utf-8") as ef:
+                                spent = float(ef.read().strip())
+                    try:
+                        with open(out, encoding="utf-8") as rf:
+                            res = json.load(rf)
+                    except (OSError, ValueError):
+                        why = z_stderr.strip() or "the runner wrote no result"
+                        res = {"error": why, "tests": []}
+                    if res.get("needsUiSource") and "pinnedSource" not in payload:
+                        pinned_source(cl)
+                        with contextlib.suppress(OSError):
+                            os.remove(out)
+                        out_map[(cl, path)] = run_one(idx, cl, path, spent)
+                    else:
+                        if timing:
+                            times.append({"client": cl, "file": shown(path), "seconds": spent, **(res.get("timing") or {})})
+                        out_map[(cl, path)] = (cl, path, res, printed)
+                return out_map
+
+            by_client = {cl: [] for cl in clients}
+            for idx, (cl, path) in enumerate(tasks):
+                by_client[cl].append((idx, path))
+            results_map = {}
+            if len(clients) > 1:
+                ex = ThreadPoolExecutor(max_workers=len(clients))
+                try:
+                    futs = {cl: ex.submit(run_zygote_client, cl, by_client[cl]) for cl in clients}
+                    for cl in clients:
+                        results_map.update(futs[cl].result())
+                finally:
+                    ex.shutdown(wait=True, cancel_futures=True)
+            else:
+                cl = clients[0]
+                results_map.update(run_zygote_client(cl, by_client[cl]))
+            for task in tasks:
+                completed.append(results_map[task])
+        elif workers > 1 and not fail_fast:
             from concurrent.futures import ThreadPoolExecutor
             from itertools import product
             ex = ThreadPoolExecutor(max_workers=workers)

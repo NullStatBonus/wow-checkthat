@@ -20,7 +20,7 @@ local runs = 0
 local CHANGED = "return false" -- what a copy writes when its test left state behind
 
 -- Everything the test file can carry from one test to the next: the values its functions close over, and the modules it loaded.
-local function fingerprint(roots, skip)
+local function fingerprint(roots, skip, isDeadKey)
     local out, seen, count, queue = {}, {}, 0, {}
     local function mark(v)
         local kind = type(v)
@@ -53,8 +53,14 @@ local function fingerprint(roots, skip)
                 out[#out + 1] = name .. "=" .. mark(value)
             end
         else
-            out[#out + 1] = "meta=" .. mark(debug.getmetatable(v))
-            for key, value in next, v do out[#out + 1] = mark(key) .. "=" .. mark(value) end
+            local mt = debug.getmetatable(v)
+            out[#out + 1] = "meta=" .. mark(mt)
+            local weakK = isDeadKey and type(mt) == "table" and type(mt.__mode) == "string" and mt.__mode:find("k", 1, true) ~= nil
+            for key, value in next, v do
+                if not (weakK and isDeadKey(key)) then
+                    out[#out + 1] = mark(key) .. "=" .. mark(value)
+                end
+            end
         end
     end
     return table.concat(out, "\n")

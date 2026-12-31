@@ -3974,11 +3974,10 @@ function H.level7(st, opts)
 
     -- The character (#305): UnitName, UnitNameUnmodified, UnitFullName, GetRealmName and GetNormalizedRealmName follow opts.name and
     -- opts.realm. The normalized realm has no spaces or hyphens (wiki: API GetNormalizedRealmName).
-    local realm = opts.realm or "Realm"
-    local norm = (realm:gsub("[%s%-]", ""))
-    _G.GetRealmName = function() return realm end
-    _G.GetNormalizedRealmName = function() return norm end
-    _G.UnitFullName = function() return opts.name or "Tester", norm end
+    local id = st.playerIdentity
+    _G.GetRealmName = function() return id.realm end
+    _G.GetNormalizedRealmName = function() return id.norm end
+    _G.UnitFullName = function() return id.name, id.norm end
 end
 
 local function installPathCall(st)
@@ -4002,6 +4001,15 @@ end
 function H.stubClient(opts)
     opts = opts or {}
     local st = { frames = {}, said = {}, combat = false, macros = {} }
+    local initRealm = opts.realm or "Realm"
+    st.playerIdentity = { name = opts.name or "Tester", realm = initRealm, norm = (initRealm:gsub("[%s%-]", "")) }
+    function st.setPlayerIdentity(name, realm)
+        local r = realm or "Realm"
+        st.playerIdentity.name = name or "Tester"
+        st.playerIdentity.realm = r
+        st.playerIdentity.norm = (r:gsub("[%s%-]", ""))
+    end
+    st.loadOnDemand = opts.loadOnDemand
     installPathCall(st)
     local surface = opts.client
     if type(surface) == "string" then surface = assert(H.clientSurface(surface)) end
@@ -4232,8 +4240,8 @@ function H.stubClient(opts)
     _G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) st.said[#st.said + 1] = m end }
     _G.InCombatLockdown = function() return st.combat end
     _G.GetBuildInfo = function() return "1.15.7", "63000", "x", opts.toc or 11507 end
-    _G.UnitName = function() return opts.name or "Tester" end
-    _G.GetRealmName = function() return "Realm" end
+    _G.UnitName = function() return st.playerIdentity.name end
+    _G.GetRealmName = function() return st.playerIdentity.realm end
     _G.ReloadUI = function() st.reloaded = true end
     _G.GetMacroIndexByName = function(n) return st.macros[n] and 1 or 0 end
     _G.GetMacroInfo = function(i) return "n", "i", st.macroBody end
@@ -4408,8 +4416,8 @@ end
     -- Level 9 (fix/l9-last): unitServer is a non-nil cstring in Blizzard's API documentation (UnitDocumentation.lua), "" for no server;
     -- OPie concatenates it ("4E-" .. first .. " " .. last). Levels 1-8 keep nil.
     -- Measured (CTProbe v19, gap U7): Era answers the name and nil for the server; Forever answers the name and a non-empty realm string.
-    _G.UnitNameUnmodified = function() return opts.name or "Tester", st.level9 and surface and surface.client == "forever" and (opts.realm or "Realm") or nil end
-    _G.GetNormalizedRealmName = function() return "Realm" end
+    _G.UnitNameUnmodified = function() return st.playerIdentity.name, st.level9 and surface and surface.client == "forever" and st.playerIdentity.realm or nil end
+    _G.GetNormalizedRealmName = function() return st.playerIdentity.norm end
     st.loggedIn = opts.loggedIn ~= false -- offline level 3 starts logged out and logs in at PLAYER_LOGIN
     st.reloadingUI = opts.reloadingUI == true
     _G.IsLoggedIn = function() return st.loggedIn end
@@ -4452,7 +4460,16 @@ end
     _G.max, _G.min, _G.floor = math.max, math.min, math.floor
     if opts.widgets then H.level7(st, opts) end -- before the surface, which drops what the client lacks
     if surface then H.applySurface(st, surface) end
-    local claimedByAddons = opts.addons and H.addons(opts.addons, st.level9) or {}
+    local addonsList = opts.addons
+    if addonsList then
+        function st.setAddons(newList)
+            for i = #addonsList, 1, -1 do addonsList[i] = nil end
+            for i = 1, #newList do addonsList[i] = newList[i] end
+            addonsList.preferences = newList.preferences
+            addonsList._gen = (addonsList._gen or 0) + 1
+        end
+    end
+    local claimedByAddons = addonsList and H.addons(addonsList, st.level9) or {}
     if st.level8 and surface then -- offline level 8: default answers and Blizzard's Lua helpers (#370, #371)
         -- A private round trip tests the captured static data on its own build.
         -- Keep the actual API surface and candidate comparisons pinned.
@@ -4461,11 +4478,15 @@ end
                 and hostPackage.loaded["checkthat.staticSnapshot"] and not os.getenv("CT_CALIBRATION_LOG") then
             dataBuild = assert(hostPackage.loaded["checkthat.previewBuild"])
         end
+        local lodProxy = (opts.loadOnDemand or opts.rebindable) and function(...)
+            local fn = st.loadOnDemand
+            if fn then return fn(...) end
+        end or nil
         -- Level 9 (feat/bar-capi): the client's event list answers C_EventUtils.IsEventValid when the run gave none (tools/events/<client>.json).
-        st.installed = H.level8(st, { client = surface.client, st = st, state9 = H.state9, sharedMeta = sharedMeta, addons = opts.addons, events = opts.events or (st.level9 and H.eventList(surface.client) or nil), profile = opts.profile,
+        st.installed = H.level8(st, { client = surface.client, st = st, state9 = H.state9, sharedMeta = sharedMeta, addons = addonsList, events = opts.events or (st.level9 and H.eventList(surface.client) or nil), profile = opts.profile,
             cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs, st.level9 and dataBuild or nil),
             recorded = st.level9 and H.recordedData(surface.client, opts.recordingsDirs, dataBuild) or nil,
-            generateTextColorCode = COLOR.GenerateHexColor, qualityColors = surface.qualityColors, noteError = H.noteError, level9 = st.level9, level10 = st.level10, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
+            generateTextColorCode = COLOR.GenerateHexColor, qualityColors = surface.qualityColors, noteError = H.noteError, level9 = st.level9, level10 = st.level10, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = lodProxy,
             inspectUISource = opts.inspectUISource, combatLog = function() return st.combatLog end })
         -- Apply stock XML to the captured frame identities after mixins and native APIs settle.
         -- Level 10 builds the frames of the login from the whole files (tests/fake_stock.lua): each frame runs its OnLoad once.
@@ -6034,9 +6055,13 @@ H.FRAME_STEP = 1 / 32
 -- RequiredDeps, Dependencies and IconAtlas read nil though the TOC has them; docs/contracts.md holds the answer.
 H.HIDDEN_TOC = { interface = true, savedvariables = true, optionaldeps = true, requireddeps = true, dependencies = true, iconatlas = true }
 function H.addons(list, level9)
-    local byName, claimed = {}, {}
+    local byName, claimed, gen = {}, {}, list._gen or 0
     for _, a in ipairs(list) do byName[a.name:lower()] = a end
     local function find(n)
+        if (list._gen or 0) ~= gen then
+            byName, gen = {}, list._gen or 0
+            for _, a in ipairs(list) do byName[a.name:lower()] = a end
+        end
         if level9 and type(n) == "number" then return list[n] end
         if type(n) ~= "string" then return nil end
         if not byName[n:lower()] then -- the list grows when a load-on-demand addon loads (level 9, #400)
@@ -8109,7 +8134,26 @@ end
 -- puts the old values back, so the next load starts as the first did: an addon's globals, LibStub and its libraries
 -- are gone. It works in one Lua state, so a change elsewhere (such as a type's metatable) is not undone.
 local LIBRARY_TABLES = { "string", "table", "math", "bit", "coroutine" }
-function H.snapshot()
+function H.wSerial() return wSerial, freezeSerial end
+function H.isDeadWidget(t) return type(t) == "table" and rawget(t, "_frames8") ~= nil and W[t] == nil end
+do
+    local cells = {}
+    for i = 1, 255 do
+        local n = debug.getupvalue(H.state9.setFrames, i)
+        if not n then break end
+        if n == "cursor" or n == "frameList" then cells[#cells + 1] = i end
+    end
+    function H.captureStateCells()
+        local c = { errorState = H.errorState, activeFrames = H.activeFrames, pointerGet = H.state9.pointerGet, pointerSet = H.state9.pointerSet, colorSteps = colorSteps }
+        for _, i in ipairs(cells) do local _, v = debug.getupvalue(H.state9.setFrames, i); c[i] = { v } end
+        return c
+    end
+    function H.applyStateCells(c)
+        H.errorState, H.activeFrames, H.state9.pointerGet, H.state9.pointerSet, colorSteps = c.errorState, c.activeFrames, c.pointerGet, c.pointerSet, c.colorSteps
+        for _, i in ipairs(cells) do debug.setupvalue(H.state9.setFrames, i, c[i][1]) end
+    end
+end
+function H.snapshot(bornOverride, frozenOverride)
     local function copy(t) local c = {}; for k, v in next, t do c[k] = v end; return c end
     local g = copy(_G)
     local gmt = getmetatable(_G) -- level 7 makes named frames on first read through _G's metatable: put the old one back
@@ -8129,7 +8173,7 @@ function H.snapshot()
         for k in next, copy(t) do if c[k] == nil then rawset(t, k, nil) end end
         for k, v in next, c do rawset(t, k, v) end
     end
-    local born, frozenAt = wSerial, freezeSerial
+    local born, frozenAt = bornOverride or wSerial, frozenOverride or freezeSerial
     local hex32 = H.hex32
     local errorState = H.errorState -- it holds the whole client that reads it (#1154)
     -- keepWidgets: the globals go back but the widget states stay (the runner's reload: a frame the test file holds across

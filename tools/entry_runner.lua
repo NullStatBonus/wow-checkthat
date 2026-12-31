@@ -382,6 +382,10 @@ local function acquireHarness(root)
         return H, function()
             H.visual, H.visualXML, H.addonRoots, H.budgetNojit = nil, nil, {}, false
             H.activeFrames, H.errorState = nil, nil
+            if H.state9 then
+                if H.state9.setFrames then H.state9.setFrames(nil) end
+                H.state9.pointerGet, H.state9.pointerSet = nil, nil
+            end
             harnessBusy[path] = false
         end
     end
@@ -391,6 +395,122 @@ end
 local function restoreHostLoaders()
     if rawget(_G, "loadfile") == nil then rawset(_G, "loadfile", hostLoadfile) end
     if rawget(_G, "dofile") == nil then rawset(_G, "dofile", hostDofile) end
+end
+local cachedLua51, cachedSavedFile, cachedJson = {}, {}, {}
+local function getLua51(root)
+    local m = cachedLua51[root]
+    if not m then m = hostDofile(root .. "/tools/lua51_check.lua"); cachedLua51[root] = m end
+    return m
+end
+local function getSavedFile(root)
+    local m = cachedSavedFile[root]
+    if not m then m = hostDofile(root .. "/tools/saved_file.lua"); cachedSavedFile[root] = m end
+    return m
+end
+local function getJson(root)
+    local m = cachedJson[root]
+    if not m then
+        local ns = {}
+        assert(hostLoadfile(root .. "/CheckThat/Model/Json.lua"))("CheckThat", ns)
+        m = ns.Json
+        cachedJson[root] = m
+    end
+    return m
+end
+
+function Runner.isDeadWidget(root, t)
+    local H = harnessPool[root .. "/tests/harness.lua"]
+    return H and H.isDeadWidget and H.isDeadWidget(t) or false
+end
+-- Pre-boots a clean level-9+ client once in a zygote process so forked test workers can activate it in ~3ms via CoW.
+function Runner.warmClient(init)
+    restoreHostLoaders()
+    local root = init.root or "."
+    local H, releaseHarness = acquireHarness(root)
+    H.visual, H.visualXML, H.addonRoots, H.budgetNojit = nil, nil, {}, false
+    local Lua51 = getLua51(root)
+    SecretGuard = SecretGuard or hostDofile(root .. "/tools/secret_guard.lua")
+    SecretGuard.lua51 = Lua51
+    SecretGuard.remove()
+    getSavedFile(root)
+    getJson(root)
+    local level = init.level or Runner.DEFAULT
+    local tocPath = pathJoin(root, init.toc)
+    local iface = init.interface or tocInterface(tocPath)
+    local surface = assert(H.clientSurface(init.client or (iface and iface >= 16000 and "forever" or "era"), root))
+    local events = assert(H.eventList(surface.client))
+    local uiSource = level >= 9 and H.uiSourceDir(surface.client, init.uiSource) or nil
+    local folder = tocPath:match("^(.*)[/\\][^/\\]+$") or "."
+    local addonsRoot = folder:match("^(.*)[/\\][^/\\]+$") or ".."
+    local recDirs = type(init.recordings) == "string" and { pathJoin(root, init.recordings) } or nil
+    -- Precompile the addon TOC into tocCompileCache so forked workers skip reading/lexing/rewriting addon files.
+    local secrets = level >= 11 and (iface or 0) >= 16000
+    local tocOpts = { client = surface.client, root = addonsRoot, warnings = {}, xml = true, xmlCaseless = true, l9 = true, cache = true, secrets = secrets }
+    pcall(compileToc, Lua51, H, tocPath, tocOpts)
+    -- Capture clean Lua _G before stubClient() populates WoW globals.
+    local preBorn, preFrozen = H.wSerial()
+    local preGlobals = {}
+    for k in next, _G do preGlobals[k] = true end
+    local preSnap = H.snapshot()
+    local preCells = H.captureStateCells()
+    -- Seed stock Blizzard preloaded addons so fake_stock.build() sees the exact same addon list as normal boot.
+    local baseAddons = {}
+    local function preloaded(suffix, demand)
+        baseAddons[#baseAddons + 1] = { name = "Blizzard_" .. suffix, fields = { loadondemand = demand and "1" or "0" },
+            stock = true, state = function() return true, true end }
+    end
+    for _, suffix in ipairs({ "CUFProfiles", "Communities", "Minimap", "TokenUI" }) do preloaded(suffix) end
+    preloaded("TimeManager", true)
+    if surface.client == "forever" then preloaded("ObjectiveTracker"); preloaded("PetBattleUI") end
+    H.budgetFakeFree = true
+    H.budgetNojit = true
+    local st = H.stubClient({
+        taint = true,
+        scriptBudget = H.DEFAULT_BUDGET,
+        toc = iface,
+        allInsecure = false,
+        loggedIn = false,
+        clock = { precise = true, frameStep = H.FRAME_STEP },
+        client = surface,
+        widgets = true,
+        gameData = true,
+        level8 = true,
+        level9 = true,
+        level10 = level >= 10,
+        level11 = level >= 11,
+        uiSource = uiSource,
+        events = events,
+        recordingsDirs = recDirs,
+        addonsRoot = addonsRoot,
+        addons = baseAddons,
+        rebindable = true,
+        name = "Tester",
+        realm = "Realm",
+        reloadingUI = false,
+    })
+    local postSnap = H.snapshot()
+    local postCells = H.captureStateCells()
+    -- Park _G back to clean Lua while keeping st and all 65k frames/widget-states alive in CoW pages.
+    preSnap(true)
+    H.applyStateCells(preCells)
+    releaseHarness()
+    Runner.zygote = {
+        root = root,
+        H = H,
+        client = surface.client,
+        level = level,
+        tocIface = iface,
+        uiSource = uiSource,
+        recordings = type(init.recordings) == "string" and init.recordings or false,
+        addonsRoot = addonsRoot,
+        st = st,
+        preBorn = preBorn,
+        preFrozen = preFrozen,
+        preGlobals = preGlobals,
+        postSnap = postSnap,
+        postCells = postCells,
+    }
+    return Runner.zygote
 end
 
 local function runChunks(chunks, name, ns, st)
@@ -693,8 +813,7 @@ local function run(spec, opts)
     end
     restoreHostLoaders()
     local root = opts.root or "."
-    local jns = {}
-    assert(hostLoadfile(root .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
+    local jns = { Json = getJson(root) }
     local H, releaseHarness = acquireHarness(root)
     H.visual, H.visualXML, H.addonRoots, H.budgetNojit = nil, nil, {}, false
     local origEventOrders = H.eventOrders
@@ -710,11 +829,11 @@ local function run(spec, opts)
         H.visual = opts.visual
         H.visualXML = hostLoadfile(root .. "/tests/fake_xml.lua")("visual")
     end
-    local Lua51 = hostDofile(root .. "/tools/lua51_check.lua")
+    local Lua51 = getLua51(root)
     SecretGuard = SecretGuard or hostDofile(root .. "/tools/secret_guard.lua")
     SecretGuard.lua51 = Lua51
     SecretGuard.remove() -- an earlier run in this process can have had the option
-    SavedFile = hostDofile(root .. "/tools/saved_file.lua")
+    SavedFile = getSavedFile(root)
     local tocPath = pathJoin(root, spec.toc)
     -- The TOC's interface: its first number, or the one ct test names for the client it runs (opts, never a plan's key).
     local function tocIface() return opts.interface or tocInterface(tocPath) end
@@ -944,7 +1063,20 @@ local function run(spec, opts)
     -- Level 9 (feat/bar-capi): ctx.state keeps the other C_* state (st.capi: game rules, mounts, equipment sets, gossip, ...). Replayed like the character.
     local groupItems -- level 7: the uncached item ids of the group (a set); data that came in stays across a reload
 
-    local restoreGlobals = H.snapshot()
+    local folder = tocPath:match("^(.*)[/\\][^/\\]+$") or "."
+    local uiSource = l9 and surface and H.uiSourceDir(surface.client, opts.uiSource) or nil
+    local activeZygote
+    do
+        local z = Runner.zygote
+        if z and z.H == H and surface and z.client == surface.client and z.level == level
+            and z.tocIface == tocIface() and z.uiSource == uiSource
+            and z.recordings == (type(spec.recordings) == "string" and spec.recordings or false)
+            and z.addonsRoot == (folder:match("^(.*)[/\\][^/\\]+$") or "..")
+            and level >= 9 and not opts.visual and not opts.gapTrace then
+            activeZygote = z
+        end
+    end
+    local restoreGlobals = activeZygote and H.snapshot(activeZygote.preBorn, activeZygote.preFrozen) or H.snapshot()
     -- Level 9: whether the addon made an object with a finalizer (newproxy(true), the one way Lua 5.1 gives __gc), so the end of the run collects only then.
     local finalizers = 0
     if l9 then
@@ -954,7 +1086,6 @@ local function run(spec, opts)
     local plainCreate, oldCT -- what the run puts back at the end: the stub client's CreateFrame and CheckThat after prepare
     -- The game passes the folder name; ct test names the addon from its TOC files (opts.addonName), as a checkout's folder may differ.
     local name = opts.addonName or spec.toc:match("([^/\\]+)[/\\][^/\\]+%.toc$") or spec.toc:match("([^/\\]+)%.toc$") or "Addon"
-    local folder = tocPath:match("^(.*)[/\\][^/\\]+$") or "."
     local absence = absenceTracker(spec.absenceRules, surface, tocPath, folder, H, l9, root)
     -- ADDON_LOADED's second value: whether the addon folder holds Bindings.xml. ADDONS_UNLOADING gets closingClient false.
     local hasBindings, ctBindings = false, false
@@ -1345,7 +1476,6 @@ local function run(spec, opts)
         curList, lodSeen = list, {} -- a reload unloads the load-on-demand addons
         return list
     end
-    local uiSource = l9 and surface and H.uiSourceDir(surface.client, opts.uiSource) or nil
     local madeClients = {} -- the fake clients of every load, for the templates no data knows (#391)
     -- What the report below reads of a client. A reload replaces the client by this, because a whole one holds 100 to 200 MB (#1248).
     -- The lists are the client's own, so an old frame that the test still holds can add to them.
@@ -1360,6 +1490,37 @@ local function run(spec, opts)
     local function client(reloading)
         H.budgetFakeFree = l9 and true or false
         H.budgetNojit = l9 and opts.nojitUserCode and true or false
+        if not reloading and activeZygote and Runner.zygote == activeZygote then
+            local z = activeZygote
+            Runner.zygote = nil -- consumed once; any ctx.reload() builds a fresh client
+            local extraGlobals = {}
+            for k, v in next, _G do
+                if z.preGlobals[k] == nil then extraGlobals[k] = v end
+            end
+            local wrappedNewproxy = rawget(_G, "newproxy")
+            z.postSnap(true)
+            H.applyStateCells(z.postCells)
+            rawset(_G, "newproxy", wrappedNewproxy)
+            local st = z.st
+            for k, v in next, extraGlobals do
+                if rawget(_G, k) == nil then
+                    rawset(_G, k, v)
+                    if st.secure then st.secure[k] = true end
+                    if st.secureValue then st.secureValue[k] = v end
+                end
+            end
+            st.scriptBudget = strict and H.DEFAULT_BUDGET or nil
+            st.loadOnDemand = l9 and lodLoad or nil
+            if real and st.setAddons then st.setAddons(addonList()) end
+            if st.setPlayerIdentity then st.setPlayerIdentity(curChar and curChar.name, curChar and curChar.realm) end
+            interface = select(4, _G.GetBuildInfo())
+            madeClients[#madeClients + 1] = st
+            local timing = opts.timing -- the counters of ct test --timing
+            if timing then
+                timing.loads, st.timing = timing.loads + 1, timing
+            end
+            return st
+        end
         local st = H.stubClient({ taint = level >= 6, scriptBudget = strict and H.DEFAULT_BUDGET or nil, toc = level >= 2 and tocIface() or nil, allInsecure = level < 2, loggedIn = not lifecycle,
             clock = timed and { start = clockStart, sessionStart = sessionStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, level9 = l9, level10 = level >= 10, level11 = level >= 11, uiSource = uiSource, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil, loadOnDemand = l9 and lodLoad or nil,
             addons = real and addonList() or nil, name = curChar and curChar.name, realm = curChar and curChar.realm, reloadingUI = reloading and not freshLogin })
