@@ -2921,15 +2921,20 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
     pinned, unpinned, pinned_lock = {}, {}, threading.Lock()
     def pinned_source(cl):
         import ui_source
-        with pinned_lock:   # one check for the run, whether it finds the code or not
-            if cl not in pinned and cl not in unpinned:
-                try:
-                    pinned[cl] = ui_source.ready([cl])[cl]
-                except ValueError as e:
-                    unpinned[cl] = str(e)
+        with pinned_lock:   # check cache without holding lock across subprocess git checks
+            if cl in pinned:
+                return pinned[cl]
             if cl in unpinned:
                 raise ValueError(unpinned[cl])
-            return pinned[cl]
+        try:
+            res = ui_source.ready([cl])[cl]
+        except ValueError as e:
+            with pinned_lock:
+                unpinned[cl] = str(e)
+            raise
+        with pinned_lock:
+            pinned[cl] = res
+            return res
     if int(level or default_level()) >= 10:
         if len(clients) > 1:
             # Verify both pinned UI sources concurrently before spawning the zygotes.
@@ -3081,7 +3086,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                     fw = max(1, (total_w * 2) // 3) if total_w >= 3 else 1
                     return fw if cl == "forever" else max(1, total_w - fw)
                 fw = max(1, min(total_w, (total_w * 3) // 4))
-                ew = max(1, min(total_w - fw + 1, max(2, total_w // 3)))
+                ew = max(1, min(3, total_w - fw + 1)) if (total_w >= 6 and len(files) <= 4) else max(1, total_w - fw)
                 return fw if cl == "forever" else ew
 
             def run_zygote_client(cl, client_tasks, held):

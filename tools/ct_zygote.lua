@@ -135,10 +135,13 @@ local function itemData(build)
     return true
 end
 
--- Count reload/quit/crash/character calls across test files so we pre-warm a 2nd clean client slot only when reloads exceed one worker wave.
+-- Count reload/quit/crash calls per file and across the suite so we pre-warm a 2nd clean client slot only on reload-heavy suites (>8 reloads)
+-- and schedule reload-heavy files first to prevent tail stragglers.
+local fileReloads = {}
 local function countReloads(jobList)
-    local n = 0
-    for _, job in ipairs(jobList or {}) do
+    local total = 0
+    for idx, job in ipairs(jobList or {}) do
+        local n = 0
         local f = job.file and io.open(job.file, "rb")
         if f then
             local txt = f:read("*a")
@@ -149,28 +152,35 @@ local function countReloads(jobList)
                 for _ in txt:gmatch("%.crash%s*%(") do n = n + 1 end
             end
         end
+        fileReloads[idx] = n
+        total = total + n
     end
-    return n
+    return total
 end
 
 local workDir = manifest.workDir
 local timeout = tonumber(manifest.timeout) or 300
 local maxWorkers = math.max(1, tonumber(manifest.maxWorkers) or 1)
+local jobs = manifest.jobs or {}
+local totalReloads = countReloads(jobs)
 -- Boot the clean client slot(s) for this client track (era or forever), precompile TOC, and freeze CoW pages.
 local tBoot0 = now()
+local slotCount = 1
 if manifest.init then
     if not manifest.init.slots then
         local envSlots = tonumber(os.getenv("CT_ZYGOTE_SLOTS"))
-        manifest.init.slots = envSlots or (countReloads(manifest.jobs) > maxWorkers and 2 or 1)
+        manifest.init.slots = envSlots or (totalReloads > math.max(maxWorkers, 8) and 2 or 1)
     end
+    slotCount = manifest.init.slots
     Runner.warmClient(manifest.init)
 end
 local bootSeconds = now() - tBoot0
-collectgarbage("collect")
+-- On large or multi-slot suites, compact heap before forking many workers; on small single-slot suites, skip the ~200ms pre-fork GC.
+if slotCount > 1 or #jobs > 4 then
+    collectgarbage("collect")
+end
 collectgarbage("stop")
 local hadItems = itemData(false)
-
-local jobs = manifest.jobs or {}
 local seqId = 0
 local function nextTag()
     seqId = seqId + 1
@@ -313,24 +323,31 @@ while inspectNext <= #inspectQueue or activeCount > 0 do
     if got == 0 and activeCount > 0 then C.usleep(2000) end
 end
 
--- Phase 2: Build global test work queue (largest file first, #1265) and run all tests across all files in parallel.
+-- Phase 2: Build global test work queue (heaviest reload/test files first, #1265) and run all tests across all files in parallel.
 local fileOrder = {}
 for fIdx, fState in ipairs(files) do
     if not fState.done and fState.meta then fileOrder[#fileOrder + 1] = fIdx end
 end
 table.sort(fileOrder, function(a, b)
-    local ca, cb = #files[a].meta.selectedList, #files[b].meta.selectedList
-    if ca ~= cb then return ca > cb end
+    local wa = #files[a].meta.selectedList + (fileReloads[a] or 0) * 4
+    local wb = #files[b].meta.selectedList + (fileReloads[b] or 0) * 4
+    if wa ~= wb then return wa > wb end
     return a < b
 end)
 
 local queue = {}
 for _, fIdx in ipairs(fileOrder) do
     local fState = files[fIdx]
+    local rels = fState.meta.reloads or {}
     for pos, testIdx in ipairs(fState.meta.selectedList) do
-        queue[#queue + 1] = { kind = "single", fIdx = fIdx, pos = pos, testIdx = testIdx }
+        queue[#queue + 1] = { kind = "single", fIdx = fIdx, pos = pos, testIdx = testIdx, reloads = rels[pos] or 0, order = #queue + 1 }
     end
 end
+-- Launch reload-heavy tests first across all files so multi-reload tests never become tail stragglers.
+table.sort(queue, function(a, b)
+    if a.reloads ~= b.reloads then return a.reloads > b.reloads end
+    return a.order < b.order
+end)
 
 local function finishFile(fState, fileError)
     if fState.done then return end

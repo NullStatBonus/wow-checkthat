@@ -182,9 +182,30 @@ DEFAULT9.GetTexelSnappingBias, DEFAULT9.IsSnappingToPixelGrid = D(0.300000011920
 
 -- The values a typed default gives for the documented returns of a method.
 local function typedOut(frames, k)
-    local spec = frames.returns and frames.returns[k] or {}
-    local out = {}
-    for i, r in ipairs(spec) do out[i] = H.defaultReturn(frames, k, r[1], r[2]) end
+    local cache = frames.typedOutCache
+    if not cache then cache = {}; frames.typedOutCache = cache end
+    local hit = cache[k]
+    if hit ~= nil then
+        if hit ~= false then return hit, hit._n end
+    end
+    local spec = frames.returns and frames.returns[k]
+    if not spec or not spec[1] then
+        cache[k] = { _n = 0 }
+        return cache[k], 0
+    end
+    local out, static = {}, true
+    for i = 1, #spec do
+        local r = spec[i]
+        local v = H.defaultReturn(frames, k, r[1], r[2])
+        if type(v) == "table" then static = false end
+        out[i] = v
+    end
+    if static then
+        out._n = #spec
+        cache[k] = out
+    else
+        cache[k] = false
+    end
     return out, #spec
 end
 local function record(self, k, ...)
@@ -196,10 +217,21 @@ local function record(self, k, ...)
     c[k] = { n = select("#", ...), ... }
 end
 
+local TRUE_PACK, FALSE_PACK = { n = 1, true }, { n = 1, false }
 local function setter(frames, k, role, slot, defaults)
     local fallback = (role == "a" or role == "clr") and H.memberClass(frames,k) == "defaulted" and ("widgetMethods."..k)
     local scrollEvent = k=="SetVerticalScroll" and "OnVerticalScroll" or k=="SetHorizontalScroll" and "OnHorizontalScroll"
     local enable = k == "SetEnabled" or k == "Enable" or k == "Disable"
+    local defList
+    if defaults then
+        for pos, d in pairs(defaults) do
+            local p = tonumber(pos)
+            if p then
+                if not defList then defList = {} end
+                defList[#defList + 1] = { p, d }
+            end
+        end
+    end
     return function(self, ...)
         record(self, k, ...)
         -- W23 on both tracks: a bare StatusBar stays white until it has a fill texture.
@@ -218,15 +250,18 @@ local function setter(frames, k, role, slot, defaults)
             if k == "Clear" then t.cooldown, t.messages = nil, nil end
             if role == "en" then
                 local n, a = select("#", ...), ...
-                t[slot] = pack(n == 0 or (a and true or false))
-            elseif role == "dis" or role == "off" then t[slot] = pack(false)
-            elseif role == "on" then t[slot] = pack(true)
+                t[slot] = (n == 0 or (a and true or false)) and TRUE_PACK or FALSE_PACK
+            elseif role == "dis" or role == "off" then t[slot] = FALSE_PACK
+            elseif role == "on" then t[slot] = TRUE_PACK
             elseif role == "clr" then t[slot] = nil
             else
                 local v = pack(...)
-                for pos, d in pairs(defaults or {}) do
-                    pos = tonumber(pos)
-                    if pos and v[pos] == nil then v[pos] = d; if pos > v.n then v.n = pos end end
+                if defList then
+                    for i = 1, #defList do
+                        local pair = defList[i]
+                        local pos = pair[1]
+                        if v[pos] == nil then v[pos] = pair[2]; if pos > v.n then v.n = pos end end
+                    end
                 end
                 -- W23 on both clients: FontString accepts a sublevel but reports zero.
                 if k == "SetDrawLayer" and kindOf(self) == "fontstring" then v[2] = 0 end

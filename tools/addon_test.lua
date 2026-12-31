@@ -573,6 +573,24 @@ function M.inspect(job)
             for i, idx in ipairs(loaded.selectedList) do list[i] = loaded.tests[idx].name end
             return list
         end)(),
+        reloads = (function()
+            local list = {}
+            local lines = {}
+            local fh = io.open(job.file, "r")
+            if fh then for line in fh:lines() do lines[#lines + 1] = line end; fh:close() end
+            for i, idx in ipairs(loaded.selectedList) do
+                local n = 0
+                local info = debug.getinfo(loaded.tests[idx].fn, "S")
+                if info and info.source == "@" .. job.file and info.linedefined > 0 then
+                    local chunk = table.concat(lines, "\n", info.linedefined, math.min(info.lastlinedefined, #lines))
+                    for _ in chunk:gmatch("%.reload%s*%(") do n = n + 1 end
+                    for _ in chunk:gmatch("%.quit%s*%(") do n = n + 1 end
+                    for _ in chunk:gmatch("%.crash%s*%(") do n = n + 1 end
+                end
+                list[i] = n
+            end
+            return list
+        end)(),
     }
 end
 
