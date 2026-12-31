@@ -22,6 +22,7 @@ Quick fixes for the most common CheckThat errors and warnings.
 | A game value is `nil` in a test; `answered nothing` lines | [A value from the game is nil](#a-value-from-the-game-is-nil-in-a-test) |
 | `warning: ... Lua 5.1 reads \M as the letter M` | [Escape warning](#an-addon-file-has-an-escape-warning) |
 | `ct test` says that Blizzard's UI code is not set up | [Set up the code](#the-run-stops-because-blizzards-ui-code-is-not-set-up) |
+| Tests are slow, wait on slots, or hit the time limit | [Tests are slow, wait on slots, or time out](#tests-are-slow-wait-on-slots-or-time-out) |
 | A test passes or fails differently after updating | [Test behaves differently at the newest level](#a-test-passes-or-fails-differently-at-the-newest-level) |
 | Addon version, CheckThat version, or plan digest warning | [Version-mismatch and stale-plan warnings](#version-mismatch-and-stale-plan-warnings) |
 | Warning that updates replace the `evidence` folder | [Installed-copy evidence folder warning](#installed-copy-evidence-folder-warning) |
@@ -201,9 +202,19 @@ If the game names CheckThat, save the report from `/ct log` before reloading. In
 
 **Fix:** run `ct setup --ui-source` once. Run it again after a toolkit upgrade with a new game version. To run without the code, put `level = 9` in the test and `level: 9` in the plan's offline block. `CT_TEST_LEVEL=9` does it for `ct test` alone. When the message says that a copy is modified or has the wrong commit, delete that folder and run the setup again.
 
+## Tests are slow, wait on slots, or time out
+
+**Symptom:** a `ct test` run takes a long time, prints `N of N test slots are in use`, stops with a 300-second timeout, or reports that the test runner hangs.
+
+**Fix:**
+- **Find slow files:** run `ct test --timing` to print each file's time, client loads, reloads, and frame steps, and to see when file state forces serial execution ([Fast test start and cache](addon-tests.md#fast-test-start-and-cache)).
+- **Check shared slots:** all test runs on one computer share a slot limit. Run `ct slots` to see the limit, free memory, load, and active runs, or set `CT_SLOTS=N` or `CT_SLOTS=off` ([Share one computer](addon-tests.md#share-one-computer)).
+- **Raise the per-test limit:** each test stops after 300 seconds by default. Set `CT_TEST_TIMEOUT` in seconds (for example `CT_TEST_TIMEOUT=900`; [Time and script limits](addon-tests.md#good-to-know)).
+- **Compare without the prepared client or cache:** set `CT_ZYGOTE=0` (older sharing mode), `CT_FORK=0` (fresh load per test), or `CT_CACHE=0` (no compiled cache) to isolate a runner or cache problem ([Fast test start and cache](addon-tests.md#fast-test-start-and-cache)).
+
 ## A test passes or fails differently at the newest level
 
-**Symptom:** after updating the tools, `ct test` or an offline block at `level: 7`, `level: 8` or `level: 9` behaves differently.
+**Symptom:** after updating the tools, `ct test` or an offline block at `level: 7`, `level: 8`, `level: 9`, `level: 10` or `level: 11` behaves differently.
 
 **Cause:** level 7 answers as the game does ([What the fake client models](addon-tests.md#what-the-fake-client-models)):
 - A function inside a measured game table (`C_GameRules.IsGameRuleActive`, `Settings.*`) returns nothing until you mock it.
@@ -224,7 +235,15 @@ Level 9 also changes:
 - A timer created inside a timer callback (even with 0 seconds) runs on the next frame.
 - An addon's virtual `<Font>` creates a named font object. Census child keys are frames, and unknown templates log a warning.
 
-**Fix:** mock what your addon needs from the game, pass `{ level = 8 }` (or `7`) to `ct.test` for tests that expect older answers, or keep an offline block at its older `level` until you update it ([Older offline levels](offline-and-recordings.md#older-offline-levels)).
+Level 10 also changes:
+- Every load runs Blizzard's own UI code (`ct setup --ui-source`).
+- `CreateFrame` raises on an unknown template instead of warning, unset keys on Blizzard frames read `nil`, and addon errors reaching the error handler fail the test unless `failOnError = false`.
+
+Level 11 (current default) also changes:
+- Requests such as vendor purchases go through the shared server and reply later (`ctx.settle()` or `ctx.advance` delivers them). An addon that reads money or bags before the reply fails.
+- On WoW Forever, `UnitGUID` and `UnitName` return secret values for non-group units in a party or raid dungeon (`secrets = false` turns this off). See [Level 11](addon-tests.md#level-11).
+
+**Fix:** mock what your addon needs from the game, wait for server events and check `issecretvalue` where required, pass `{ level = 9 }` (or `10`, `8`, `7`) to `ct.test` for tests that expect older answers, set `CT_TEST_LEVEL=10` or `CT_TEST_LEVEL=9` for `ct test`, or keep an offline block at its older `level` until you update it ([Older offline levels](offline-and-recordings.md#older-offline-levels)).
 
 ## Version-mismatch and stale-plan warnings
 

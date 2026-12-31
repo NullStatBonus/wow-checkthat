@@ -65,6 +65,8 @@ It runs your tests on each client that the addon has a TOC for, checks the plan,
 
 - **No plan yet:** leave the plan out: `ct check MyAddon --strict`. Add `--tests tests` when the tests are outside the addon folder.
 - **With a plan:** keep the tests in `MyAddon/tests/` with `scenarios.json`, and put the `NAME.review.json` file beside the plan. See [Check a plan before handoff](verification.md#check-a-plan-before-handoff).
+- **Blizzard UI code in CI:** default level 11 runs need Git and `ct setup --ui-source` in the job before `ct check` or `ct test` (never upload or cache that code in CI; [Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional)). If the job cannot download it, set `level = 9` in tests and offline blocks (`CT_TEST_LEVEL=9` sets level 9 for `ct test` alone, not `ct verify-addon`).
+- **Timeouts and cache in CI:** each test stops after 300 seconds by default (`CT_TEST_TIMEOUT` changes the limit; [Time and script limits](addon-tests.md#good-to-know)). Set `CT_CACHE=0` to disable the compiled test cache ([Fast test start and cache](addon-tests.md#fast-test-start-and-cache)).
 
 The single commands (`ct test`, `ct validate`, `ct lines`, `ct replay-flow`, `ct offline`) stay for when you work on one part.
 
@@ -106,7 +108,7 @@ For format 2 plans, run the rendered gate with the same browser and assets as CI
 
 To have a coding agent build or update the whole integration, point it at [CheckThat integration contract for coding agents](agent-integration.md). For an installed release, use the contract from the matching release tag. When reviewing a change, use the contract and toolkit from the same commit. Follow its Procedure to update the bridge file, tests and plans. Write the integration stamp only after every applicable Verify command passed. Keep an existing stamp if any required check remains open.
 
-If you use coding-agent skills ([Plan skills](skills.md)), paste this section into your addon repository's `AGENTS.md` and replace the placeholder names. (With the Claude Code plugin, the skill names are `/checkthat:plan` and `/checkthat:verify`; with the toolkit zip, they are `/ct-test-plan` and `/ct-verify`.)
+If you use coding-agent skills ([Plan skills](skills.md)), paste this section into your addon repository's `AGENTS.md` and replace the placeholder names. (With the Claude Code plugin, the skill names are `/checkthat:plan`, `/checkthat:verify`, and `/checkthat:write-tests`; with the toolkit zip, they are `/ct-test-plan`, `/ct-verify`, and `/ct-write-tests`.)
 
 ```markdown
 ## CheckThat

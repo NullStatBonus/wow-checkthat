@@ -37,7 +37,7 @@ Looking for a specific error message or CLI fix (`ct doctor`, `ct test`, `ct off
 
 ## Lua errors, BugGrabber & patterns
 
-- **Do I need BugGrabber or BugSack?** No, both are optional. CheckThat records Lua errors only while a run is open. With BugGrabber loaded, CheckThat reads BugGrabber's error counts instead of setting its own handler. Each error line names the addon from its file path (`[MyAddon]`), and the first error of a step keeps a short call stack for `/ct log`. Blocked and forbidden actions are recorded by CheckThat itself, so "no Lua error" checks give the same result with or without BugGrabber.
+- **Do I need BugGrabber or BugSack?** No, both are optional. CheckThat records Lua errors only while a run is open. With BugGrabber loaded, CheckThat reads BugGrabber's error counts instead of setting its own handler. Each error line names the addon from its file path (`[MyAddon]`), and the first error of a step keeps a short call stack for `/ct log`. Blocked and forbidden actions are recorded by CheckThat itself, so "no Lua error" checks give the same result with or without BugGrabber. Type `/ct checkerrors` in game to confirm CheckThat receives Lua errors ([Troubleshooting](troubleshooting.md#checkthat-did-not-receive-the-test-error)).
 - **What happens with invalid or slow Lua patterns?** Import refuses a plan with an invalid Lua pattern. A log line that takes too long to match leaves its check unverified, and a very long log may show "still checking the log" briefly. ([Details](features.md#unit-test-checks))
 
 ## Privacy & what plans can read
