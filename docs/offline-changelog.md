@@ -12,7 +12,7 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
-## 2026-12-30 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+## 2026-12-30 · [#1288](https://github.com/NullStatBonus/wow-checkthat/pull/1288)
 
 - Changed: **The 300-second limit is for one test.** Before, all tests of a file on one client had 300 seconds together, so a long file could fail on a slow computer. The message now names the test that did not end.
 - Changed: **Tests with the same options share one load of the addon.** This is on again on macOS and Linux. Results that a later test can change are not shared, and a file with state that cannot be compared does not share. Seven addon suites gave the same reports with and without it. `CT_FORK=0` turns it off.
