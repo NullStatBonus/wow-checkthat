@@ -98,6 +98,11 @@ local function scenarioCallsInto(out, calls, run)
 end
 
 local function loadJobFile(job)
+    if job.cacheStamps then
+        local bc = package.loaded["checkthat.binCache"] or dofile(here .. "/tools/bin_cache.lua")
+        package.loaded["checkthat.binCache"] = bc
+        bc.setStamps(job.cacheStamps)
+    end
     if job.surfaces and not package.loaded["checkthat.surfacesInstalled:" .. tostring(job.client)] then
         dofile(here .. "/tests/surface_data.lua").install(job.surfaces, here, { job.client })
         package.loaded["checkthat.surfacesInstalled:" .. tostring(job.client)] = true

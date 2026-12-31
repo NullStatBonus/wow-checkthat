@@ -49,6 +49,11 @@ mf:close()
 
 -- Preload modules before booting or forking so workers never add them to package.loaded mid-test.
 for _, mod in ipairs({ "jit.util", "string.buffer" }) do pcall(require, mod) end
+local binCache = package.loaded["checkthat.binCache"] or dofile(here .. "/tools/bin_cache.lua")
+package.loaded["checkthat.binCache"] = binCache
+if manifest.init and manifest.init.cacheStamps then
+    binCache.setStamps(manifest.init.cacheStamps)
+end
 if manifest.init and manifest.init.surfaces then
     dofile(here .. "/tests/surface_data.lua").install(manifest.init.surfaces, here, { manifest.client })
     package.loaded["checkthat.surfacesInstalled:" .. tostring(manifest.client)] = true

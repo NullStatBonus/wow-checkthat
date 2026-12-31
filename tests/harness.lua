@@ -117,11 +117,18 @@ local function loadfile(path, ...)
     fn, err = hostLoadfile(path)
     -- A missing model would silently leave census stubs in its place.
     if not fn and path:find("[/\\]fake_[%w_]+%.lua$") then error(err or ("cannot load " .. path), 2) end
-    if fn and decodedJson and path:find("Json%.lua$") then
+    if fn and path:find("Json%.lua$") then
         local chunk = fn
         fn = function(name, ns, ...)
             local result = chunk(name, ns, ...)
-            if type(ns) == "table" and ns.Json then ns.Json.Decode = decodedJson(ns.Json.Decode) end
+            if type(ns) == "table" and ns.Json then
+                if decodedJson then
+                    ns.Json.Decode = decodedJson(ns.Json.Decode)
+                else
+                    local bc = H.binCache and H.binCache()
+                    if bc and bc.enabled() then ns.Json.Decode = bc.wrapJsonDecode(ns.Json.Decode, 65536) end
+                end
+            end
             return result
         end
     end
@@ -135,6 +142,17 @@ H.hostSetfenv, H.hostGetfenv = debug.setfenv, debug.getfenv
 local osdate, osclock, ostime0 = os.date, os.clock, os.time
 -- The folder of this file: the level 8 modules (fake_*.lua) sit beside it.
 local here = (debug.getinfo(1, "S").source:match("^@(.*)[/\\][^/\\]+$") or ".")
+function H.binCache()
+    local loaded = type(hostPackage) == "table" and hostPackage.loaded
+    local bc = loaded and loaded["checkthat.binCache"]
+    if bc == nil then
+        local fn = hostLoadfile(here .. "/../tools/bin_cache.lua")
+        bc = fn and fn() or false
+        if loaded then loaded["checkthat.binCache"] = bc end
+    end
+    return bc or nil
+end
+do H.binCache() end
 local debug = debug -- read now: a strict run hides debug from addon code, and the nil-read hook and debugstack still need it
 
 -- Plain helpers the game defines and addons rely on: a stub that returns nothing would break them. The Lua ones follow
@@ -5221,6 +5239,17 @@ function H.clientSurface(client, root)
 end
 decodeSurface = function(client, root)
     surfaceCache().decodes = surfaceCache().decodes + 1
+    local bc = H.binCache()
+    local surfStamp = bc and bc.enabled() and bc.stamps.root == root and bc.stamps["surface:" .. client]
+    local surfKey = surfStamp and ("surface_" .. client .. "_" .. surfStamp:sub(1, 12))
+    if surfKey then
+        local cached = bc.get(surfKey, surfStamp)
+        if type(cached) == "table" and cached.client == client and type(cached.widgets) == "table" then
+            cached.widgetsByLower = {}
+            for w, methods in pairs(cached.widgets) do cached.widgetsByLower[w:lower()] = methods end
+            return cached
+        end
+    end
     local jns = {}
     assert(loadfile(root .. "/CheckThat/Model/Json.lua"))("CheckThat", jns, "snapshot")
     local f = io.open(root .. "/tools/clients/" .. client .. ".json", "r")
@@ -5297,6 +5326,11 @@ decodeSurface = function(client, root)
         local r = jns.Json.Decode(rf:read("*a")); rf:close()
         s.widgetReturns = r and r.clients and r.clients[client]
         s.widgetState = r and r.state and r.state[client]
+    end
+    if surfKey then
+        local toSave = {}
+        for k, v in pairs(s) do if k ~= "widgetsByLower" then toSave[k] = v end end
+        bc.put(surfKey, surfStamp, toSave)
     end
     return s
 end
@@ -7028,10 +7062,17 @@ local lua51, xmlDofile, xmlCompile, xmlSetfenv = nil, dofile, loadstring, setfen
 function H.compileXmlScripts(def, file, warnings, rewrite, scope)
     local scripts = def.scripts
     if scripts and scripts[1] then
-        lua51 = lua51 or xmlDofile(here .. "/../tools/lua51_check.lua")
         for i = 1, #scripts do
             local s = scripts[i]
-            if s.body and s.body:match("%S") and not s.method and not s.func then
+            if not warnings and not rewrite and s._bc then
+                local chunk = xmlCompile(s._bc, "@" .. file, "b")
+                if chunk then
+                    if jit then jit.off(chunk, true) end
+                    if scope then xmlSetfenv(chunk, scope) end
+                    s.compiled = chunk()
+                end
+            elseif s.body and s.body:match("%S") and not s.method and not s.func then
+                lua51 = lua51 or xmlDofile(here .. "/../tools/lua51_check.lua")
                 if warnings then
                     for _, m in ipairs(lua51.checkText(s.body, file .. " <" .. tostring(s.handler) .. ">")) do
                         warnings[#warnings + 1] = m
@@ -7050,6 +7091,25 @@ function H.compileXmlScripts(def, file, warnings, rewrite, scope)
     local children = def.children
     if children and children[1] then
         for i = 1, #children do H.compileXmlScripts(children[i], file, warnings, rewrite, scope) end
+    end
+end
+function H.precompileXmlScripts(def, file)
+    local scripts = def.scripts
+    if scripts and scripts[1] and string.dump then
+        lua51 = lua51 or xmlDofile(here .. "/../tools/lua51_check.lua")
+        for i = 1, #scripts do
+            local s = scripts[i]
+            if not s._bc and s.body and s.body:match("%S") and not s.method and not s.func then
+                local body = lua51.fixText(s.body)
+                local code = "return function(" .. (HANDLER_ARGS[s.handler] or "self, ...") .. ") " .. body .. "\nend"
+                local chunk = xmlCompile(code, "@" .. file)
+                if chunk then s._bc = string.dump(chunk) end
+            end
+        end
+    end
+    local children = def.children
+    if children and children[1] then
+        for i = 1, #children do H.precompileXmlScripts(children[i], file) end
     end
 end
 

@@ -97,14 +97,27 @@ return function(st, H, folder, load, open, M)
     stockAnswers(st)
     local key = folder .. "\0" .. st.surface.client
     if not parsed[key] then
-        local list = {}
-        for _, rel in ipairs(files(M, folder, st.surface.client)) do
-            local path = folder .. "/Interface/AddOns/" .. rel
-            local f = open(path, "r")
-            local tree = f and X.parse(f:read("*a"), true)
-            if f then f:close() end
-            for _, item in ipairs(tree and X.items(tree, true, true, true, true) or {}) do
-                if item.def then list[#list + 1] = { def = item.def, rel = rel, path = path } end
+        local client = st.surface.client
+        local bc = H.binCache and H.binCache()
+        local stockStamp = bc and bc.enabled() and bc.stamps["uiSourceFolder:" .. client] == folder and bc.stamps["uiSource:" .. client]
+        local cacheKey = stockStamp and ("stockxml_" .. client .. "_" .. stockStamp:sub(1, 12))
+        local list = cacheKey and bc.get(cacheKey, stockStamp)
+        if type(list) ~= "table" then
+            list = {}
+            for _, rel in ipairs(files(M, folder, client)) do
+                local path = folder .. "/Interface/AddOns/" .. rel
+                local f = open(path, "r")
+                local tree = f and X.parse(f:read("*a"), true)
+                if f then f:close() end
+                for _, item in ipairs(tree and X.items(tree, true, true, true, true) or {}) do
+                    if item.def then list[#list + 1] = { def = item.def, rel = rel, path = path } end
+                end
+            end
+            if cacheKey then
+                if H.precompileXmlScripts then
+                    for _, item in ipairs(list) do H.precompileXmlScripts(item.def, item.path) end
+                end
+                bc.put(cacheKey, stockStamp, list)
             end
         end
         parsed[key] = list

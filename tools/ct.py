@@ -2674,6 +2674,78 @@ def test_workers(jobs, tasks, clients=()):
     return max(1, min(workers, len(tasks)))
 
 
+def _bin_cache_stamps(cl, ui_src):
+    """Exact stat-based SHA-256 stamps for tools/bin_cache.lua so stale binary cache entries are never read."""
+    stamps = {"root": ROOT}
+
+    def hash_paths(h, rel_paths):
+        for rel in rel_paths:
+            full = os.path.join(ROOT, rel)
+            try:
+                st = os.stat(full)
+                h.update(("%s:%d:%d\n" % (rel, st.st_size, st.st_mtime_ns)).encode("utf-8"))
+            except OSError:
+                h.update(("%s:missing\n" % rel).encode("utf-8"))
+
+    sh = hashlib.sha256()
+    surf_files = [
+        "tools/clients/%s.json" % cl,
+        "tools/clients/frame-fields.json",
+        "tools/clients/frame-layout.json",
+        "tools/clients/font-colors.json",
+        "tools/clients/slice-layouts.json",
+        "tools/clients/templates.json",
+        "tools/clients/widget-returns.json",
+        "tests/harness.lua",
+    ]
+    if cl == "forever":
+        surf_files.append("tools/clients/player-choice.json")
+    hash_paths(sh, surf_files)
+    stamps["surface:" + cl] = sh.hexdigest()
+
+    if ui_src:
+        ui_folder = str(ui_src)
+        addons_root = None
+        for sub in ("/Interface/AddOns", "/AddOns", ""):
+            if os.path.isfile(ui_folder + sub + "/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"):
+                addons_root = ui_folder + sub
+                break
+        if addons_root:
+            uh = hashlib.sha256()
+            uh.update(("folder:%s\nroot:%s\n" % (ui_folder, addons_root)).encode("utf-8"))
+            hash_paths(uh, [
+                "tests/fake_uisource.lua",
+                "tests/fake_xml.lua",
+                "tests/fake_stock.lua",
+                "tests/harness.lua",
+                "tools/lua51_check.lua",
+            ])
+            entries = []
+            stack = [addons_root]
+            prefix_len = len(addons_root) + 1
+            while stack:
+                cur = stack.pop()
+                try:
+                    with os.scandir(cur) as it:
+                        for entry in it:
+                            if entry.is_dir(follow_symlinks=False):
+                                stack.append(entry.path)
+                            else:
+                                nm = entry.name.lower()
+                                if nm.endswith((".lua", ".xml", ".toc")):
+                                    st = entry.stat(follow_symlinks=False)
+                                    entries.append((entry.path[prefix_len:], st.st_size, st.st_mtime_ns))
+                except OSError:
+                    pass
+            entries.sort()
+            for rel, sz, mt in entries:
+                uh.update(("%s:%d:%d\n" % (rel, sz, mt)).encode("utf-8"))
+            stamps["uiSource:" + cl] = uh.hexdigest()
+            stamps["uiSourceRoot:" + cl] = addons_root
+            stamps["uiSourceFolder:" + cl] = ui_folder
+    return stamps
+
+
 def addon_snapshots(directory, clients):
     # Only recordedGaps in tests/harness.lua consumes this bundle during addon tests.
     with open(os.path.join(ROOT, "tools/clients/measured-gaps.json"), encoding="utf-8") as f:
@@ -2842,10 +2914,38 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
     tasks = [(cl, path) for cl in clients for path in files]
     workers = 1 if fail_fast else test_workers(jobs, tasks, clients)
     rules = absence_rules(check_scenarios)
+    eff_level = int(level or default_level())
+    use_zygote = (
+        os.name != "nt"
+        and os.environ.get("CT_FORK") not in ("0", "1")
+        and os.environ.get("CT_ZYGOTE") != "0"
+        and not fail_fast
+        and not visual
+        and gap_trace is None
+        and run_luajit is _ORIG_RUN_LUAJIT
+        and eff_level >= 9
+        and os.path.exists(os.path.join(ROOT, "tools", "ct_zygote.lua"))
+    )
+    cache_dir = None if os.environ.get("CT_CACHE") == "0" else (os.environ.get("CT_CACHE_DIR") or os.path.join(slots.cache(), "bin-v1"))
+    cache_env = dict(os.environ, CT_CACHE_DIR=cache_dir) if cache_dir else None
+    stamps_cache, stamps_lock = {}, threading.Lock()
+
+    def client_cache_stamps(cl):
+        if not cache_dir:
+            return None
+        with stamps_lock:
+            if cl in stamps_cache:
+                return stamps_cache[cl]
+        ui_src = pinned.get(cl) if eff_level >= 10 else (os.path.realpath(os.environ["CT_UI_SOURCE_" + cl.upper()]) if cl in pins else None)
+        st = _bin_cache_stamps(cl, ui_src)
+        with stamps_lock:
+            stamps_cache[cl] = st
+        return st
+
     results, outputs, nil_reads, left, empty, warned, builds, handled = [], {}, {}, 0, {}, {}, {}, {}
     with tempfile.TemporaryDirectory() as d:
-        # For short runs, concurrent reads cost less than waiting for round-trip validation.
-        if not surfaces and len(tasks) > 8 * workers:
+        # For short runs or the zygote (which loads each client surface once), skip pre-pass validation.
+        if not use_zygote and not surfaces and len(tasks) > 8 * workers:
             surfaces = prepare_surfaces(d, tocs)
         snapshots = {}
         if not static_snapshot:
@@ -2887,6 +2987,10 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                     payload["absenceRules"] = rules[cl]
             if optional_deps is False:
                 payload["optionalDeps"] = False
+            if not use_zygote and cache_dir:
+                st = client_cache_stamps(cl)
+                if st:
+                    payload["cacheStamps"] = st
             return payload, out
 
         def run_one(idx, cl, path, spent=0):
@@ -2899,6 +3003,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 began = time.monotonic()
                 if visual and visual.live:
                     r = visual.run(command, folder, payload["visual"], limit)
+                elif run_luajit is _ORIG_RUN_LUAJIT and cache_env is not None:
+                    r = run_luajit(command, folder, limit, env=cache_env)
                 else:
                     r = run_luajit(command, folder, limit)
                 printed = (r.stdout or "") + (r.stderr or "")
@@ -2921,19 +3027,6 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             if timing:
                 times.append({"client": cl, "file": shown(path), "seconds": spent, **(res.get("timing") or {})})
             return cl, path, res, printed
-
-        eff_level = int(level or default_level())
-        use_zygote = (
-            os.name != "nt"
-            and os.environ.get("CT_FORK") not in ("0", "1")
-            and os.environ.get("CT_ZYGOTE") != "0"
-            and not fail_fast
-            and not visual
-            and gap_trace is None
-            and run_luajit is _ORIG_RUN_LUAJIT
-            and eff_level >= 9
-            and os.path.exists(os.path.join(ROOT, "tools", "ct_zygote.lua"))
-        )
 
         times = []
         completed = []
@@ -2959,7 +3052,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 ew = max(1, min(total_w - fw + 1, max(2, total_w // 3)))
                 return fw if cl == "forever" else ew
 
-            def run_zygote_client(cl, client_tasks):
+            def run_zygote_client(cl, client_tasks, held):
                 manifest_path = os.path.join(d, "zygote_%s.json" % cl)
                 boot_out = os.path.join(d, "zygote_%s.boot" % cl)
                 job_list = []
@@ -2974,6 +3067,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                     meta_list.append((idx, path, payload, out, print_out, elapsed_out))
                 t = tocs[cl]
                 ui_src = pinned.get(cl) if eff_level >= 10 else (os.path.realpath(os.environ["CT_UI_SOURCE_" + cl.upper()]) if cl in pins else None)
+                st = client_cache_stamps(cl)
                 init_cfg = {k: v for k, v in {
                     "root": ROOT,
                     "client": cl,
@@ -2985,6 +3079,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                     "surfaces": surfaces,
                     "staticSnapshot": static_snapshot,
                     "bundledSnapshot": snapshots.get(cl) if not static_snapshot else None,
+                    "cacheStamps": st,
                 }.items() if v is not None}
                 if ui_src:
                     init_cfg["uiSource"] = ui_src
@@ -3006,22 +3101,21 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 cmd = ["luajit", os.path.join(ROOT, "tools", "ct_zygote.lua"), manifest_path]
                 proc = None
                 z_stderr = ""
-                z_rc = 0
-                with slots.slot("ct_zygote") as held:
-                    env = dict(os.environ, **held) if held else None
-                    try:
-                        proc = subprocess.Popen(cmd, cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, start_new_session=True)
-                        _, z_stderr = proc.communicate(timeout=max(60, limit * max(1, len(client_tasks)) + 60))
-                        z_rc = proc.returncode
-                    except FileNotFoundError:
-                        raise ValueError("this command needs luajit, which is not installed. Install it with: %s (ct doctor checks the tools)" % luajit_hint())
-                    except BaseException:
-                        if proc is not None and proc.poll() is None:
-                            with contextlib.suppress(OSError):
-                                os.killpg(proc.pid, signal.SIGKILL)
-                            with contextlib.suppress(Exception):
-                                proc.wait(timeout=5)
-                        raise
+                env = dict(cache_env if cache_env is not None else os.environ)
+                if held:
+                    env.update(held)
+                try:
+                    proc = subprocess.Popen(cmd, cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, start_new_session=True)
+                    _, z_stderr = proc.communicate(timeout=max(60, limit * max(1, len(client_tasks)) + 60))
+                except FileNotFoundError:
+                    raise ValueError("this command needs luajit, which is not installed. Install it with: %s (ct doctor checks the tools)" % luajit_hint())
+                except BaseException:
+                    if proc is not None and proc.poll() is None:
+                        with contextlib.suppress(OSError):
+                            os.killpg(proc.pid, signal.SIGKILL)
+                        with contextlib.suppress(Exception):
+                            proc.wait(timeout=5)
+                    raise
                 out_map = {}
                 for idx, path, payload, out, print_out, elapsed_out in meta_list:
                     printed = ""
@@ -3054,17 +3148,19 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             for idx, (cl, path) in enumerate(tasks):
                 by_client[cl].append((idx, path))
             results_map = {}
-            if len(clients) > 1:
-                ex = ThreadPoolExecutor(max_workers=len(clients))
-                try:
-                    futs = {cl: ex.submit(run_zygote_client, cl, by_client[cl]) for cl in clients}
-                    for cl in clients:
-                        results_map.update(futs[cl].result())
-                finally:
-                    ex.shutdown(wait=True, cancel_futures=True)
-            else:
-                cl = clients[0]
-                results_map.update(run_zygote_client(cl, by_client[cl]))
+            # One slot covers the Era + Forever zygote pair (jointly budgeted to total_w and under 1 GB combined) so a single ct test run never self-serializes.
+            with slots.slot("addon_test.lua") as held:
+                if len(clients) > 1:
+                    ex = ThreadPoolExecutor(max_workers=len(clients))
+                    try:
+                        futs = {cl: ex.submit(run_zygote_client, cl, by_client[cl], held) for cl in clients}
+                        for cl in clients:
+                            results_map.update(futs[cl].result())
+                    finally:
+                        ex.shutdown(wait=True, cancel_futures=True)
+                else:
+                    cl = clients[0]
+                    results_map.update(run_zygote_client(cl, by_client[cl], held))
             for task in tasks:
                 completed.append(results_map[task])
         elif workers > 1 and not fail_fast:
