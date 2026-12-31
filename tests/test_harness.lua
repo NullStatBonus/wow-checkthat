@@ -86,6 +86,12 @@ test("the default budget stops a runaway loop and lets a long honest script run"
     T.ok((H.budgeted(H.DEFAULT_BUDGET, function() for i = 1, 2000000 do math.floor(i) end return true end)), "2 million calls, a few ms in the game, are not a runaway")
 end)
 
+test("the default budget stops a runaway loop that calls the client's own work each time", function()
+    local ok, err = H.budgeted(H.DEFAULT_BUDGET, function() while true do H.offBudget(function() end); for _ = 1, 1000000 do end end end)
+    T.ok(not ok and tostring(err):find("script ran too long", 1, true), tostring(err))
+    T.eq(debug.gethook(), nil, "no hook is left")
+end)
+
 test("#916: cached providers exclude decoding from another harness budget and restore the limit", function()
     local _, _, _, _, provider = dofile("tests/harness.lua")()
     local function work() local sum = 0 for i = 1, 100000 do sum = sum + i end return sum end
@@ -547,6 +553,40 @@ test("OnUpdate runs whatever way the script was set", function()
             T.eq(ran, 3, name .. (real and ", level 9" or ""))
         end
     end
+end)
+
+test("a pause inside a pause keeps the count of the default budget", function()
+    local function twice() return H.offBudget(H.offBudget, function() return 5 end) end
+    local ok, value = H.budgeted(H.DEFAULT_BUDGET, function()
+        local v = twice()
+        for _ = 1, 3000000 do end
+        return v
+    end)
+    T.ok(ok, tostring(value)); T.eq(value, 5)
+    local bad, err = H.budgeted(H.DEFAULT_BUDGET, function() twice(); while true do end end)
+    T.ok(not bad and tostring(err):find("script ran too long", 1, true), tostring(err))
+end)
+
+test("each way to set an OnSizeChanged script tells the frame about its new size", function()
+    local restore = H.snapshot()
+    T.finally(restore)
+    local st = H.stubClient({ client = "era", clock = { frameStep = 1 / 32 }, widgets = true, gameData = true, level8 = true, level9 = true })
+    local told = {}
+    local function frame(name) local f = CreateFrame("Frame", nil, UIParent); f:SetPoint("CENTER"); f:SetSize(10, 10); return f, function() told[#told + 1] = name end end
+    local all = {}
+    for _, name in ipairs({ "script", "hook", "both", "none", "removed" }) do
+        local f, tell = frame(name)
+        if name == "script" or name == "both" or name == "removed" then f:SetScript("OnSizeChanged", tell) end
+        if name == "hook" or name == "both" then f:HookScript("OnSizeChanged", tell) end
+        if name == "removed" then f:SetScript("OnSizeChanged", nil) end
+        all[#all + 1] = f
+    end
+    st.advance(0.1)
+    told = {}
+    for i = #all, 1, -1 do all[i]:SetSize(20, 20) end
+    st.advance(0.1)
+    restore()
+    T.same(told, { "script", "hook", "both", "both" })
 end)
 
 finish()

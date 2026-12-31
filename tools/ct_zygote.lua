@@ -108,11 +108,23 @@ local function redirectStd(path)
     C.fflush(nil)
     local f = C.fopen(path, "wb")
     if f ~= nil then
-        local fd = C.fileno(f)
-        C.dup2(fd, 1)
-        C.dup2(fd, 2)
+        C.dup2(C.fileno(f), 1)
         C.fclose(f)
     end
+    f = C.fopen(path .. ".err", "wb")
+    if f ~= nil then
+        C.dup2(C.fileno(f), 2)
+        C.fclose(f)
+    end
+end
+local function takePrinted(path) return { readAndRemove(path), readAndRemove(path .. ".err") } end
+-- As the report of one process: what the tests of the file wrote to stdout, then what they wrote to stderr.
+local function writePrinted(path, prints, count)
+    local parts = {}
+    for kind = 1, 2 do
+        for pos = 1, count do if prints[pos] then parts[#parts + 1] = prints[pos][kind] end end
+    end
+    writeText(path, table.concat(parts))
 end
 local function decodeWaitStatus(st, timedOut)
     if timedOut then return "timeout" end
@@ -274,7 +286,7 @@ for fIdx, job in ipairs(jobs) do
         meta = nil,
         specResults = {}, -- pos -> { res, printText, why, elapsed }
         committed = {},   -- pos -> payload or { broken = true, detail = ... }
-        prints = {},      -- pos -> string
+        prints = {},      -- pos -> { stdout, stderr }
         nextCommit = 1,
         fallbackStarted = false,
         elapsed = 0,
@@ -296,25 +308,25 @@ while inspectNext <= #inspectQueue or activeCount > 0 do
     end
     local got = pollFinished(function(rec, why)
         local fState = files[rec.fIdx]
-        local printed = readAndRemove(rec.printPath)
+        local printed = takePrinted(rec.printPath)
         fState.elapsed = fState.elapsed + (rec.elapsed or 0)
         if why then
             local msg = why == "timeout" and ("ran longer than %d seconds, so it was stopped"):format(timeout) or ("the runner failed: " .. why)
             AddonTest.mergeAndWrite(fState.job, {}, {}, msg)
-            if fState.job.printOut then writeText(fState.job.printOut, printed) end
+            if fState.job.printOut then writePrinted(fState.job.printOut, { printed }, 1) end
             fState.done = true
             return
         end
         local data, err = decodeFramed(rec.resPath)
         if not data or data.workerError then
             AddonTest.mergeAndWrite(fState.job, {}, {}, "the runner failed: " .. tostring(data and data.workerError or err))
-            if fState.job.printOut then writeText(fState.job.printOut, printed) end
+            if fState.job.printOut then writePrinted(fState.job.printOut, { printed }, 1) end
             fState.done = true
             return
         end
         if data.done then
             -- Already wrote job.out (syntax/load error, needsUiSource, or 0 selected tests).
-            if fState.job.printOut then writeText(fState.job.printOut, printed) end
+            if fState.job.printOut then writePrinted(fState.job.printOut, { printed }, 1) end
             fState.done = true
         else
             fState.meta = data
@@ -339,7 +351,11 @@ local queue = {}
 for _, fIdx in ipairs(fileOrder) do
     local fState = files[fIdx]
     local rels = fState.meta.reloads or {}
-    for pos, testIdx in ipairs(fState.meta.selectedList) do
+    if fState.meta.fresh then -- something the state check cannot see: the tests run in order, and start first
+        fState.fallbackStarted = true
+        queue[#queue + 1] = { kind = "sequential", fIdx = fIdx, startPos = 1, apart = fState.meta.apart, reloads = math.huge, order = #queue + 1 }
+    end
+    for pos, testIdx in ipairs(fState.meta.fresh and {} or fState.meta.selectedList) do
         queue[#queue + 1] = { kind = "single", fIdx = fIdx, pos = pos, testIdx = testIdx, reloads = rels[pos] or 0, order = #queue + 1 }
     end
 end
@@ -349,16 +365,15 @@ table.sort(queue, function(a, b)
     return a.order < b.order
 end)
 
+local function tooLong(name)
+    return ("ran longer than %d seconds, so it was stopped"):format(timeout) .. (name and (" in the test \"%s\""):format(name) or "")
+end
 local function finishFile(fState, fileError)
     if fState.done then return end
     fState.done = true
     AddonTest.mergeAndWrite(fState.job, fState.meta, fState.committed, fileError)
     if fState.job.printOut then
-        local parts = {}
-        for pos = 1, #fState.meta.selectedList do
-            if fState.prints[pos] and fState.prints[pos] ~= "" then parts[#parts + 1] = fState.prints[pos] end
-        end
-        writeText(fState.job.printOut, table.concat(parts))
+        writePrinted(fState.job.printOut, fState.prints, #fState.meta.selectedList)
     end
     if fState.job.elapsedOut then
         writeText(fState.job.elapsedOut, string.format("%.6f", fState.elapsed))
@@ -375,10 +390,10 @@ local function tryCommit(fState)
         if sr.why == "timeout" then
             if total == 1 then
                 fState.prints[pos] = sr.printText
-                finishFile(fState, ("ran longer than %d seconds, so it was stopped"):format(timeout))
+                finishFile(fState, tooLong(fState.meta.names[pos]))
                 return
             end
-            fState.committed[pos] = { broken = true, detail = ("ran longer than %d seconds, so it was stopped"):format(timeout) }
+            fState.committed[pos] = { broken = true, detail = tooLong() }
             fState.prints[pos] = sr.printText
             fState.nextCommit = pos + 1
         elseif sr.why or not sr.data or sr.data.workerError or sr.data.loadError then
@@ -461,10 +476,13 @@ local okLoop, loopErr = pcall(function()
                 end), "fork failed for test worker")
             else
                 local remain = math.max(1, #fState.meta.selectedList - task.startPos + 1)
-                local rec = { kind = "sequential", fIdx = task.fIdx, startPos = task.startPos, resPath = tag .. ".res", printPath = tag .. ".out", limit = timeout * remain, restartGC = true }
+                local rec = { kind = "sequential", fIdx = task.fIdx, startPos = task.startPos, apart = task.apart, resPath = tag .. ".res", printPath = tag .. ".out", atPath = tag .. ".at", limit = timeout * remain, restartGC = true }
                 assert(spawnChild(rec, function()
                     local before, after = makeLoadStdoutHooks(task.startPos > 1)
-                    return AddonTest.runSequentialFrom(fState.job, task.startPos, task.firstFailDetail, before, after)
+                    return AddonTest.runSequentialFrom(fState.job, task.startPos, task.firstFailDetail, before, after, function(pos, name)
+                        writeText(rec.atPath, pos .. " " .. name:gsub("[\r\n]", " "))
+                        C.alarm(timeout) -- the limit is for each test
+                    end, function(pos, entry) writeFramed(rec.resPath .. pos, entry) end, task.apart)
                 end), "fork failed for sequential fallback")
             end
         end
@@ -473,7 +491,7 @@ local okLoop, loopErr = pcall(function()
         else
             local got = pollFinished(function(rec, why)
                 local fState = files[rec.fIdx]
-                local printed = readAndRemove(rec.printPath)
+                local printed = takePrinted(rec.printPath)
                 fState.elapsed = fState.elapsed + (rec.elapsed or 0)
                 if fState.done then
                     os.remove(rec.resPath)
@@ -494,22 +512,29 @@ local okLoop, loopErr = pcall(function()
                     fState.specResults[rec.pos] = { data = data, err = err, why = why, printText = printed }
                     tryCommit(fState)
                 else
-                    -- Sequential fallback for startPos..total
+                    -- Tests in order in one process, from startPos on. Each result is in its own file.
                     local data, err
                     if not why then data, err = decodeFramed(rec.resPath) else os.remove(rec.resPath) end
-                    if why == "timeout" then
-                        finishFile(fState, ("ran longer than %d seconds, so it was stopped"):format(timeout))
-                    elseif why or not data or data.workerError or data.loadError then
-                        local reason = why or (data and (data.workerError or data.loadError)) or err or "unknown error"
-                        finishFile(fState, "the runner failed: " .. tostring(reason))
-                    else
-                        local total = #fState.meta.selectedList
-                        for pos = rec.startPos, total do
-                            fState.committed[pos] = data.entries[pos]
-                        end
-                        fState.prints[rec.startPos] = printed
-                        finishFile(fState)
+                    local at, name = readAndRemove(rec.atPath):match("^(%d+) (.*)$")
+                    local total = #fState.meta.selectedList
+                    fState.prints[rec.startPos] = printed
+                    for pos = rec.startPos, total do
+                        local entry = decodeFramed(rec.resPath .. pos)
+                        if not entry then break end
+                        fState.committed[pos] = entry
                     end
+                    local last = data and data.last
+                    if not last and (not at or data or total == 1 and why == "timeout") then -- outside a test, or the only one
+                        finishFile(fState, why == "timeout" and tooLong(name)
+                            or "the runner failed: " .. tostring(why or data and (data.workerError or data.loadError) or err or "unknown error"))
+                        return
+                    elseif not last then -- this test took the process with it, and never runs again
+                        last = tonumber(at)
+                        fState.committed[last] = { broken = true, detail = why == "timeout" and tooLong()
+                            or "the copy of the process that ran this test did not finish: " .. tostring(why or err) }
+                    end
+                    if last >= total then finishFile(fState); return end
+                    table.insert(queue, 1, { kind = "sequential", fIdx = fState.idx, startPos = last + 1, apart = fState.meta.apart })
                 end
             end)
             if got == 0 and activeCount > 0 then C.usleep(2000) end
