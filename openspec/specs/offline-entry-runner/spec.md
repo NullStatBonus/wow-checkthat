@@ -585,7 +585,7 @@ Each hook and `ct test` test SHALL receive a `ctx` with `ns` (the current loadâ€
 
 #### Scenario: Test process isolation
 - **WHEN** the command starts a file for one client
-- **THEN** Each process SHALL write its result apart from what the test file writes, which the command SHALL show under the file's lines; a process that runs longer than 300 seconds SHALL be stopped and fail. Nil reads of any file in the addon's `tests/` folder SHALL NOT be in the report, and `require` SHALL find files there.
+- **THEN** Each process SHALL write its result apart from what the test file writes, which the command SHALL show under the file's lines; a test that runs longer than 300 seconds (or `CT_TEST_TIMEOUT`) with its load SHALL be stopped and fail, whatever the time of the whole file. Tests with equal options MAY share one load when the results equal those of a load for each test. Nil reads of any file in the addon's `tests/` folder SHALL NOT be in the report, and `require` SHALL find files there.
 
 #### Scenario: Test file API
 - **WHEN** a test file starts

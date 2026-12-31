@@ -1312,9 +1312,11 @@ local function run(spec, opts)
     end
     local function client(reloading)
         H.budgetFakeFree = l9 and true or false
+        if opts.pauseGC then collectgarbage("stop") end -- ct test: a build makes little garbage, and each pass would walk the whole client
         local st = H.stubClient({ taint = level >= 6, scriptBudget = strict and H.DEFAULT_BUDGET or nil, toc = level >= 2 and tocIface() or nil, allInsecure = level < 2, loggedIn = not lifecycle,
             clock = timed and { start = clockStart, sessionStart = sessionStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, level9 = l9, level10 = level >= 10, level11 = level >= 11, uiSource = uiSource, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil, loadOnDemand = l9 and lodLoad or nil,
             addons = real and addonList() or nil, name = curChar and curChar.name, realm = curChar and curChar.realm, reloadingUI = reloading and not freshLogin })
+        if opts.pauseGC then collectgarbage("restart", -1) end
         interface = select(4, _G.GetBuildInfo())
         madeClients[#madeClients + 1] = st
         local timing = opts.timing -- the counters of ct test --timing

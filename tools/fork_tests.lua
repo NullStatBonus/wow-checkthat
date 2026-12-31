@@ -1,30 +1,53 @@
--- With CT_FORK=1, ct test loads the addon once for each group of tests with equal options, then runs each test in a copy of that process (fork).
+-- ct test loads the addon once for each group of tests with equal options, then runs each test in a copy of that process (fork).
 -- A copy starts with the client and the addon as a fresh load leaves them, so tests stay isolated without a new load for each.
--- Without fork (Windows, a Lua without ffi) M.available is false and the runner loads the addon for each test, as it does by default.
+-- Without fork (Windows, a Lua without ffi) M.available is false and the runner loads the addon for each test.
 -- CheckThat's own Lua suite uses the copies, too. CT_FORK=0 turns them off there.
 local M = {}
 -- Taken now: the fake client hides these from the addon while a test runs.
 local io, os, debug, package, table, string = io, os, debug, package, table, string
 local pairs, ipairs, next, type, tostring, loadstring, collectgarbage, math = pairs, ipairs, next, type, tostring, loadstring, collectgarbage, math
+local rawget, tonumber = rawget, tonumber
 local ok, ffi = pcall(require, "ffi")
 if os.getenv("CT_FORK") == "0" or not ok or ffi.os == "Windows" then return M end
 local C = ffi.C
 if not pcall(ffi.cdef, [[
-int fork(void); int waitpid(int pid, int *status, int options); void _exit(int code); unsigned alarm(unsigned seconds);
+int fork(void); int getppid(void); int waitpid(int pid, int *status, int options); void _exit(int code); unsigned alarm(unsigned seconds);
 int dup2(int from, int to); int fileno(void *file); void *fopen(const char *path, const char *mode); int fflush(void *file);
-]]) or not pcall(function() return C.fork, C.waitpid, C.alarm end) then return M end
+]]) or not pcall(function() return C.fork, C.waitpid, C.alarm, C.getppid end) then return M end
 M.available = true
-local TIMEOUT = 300 -- seconds: ct.py stops only the process it started, so each copy ends itself at the same limit
+M.TIMEOUT = 300 -- seconds for one test. ct.py stops only the process it started, so each copy ends itself at the same limit.
 local NODES = 20000
 local runs = 0
 local CHANGED = "return false" -- what a copy writes when its test left state behind
+local DONE = "done" -- the end of a copy that exited normally. Anything else, also an empty file, is a failure (#1270)
+
+-- Words of a test file that can carry state which the fingerprint below cannot see, or do work that must not happen twice. A file with one
+-- of them runs without sharing, unless CT_FORK=1 asks for it (#1257). The reason is what ct test --timing prints.
+local HIDDEN = { { "[sg]etfenv", "function environments" }, { "newproxy", "newproxy" }, { "__gc", "finalizers" },
+    { "__mode", "weak tables" }, { "collectgarbage", "collectgarbage" }, { "[\"']ffi[\"']", "ffi" }, { "%f[%w_]jit%s*%.", "jit" },
+    { "debug%s*%.%s*set", "debug.set functions" }, { "debug%s*%.%s*upvalue", "debug.upvalue functions" }, { "getregistry", "the registry" },
+    { "package%s*%.%s*%a*load", "package.loaded" }, { "[=,(]%s*package%s*%f[^%w_%s.]", "package" },
+    { "[=,(]%s*io%s*%f[^%w_%s.]", "io" }, { "[=,(]%s*os%s*%f[^%w_%s.]", "os" }, { "[=,(]%s*debug%s*%f[^%w_%s.]", "debug" }, { "%f[%w_]io%s*%.%s*[oplt]", "files" }, { "os%s*%.%s*[ret][exm]", "files or processes" } }
+function M.hidden(text)
+    for _, word in ipairs(HIDDEN) do if text:find(word[1]) then return word[2] end end
+end
 
 -- Everything the test file can carry from one test to the next: the values its functions close over, and the modules it loaded.
-local function fingerprint(roots, skip)
-    local out, seen, count, queue = {}, {}, 0, {}
+-- With M.strict (ct test) it returns nil when it holds something whose state cannot be read (a coroutine, a weak table, an object of the host).
+-- files, when given, gets the source of every function it reaches. Without M.strict such a value counts by its identity only. Too much to compare gives nil, too.
+local HOST = { [io.stdin] = "stdin", [io.stdout] = "stdout", [io.stderr] = "stderr" }
+local fenv, global = debug.getfenv, _G
+local function fingerprint(roots, skip, files)
+    local out, seen, count, queue, opaque = {}, {}, 0, {}, false
     local function mark(v)
         local kind = type(v)
-        if kind ~= "table" and kind ~= "function" then return kind .. ":" .. tostring(v) end
+        if kind == "string" then return ("%q"):format(v) end
+        if kind == "number" then return ("%.17g"):format(v) end
+        if kind == "nil" or kind == "boolean" then return tostring(v) end
+        if kind ~= "table" and kind ~= "function" then
+            if not HOST[v] and M.strict then opaque = true end
+            return HOST[v] or kind .. ":" .. tostring(v)
+        end
         if kind == "function" then kind = tostring(v) end -- another function in its place can look the same from outside
         if not seen[v] and not skip[v] then
             count = count + 1
@@ -43,25 +66,30 @@ local function fingerprint(roots, skip)
     out[#out + 1] = table.concat(names, ",")
     local at = 1
     while queue[at] do
-        if count > NODES then return nil end -- too much to compare: the caller treats it as changed
+        if opaque or count > NODES then return nil end -- the caller treats it as changed
         local v = queue[at]
         at = at + 1
         if type(v) == "function" then
+            if files then files[debug.getinfo(v, "S").source] = true end
+            if fenv(v) ~= global then out[#out + 1] = "env=" .. mark(fenv(v)) end
             for i = 1, 255 do
                 local name, value = debug.getupvalue(v, i)
                 if not name then break end
                 out[#out + 1] = name .. "=" .. mark(value)
             end
         else
-            out[#out + 1] = "meta=" .. mark(debug.getmetatable(v))
+            local meta = debug.getmetatable(v)
+            if type(meta) == "table" and rawget(meta, "__mode") ~= nil and M.strict then return nil end
+            out[#out + 1] = "meta=" .. mark(meta)
             for key, value in next, v do out[#out + 1] = mark(key) .. "=" .. mark(value) end
         end
     end
-    return table.concat(out, "\n")
+    return not opaque and table.concat(out, "\n") or nil
 end
 
 local function encode(v)
-    if type(v) ~= "table" then return type(v) == "string" and ("%q"):format(v) or type(v) == "number" and ("%.17g"):format(v) or tostring(v) end
+    if type(v) == "number" then return v ~= v and "0/0" or v == math.huge and "1/0" or v == -math.huge and "-1/0" or ("%.17g"):format(v) end
+    if type(v) ~= "table" then return type(v) == "string" and ("%q"):format(v) or tostring(v) end
     local out = {}
     for key, value in pairs(v) do
         if type(value) ~= "function" and type(value) ~= "userdata" then out[#out + 1] = "[" .. encode(key) .. "]=" .. encode(value) end
@@ -76,10 +104,12 @@ local function read(path)
     os.remove(path)
     return text
 end
-local function printTo(path)
+local function printTo(path) -- and stderr to path .. ".err": a copy whose result is dropped shows nothing
     C.fflush(nil)
     local f = C.fopen(path, "wb")
     if f ~= nil then C.dup2(C.fileno(f), 1) end
+    f = C.fopen(path .. ".err", "wb")
+    if f ~= nil then C.dup2(C.fileno(f), 2) end
 end
 -- Waits for a copy. Returns nil when it ended normally, else what went wrong.
 local function wait(pid)
@@ -87,6 +117,7 @@ local function wait(pid)
     repeat got = C.waitpid(pid, status, 0) until got >= 0 or ffi.errno() ~= 4 -- EINTR
     if got ~= pid then return "its end could not be read" end
     local signal, code = status[0] % 128, math.floor(status[0] / 256) % 256
+    if signal == 14 then return ("it ran longer than %d seconds, so it was stopped"):format(M.TIMEOUT) end -- SIGALRM
     return signal ~= 0 and "it ended with signal " .. signal or code ~= 0 and "it ended with exit code " .. code or nil
 end
 local function leave() C.fflush(nil); C._exit(0) end
@@ -118,7 +149,7 @@ function M.call(fn, path)
     local pid = C.fork()
     if pid < 0 then return nil end
     if pid == 0 then
-        C.alarm(TIMEOUT)
+        C.alarm(M.TIMEOUT)
         local ok, result = pcall(fn)
         if ok and type(result) == "table" then
             write(path, "return " .. encode(result))
@@ -134,31 +165,41 @@ function M.call(fn, path)
     return chunk()
 end
 
+-- state() gives what the tests share as text, or nil when that cannot be compared. Tests of this file pass roots and skip (see fingerprint).
 -- run(forkPoint) runs Runner.run and calls forkPoint once the addon is loaded. It returns a table of plain values.
--- select(test) makes the copy run that test. roots and skip: see fingerprint.
--- Returns { [test] = result } for each test that ran; results[test].printed is what the load and the test printed.
+-- select(test) makes the copy run that test.
+-- Returns { [test] = result } for each test that ran; results[test].printed and .errors are what the load and the test wrote to stdout and stderr.
 -- The list ends before a test that left state behind for the next one: that test and the rest need the ordinary path.
 -- It also ends at a test whose copy broke. That test and the reason are the second and third value. Do not run it again: it could pass.
-function M.run(tests, base, run, select, roots, skip)
+function M.run(tests, base, run, select, state, skip)
+    if type(state) == "table" then local roots = state; state = function() return fingerprint(roots, skip) end end
     runs = runs + 1
     base = base .. runs -- a copy that outlived its loader never writes into the files of a later group
     C.fflush(nil)
     local loader = C.fork()
     if loader < 0 then return {} end
     if loader == 0 then
-        C.alarm(TIMEOUT)
+        C.alarm(M.TIMEOUT)
+        local parent = C.getppid()
         printTo(base .. ".load")
         local current, before, hadItems
+        local start = state()
         local result = run(function()
-            before = fingerprint(roots, skip)
+            before = state()
+            -- The load itself changed what the tests share, such as a counter in a mock. Without sharing, each load does that again.
+            if not start or before ~= start then
+                write(base .. ".1", CHANGED); write(base .. ".1.end", DONE)
+                leave()
+            end
             collectgarbage("collect")
             hadItems = itemData()
             for i, test in ipairs(tests) do
+                if C.getppid() ~= parent then break end -- ct test was stopped: nothing reads the results
                 C.fflush(nil)
-                C.alarm(TIMEOUT + 30) -- the limit is for one test, not for the group
+                C.alarm(M.TIMEOUT + 30) -- the limit is for one test, not for the group
                 local pid = C.fork()
                 if pid == 0 then
-                    C.alarm(TIMEOUT)
+                    C.alarm(M.TIMEOUT)
                     printTo(base .. "." .. i .. ".print")
                     current = i
                     select(test)
@@ -166,7 +207,7 @@ function M.run(tests, base, run, select, roots, skip)
                 end
                 if pid < 0 then break end
                 local why = wait(pid)
-                write(base .. "." .. i .. ".end", why or "")
+                write(base .. "." .. i .. ".end", why or DONE)
                 if why then break end
                 -- That copy decoded the item data and took it with it. Decode it here once, for the copies that follow.
                 if read(base .. ".items") and tests[i + 1] then
@@ -184,7 +225,7 @@ function M.run(tests, base, run, select, roots, skip)
         if current and not hadItems and itemData() then
             write(base .. ".items", "read")
         end
-        if current and before and fingerprint(roots, skip) == before then
+        if current and before and state() == before then
             write(base .. "." .. current, "return " .. encode(result))
         elseif current then
             write(base .. "." .. current, CHANGED)
@@ -193,17 +234,21 @@ function M.run(tests, base, run, select, roots, skip)
     end
     local lost = wait(loader)
     local loaded, results, files = read(base .. ".load") or "", {}, {}
+    local loadErrors = read(base .. ".load.err") or ""
     os.remove(base .. ".items")
-    for i in ipairs(tests) do files[i] = { read(base .. "." .. i) or false, read(base .. "." .. i .. ".print") or "", read(base .. "." .. i .. ".end") or false } end
+    for i in ipairs(tests) do files[i] = { errors = read(base .. "." .. i .. ".print.err") or "", read(base .. "." .. i) or false, read(base .. "." .. i .. ".print") or "", read(base .. "." .. i .. ".end") or false } end
     for i, test in ipairs(tests) do
         local text, printed, ended = files[i][1], files[i][2], files[i][3]
-        local why = not ended and lost or ended ~= "" and ended or nil -- no word from the loader: how the loader itself ended counts
+        -- No word from the loader: how the loader itself ended counts. A part of DONE: it ended while it wrote.
+        local part = ended and ended ~= DONE and DONE:sub(1, #ended) == ended
+        local why = not ended and lost or ended and ended ~= DONE and not part and ended or nil
         local chunk = text and loadstring(text)
+        if part and chunk then why = lost or "its end was not recorded" end
         if ended and not chunk then why = why or (text and "it wrote an incomplete result" or "it gave no result") end
-        if why then return results, test, why, loaded .. printed end
+        if why then return results, test, why, loaded .. printed, loadErrors .. files[i].errors end
         if not chunk or text == CHANGED then break end
         results[test] = chunk()
-        results[test].printed = loaded .. printed
+        results[test].printed, results[test].errors = loaded .. printed, loadErrors .. files[i].errors
     end
     return results
 end

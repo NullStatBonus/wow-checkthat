@@ -827,7 +827,7 @@ local function ws(f) local s = W[f]; if not s then s = {}; W[f] = s; wSerial = w
 function H.eventScript(f,ev,fn)
     local frames = rawget(f, "_frames8")
     local st = frames and frames.st
-    if ev == "OnUpdate" and fn then H.noteUpdater(f) end
+    if fn then H.noteUpdater(f, ev) end
     if st and st.noteCallback then st.noteCallback(fn) end
     if st and st.traceScript then st.traceScript(f.scripts, ev, fn) end
     local map=W[f] and W[f].intrinsicScripts
@@ -1523,11 +1523,12 @@ local function member(frames, k)
             if frames.st and frames.st.noteCallback then frames.st.noteCallback(fn) end
             if frames.real and not self.scripts[ev] then
                 self.scripts[ev] = fn
-                if ev == "OnUpdate" and fn then H.noteUpdater(self) end
+                if fn then H.noteUpdater(self, ev) end
                 if remember then remember(self.scripts, ev, fn) end
                 return true
             end
             self.hooks[ev] = self.hooks[ev] or {}; table.insert(self.hooks[ev], fn)
+            H.noteUpdater(self, ev)
             if remember then remember(self.hooks[ev], #self.hooks[ev], fn) end
             if frames.real then return true end
         end
@@ -1833,9 +1834,12 @@ function H.reportSizes(frames)
     for _ = 1, 20 do -- a handler can change another size; what is still moving after 20 rounds goes on in the next frame
         if not frames.sizeDirty then return end
         frames.sizeDirty = nil
-        for i = 1, #frames do
+        local most, list = #frames, frames.sized or {}
+        local i = H.nextUpdater(list, 0, 1)
+        while i and i <= most do
             local f = frames[i]
             if f.scripts and (f.scripts.OnSizeChanged or f.hooks.OnSizeChanged) then reportSize(f) end
+            i = H.nextUpdater(list, i, 1)
         end
     end
 end
@@ -2412,15 +2416,17 @@ function H.expandParent(name, parent)
     end
     return (name:gsub("%$parent", function() return pname or "" end))
 end
--- The frames that have had an OnUpdate script, by their place in frames, in rising order: the clock looks only at these, not at each
--- frame for each step (st.advance). frames only grows, so a place stays true. A frame stays in the list when its script is cleared.
+-- The frames that have had an OnUpdate or an OnSizeChanged script, by their place in frames, in rising order: the clock and H.reportSizes
+-- look only at these, not at each frame for each step (st.advance). frames only grows, so a place stays true. A frame stays in the list when its script is cleared.
 H.framesOf = setmetatable({}, { __mode = "kv" }) -- the client of a frame; weak both ways, so an old client is still collected
-function H.noteUpdater(f)
+function H.noteUpdater(f, ev)
+    if ev ~= "OnUpdate" and ev ~= "OnSizeChanged" then return end
     local frames = H.framesOf[f]
     local n = frames and frames.places[f]
-    if not n or frames.listed[n] then return end
-    frames.listed[n] = true
-    local list = frames.updaters
+    local listed = n and frames.listed[ev]
+    if not listed or listed[n] then return end
+    listed[n] = true
+    local list = ev == "OnUpdate" and frames.updaters or frames.sized
     local i = #list
     while i > 0 and list[i] > n do list[i + 1] = list[i]; i = i - 1 end
     list[i + 1] = n
@@ -2430,10 +2436,10 @@ end
 function H.scriptTable(frames, f)
     if not frames.owners then
         local owners = setmetatable({}, { __mode = "k" })
-        frames.owners, frames.listed, frames.updaters = owners, {}, {}
+        frames.owners, frames.listed, frames.updaters, frames.sized = owners, { OnUpdate = {}, OnSizeChanged = {} }, {}, {}
         frames.scriptMeta = { __newindex = function(t, k, v)
             rawset(t, k, v)
-            if k == "OnUpdate" and v ~= nil then H.noteUpdater(frames[owners[t]]) end
+            if v ~= nil and (k == "OnUpdate" or k == "OnSizeChanged") then H.noteUpdater(frames[owners[t]], k) end
         end }
     end
     local t = setmetatable({}, frames.scriptMeta)
@@ -7746,6 +7752,7 @@ end
 -- budget to stubClient({ scriptBudget = n }) for timer callbacks. A coroutine the script starts has no hook, so its work is not counted.
 H.DEFAULT_BUDGET = 100000000
 local CALL_COST, COUNT_STEP = 20, 100
+local EARLY = 2000000 -- instructions
 -- Level 9 (#400): the runner's own work for a load-on-demand addon (reading the TOC, the Lua 5.1 scan, compiling) is not the
 -- script's: while this is set the hook counts nothing. The addon's files run counted.
 H.budgetPaused = false
@@ -7789,7 +7796,9 @@ function H.offBudget(fn, ...)
             if jitDirty then jit.flush(); jitDirty = false end
             jit.off()
         end
-        if hook then debug.sethook(hook, mask, count) end
+        -- Each new hook starts its count again. A loop of such calls would never leave the first instructions of H.budgeted.
+        if budgetState.exact then budgetState.exact()
+        elseif hook then debug.sethook(hook, mask, count) end
     end
     H.budgetPaused = paused
     if not r[1] then error(r[2], 0) end
@@ -7829,7 +7838,7 @@ function H.budgeted(budget, fn, ...)
     -- The hook stays on once it trips, so a script that catches the error with pcall and loops again is stopped again.
     -- It never raises in this file's own code or in a C function, so it cannot fire after fn returns, while the hook is
     -- being taken off: the error always lands inside the script.
-    debug.sethook(function(ev)
+    local function exact(ev)
         if H.budgetPaused then return end
         local cost = COUNT_STEP
         if ev ~= "count" then
@@ -7863,12 +7872,24 @@ function H.budgeted(budget, fn, ...)
             if where and (where.short_src == HARNESS_SRC or where.what == "C") then return end
             error(("script ran too long: it used more than %d units of work (an instruction counts 1, a call 20); the game stops a script that runs too long"):format(budget), 0)
         end
-    end, "c", COUNT_STEP)
+    end
+    -- The hook on each call makes the client's own work much slower, and nearly every script ends early. An instruction makes at most one call,
+    -- so a script cannot pass a large budget in its first EARLY instructions. Only the ones after them are counted one by one.
+    if budget > EARLY * (CALL_COST + 1) then
+        budgetState.exact = function() budgetState.exact = nil; debug.sethook(exact, "c", COUNT_STEP) end
+        debug.sethook(function()
+            if H.budgetPaused then return end
+            spent = EARLY
+            budgetState.exact()
+        end, "", EARLY)
+    else
+        debug.sethook(exact, "c", COUNT_STEP)
+    end
     local function done(...)
         debug.sethook()
         if oldHook then debug.sethook(oldHook, oldMask, oldCount) end
         if jitWasOn then jit.on(); jitDirty = true end
-        budgetState.owner = nil
+        budgetState.owner, budgetState.exact = nil, nil
         return ...
     end
     return done(pcall(fn, ...))

@@ -221,7 +221,14 @@ end
 -- What the test file makes at its top level (globals, modules it requires) is shared by its tests, so a change to it counts.
 local present, made = { [_G] = {}, [package.loaded] = {} }, {}
 for from, names in pairs(present) do for name in pairs(from) do names[name] = true end end
+-- What a test can change besides that: the fields of ct and of the host's libraries that a run does not put back.
+local HOSTED, given = { ct, io, os, debug, package, rawget(_G, "jit") }, {}
+local metas, metaOf = {}, debug.getmetatable -- a local: the fake client hides debug while state() runs in a load
+for i, t in ipairs(HOSTED) do given[i], metas[i] = {}, metaOf(t) or false; for name, value in next, t do given[i][name] = value end end
+local reseed, seeded = math.randomseed, false
+math.randomseed = function(...) seeded = true; return reseed(...) end
 local ok, err = pcall(chunk, ct)
+math.randomseed = reseed
 for from, names in pairs(present) do
     for name, value in pairs(from) do if not names[name] then made[#made + 1] = value end end
 end
@@ -254,13 +261,56 @@ local HEAP_KB = 200 * 1024
 local seen, failed, empty, warned, seenHandled, seenGuessed = {}, false, {}, {}, {}, {}
 local expected, notLoaded = {}, {}
 local Fork = dofile(here .. "/tools/fork_tests.lua")
--- Off unless asked for: state that the fingerprint cannot see (a coroutine, the random numbers) can change what a later test finds (#1257).
-local share = Fork.available and os.getenv("CT_FORK") == "1"
+local SKIP, roots = { [ct] = true, [_G] = true, [callbacks] = true }, {}
+for i, t in ipairs(tests) do roots[2 * i - 1], roots[2 * i] = t.fn, t.options end
+for _, value in ipairs(made) do roots[#roots + 1] = value end
+local function state(files)
+    -- What the file or a test added or replaced there counts with all it holds.
+    local all, changes = { unpack(roots) }, {}
+    for i, t in ipairs(HOSTED) do
+        local meta = metaOf(t) or false
+        if meta ~= metas[i] then changes[#changes + 1] = { i, "", meta } end
+        for name, value in next, t do if given[i][name] ~= value then changes[#changes + 1] = { i, name, value } end end
+        for name in next, given[i] do if rawget(t, name) == nil then changes[#changes + 1] = { i, name } end end
+    end
+    table.sort(changes, function(a, b) return a[1] < b[1] or a[1] == b[1] and tostring(a[2]) < tostring(b[2]) end)
+    all[#all + 1] = changes
+    return Fork.fingerprint(all, SKIP, files)
+end
+-- Tests with equal options share one load where that cannot change a result. CT_FORK=0 loads the addon for each test. CT_FORK=1 also shares in
+-- a file that uses something the state check cannot see, such as a coroutine (#1257).
+local share, fresh = Fork.available and os.getenv("CT_FORK") ~= "0", nil
+Fork.strict = os.getenv("CT_FORK") ~= "1"
+if share and Fork.strict and seeded then share, fresh = false, "it sets the random numbers" end
+if share and Fork.strict then
+    local files = { ["@" .. job.file] = true }
+    if not state(files) then share, fresh = false, "its state cannot be compared" end
+    for name in pairs(files) do
+        local path = share and name:match("^@(.*)$")
+        -- The file's own code and its helpers, not these tools.
+        if path and path:sub(1, #here + 7) ~= here .. "/tools/" and path:sub(1, #here + 7) ~= here .. "/tests/" then
+            local f = io.open(path, "rb")
+            local why = f and Fork.hidden(f:read("*a")) or not f and "a helper that cannot be read"
+            if f then f:close() end
+            if why then share, fresh = false, "it uses " .. why end
+        end
+    end
+end
+-- The random numbers start again for each load (1) and each test (2), so a test finds the same ones alone and in a shared load. A file that
+-- sets them itself keeps its own.
+local function seed(from) if not seeded then reseed(from or 2) end end
 -- The harness loads these on first use (string.buffer only with CT_DECODED). Loaded later than now, they would look like modules that a test loaded.
 if share then for _, name in ipairs({ "jit.util", "string.buffer" }) do pcall(require, name) end end
 -- ct test --timing: counts only, never a name from a test or the game. Each process adds the work that it did itself, so a load that a
 -- group shares counts once. A copy that crashed adds nothing.
 local timing, open = job.timing and { loads = 0, reloads = 0, frames = 0, kept = 0, stale = 0, discarded = 0, reasons = {} }, io.open
+if job.limit then Fork.TIMEOUT = job.limit end
+-- ct.py stops this file when no new line comes for job.limit seconds. A "+" before the name: a copy of the process works, which ends itself at the limit.
+local function progress(t, copy)
+    local f = open(job.out .. ".progress", "ab")
+    if f then f:write(copy and "+" or "-", (t.name:gsub("[\r\n]", " ")), "\n"); f:close() end
+end
+if timing then timing.fresh = fresh end
 out.timing = timing
 local function handOver()
     local f = open(job.out .. ".timing", "ab")
@@ -282,22 +332,36 @@ local function collect(group, done, broken)
 end
 local CARRIED = { "ok", "level", "steps", "interface", "build", "uiSourceProviders", "uiSourceNotLoaded", "nilReads", "freshSavedReads", "absenceEvidence", "emptyCalls",
     "handledErrors", "guessedKeys", "interactions", "warnings", "needsLevel10" }
-local shared, alone, carries, roots = {}, {}, false, {}
-for i, t in ipairs(tests) do roots[2 * i - 1], roots[2 * i] = t.fn, t.options end
-for _, value in ipairs(made) do roots[#roots + 1] = value end
--- Equal options give equal loads. A function is equal only to itself.
-local function groupKey(v)
+local shared, alone, carries, changes = {}, {}, false, 0
+-- A test left state behind, so the results of the later tests are stale. They share again from the new state. A file that does it again and again stops sharing.
+local function changed()
+    changes = changes + 1
+    carries = changes >= 3
+    for t, got in pairs(shared) do
+        if not got.broken then
+            if timing then timing.stale = timing.stale + 1 end
+            shared[t] = nil
+        end
+    end
+    alone = {}
+end
+-- Equal options give equal loads. A function is equal only to itself, and so is a table with a metatable or one that holds itself.
+local ids, idCount = {}, 0
+local function groupKey(v, above)
     if type(v) == "string" then return "string:" .. #v .. ":" .. v end -- the length keeps two fixtures from giving one key
-    if type(v) ~= "table" then return type(v) .. ":" .. tostring(v) end
+    if type(v) == "number" then return ("%.17g"):format(v) end
+    above = above or {}
+    if type(v) == "boolean" then return tostring(v) end
+    if type(v) ~= "table" or debug.getmetatable(v) or above[v] then
+        if not ids[v] then idCount = idCount + 1; ids[v] = idCount end -- not tostring: a __tostring can give two of them one text
+        return type(v) .. ":" .. ids[v]
+    end
+    above[v] = true
     local parts = {}
-    for key, value in pairs(v) do parts[#parts + 1] = groupKey(key) .. "=" .. groupKey(value) end
+    for key, value in pairs(v) do parts[#parts + 1] = groupKey(key, above) .. "=" .. groupKey(value, above) end
+    above[v] = nil
     table.sort(parts)
     return "{" .. table.concat(parts, "\1") .. "}"
-end
-local function groupSize(index)
-    local key, n = groupKey(tests[index].options), 0
-    for j = index, #tests do if selected(tests[j]) and groupKey(tests[j].options) == key then n = n + 1 end end
-    return n
 end
 -- The types of claim a test's source touches (#1084). Read from the text: a wrapper on a widget method would change the addon under test.
 local CLAIMS = {}
@@ -383,55 +447,58 @@ for index, t in ipairs(tests) do
         local visual = job.visual and (not job.visual.verify or review) and assert(loadfile(here .. "/tools/visual/capture.lua"))(here, Json, job.visual, t.name, review, t.options.scenario)
         local options = { visual = visual, prepare = visual and visual.prepare, uiSource = pinnedSource(t), eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, windowAnswers = calls.windowAnswers, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early", observer = observer,
-            testCallbacks = callbacks, gapTrace = trace, testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true, timing = timing or nil }
+            testCallbacks = callbacks, gapTrace = trace, testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true, timing = timing or nil, forkPoint = seed, pauseGC = true }
         local plain = share and not (checks or observer or visual or trace or sequence)
         local rok, r
         if plain and not shared[t] and not carries and not alone[t] then
             -- The tests from here on with these options share one load.
             local key, group = groupKey(t.options), {}
             for j = index, #tests do
-                if selected(tests[j]) and groupKey(tests[j].options) == key then group[#group + 1] = tests[j] end
+                -- A test whose copy crashed has its result: a second run could pass and hide that.
+                if selected(tests[j]) and not shared[tests[j]] and groupKey(tests[j].options) == key then group[#group + 1] = tests[j] end
             end
             if #group > 1 then
                 local own = { chosenDefaults = {}, windowAnswers = {}, mockAnswers = {}, measuredCalls = calls.measuredCalls and {} }
                 for k, v in pairs(own) do options[k] = v end
-                local done, broken, why, printed = Fork.run(group, job.out .. ".fork", function(forkPoint)
-                    options.forkPoint = timing and function() handOver(); forkPoint() end or forkPoint
+                progress(t, true)
+                local done, broken, why, printed, errors = Fork.run(group, job.out .. ".fork", function(forkPoint)
+                    options.forkPoint = function() if timing then handOver() end; forkPoint(); seed() end
+                    seed(1)
                     if timing then timing.loads, timing.reloads, timing.frames = 0, 0, 0 end -- this process has its own count
                     local fine, got = pcall(Runner.run, spec, options)
                     local kept = { ran = fine, problem = not fine and tostring(got) or nil, calls = own, r = {} }
                     if fine then for _, k in ipairs(CARRIED) do kept.r[k] = got[k] end end
                     if timing and fine then handOver() end
                     return kept
-                end, function(test) options.hooks.test, options.testName = test.fn, test.name end, roots, { [ct] = true, [_G] = true })
+                end, function(test) progress(test, true); options.hooks.test, options.testName = test.fn, test.name end, state)
                 for test, result in pairs(done) do shared[test] = result end
                 if timing then collect(group, done, broken) end
                 -- The first test without a result left state behind. Another copy would only find that again.
-                for _, test in ipairs(group) do if not shared[test] and test ~= broken then alone[test] = true; break end end
+                if not broken then for _, test in ipairs(group) do if not shared[test] then alone[test] = true; break end end end
                 -- A second run could pass and hide the crash.
-                if broken then shared[broken] = { ran = false, problem = "the copy of the process that ran this test did not finish: " .. why, calls = {}, printed = printed, broken = true } end
+                if broken then shared[broken] = { ran = false, problem = "the copy of the process that ran this test did not finish: " .. why, calls = {}, printed = printed, errors = errors, broken = true } end
                 for k in pairs(own) do options[k] = calls[k] end
-                options.forkPoint = nil
+                options.forkPoint = seed
             end
         end
         -- State that changed since makes a shared result stale, but never a crash: that test does not run again (#1264).
-        local use = shared[t] and (not carries or shared[t].broken)
-        if timing and shared[t] and not shared[t].broken then
-            local kind = use and "kept" or "stale"
-            timing[kind] = timing[kind] + 1
-        end
-        if use then
+        if shared[t] then
             local got = shared[t]
+            if timing and not got.broken then timing.kept = timing.kept + 1 end
             rok, r = got.ran, got.ran and got.r or got.problem
             for k, v in pairs(got.calls) do addCounts(calls[k], v) end
             io.write(got.printed)
+            io.stderr:write(got.errors)
+            shared[t] = nil
         else
-            -- A test that leaves state for later ones has to run here, and so do the tests after it.
-            if plain and groupSize(index) > 1 then carries = true end
+            -- A test that leaves state for later ones has to run here.
             local watch = share and not carries
-            local before = watch and Fork.fingerprint(roots, { [ct] = true, [_G] = true })
+            local before = watch and state()
+            progress(t)
+            seed(1)
             rok, r = pcall(Runner.run, spec, options)
-            if watch and (not before or Fork.fingerprint(roots, { [ct] = true, [_G] = true }) ~= before) then carries = true end
+            if watch and (not before or state() ~= before) then changed()
+            elseif alone[t] then carries = true end -- the shared load gave no result for another reason, such as an addon that does not load
         end
         local res = { name = t.name, ok = false, matchedEvents = matched }
         if checks then
