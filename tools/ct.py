@@ -1688,13 +1688,42 @@ def write_out(path, text):
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
 
-def run_luajit(cmd, cwd=None, timeout=None, *, env=None):
+def run_progress(cmd, cwd, timeout, env, progress):
+    """subprocess.run for a test file. The limit starts again each time the program adds a line to the progress file. A line that starts
+    with "+" names work in a copy of the process, which ends itself at the limit and reports it, so this side waits a little longer."""
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cwd, env=env) as p:
+        seen, since, allowed = 0, time.monotonic(), timeout
+        try:
+            while True:
+                try:
+                    out, err = p.communicate(timeout=max(0.01, min(1, since + allowed - time.monotonic())))
+                    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+                except subprocess.TimeoutExpired as e:
+                    with contextlib.suppress(OSError), open(progress, "rb") as f:
+                        if os.fstat(f.fileno()).st_size > seen:
+                            text = f.read()
+                            seen, since = len(text), time.monotonic()
+                            allowed = timeout + (COPY_GRACE if text.splitlines()[-1].startswith(b"+") else 0)
+                    if time.monotonic() >= since + allowed:
+                        raise subprocess.TimeoutExpired(cmd, timeout, e.stdout, e.stderr) from None
+        except BaseException:
+            p.kill()
+            if os.name != "nt":   # a copy of the process can still hold the other end, so nothing waits for its end
+                p.stdout.close(); p.stderr.close()
+            raise
+
+COPY_GRACE = 40   # seconds
+
+def run_luajit(cmd, cwd=None, timeout=None, *, env=None, progress=None):
     try:
         with slots.slot(os.path.basename(cmd[0]) if cmd else "") as held:  # the timeout starts after the wait
             if held:
                 env = dict(os.environ if env is None else env, **held)
             start = time.monotonic()
-            r = subprocess.run(["luajit"] + cmd, capture_output=True, text=True, cwd=cwd, timeout=timeout, env=env)
+            if progress:
+                r = run_progress(["luajit"] + cmd, cwd, timeout, env, progress)
+            else:
+                r = subprocess.run(["luajit"] + cmd, capture_output=True, text=True, cwd=cwd, timeout=timeout, env=env)
             r.seconds = time.monotonic() - start
             return r
     except FileNotFoundError:
@@ -2507,7 +2536,7 @@ def toc_interfaces(path):
 
 # The TOC suffixes each modelled client reads first (CheckThat ships _Vanilla and _Camelot).
 TOC_SUFFIXES = {"era": ("vanilla", "classic"), "forever": ("camelot",)}
-TEST_TIMEOUT = 300   # seconds for one test file on one client: a test that never ends fails instead of hanging ct test
+TEST_TIMEOUT = 300   # seconds for one test on one client: a test that never ends fails instead of hanging ct test
 
 def test_timeout():
     """TEST_TIMEOUT, or the seconds in CT_TEST_TIMEOUT."""
@@ -2858,7 +2887,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             t = tocs[cl]
             payload = {k: v for k, v in {"toc": t["toc"], "client": cl, "interface": t["interface"], "addon": t["addon"], "file": path, "out": out,
                                          "testDir": tests_dir, "level": level and int(level), "name": name, "exactName": exact_name, "recordings": recordings, "failOnError": fail_on_error,
-                                         "forceErrors": force_errors, "trackMeasurements": track_measurements, "checkScenarios": bool(check_scenarios), "timing": timing}.items() if v}
+                                         "forceErrors": force_errors, "trackMeasurements": track_measurements, "checkScenarios": bool(check_scenarios), "timing": timing, "limit": limit}.items() if v}
             if visual:
                 payload["visual"] = visual.job(idx, cl, path, d)
             if surfaces:
@@ -2893,17 +2922,21 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 if visual and visual.live:
                     r = visual.run(command, folder, payload["visual"], limit)
                 else:
-                    r = run_luajit(command, folder, limit)
+                    r = run_luajit(command, folder, limit, progress=out + ".progress")
                 printed = (r.stdout or "") + (r.stderr or "")
                 spent += getattr(r, "seconds", time.monotonic() - began)   # a live run waits for no slot
             except subprocess.TimeoutExpired as e:
-                spent += limit
+                spent += time.monotonic() - began
                 r, printed = None, e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
             try:
                 with open(out, encoding="utf-8") as f:
                     res = json.load(f)
             except (OSError, ValueError):
-                why = "ran longer than %d seconds, so it was stopped" % limit if r is None else "the runner wrote no result"
+                why = "the runner wrote no result"
+                if r is None:
+                    why = "ran longer than %d seconds, so it was stopped" % limit
+                    with contextlib.suppress(OSError, IndexError), open(out + ".progress", encoding="utf-8", errors="replace") as f:
+                        why += " in the test \"%s\"" % f.read().splitlines()[-1][1:]
                 res = {"error": why, "tests": []}
             if res.get("needsUiSource") and "pinnedSource" not in payload:
                 pinned_source(cl)   # raises with the setup command when there is none
@@ -3060,6 +3093,8 @@ def timing_lines(rows):
         if "loads" in r:
             line += ": " + ", ".join((count(r["loads"], "client load"), count(r["reloads"], "reload"), count(r["frames"], "frame step")))
         lines.append(line)
+        if r.get("fresh"):
+            lines.append("%12sloaded the addon for each test, because %s" % ("", r["fresh"]))
         if r.get("kept") or r.get("stale") or r.get("discarded"):
             why = ", ".join("%s: %d" % x for x in sorted(dict(r.get("reasons") or {}).items()))
             lines.append("%12s%s, %d discarded%s" % ("", count(r["kept"], "shared result") + " used", r["discarded"], " (%s)" % why if why else "")

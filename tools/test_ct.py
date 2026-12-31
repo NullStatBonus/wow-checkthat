@@ -1054,14 +1054,16 @@ class NextStep(unittest.TestCase):
         self.assertIn("Next: fix the first error above", p.stderr)
 
 
+FORKS = os.name != "nt"   # tools/fork_tests.lua has no copies of a process on Windows
+
 @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
 class SharedLoad(unittest.TestCase):
-    """With CT_FORK=1, tests with equal options share one load (tools/fork_tests.lua). By default the addon loads for each test."""
+    """Tests with equal options share one load (tools/fork_tests.lua). CT_FORK=1 shares also in a file with state that cannot be compared."""
     def setUp(self):
         patch = unittest.mock.patch.dict(os.environ, CT_FORK="1")
         patch.start(); self.addCleanup(patch.stop)
 
-    def test_only_ct_fork_1_shares_a_load(self):
+    def test_a_file_that_uses_ffi_shares_only_with_ct_fork_1(self):
         # A shared test runs in another process than the one that read the test file.
         with tempfile.TemporaryDirectory() as folder:
             os.mkdir(os.path.join(folder, "tests"))
@@ -1087,6 +1089,90 @@ end
                     self.assertEqual([r["ok"] for r in got], [shared] * 6)
                     for r in got:
                         if not shared: self.assertIn("not shared", r["detail"])
+
+    def test_the_default_gives_the_results_of_a_load_for_each_test(self):
+        # (file level, what test a does, what test b finds, whether they share)
+        kinds = {
+            "nothing": ("", "", "true", True),
+            "a wrapped coroutine": ("local next = coroutine.wrap(function() for i = 1, 9 do coroutine.yield(i) end end)", "next()", "next() == 2", False),
+            "a coroutine": ("local co = coroutine.create(function() for i = 1, 9 do coroutine.yield(i) end end)", "coroutine.resume(co)",
+                            "select(2, coroutine.resume(co)) == 2", False),
+            "a coroutine of one test": ("", "coroutine.wrap(function() coroutine.yield() end)()", "true", True),
+            "a coroutine made by a test": ("local co", "co = coroutine.create(function() end)", "co ~= nil", False),
+            "a weak table": ("local held = setmetatable({}, { __mode = 'v' })", "held[1] = ct", "held[1] == ct", False),
+            "a function environment": ("local env = { n = 0 }; local f = setfenv(function() n = n + 1; return n end, env)", "f()", "f() == 2", False),
+            "a field of ct": ("", "ct.seen = 1", "ct.seen == 1", False),
+            "a table in a field of ct": ("ct.box = { n = 0 }", "ct.box.n = 1", "ct.box.n == 1", False),
+            "the metatable of ct": ("", "setmetatable(ct, { __index = { seen = 1 } })", "ct.seen == 1", False),
+            "a key with the name of a library": ("local row = { debug = true, io = 1 }", "", "row.debug", True),
+            "a library under another name": ("local files = io", "", "true", False),
+            "a text to stderr": ("local n = 0", "n = 1; io.stderr:write('once ')", "n == 1", False),
+            "its own random numbers": ("math.randomseed(42)", "", "true", False),
+            "io after a text that looks like a comment": ("local dash = '--'; local open = io.open", "", "true", False),
+            "a close number": ("local n = 1", "n = 1 + 1e-15", "n > 1", False),
+            "a text like another": ("local t = { '1' }", "t[1] = 1", "t[1] == 1", False),
+            "a local": ("local n = 0", "n = n + 1", "n == 1", False)}
+        for kind, (top, change, check, shares) in kinds.items():
+            with self.subTest(kind), tempfile.TemporaryDirectory() as folder:
+                os.mkdir(os.path.join(folder, "tests"))
+                Path(folder, "One.toc").write_text("## Interface: 11509\nCore.lua\n")
+                Path(folder, "Core.lua").write_text("")
+                Path(folder, "tests", "test_one.lua").write_text(
+                    "local ct = ...\nlocal say = io.write\n%s\nct.test('a', function() %s; say(math.random(1000000), ' ') end)\n"
+                    "ct.test('b', function() assert(%s); say(math.random(1000000), ' ') end)\nct.test('c', function() say(math.random(1000000), ' ') end)\n" % (top, change, check))
+                got = {}
+                for mode in ("0", None):
+                    if mode is None: os.environ.pop("CT_FORK")
+                    else: os.environ["CT_FORK"] = mode
+                    out, err = io.StringIO(), io.StringIO()
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        code = ct.main(["test", folder, "--format", "json", "--timing"])
+                    got[mode] = (code, out.getvalue())
+                self.assertEqual(got["0"], got[None])
+                self.assertEqual(got[None][0], 0, got[None][1])
+                self.assertEqual("3 shared results used" in err.getvalue(), shares and FORKS, err.getvalue())
+                numbers = re.findall(r"\b\d+ ", json.dumps(json.loads(got[None][1])["outputs"]))
+                self.assertEqual(len(numbers), 3, got[None][1])
+                if "42" not in top:
+                    self.assertEqual(len(set(numbers)), 1, got[None][1])   # each test starts from the same random numbers
+
+    @unittest.skipUnless(FORKS, "needs copies of a process")
+    def test_a_crashed_test_never_runs_again_in_a_new_group(self):
+        # d crashes in the first group of a, c and d. b makes the result of c stale, so c starts a new group.
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(os.path.join(folder, "tests"))
+            Path(folder, "One.toc").write_text("## Interface: 11509\n## SavedVariables: OneDB\nCore.lua\n")
+            Path(folder, "Core.lua").write_text("")
+            Path(folder, "tests", "test_one.lua").write_text("""local ct = ...
+local open, exit, count = io.open, os.exit, 0
+ct.test("a", function() end)
+ct.test("b", { savedVariables = { OneDB = {} } }, function() count = 1 end)
+ct.test("c", function() assert(count == 1) end)
+ct.test("d", function()
+    local f = open(%r)
+    if not f then open(%r, "w"):close(); exit(7) end
+end)
+ct.test("e", function() end)
+""" % ((os.path.join(folder, "seen"),) * 2))
+            got = ct.addon_tests(folder)["results"]
+            self.assertEqual([r["ok"] for r in got], [True, True, True, False, True], got)
+
+    def test_a_load_that_changes_a_value_of_the_file_is_not_shared(self):
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(os.path.join(folder, "tests"))
+            Path(folder, "One.toc").write_text("## Interface: 11509\nCore.lua\n")
+            Path(folder, "Core.lua").write_text("Row.n = Row.n + 1\n")
+            Path(folder, "tests", "test_one.lua").write_text(
+                "local ct = ...\nRow = { n = 0 }\n"
+                "local say = io.write\nct.test('a', function() say(Row.n, ' ') end)\nct.test('b', function() say(Row.n, ' ') end)\n")
+            got = []
+            for mode in ("0", None):
+                if mode is None: os.environ.pop("CT_FORK")
+                else: os.environ["CT_FORK"] = mode
+                got.append(re.findall(r"\d+ ", str(ct.addon_tests(folder)["outputs"])))
+            self.assertEqual(got[0], got[1])
+            self.assertEqual(len(set(got[1])), 2, got)
+
     TESTS = """local ct = ...
 local count, opts = 0, { savedVariables = { SharedDB = { n = 5 } } }
 local helper = require("helper")
@@ -1372,6 +1458,16 @@ for _, test in ipairs(tests) do io.write(results[test] and results[test].seen or
             self.assertEqual(Path(folder, "builds").read_text(), "xx")
             self.assertFalse(Path(folder, "run.items").exists())
 
+    def test_options_with_a_metatable_never_share_a_load(self):
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(os.path.join(folder, "tests"))
+            Path(folder, "One.toc").write_text("## Interface: 11509\n## SavedVariables: OneDB\nCore.lua\n")
+            Path(folder, "Core.lua").write_text("")
+            Path(folder, "tests", "test_one.lua").write_text(
+                "local ct = ...\nlocal function saved(n) return setmetatable({ OneDB = { n = n } }, { __tostring = function() return 'saved' end }) end\n"
+                "for i = 1, 2 do ct.test('n' .. i, { savedVariables = saved(i) }, function() assert(OneDB.n == i) end) end\n")
+            self.assertEqual([r["ok"] for r in ct.addon_tests(folder)["results"]], [True, True])
+
     def test_two_fixtures_never_share_a_load(self):
         with tempfile.TemporaryDirectory() as folder:
             os.mkdir(os.path.join(folder, "tests"))
@@ -1636,7 +1732,7 @@ end)
             for name in ("a", "b")}, bare=True)
         run, paths = ct.run_luajit, {}
 
-        def inspect(cmd, *args):
+        def inspect(cmd, *args, **options):
             job = json.loads(Path(cmd[-1]).read_text())
             snapshot = Path(job["bundledSnapshot"])
             cl = job["client"]
@@ -1650,7 +1746,7 @@ end)
                 for row in bundled[cl]["gaps"]["I6"].values():
                     self.assertIn(row["sourceBuild"], ("1.60.1.71309", "1.60.1.71427"))
                     self.assertEqual(json.loads(row["v"]["items"]["12589"])["p"], 10445)
-            return run(cmd, *args)
+            return run(cmd, *args, **options)
 
         with unittest.mock.patch.object(ct, "run_luajit", inspect):
             result = ct.addon_tests(folder, jobs=2)
@@ -4891,6 +4987,23 @@ end)
                                    'ct.test("help", function(ctx) ctx.eq(helper.read(), nil); ctx.eq(again.read(), nil) end)\n'}, bare=True), "--client", "era", "--name", "help")
         self.assertEqual(code, 0, out)
         self.assertNotIn("HelperUndefinedGlobal", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_the_time_limit_is_for_one_test_and_not_for_the_file(self):
+        # 6 tests of 1 s with a limit of 4 s, in copies and in one process. A test that never ends fails by name.
+        busy = "local function work() local t = os.clock(); while os.clock() - t < 1 do end end\n"
+        many = "local ct = ...\n" + busy + "for i = 1, 6 do ct.test('work ' .. i, work) end\n"
+        loop = many + "ct.test('endless++', function() while true do end end)\nct.test('after', function() end)\n"
+        for fork in ("0", "1") if FORKS else ("0",):
+            with self.subTest(fork), unittest.mock.patch.dict(os.environ, CT_FORK=fork, CT_TEST_TIMEOUT="4"):
+                code, out, _ = self.run_test(self.folder({"tests/test_many.lua": many}, bare=True), "--client", "era", "--name", "work")
+                self.assertEqual(code, 0, out)
+                self.assertNotIn("ran longer", out)
+                code, out, _ = self.run_test(self.folder({"tests/test_many.lua": loop}, bare=True), "--client", "era", "--name", "")
+                self.assertNotEqual(code, 0, out)
+                self.assertIn("ran longer than 4 seconds, so it was stopped", out)
+                if fork == "0": self.assertIn('in the test "endless++"', out)
+                else: self.assertIn("ok    era      tests/test_many.lua  after", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_test_that_never_ends_is_stopped_and_no_load_gives_no_report(self):

@@ -12,6 +12,14 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
+## 2026-12-30 · [#1288](https://github.com/NullStatBonus/wow-checkthat/pull/1288)
+
+- Changed: **The 300-second limit is for one test.** Before, all tests of a file on one client had 300 seconds together, so a long file could fail on a slow computer. The message now names the test that did not end.
+- Changed: **Tests with the same options share one load of the addon.** This is on again on macOS and Linux. Results that a later test can change are not shared, and a file with state that cannot be compared does not share. Seven addon suites gave the same reports with and without it. `CT_FORK=0` turns it off.
+- Changed: **Each test starts with the same random numbers.** Before, they depended on the tests before it.
+- Changed: **Faster start and faster frames.** The fake client starts about 10% faster. A test with 4,600 frame steps took 35 seconds and not 64 on Forever (level 11).
+- Changed: **The script budget counts later.** The default limit of 100 million units counts every call only after the first 2 million instructions of a script. A script very near the limit can now pass.
+
 ## 2026-12-30 · [#1284](https://github.com/NullStatBonus/wow-checkthat/pull/1284)
 
 - Changed: **Faster start of each test file at level 9 and up.** Blizzard's XML files are parsed once for each test file and not up to five times. A small test file took 10.5 seconds and not 11.2 on Forever, and 5.5 and not 5.7 on Classic Era (level 11).
