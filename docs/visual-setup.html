@@ -55,14 +55,14 @@ ct test examples/LootCheck --name &quot;replay the scroll bug&quot; --render bui
 <p>Install the Playwright library and its matching Chromium build. These commands use a dedicated folder. On Linux, <a href="https://playwright.dev/docs/browsers">install the Chromium system dependencies</a> if needed.</p>
 <p><strong>macOS or Linux</strong></p>
 <pre><code class="language-sh">CT_BROWSER=&quot;$HOME/.local/share/checkthat/browser&quot;
-npm install --prefix &quot;$CT_BROWSER&quot; --save-exact playwright@1.66.0-alpha-2026-11-18
+npm install --prefix &quot;$CT_BROWSER&quot; --save-exact playwright@1.66.1
 node &quot;$CT_BROWSER/node_modules/playwright/cli.js&quot; install chromium
 export NODE_PATH=&quot;$CT_BROWSER/node_modules${NODE_PATH:+:$NODE_PATH}&quot;</code></pre>
 <p>For future terminals, add this line once to <code>~/.zshrc</code> for zsh or <code>~/.bashrc</code> for Bash.</p>
 <pre><code class="language-sh">export NODE_PATH=&quot;$HOME/.local/share/checkthat/browser/node_modules${NODE_PATH:+:$NODE_PATH}&quot;</code></pre>
 <p><strong>Windows PowerShell</strong></p>
 <pre><code class="language-powershell">$CT_BROWSER = &quot;$env:LOCALAPPDATA\CheckThat\browser&quot;
-npm.cmd install --prefix &quot;$CT_BROWSER&quot; --save-exact playwright@1.66.0-alpha-2026-11-18
+npm.cmd install --prefix &quot;$CT_BROWSER&quot; --save-exact playwright@1.66.1
 node &quot;$CT_BROWSER\node_modules\playwright\cli.js&quot; install chromium
 $env:NODE_PATH = (@(&quot;$CT_BROWSER\node_modules&quot;, $env:NODE_PATH) | Where-Object { $_ }) -join &#x27;;&#x27;</code></pre>
 <p>For future terminals, save the directory once in your user environment. This preserves existing user entries.</p>
