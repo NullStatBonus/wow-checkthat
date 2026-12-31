@@ -1443,10 +1443,23 @@ local sharedCount = 0
 ct.test("mutates file state", function(ctx)
     sharedCount = sharedCount + 1
     assert(sharedCount == 1)
+    assert(UIParent:GetWidth() > 0, "slot 1 UIParent width")
+    assert(ChatFrame1:GetFontObject() ~= nil, "slot 1 chat font")
 end)
 ct.test("observes mutated file state via sequential fallback", function(ctx)
     sharedCount = sharedCount + 1
     assert(sharedCount == 2)
+    -- Slot 2 must retain its pre-warmed W[f] widget state after Test 1's end-of-run restoreGlobals.
+    assert(UIParent:GetWidth() > 0, "slot 2 UIParent width")
+    assert(ChatFrame1:GetFontObject() ~= nil, "slot 2 chat font")
+    assert(ChatFrame1:GetParent() == UIParent, "slot 2 chat parent")
+end)
+ct.test("third sequential test past pre-warmed slot count", function(ctx)
+    sharedCount = sharedCount + 1
+    assert(sharedCount == 3)
+    assert(UIParent:GetWidth() > 0, "fresh client UIParent width")
+    assert(ChatFrame1:GetFontObject() ~= nil, "fresh client chat font")
+    assert(ChatFrame1:GetParent() == UIParent, "fresh client chat parent")
 end)
 """)
             ref = None

@@ -8301,10 +8301,12 @@ function H.snapshot(bornOverride, frozenOverride)
         local fastCarry = keepWidgets == "fastCarry"
         local fastEnd = keepWidgets == "fastEnd"
         local carry = keepWidgets == "carry" or fastCarry
-        for t, serial in next, frozenPlain do
-            if serial > frozenAt and not (carry and skipFrozenLo and serial > skipFrozenLo and serial <= skipFrozenHi) then
-                if debug.getmetatable(t) == freezeGuard then debug.setmetatable(t, nil) end
-                frozenPlain[t] = nil
+        if carry or not keepWidgets then
+            for t, serial in next, frozenPlain do
+                if serial > frozenAt and not (skipFrozenLo and serial > skipFrozenLo and serial <= skipFrozenHi) then
+                    if debug.getmetatable(t) == freezeGuard then debug.setmetatable(t, nil) end
+                    frozenPlain[t] = nil
+                end
             end
         end
         H.errorState, H.hex32 = errorState, hex32
@@ -8322,7 +8324,7 @@ function H.snapshot(bornOverride, frozenOverride)
         -- An object without one keeps its state here.
         if carry or not keepWidgets then
             for f, n in pairs(WBORN) do
-                if n > born and not (carry and skipBornLo and n > skipBornLo and n <= skipBornHi) then
+                if n > born and not (skipBornLo and n > skipBornLo and n <= skipBornHi) then
                     local ud = carry and rawget(f, 0)
                     if type(ud) == "userdata" then H.hostSetfenv(ud, { frame = f, state = W[f] }) end
                     if not carry or type(ud) == "userdata" then W[f] = nil; WBORN[f] = nil end

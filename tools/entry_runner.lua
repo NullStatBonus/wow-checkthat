@@ -3406,7 +3406,14 @@ local function run(spec, opts)
     SecretGuard.remove()
     if lifecycle then
         local fake = l9 and finalizers > 0 and (function() local c = {}; for k, v in next, _G do c[k] = v end; return c end)()
-        restoreGlobals((opts.singleShot and not fake) and "fastEnd" or nil)
+        local endMode = (opts.singleShot and not fake) and "fastEnd" or nil
+        local z = activeZygote
+        if z and Runner.zygote == z and z.nextSlot <= #z.slots then
+            local nxt, last = z.slots[z.nextSlot], z.slots[#z.slots]
+            restoreGlobals(endMode, nxt.bornLo, last.bornHi, nxt.frozenLo, last.frozenHi)
+        else
+            restoreGlobals(endMode)
+        end
         if fake then
             -- Level 9: an addon's __gc handler (OPie's Ware.lua calls InCombatLockdown) that runs once the run's globals are gone raised
             -- "ERROR in finalizer" at the end of the process. The objects nothing holds now are finalized here, with the run's globals visible.
