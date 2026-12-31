@@ -12,6 +12,14 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
+## 2026-12-31 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+
+- Changed: **Faster test start on macOS and Linux.** At level 9 and up, `ct test` prepares one client for each game version. It runs each test in its own copy, with files and tests in parallel. SPEEDLINE The order and content of the report stay the same, and `C_AddOns.LoadAddOn` keeps loaded addons in the addon list. `CT_ZYGOTE=0` uses the older sharing mode, and `CT_FORK=0` loads the addon for each test. See [Fast test start and cache](addon-tests.md#fast-test-start-and-cache).
+- New: **Cache for prepared client data and compiled addon files.** `ct test` stores reusable data in `~/.cache/checkthat/bin-v1` (or under `XDG_CACHE_HOME`; `%LOCALAPPDATA%\checkthat\bin-v1` on Windows). Each entry checks its source files, so an edited file never reads an old entry. `ct test` removes entries older than 14 days from the default folder, and `CT_CACHE=0` turns the cache off.
+- Changed: **Safe ordering for shared file state and external calls.** A test that leaves state behind runs with the rest of the file in order in one process. Files with state that cannot be compared or with file-scope `math.randomseed` also run in order in one process. Files that open files, start processes, or use `ffi` or `package.loaded` run tests in order, one at a time. No test runs twice, and `--timing` names the reason.
+- Changed: **Other tests still run after a crash or timeout.** With the prepared client, a test that crashes or passes the 300-second limit (`CT_TEST_TIMEOUT`) fails with the reason. It does not run again, and the other tests of the file still run.
+- Changed: **The script limit of `ct test` counts instructions only.** At level 9 and up, the 100-million limit counts only Lua instructions of the addon and Blizzard UI code it calls. Before, each call counted 20 units. A script with very many calls can pass where it stopped before. A script that never ends still stops.
+
 ## 2026-12-30 · [#1288](https://github.com/NullStatBonus/wow-checkthat/pull/1288)
 
 - Changed: **The 300-second limit is for one test.** Before, all tests of a file on one client had 300 seconds together, so a long file could fail on a slow computer. The message now names the test that did not end.

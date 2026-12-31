@@ -38,7 +38,7 @@ From the toolkit root, run:
 ct test examples/HelloCT --require-scenarios examples/HelloCT/tests/scenarios.json
 ```
 
-Each test starts from a fresh load of the addon, so nothing leaks between them. On macOS and Linux, tests with the same options share the work: `ct test` loads the addon once and runs each test in its own copy of that process. The results are the same as with a load for each test. When a test leaves something behind that a later test can read, such as a changed local, `ct test` drops the shared results that this can change and loads the addon again. A file that uses `ffi`, `setfenv`, weak tables, `collectgarbage`, `package.loaded` or opens files or sets the random numbers loads the addon for each test, because those changes cannot be compared. `--timing` names the reason. Tests share only when their options are equal. A function in the options equals only itself, so write it once at the top of the file. The random numbers start again for each test, unless the file calls `math.randomseed`. A test whose copy crashes or runs too long fails with the reason, and does not run again. `CT_FORK=0` loads the addon for each test. `CT_FORK=1` shares also in the files named above, where a result can then differ. On Windows, `ct test` always loads the addon for each test.
+Each test starts from a fresh load of the addon, so nothing leaks between them. On macOS and Linux at level 9 and up, `ct test` prepares one client for each game version and runs each test in its own copy of it. Files and tests run in parallel, and the report keeps the same order and content. See [Fast test start and cache](#fast-test-start-and-cache) for file state rules, the cache, older modes and environment variables.
 
 HelloCT ships both Classic Era and WoW Forever TOCs, so the runner executes both tests on each client. A fresh load can list `HelloCTDB` under `Globals read as nil in this run`. The saved variable starts as `nil` until the addon initializes it.
 
@@ -345,7 +345,7 @@ Options:
 - **`--recordings DIR`** — Add your own recordings folder created with `ct recordings -o` ([Record what your addon needs](offline-and-recordings.md#record-what-your-addon-needs)).
 - **`-j N` / `--jobs N`** — Limit parallel test processes. By default, each selected client gets a worker for the first file. Extra workers take more files, up to eight workers or the CPU count. Use `-j 1` for serial execution. Output stays in client and file order. All runs on one computer also [share its test slots](#share-one-computer).
 - **`--fail-fast`** — Stop running further test files after the first failing file (runs serially so the first failing file stops subsequent files).
-- **`--timing`** — Also print where the time went, slowest file first: the time, the client loads, the reloads and the frame steps of each file on each client. It also counts the shared results that were used and the attempts that were discarded, with the reason, and names why a file does not share. The work of a discarded copy counts, except when it crashed. The text goes to stderr and holds only counts and file names. The report and the exit code stay the same.
+- **`--timing`** — Also print where the time went, slowest file first: the time, the client loads, the reloads and the frame steps of each file on each client. It names the reason when a file runs its tests in order (see [Fast test start and cache](#fast-test-start-and-cache)). In the older sharing mode (`CT_ZYGOTE=0` or `CT_FORK=1`), it also counts the shared results used and the attempts discarded, with the reason (the work of a discarded copy counts, except when it crashed). The text goes to stderr and holds only counts and file names. The report and the exit code stay the same.
 - **`--no-optional-deps`** — Skip optional sibling addons by default. Required dependencies still load.
 - **`--watch`**, **`--watch-interval SECONDS`**, **`--once`** — Rerun when source or tests change. The poll interval defaults to 1 second. Use `--once` with watch mode to exit after one run.
 - **`--ui-source`**, **`--ui-helper NAME`** — Require pinned Blizzard UI providers on selected loads. Repeat `--ui-helper` to require specific helpers. It implies `--ui-source`.
@@ -380,6 +380,29 @@ A run that waits prints the reason, such as `5 of 5 test slots are in use`. Use 
 - `CT_SLOTS=off` turns slots off for that run. Slots are also off when `CI` is set.
 
 `-j N` sets how many files one run tries to test at once. It cannot go above the shared limit. Toolkits from before this feature do not use the slots.
+
+### Fast test start and cache
+
+On macOS and Linux at level 9 and up, `ct test` prepares one clean client for each game version and runs each test in its own copy of it. Files and tests run in parallel. The order and content of the report stay the same as with a fresh load for each test. An addon loaded later with `C_AddOns.LoadAddOn` stays in the client's addon list with the prepared client too.
+
+- **File state that carries over.** If a test leaves something behind in the test file, such as a changed local, `ct test` runs that test and the rest of the file in order in one process. Later tests in the file still see the change.
+- **State that cannot be compared, or `math.randomseed`.** If a file holds state that cannot be compared (such as a coroutine in a local) or calls `math.randomseed` while loading, `ct test` runs all tests of that file in order in one process.
+- **Files, processes, `ffi` and `package.loaded`.** A file that opens files, starts processes, or uses `ffi`, `package.loaded`, or the registry (or keeps `io`, `os` or `package` as a value) runs its tests in order, one at a time. Each test runs in its own process while file state stays unchanged, and later tests stay in that process after a state change. No test runs twice.
+- **Reasons in `--timing`.** `ct test --timing` prints the reason when a file runs its tests in order for one of the rules above.
+- **Random numbers.** Random numbers start again for each load and for each test, unless the file calls `math.randomseed` while loading.
+- **Crashes and time limits.** With the prepared client, a test that crashes or passes the [time limit](#good-to-know) fails with the reason and does not run again. The other tests of the file still run.
+
+**Cache.** `ct test` keeps prepared client data and compiled addon files in `~/.cache/checkthat/bin-v1` (or under `XDG_CACHE_HOME`; `%LOCALAPPDATA%\checkthat\bin-v1` on Windows). Each entry carries a stamp of its source files and LuaJIT build, so an edited file never reads an old entry. `ct test` removes entries older than 14 days from the default folder. You can delete the folder safely at any time.
+
+**Older modes and Windows.** `ct test` turns off the prepared client for `CT_ZYGOTE=0`, `CT_FORK=0`, `CT_FORK=1`, `--fail-fast`, browser runs (`--render`, `--live`, `ct check-plan --visual`), the gap trace, levels below 9, and Windows. With `CT_ZYGOTE=0`, `--fail-fast`, or levels 7 and 8 on macOS and Linux, plain tests with equal options share one addon load. Write a shared option function once at the top of the file so those options stay equal. Browser runs, the gap trace, and Windows load the addon for each test.
+
+**Environment variables:**
+
+- **`CT_ZYGOTE=0`** — Turn off the prepared client and use the older sharing mode.
+- **`CT_FORK=0`** — Load the addon for each test, the slowest and simplest way, for a comparison.
+- **`CT_FORK=1`** — Use the older sharing mode also in files whose state cannot be compared, where a result can differ.
+- **`CT_CACHE=0`** — Turn off the cache.
+- **`CT_CACHE_DIR`** — Move the cache to another folder (`ct test` does not remove old entries from a folder you choose).
 
 ### Start from a saved variables file
 
@@ -2427,10 +2450,10 @@ With local client source, restart the test process after you change source files
 
 - **Which TOC runs.** `## Interface:` chooses the client: `10000`–`15999` is Classic Era, `16000`–`19999` is WoW Forever. Non-Classic interface numbers are skipped. A comma-separated list runs on each matching client with its own number. When two TOCs match the same client, client-specific suffixes win (`_Vanilla` or `_Classic` on Era, `_Camelot` on Forever), then any other suffix, then plain `MyAddon.toc`.
 - **Addon name.** Your addon receives its name as the first value of `...` and in `ADDON_LOADED`. When a TOC is named after the folder, the folder name is used; otherwise the shared TOC prefix is used (so a repository folder like `my-addon-repo` still loads as `MyAddon`). TOC files in one folder that share no prefix are an error.
-- **Process isolation.** Each test file runs in its own process per client with the addon folder as its working directory. Each `ct.test` gets a fresh addon load. File-scope `local` variables in your test file are shared across tests in that file, as in any Lua script.
+- **Process isolation.** Each test runs with the addon folder as its working directory and gets a fresh addon load. File-scope `local` variables stay visible to later tests in the same file, as in any Lua script. See [Fast test start and cache](#fast-test-start-and-cache).
 - **Helper modules.** `require("helper")` loads `tests/helper.lua` (or `helper.lua` in your `--tests` folder). Prefer `require` over `dofile` when tests sit outside the addon folder. Globals read as `nil` by test or helper files never appear in your addon's nil-read report.
 - **Printing debug values.** `print()` inside a test writes to the fake client's chat. To print to your terminal while debugging a test, use `io.write()`; `ct test` displays that output prefixed with `|`.
-- **Time and script limits.** A test that runs longer than 300 seconds on a client is stopped and fails. The limit counts for each test and its load, not for the whole file. A load that several tests share has a limit of its own. When the test runs in its own copy, the other tests of the file still count. Otherwise the file fails and the message names the test. Set `CT_TEST_TIMEOUT` to more seconds for a slower limit, such as `CT_TEST_TIMEOUT=900`. Event handlers, timers, `ctx.entry`, and `ctx.run` callbacks also run under a script-instruction budget so infinite loops fail quickly.
+- **Time and script limits.** A test that runs longer than 300 seconds on a client stops and fails with the reason. The limit counts for one test and its load in every mode, not for the whole file. With the prepared client, the other tests of the file still run after a timeout or crash. In the older mode, they still run only when the test ran in its own copy; otherwise the file fails and names the test. Set `CT_TEST_TIMEOUT` to change the limit in seconds, such as `CT_TEST_TIMEOUT=900`. Event handlers, timers, `ctx.entry`, and `ctx.run` callbacks also run under a script limit of 100 million units. At level 9 and up, `ct test` counts only Lua instructions of the addon and Blizzard UI code it calls, not 20 units per call as before. A script with very many calls can pass where it stopped before, while a script that never ends still stops. Levels 7 and 8 keep the older call cost.
 - **Spell tooltips at level 9.** Set `tooltip = { "Detail", { left = "Cost", right = "10", color = { 1, 1, 1 } } }` on a named spellbook entry. `GameTooltip:SetSpellByID` adds those lines after the white title. Supply the details you need to test.
 - **Stock addon loading at level 9.** Check `C_AddOns.IsAddOnLoaded` before waiting for an event. An addon can already be loaded, be absent or return `WRONG_GAME_TYPE`. A successful load alone cannot verify that the panel works.
 - **Dependencies at level 9.** Read each addon's saved variables in its own `ADDON_LOADED` handler. A dependent addon sees the values the dependency updated there. Data for a load-on-demand addon survives reloads while the addon stays closed. Its per-character data follows the character.
