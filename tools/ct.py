@@ -2757,20 +2757,28 @@ def addon_snapshots(directory, clients, cache_dir=None):
         st = os.stat(src_path)
         tag = hashlib.sha256(("%d:%d" % (st.st_size, st.st_mtime_ns)).encode("utf-8")).hexdigest()[:12]
         cached = {name: os.path.join(cache_dir, "gaps_%s_%s.json" % (name, tag)) for name in clients}
-        if all(os.path.isfile(p) for p in cached.values()):
-            return cached
-        os.makedirs(cache_dir, exist_ok=True)
-        with open(src_path, encoding="utf-8") as f:
-            bundle = json.load(f)["clients"]
-        for name, dst in cached.items():
-            data = bundle[name]
-            groups = {key: data["gaps"][key] for key in ("I6", "S3", "S4", "S5", "S13") if key in data["gaps"]}
-            snapshot = {"clients": {name: {"build": data["build"], "gaps": groups}}}
-            tmp = "%s.%d.tmp" % (dst, os.getpid())
-            with open(tmp, "w", encoding="utf-8") as f:
-                f.write(json.dumps(snapshot, separators=(",", ":"), allow_nan=False))
-            os.replace(tmp, dst)
-        return cached
+        if not all(os.path.isfile(p) for p in cached.values()):
+            os.makedirs(cache_dir, exist_ok=True)
+            with open(src_path, encoding="utf-8") as f:
+                bundle = json.load(f)["clients"]
+            for name, dst in cached.items():
+                data = bundle[name]
+                groups = {key: data["gaps"][key] for key in ("I6", "S3", "S4", "S5", "S13") if key in data["gaps"]}
+                snapshot = {"clients": {name: {"build": data["build"], "gaps": groups}}}
+                tmp = "%s.%d.tmp" % (dst, os.getpid())
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write(json.dumps(snapshot, separators=(",", ":"), allow_nan=False))
+                os.replace(tmp, dst)
+        # Expose per-run paths inside directory so callers' temporary-file cleanup expectations hold.
+        paths = {}
+        for name, src in cached.items():
+            dst = os.path.join(directory, name + ".json")
+            try:
+                os.link(src, dst)
+            except OSError:
+                shutil.copy2(src, dst)
+            paths[name] = dst
+        return paths
     with open(src_path, encoding="utf-8") as f:
         bundle = json.load(f)["clients"]
     paths = {}

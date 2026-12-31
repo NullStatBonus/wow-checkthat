@@ -557,16 +557,16 @@ local function inCombat() return _G.InCombatLockdown and _G.InCombatLockdown() e
 local function runScript(f, ev, ...)
     -- The recorder reads slots 3–5 after a tail call. Two scripts can use the
     -- same game function, so keep the active registration as well as the target.
-    local sc = rawget(f, "scripts")
-    local callback = sc and sc[ev]
-    local slots, key = sc, ev
+    local callback = rawget(f, "scripts")
+    local slots, key = callback, ev
+    callback = slots and slots[ev]
     local visual = ev == "OnClick" and H.visual
     if callback then
         if visual then visual.callback(f, callback) end
         callback(f, ...)
     end
-    local hk = rawget(f, "hooks")
-    slots = hk and hk[ev]
+    slots = rawget(f, "hooks")
+    slots = slots and slots[ev]
     if slots then
         for i, hook in ipairs(slots) do
             callback, key = hook, i
@@ -815,7 +815,7 @@ end
 local function getAttr(f, name)
     if type(name) == "string" then name = name:lower() end
     local a = rawget(f, "attrs")
-    return a and a[name] or nil
+    if a then return a[name] end
 end
 H.setAttr = setAttr
 H.setShown = function(f, v) return setShown(f, v) end
