@@ -57,7 +57,7 @@ jobs:
           - {suite: python, shard: '1/2'}
           - {suite: python, shard: '2/2'}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0  # test_compat reads plans from past release tags.
@@ -80,7 +80,7 @@ jobs:
       actions: read
       issues: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -88,7 +88,7 @@ jobs:
       - name: Record of which test calls which function
         if: needs.suites.result != 'success'
         continue-on-error: true
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/affected.json
           key: affected-none
@@ -110,7 +110,7 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Install LuaJIT and Python
@@ -131,14 +131,14 @@ jobs:
       - name: Drop tags on this commit from the checkout
         run: git tag --points-at HEAD | xargs -r git tag -d
       - name: Package the player addon without uploads
-        uses: BigWigsMods/packager@v2
+        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
         with:
           args: -d -u
       - name: Verify the packaged player addon
         run: python3 tools/check_ltt.py .release/*.zip
       - name: Retain the two-client offline report
         if: always() && hashFiles('build/row-offline/report.json') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: row-offline
           path: |
@@ -150,7 +150,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install plan test dependencies
         run: |
           sudo apt-get update && sudo apt-get install -y luajit python3-venv
@@ -164,7 +164,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install LuaJIT and Python
@@ -175,7 +175,7 @@ jobs:
         run: make build-toolkit
       - name: Verify pinned Blizzard UI sources and packaged controls
         run: .venv/bin/python tools/ui_source.py --toolkit build/CheckThat-toolkit-*.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && hashFiles('build/row-pinned/report.json') != ''
         with:
           name: row-pinned
@@ -188,7 +188,7 @@ jobs:
     outputs:
       windows: ${{ steps.windows.outputs.windows }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Install conftest
@@ -215,7 +215,7 @@ jobs:
   #   if: github.event_name != 'push'
   #   runs-on: ubuntu-latest
   #   steps:
-  #     - uses: actions/checkout@v4
+  #     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
   #       with:
   #         fetch-depth: 0
   #     - name: Install LuaJIT and Python

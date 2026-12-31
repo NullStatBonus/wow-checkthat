@@ -9875,6 +9875,15 @@ class ReleaseWorkflow(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "RowCheck"):
             verify_toolkit.check_pilot(data, good())
 
+    def test_actions_are_pinned_to_one_full_commit(self):
+        pins = {}
+        for path in sorted((Path(ROOT) / ".github/workflows").glob("*.yml")):
+            for name, ref in re.findall(r"uses: ([\w-]+/[\w-]+)[\w/-]*@(.+)", path.read_text(encoding="utf-8")):
+                self.assertRegex(ref, r"^[0-9a-f]{40} # v\d+\.\d+\.\d+$", path.name)
+                pins.setdefault(name, set()).add(ref)
+        self.assertIn("actions/checkout", pins)
+        self.assertEqual({name: refs for name, refs in pins.items() if len(refs) > 1}, {})
+
     def test_release_requires_pinned_toolkit_before_publication(self):
         steps = self.workflow()["jobs"]["release"]["steps"]
         validation = next(step for step in steps if step.get("id") == "validate")
@@ -9883,7 +9892,7 @@ class ReleaseWorkflow(unittest.TestCase):
         pinned = commands.index(".venv/bin/python tools/ui_source.py --toolkit build/CheckThat-toolkit-*.zip")
         self.assertLess(default, pinned)
         artifact = next(step for step in steps[steps.index(validation)+1:] if step.get("with", {}).get("name") == "row-pinned")
-        self.assertEqual(artifact["uses"], "actions/upload-artifact@v4")
+        self.assertTrue(artifact["uses"].startswith("actions/upload-artifact@"))
         self.assertEqual(artifact["with"]["path"], "build/row-pinned/report.json")
         self.assertIn("always()", artifact["if"])
 
@@ -9894,7 +9903,7 @@ class ReleaseWorkflow(unittest.TestCase):
         runs = [step.get("run", "") for step in source]
         check = runs.index(".venv/bin/python tools/ui_source.py --toolkit build/CheckThat-toolkit-*.zip")
         self.assertTrue(any("make build-toolkit" in cmd for cmd in runs[:check]))
-        upload = next(step for step in source[check+1:] if step.get("uses") == "actions/upload-artifact@v4")
+        upload = next(step for step in source[check+1:] if step.get("uses", "").startswith("actions/upload-artifact@"))
         self.assertEqual(upload["with"]["path"], "build/row-pinned/report.json")
         for job in (ci["jobs"]["checks"], self.workflow()["jobs"]["release"]):
             steps = job["steps"]
@@ -9909,7 +9918,7 @@ class ReleaseWorkflow(unittest.TestCase):
                 self.assertEqual(steps[checks[0]]["id"], "validate")
             self.assertEqual(len(checks), 1)
             upload = next(s for s in steps[checks[0]+1:] if s.get("with", {}).get("name") == "row-offline")
-            self.assertEqual(upload["uses"], "actions/upload-artifact@v4")
+            self.assertTrue(upload["uses"].startswith("actions/upload-artifact@"))
             self.assertEqual(upload["with"]["path"].splitlines(), ["build/row-offline/report.json", "build/row-offline/guide.txt", "build/row-offline/plan.ct"])
 
     def test_toolkit_gate_clears_stale_handoffs_even_without_one_archive(self):
@@ -10001,10 +10010,10 @@ pathlib.Path("plan.ct").write_text({ct.encode(good())!r})
         wf = self.workflow()
         self.assertIs(wf[True]["workflow_dispatch"]["inputs"]["publish"]["default"], False)   # PyYAML reads the key on as True
         steps = wf["jobs"]["release"]["steps"]
-        names = [s.get("name") or s.get("uses") for s in steps]
+        names = [s.get("name") or s["uses"].split("@")[0] for s in steps]
         by = dict(zip(names, steps))
         manual = "inputs.publish && github.ref == 'refs/heads/main'"
-        want = {"BigWigsMods/packager@v2": "github.event_name == 'push'",
+        want = {"BigWigsMods/packager": "github.event_name == 'push'",
                 "GitHub release": "github.event_name == 'push'",
                 "Attach the toolkit zip to the release": "github.event_name == 'push' && steps.validate.outcome == 'success'",
                 "Replace the toolkit zip on the current release": "github.event_name == 'workflow_dispatch' && " + manual,

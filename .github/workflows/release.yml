@@ -26,7 +26,7 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the packager reads tags and history
       - name: Release only from main
@@ -46,7 +46,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = push ]; then sh tools/check-version.sh "$GITHUB_REF_NAME"; fi
       - name: Build the plugin and the toolkit
         run: make build-plugin build-toolkit
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       # A toolkit problem must not block an addon release: on a tag push this step may fail, and then only the
@@ -57,13 +57,13 @@ jobs:
         run: |
           .venv/bin/python tools/verify_toolkit.py build/CheckThat-toolkit-*.zip
           .venv/bin/python tools/ui_source.py --toolkit build/CheckThat-toolkit-*.zip
-          npm install -g @anthropic-ai/claude-code@2.1.332   # pinned: raise it on purpose
+          npm install -g @anthropic-ai/claude-code@2.1.358   # pinned: raise it on purpose
           claude plugin validate build/plugin
           claude plugin validate .
       - name: Retain the two-client offline report
         continue-on-error: ${{ github.event_name == 'push' }}
         if: always() && hashFiles('build/row-offline/report.json') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: row-offline
           path: |
@@ -73,13 +73,13 @@ jobs:
       - name: Retain the pinned UI report
         continue-on-error: ${{ github.event_name == 'push' }}
         if: always() && hashFiles('build/row-pinned/report.json') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: row-pinned
           path: build/row-pinned/report.json
       - name: Upload the dry-run outputs
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: developer-toolkit
           include-hidden-files: true   # build/plugin/.claude-plugin holds the manifest
@@ -87,14 +87,14 @@ jobs:
             build/plugin
             build/CheckThat-toolkit-*.zip
       - name: Stage the player addon
-        uses: BigWigsMods/packager@v2
+        uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
         if: github.event_name == 'push'
         with:
           args: -d -u
       - name: Verify staged player addon before upload
         if: github.event_name == 'push'
         run: python3 tools/check_ltt.py .release/*.zip
-      - uses: BigWigsMods/packager@v2
+      - uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
         if: github.event_name == 'push'
         with:
           args: -c -o -u
