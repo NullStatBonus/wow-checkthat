@@ -533,8 +533,9 @@ return function(env)
         return value
     end
     -- Read dormant sibling TOCs without loading their chunks. A loaded record always wins.
-    local dormant, failed = {}, {}
+    local dormant, failed, dormantGen = {}, {}, list._gen or 0
     local function metadata(n)
+        if (list._gen or 0) ~= dormantGen then dormant, failed, dormantGen = {}, {}, list._gen or 0 end
         local a = find(n)
         if a or not env.level9 or type(n) ~= "string" or not env.loadOnDemand then return a end
         if dormant[n] == nil then dormant[n] = env.loadOnDemand(n, true) or false end

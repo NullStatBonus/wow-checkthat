@@ -191,15 +191,37 @@ local CAPI_AREA = { ["C_CooldownViewer.GetCooldownViewerCooldownInfo"] = "cooldo
 local SPECIAL_OVER = { ["fake_blizzard.lua"] = true, ["capi-state"] = true }
 
 return function(st, data)
+    -- Lazily pre-index measured misses per path for the active build (rebuilds if a test stubs st.surface.build).
+    local missByPath, missBuild
+    local function getMissMap()
+        local b = st.surface and st.surface.build
+        if not b then return nil end
+        if missBuild ~= b then
+            missBuild = b
+            missByPath = {}
+            if data then
+                for path, rows in pairs(data) do
+                    local hits
+                    for k, row in pairs(rows) do
+                        if row.build == b and (row.n == 0 or (path == "GetInventoryItemID" and row.n == 1 and row.v["1"] == 0)) then
+                            if not hits then hits = {}; missByPath[path] = hits end
+                            hits[k] = row
+                        end
+                    end
+                end
+            end
+        end
+        return missByPath
+    end
     -- Model fallbacks may use a measured miss, never a neighboring template.
     function st.measuredMiss(path, ...)
-        local rows = data and data[path]
-        if not rows or not st.surface then return end
+        local map = getMissMap()
+        local rows = map and map[path]
+        if not rows then return end
         local parts = keyParts(...)
         if parts.approximate then return end
         local row = rows[table.concat(parts, ",")]
-        if not row or row.build ~= st.surface.build then return end
-        if row.n ~= 0 and not (path == "GetInventoryItemID" and row.n == 1 and row.v["1"] == 0) then return end
+        if not row then return end
         if st.onMeasured then st.onMeasured(path, "exact", row.build, false) end
         return row
     end

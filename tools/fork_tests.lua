@@ -23,23 +23,25 @@ local DONE = "done" -- the end of a copy that exited normally. Anything else, al
 
 -- Words of a test file that can carry state which the fingerprint below cannot see, or do work that must not happen twice. A file with one
 -- of them runs without sharing, unless CT_FORK=1 asks for it (#1257). The reason is what ct test --timing prints.
+-- true: it can reach outside the process or the state check. The other ones only matter when tests share a load, and tools/ct_zygote.lua shares none.
 local HIDDEN = { { "[sg]etfenv", "function environments" }, { "newproxy", "newproxy" }, { "__gc", "finalizers" },
-    { "__mode", "weak tables" }, { "collectgarbage", "collectgarbage" }, { "[\"']ffi[\"']", "ffi" }, { "%f[%w_]jit%s*%.", "jit" },
-    { "debug%s*%.%s*set", "debug.set functions" }, { "debug%s*%.%s*upvalue", "debug.upvalue functions" }, { "getregistry", "the registry" },
-    { "package%s*%.%s*%a*load", "package.loaded" },
+    { "__mode", "weak tables" }, { "collectgarbage", "collectgarbage" }, { "[\"']ffi[\"']", "ffi", true }, { "%f[%w_]jit%s*%.", "jit" },
+    { "debug%s*%.%s*set", "debug.set functions" }, { "debug%s*%.%s*upvalue", "debug.upvalue functions", true }, { "getregistry", "the registry", true },
+    { "package%s*%.%s*%a*load", "package.loaded", true },
     -- The whole library as a value, such as local files = io. Not the key of a table: debug = true.
-    { "[=,(]%s*package%s*[\n,;)}]", "package" }, { "[=,(]%s*io%s*[\n,;)}]", "io" }, { "[=,(]%s*os%s*[\n,;)}]", "os" }, { "[=,(]%s*debug%s*[\n,;)}]", "debug" },
-    { "%f[%w_]io%s*%.%s*[oplt]", "files" }, { "os%s*%.%s*[ret][exm]", "files or processes" } }
-function M.hidden(text)
-    for _, word in ipairs(HIDDEN) do if text:find(word[1]) then return word[2] end end
+    { "[=,(]%s*package%s*[\n,;)}]", "package", true }, { "[=,(]%s*io%s*[\n,;)}]", "io", true }, { "[=,(]%s*os%s*[\n,;)}]", "os", true }, { "[=,(]%s*debug%s*[\n,;)}]", "debug" },
+    { "%f[%w_]io%s*[%.%[]%s*[\"']?[oplt]", "files", true }, { "os%s*[%.%[]%s*[\"']?[ret][exm]", "files or processes", true } }
+function M.hidden(text, outside)
+    for _, word in ipairs(HIDDEN) do if (word[3] or not outside) and text:find(word[1]) then return word[2] end end
 end
 
 -- Everything the test file can carry from one test to the next: the values its functions close over, and the modules it loaded.
 -- With M.strict (ct test) it returns nil when it holds something whose state cannot be read (a coroutine, a weak table, an object of the host).
+-- isDead(key), when given, names the widgets that only a weak table still holds: such a key does not count, and the table can be compared.
 -- files, when given, gets the source of every function it reaches. Without M.strict such a value counts by its identity only. Too much to compare gives nil, too.
 local HOST = { [io.stdin] = "stdin", [io.stdout] = "stdout", [io.stderr] = "stderr" }
 local fenv, global = debug.getfenv, _G
-local function fingerprint(roots, skip, files)
+local function fingerprint(roots, skip, files, isDead)
     local out, seen, count, queue, opaque = {}, {}, 0, {}, false
     local function mark(v)
         local kind = type(v)
@@ -81,9 +83,13 @@ local function fingerprint(roots, skip, files)
             end
         else
             local meta = debug.getmetatable(v)
-            if type(meta) == "table" and rawget(meta, "__mode") ~= nil and M.strict then return nil end
+            local mode = type(meta) == "table" and rawget(meta, "__mode")
+            if mode and M.strict and not isDead then return nil end
+            local weak = isDead and type(mode) == "string" and mode:find("k", 1, true)
             out[#out + 1] = "meta=" .. mark(meta)
-            for key, value in next, v do out[#out + 1] = mark(key) .. "=" .. mark(value) end
+            for key, value in next, v do
+                if not (weak and isDead(key)) then out[#out + 1] = mark(key) .. "=" .. mark(value) end
+            end
         end
     end
     return not opaque and table.concat(out, "\n") or nil

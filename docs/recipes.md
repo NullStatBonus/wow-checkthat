@@ -29,6 +29,8 @@ ct.test("uses Forever game rules when available", { clients = { "forever" } }, f
 end)
 ```
 
+If your addon reads a game rule or another `C_*` value during login before the test body runs, seed it with the `clientState` option ([Test options](addon-tests.md#test-options-saved-variables-mocks-combat-and-clients)).
+
 ## 2. Test async item-data loading (`uncachedItems`)
 
 Items that are not yet cached return `nil` on the first `GetItemInfo` / `C_Item.GetItemInfo` call and arrive asynchronously via `GET_ITEM_INFO_RECEIVED`, `ITEM_DATA_LOAD_RESULT`, or `Item:CreateFromItemID(id):ContinueOnItemLoad(fn)`. Use `uncachedItems` and `ctx.advance(0)` to deliver the response on the same frame before the clock advances.
@@ -46,7 +48,8 @@ ct.test("retries after uncached item data arrives", {
         loaded = true
     end)
 
-    -- Callbacks never fire synchronously, even if cached.
+    -- First-call callbacks never fire synchronously, even if cached.
+    -- At level 10 and up, calling ContinueOnItemLoad again inside a callback of the same item runs at once.
     ctx.eq(loaded, false, "not loaded yet")
 
     -- Deliver queued item data in the same frame.
@@ -129,6 +132,8 @@ ct.test("keeps account data shared and per-character data separate", {
 end)
 ```
 
+To test upgrades or damage against a file that WoW actually wrote, use `savedVariablesFile` with `ctx.quit()`, `ctx.crash()`, and `ctx.savedText()` ([Start from a saved variables file](addon-tests.md#start-from-a-saved-variables-file)).
+
 ## 5. Test slash commands, chat output, and chat filters
 
 Use `ctx.slash` to invoke your addon's slash handler just like the chat edit box, `ctx.said()` to inspect chat output (including `print` and filtered `CHAT_MSG_` lines), and `ctx.sent()` to verify outgoing `SendChatMessage` calls.
@@ -202,3 +207,10 @@ ct check-plan examples/RowCheck examples/RowCheck/plans/rendered.yaml --visual -
 Look for both clients to pass the selection and restored-label cards. The browser hits the bound button, drives its Lua callback, and checks the label's rendered text, clipping and paint after reload. Use the [rendered card binding example](addon-tests.md#verify-rendered-plan-cards) and the default local asset profile for your own addon. An incomplete or failed required visual check blocks handoff. Native drawing and protected input still require game checks.
 
 To explore a UI before writing those assertions, [drive a paused Lua test in the browser](addon-tests.md#drive-a-paused-test). For repeatable screenshot comparisons on approved scenes, see [Compare approved screenshots](addon-tests.md#compare-approved-screenshots).
+
+## 8. Test delayed server replies and Forever secret values
+
+At offline level 11 (the default for `ct test`), server requests reply later and WoW Forever hides non-group unit identities in party and raid dungeons ([Level 11](addon-tests.md#level-11)).
+
+- **Delayed server replies:** call `ctx.settle()` or `ctx.advance(seconds)` after a request such as `BuyMerchantItem` before checking money or bags. Use `ctx.server.plan`, `ctx.server.act`, `ctx.server.happen`, `ctx.server.orders`, and `ctx.server.log` to test failed, late, dropped, or reordered replies ([Shared server](addon-tests.md#shared-server)).
+- **Forever secret values:** pass `secrets = true` and call `ctx.secretAnswers(frame, "IsVisible")` to verify that your addon guards secret widget values with `issecretvalue` before testing or comparing them ([Secret values](addon-tests.md#secret-values)).

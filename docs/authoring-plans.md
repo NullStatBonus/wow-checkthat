@@ -13,8 +13,9 @@ All commands below use `ct` ([Set up the tools](setup.md)). For `offline:` block
 | **Log check** | `kind: log`, `source`, `equals` \| `contains` \| `pattern`, `absent`, `count: { min \| max \| exactly }`, `scope: attempt \| session \| run`, `capture` | `capture: name` carries a matched value to `{name}` in later steps. |
 | **Ordered log check** | `kind: log-sequence`, `source`, `sequence: [{ contains \| equals \| pattern, within }]` | `within: 1..600` seconds requires `format: entries` timestamps. |
 | **Fact check** | `kind: fact`, `source: facts`, `addon`, `key`, `op`, `value`, `tolerance`, `which: last \| any \| all`, `count` | Operators: `eq`, `ne`, `gt`, `ge`, `lt`, `le`, `between`, `approx`, `in`, `matches`, `contains`, `type`, `exists`, `missing`. |
-| **Game state probe** | `kind: state`, `probe`, `op`, `value` | Probes: `addon-loaded`, `global-value`, `frame-shown`, `money`, `bag-free-slots`, `item-count`, `frame-text`, `bind-location`, `in-combat`. |
-| **Entry call** | `call: { addon, entry, args }` | Works on `auto` and player-judged steps; records `[addon] entry.<name>=<result>`. |
+| **Game state probe** | `kind: state`, `probe`, `op`, `value` | Probes: `addon-loaded`, `global-value`, `frame-shown`, `money`, `bag-free-slots`, `item-count`, `frame-text`, `bind-location`, `in-combat`, plus revision 5 probes (`frame-rect`, `frame-overlap`, `frame-alpha`, `frame-strata`, `frame-texture`, `frame-enabled`, `cvar-value`, `tooltip-line`, `is-secure`). |
+| **Snapshot check** | `kind: snapshot`, `addon`, `key`, `path`, `op`, `value` | Reads a bounded in-memory table published by `CheckThat.Snapshot` (revision 5). |
+| **Entry call & suite** | `call: { addon, entry, args }`, `suite: [{ addon, entry, args }]` | Works on `auto` and player-judged steps; records `[addon] entry.<name>=<result>`. `suite` runs 1–20 combat-aware entries (revision 5). |
 | **Quick automatic steps** | `resultPause: 0` at the top of the plan | Seconds (0 to 3) the card shows a result that CheckThat recorded. With 0 the next step opens at once. Below 0.5 CheckThat also looks at automatic steps ten times a second and plays no sound for each pass. Your own results keep the 3 seconds, so a double press never judges the next step. CheckThat 1.8.1 and older ignore the key. |
 | **Visual checks** | `ct: 2`, `visual: { target, at, checks }` or `visual: { exclude }` | Every expanded step needs a declaration. See [Declare rendered checks](#declare-rendered-checks). |
 
@@ -402,7 +403,7 @@ A plan can include a top-level `offline:` block that loads your addon's TOC file
 
 See [Offline plan checks and recordings](offline-and-recordings.md) for the full guide:
 
-- [Check addon code offline](offline-and-recordings.md#check-addon-code-offline) — `tocs`, `level: 9`, `mocks`, `groups`, `reload`, `uncachedItems`, `character`, and `perCharacter`
+- [Check addon code offline](offline-and-recordings.md#check-addon-code-offline) — `tocs`, `level: 11` (or `level: 9`), `mocks`, `groups`, `reload`, `uncachedItems`, `character`, and `perCharacter`
 - [Lua hooks](offline-and-recordings.md#lua-hooks) — `hooks:` files and `ctx` helpers
 - [Record your own calls](offline-and-recordings.md#record-what-your-addon-needs) — capturing real WoW API answers with CTProbe
 - [Offline block reference](offline-and-recordings.md#offline-block-reference) and [Older offline levels](offline-and-recordings.md#older-offline-levels)
@@ -570,6 +571,7 @@ Good to know:
 - Failed `money` checks never save the observed copper amount in results.
 - `frame-text` frames are listed on the start screen alongside globals because their text can appear in results.
 - `money`, `bag-free-slots`, `item-count`, and `frame-text` require plan revision 3 (`needs: 3`); `bind-location` and `in-combat` require revision 4 (`needs: 4`).
+- Plan revision 5 adds nine more read-only probes (`frame-rect`, `frame-overlap`, `frame-alpha`, `frame-strata`, `frame-texture`, `frame-enabled`, `cvar-value`, `tooltip-line`, `is-secure`) and `kind: snapshot` checks on tables published by `CheckThat.Snapshot` ([Public API](agent-integration.md#public-api)).
 - `in-combat` answers unknown, never `false`, when the game cannot say. Use it to prove a step ran in or out of combat.
 
 ## Categories

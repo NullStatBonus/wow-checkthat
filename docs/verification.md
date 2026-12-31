@@ -26,7 +26,7 @@ Prove each outcome once, at the first stage that can. Move on only with what is 
 
 | Stage | Use it for | Run it |
 | --- | --- | --- |
-| Offline: `ct test` | Logic, events, saved settings, both clients, errors, combat blocks | After every edit. Add `--name` for one test and `--watch` to rerun on save. |
+| Offline: `ct test` | Logic, events, saved settings, both clients, errors, combat blocks | After every edit. Add `--name` for one test, `--watch` to rerun on save, and `--timing` when a file is slow ([Run `ct test`](addon-tests.md#run-ct-test)). |
 | Browser: `ct test --render` | Layout, clipping, colors, whether a player can reach a button | When the look of a screen changes. Skip it when no screen changed. |
 | Plan check: `ct check-plan` | Whether the plan, its steps and its tests agree | Once, before you send the plan. |
 | In game: `/ct` | Client rendering, real servers, other players, feel, open measurements | Only for the steps the plan check leaves open. |
@@ -43,7 +43,7 @@ A later stage does not repeat an earlier one. If a tester finds a fault, [replay
 
 ## Start from a known toolkit
 
-Run `ct doctor --tools`. Use **1.6.0** or a compatible newer toolkit for these examples. An older download may lack these commands. When reviewing an unreleased change, use the tools and examples from the same [development checkout](setup.md). The in-game addon alone does not install the CLI.
+Run `ct doctor --tools`. Use **1.9.0** or a compatible newer toolkit for these examples. Run `ct setup --ui-source` once so offline level 11 has Blizzard's UI code ([Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional)); HelloCT and SampleAddon tests run at level 11 by default. An older download may lack these commands. When reviewing an unreleased change, use the tools and examples from the same [development checkout](setup.md). The in-game addon alone does not install the CLI.
 
 Run these examples in a writable folder containing copies of [HelloCT](../examples/HelloCT/README.md) and [RowCheck](../examples/RowCheck/README.md) from the toolkit's `examples/` directory. Keep generated files outside the installation. Use only trusted addons and hooks. Tests execute local Lua.
 
@@ -93,7 +93,7 @@ A supplied fixture can test how an addon reacts to a result. It cannot establish
 
 ### Use Blizzard UI code
 
-Use this path for tests that depend on Blizzard helpers, templates or callbacks. First [prepare the two pinned checkouts](offline-and-recordings.md#run-blizzards-own-ui-lua-optional) with Git. Keep the printed paths in your environment. Return to the folder containing the example addons.
+Default level 11 runs already load Blizzard's UI code from `ct setup --ui-source`. Use `--ui-source` and `--ui-helper` when you want to verify the pinned checkouts explicitly on level 9 tests or `ct verify-addon`. First [prepare the two pinned checkouts](offline-and-recordings.md#run-blizzards-own-ui-lua-optional) with Git. Keep the printed paths in your environment. Return to the folder containing the example addons.
 
 ```sh
 ct test HelloCT --require-scenarios HelloCT/tests/scenarios.json --ui-source --format json

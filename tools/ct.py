@@ -1730,6 +1730,9 @@ def run_luajit(cmd, cwd=None, timeout=None, *, env=None, progress=None):
         raise ValueError("this command needs luajit, which is not installed. Install it with: %s (ct doctor checks the tools)" % luajit_hint())
 
 
+_ORIG_RUN_LUAJIT = run_luajit
+
+
 # ---------------------------------------------------------------- tool prerequisites (setup, doctor)
 
 def luajit_hint(platform=None, which=shutil.which):
@@ -2700,9 +2703,122 @@ def test_workers(jobs, tasks, clients=()):
     return max(1, min(workers, len(tasks)))
 
 
-def addon_snapshots(directory, clients):
+def _bin_cache_stamps(cl, ui_src):
+    """Exact stat-based SHA-256 stamps for tools/bin_cache.lua so stale binary cache entries are never read."""
+    stamps = {"root": ROOT}
+
+    def hash_paths(h, rel_paths):
+        for rel in rel_paths:
+            full = os.path.join(ROOT, rel)
+            try:
+                st = os.stat(full)
+                h.update(("%s:%d:%d\n" % (rel, st.st_size, st.st_mtime_ns)).encode("utf-8"))
+            except OSError:
+                h.update(("%s:missing\n" % rel).encode("utf-8"))
+
+    sh = hashlib.sha256()
+    surf_files = [
+        "tools/clients/%s.json" % cl,
+        "tools/clients/frame-fields.json",
+        "tools/clients/frame-layout.json",
+        "tools/clients/font-colors.json",
+        "tools/clients/slice-layouts.json",
+        "tools/clients/templates.json",
+        "tools/clients/widget-returns.json",
+        "tests/harness.lua",
+    ]
+    if cl == "forever":
+        surf_files.append("tools/clients/player-choice.json")
+    hash_paths(sh, surf_files)
+    stamps["surface:" + cl] = sh.hexdigest()
+
+    ch = hashlib.sha256()
+    hash_paths(ch, ["tools/lua51_check.lua", "tools/secret_guard.lua", "tools/entry_runner.lua"])
+    stamps["tocCompiler"] = ch.hexdigest()
+
+    if ui_src:
+        ui_folder = str(ui_src)
+        addons_root = None
+        for sub in ("/Interface/AddOns", "/AddOns", ""):
+            if os.path.isfile(ui_folder + sub + "/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"):
+                addons_root = ui_folder + sub
+                break
+        if addons_root:
+            uh = hashlib.sha256()
+            uh.update(("folder:%s\nroot:%s\n" % (ui_folder, addons_root)).encode("utf-8"))
+            hash_paths(uh, [
+                "tests/fake_uisource.lua",
+                "tests/fake_xml.lua",
+                "tests/fake_stock.lua",
+                "tests/harness.lua",
+                "tools/lua51_check.lua",
+            ])
+            entries = []
+            stack = [addons_root]
+            prefix_len = len(addons_root) + 1
+            while stack:
+                cur = stack.pop()
+                try:
+                    with os.scandir(cur) as it:
+                        for entry in it:
+                            if entry.is_dir(follow_symlinks=False):
+                                stack.append(entry.path)
+                            else:
+                                nm = entry.name.lower()
+                                if nm.endswith((".lua", ".xml", ".toc")):
+                                    st = entry.stat(follow_symlinks=False)
+                                    entries.append((entry.path[prefix_len:], st.st_size, st.st_mtime_ns))
+                except OSError:
+                    pass
+            entries.sort()
+            for rel, sz, mt in entries:
+                uh.update(("%s:%d:%d\n" % (rel, sz, mt)).encode("utf-8"))
+            stamps["uiSource:" + cl] = uh.hexdigest()
+            stamps["uiSourceRoot:" + cl] = addons_root
+            stamps["uiSourceFolder:" + cl] = ui_folder
+    return stamps
+
+
+def prune_cache(folder, days=14):
+    """Remove the old entries of the cache: each edit of an addon file adds one, and an entry in use is only made again."""
+    oldest = time.time() - days * 86400
+    with contextlib.suppress(OSError):
+        for entry in os.scandir(folder):
+            with contextlib.suppress(OSError):
+                if entry.is_file(follow_symlinks=False) and entry.stat().st_mtime < oldest:
+                    os.remove(entry.path)
+
+
+def addon_snapshots(directory, clients, cache_dir=None):
     # Only recordedGaps in tests/harness.lua consumes this bundle during addon tests.
-    with open(os.path.join(ROOT, "tools/clients/measured-gaps.json"), encoding="utf-8") as f:
+    src_path = os.path.join(ROOT, "tools/clients/measured-gaps.json")
+    if cache_dir:
+        st = os.stat(src_path)
+        tag = hashlib.sha256(("%d:%d" % (st.st_size, st.st_mtime_ns)).encode("utf-8")).hexdigest()[:12]
+        cached = {name: os.path.join(cache_dir, "gaps_%s_%s.json" % (name, tag)) for name in clients}
+        if not all(os.path.isfile(p) for p in cached.values()):
+            os.makedirs(cache_dir, exist_ok=True)
+            with open(src_path, encoding="utf-8") as f:
+                bundle = json.load(f)["clients"]
+            for name, dst in cached.items():
+                data = bundle[name]
+                groups = {key: data["gaps"][key] for key in ("I6", "S3", "S4", "S5", "S13") if key in data["gaps"]}
+                snapshot = {"clients": {name: {"build": data["build"], "gaps": groups}}}
+                tmp = "%s.%d.tmp" % (dst, os.getpid())
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write(json.dumps(snapshot, separators=(",", ":"), allow_nan=False))
+                os.replace(tmp, dst)
+        # Expose per-run paths inside directory so callers' temporary-file cleanup expectations hold.
+        paths = {}
+        for name, src in cached.items():
+            dst = os.path.join(directory, name + ".json")
+            try:
+                os.link(src, dst)
+            except OSError:
+                shutil.copy2(src, dst)
+            paths[name] = dst
+        return paths
+    with open(src_path, encoding="utf-8") as f:
         bundle = json.load(f)["clients"]
     paths = {}
     for name in clients:
@@ -2852,37 +2968,80 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
     pinned, unpinned, pinned_lock = {}, {}, threading.Lock()
     def pinned_source(cl):
         import ui_source
-        with pinned_lock:   # one check for the run, whether it finds the code or not
-            if cl not in pinned and cl not in unpinned:
-                try:
-                    pinned[cl] = ui_source.ready([cl])[cl]
-                except ValueError as e:
-                    unpinned[cl] = str(e)
+        with pinned_lock:   # check cache without holding lock across subprocess git checks
+            if cl in pinned:
+                return pinned[cl]
             if cl in unpinned:
                 raise ValueError(unpinned[cl])
-            return pinned[cl]
+        try:
+            res = ui_source.ready([cl])[cl]
+        except ValueError as e:
+            with pinned_lock:
+                unpinned[cl] = str(e)
+            raise
+        with pinned_lock:
+            pinned[cl] = res
+            return res
     if int(level or default_level()) >= 10:
-        for cl in clients:
-            with contextlib.suppress(ValueError):
-                pinned_source(cl)
+        if len(clients) > 1:
+            # Verify both pinned UI sources concurrently before spawning the zygotes.
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=len(clients)) as pool:
+                futs = [pool.submit(pinned_source, cl) for cl in clients]
+                for fut in futs:
+                    with contextlib.suppress(ValueError):
+                        fut.result()
+        else:
+            for cl in clients:
+                with contextlib.suppress(ValueError):
+                    pinned_source(cl)
     tasks = [(cl, path) for cl in clients for path in files]
     workers = 1 if fail_fast else test_workers(jobs, tasks, clients)
     rules = absence_rules(check_scenarios)
+    eff_level = int(level or default_level())
+    use_zygote = (
+        os.name != "nt"
+        and os.environ.get("CT_FORK") not in ("0", "1")
+        and os.environ.get("CT_ZYGOTE") != "0"
+        and not fail_fast
+        and not visual
+        and gap_trace is None
+        and run_luajit is _ORIG_RUN_LUAJIT
+        and eff_level >= 9
+        and os.path.exists(os.path.join(ROOT, "tools", "ct_zygote.lua"))
+    )
+    cache_dir = None if os.environ.get("CT_CACHE") == "0" else (os.environ.get("CT_CACHE_DIR") or os.path.join(slots.cache(), "bin-v1"))
+    if cache_dir and not os.environ.get("CT_CACHE_DIR"):   # never in a folder that the user chose
+        prune_cache(cache_dir)
+    cache_env = dict(os.environ, CT_CACHE_DIR=cache_dir) if cache_dir else None
+    stamps_cache, stamps_lock = {}, threading.Lock()
+
+    def client_cache_stamps(cl):
+        if not cache_dir:
+            return None
+        with stamps_lock:
+            if cl in stamps_cache:
+                return stamps_cache[cl]
+        ui_src = pinned.get(cl) if eff_level >= 10 else (os.path.realpath(os.environ["CT_UI_SOURCE_" + cl.upper()]) if cl in pins else None)
+        st = _bin_cache_stamps(cl, ui_src)
+        with stamps_lock:
+            stamps_cache[cl] = st
+        return st
+
     results, outputs, nil_reads, left, empty, warned, builds, handled = [], {}, {}, 0, {}, {}, {}, {}
     with tempfile.TemporaryDirectory() as d:
-        # For short runs, concurrent reads cost less than waiting for round-trip validation.
-        if not surfaces and len(tasks) > 8 * workers:
+        # For short runs or the zygote (which loads each client surface once), skip pre-pass validation.
+        if not use_zygote and not surfaces and len(tasks) > 8 * workers:
             surfaces = prepare_surfaces(d, tocs)
         snapshots = {}
         if not static_snapshot:
             try:
-                snapshots = addon_snapshots(d, tocs)
+                snapshots = addon_snapshots(d, tocs, cache_dir=cache_dir)
             except (OSError, KeyError, TypeError, ValueError):
                 # Let the harness read a missing, partial or malformed bundle as before.
                 pass
 
-        def run_one(idx, cl, path, spent=0):
-            job = os.path.join(d, "job_%d.json" % idx)
+        def build_payload(idx, cl, path):
             out = os.path.join(d, "result_%d.json" % idx)
             t = tocs[cl]
             payload = {k: v for k, v in {"toc": t["toc"], "client": cl, "interface": t["interface"], "addon": t["addon"], "file": path, "out": out,
@@ -2914,6 +3073,15 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                     payload["absenceRules"] = rules[cl]
             if optional_deps is False:
                 payload["optionalDeps"] = False
+            if cache_dir:
+                st = client_cache_stamps(cl)
+                if st:
+                    payload["cacheStamps"] = st
+            return payload, out
+
+        def run_one(idx, cl, path, spent=0):
+            job = os.path.join(d, "job_%d.json" % idx)
+            payload, out = build_payload(idx, cl, path)
             with open(job, "w", encoding="utf-8") as f:
                 json.dump(payload, f)
             try:
@@ -2921,6 +3089,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 began = time.monotonic()
                 if visual and visual.live:
                     r = visual.run(command, folder, payload["visual"], limit)
+                elif run_luajit is _ORIG_RUN_LUAJIT and cache_env is not None:
+                    r = run_luajit(command, folder, limit, env=cache_env, progress=out + ".progress")
                 else:
                     r = run_luajit(command, folder, limit, progress=out + ".progress")
                 printed = (r.stdout or "") + (r.stderr or "")
@@ -2950,7 +3120,154 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
 
         times = []
         completed = []
-        if workers > 1 and not fail_fast:
+        if use_zygote:
+            import signal
+            from concurrent.futures import ThreadPoolExecutor
+            if jobs is not None:
+                total_w = jobs
+            else:
+                try:
+                    avail_cpus = len(os.sched_getaffinity(0))
+                except (AttributeError, OSError):
+                    avail_cpus = os.cpu_count() or 1
+                total_w = max(len(clients), min(avail_cpus, 8))
+
+            def client_budget(cl):
+                if len(clients) == 1:
+                    return max(1, total_w)
+                if jobs is not None:
+                    fw = max(1, (total_w * 2) // 3) if total_w >= 3 else 1
+                    return fw if cl == "forever" else max(1, total_w - fw)
+                fw = max(1, min(total_w, (total_w * 3) // 4))
+                ew = max(1, min(3, total_w - fw + 1)) if (total_w >= 6 and len(files) <= 4) else max(1, total_w - fw)
+                return fw if cl == "forever" else ew
+
+            def run_zygote_client(cl, client_tasks, held):
+                manifest_path = os.path.join(d, "zygote_%s.json" % cl)
+                boot_out = os.path.join(d, "zygote_%s.boot" % cl)
+                job_list = []
+                meta_list = []
+                for idx, path in client_tasks:
+                    payload, out = build_payload(idx, cl, path)
+                    print_out = os.path.join(d, "print_%d.txt" % idx)
+                    elapsed_out = os.path.join(d, "elapsed_%d.txt" % idx)
+                    payload["printOut"] = print_out
+                    payload["elapsedOut"] = elapsed_out
+                    job_list.append(payload)
+                    meta_list.append((idx, path, payload, out, print_out, elapsed_out))
+                t = tocs[cl]
+                ui_src = pinned.get(cl) if eff_level >= 10 else (os.path.realpath(os.environ["CT_UI_SOURCE_" + cl.upper()]) if cl in pins else None)
+                st = client_cache_stamps(cl)
+                init_cfg = {k: v for k, v in {
+                    "root": ROOT,
+                    "client": cl,
+                    "toc": t["toc"],
+                    "interface": t["interface"],
+                    "addon": t["addon"],
+                    "level": eff_level,
+                    "recordings": recordings,
+                    "surfaces": surfaces,
+                    "staticSnapshot": static_snapshot,
+                    "bundledSnapshot": snapshots.get(cl) if not static_snapshot else None,
+                    "cacheStamps": st,
+                }.items() if v is not None}
+                if ui_src:
+                    init_cfg["uiSource"] = ui_src
+                elif eff_level >= 10:
+                    init_cfg["uiSource"] = False
+                # Only boot a shared client in the zygote if pinned UI source is available when needed (level >= 10).
+                manifest = {
+                    "client": cl,
+                    "jobs": job_list,
+                    "maxWorkers": client_budget(cl),
+                    "timeout": limit,
+                    "workDir": d,
+                    "bootOut": boot_out,
+                }
+                if eff_level < 10 or ui_src:
+                    manifest["init"] = init_cfg
+                with open(manifest_path, "w", encoding="utf-8") as f:
+                    json.dump(manifest, f)
+                cmd = ["luajit", os.path.join(ROOT, "tools", "ct_zygote.lua"), manifest_path]
+                proc = None
+                z_stderr = ""
+                env = dict(cache_env if cache_env is not None else os.environ)
+                if held:
+                    env.update(held)
+                try:
+                    proc = subprocess.Popen(cmd, cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, start_new_session=True)
+                    quiet = limit + 60   # it stops each test at the limit, and each test makes files in d when it starts and ends
+                    while True:
+                        try:
+                            _, z_stderr = proc.communicate(timeout=quiet)
+                            break
+                        except subprocess.TimeoutExpired:
+                            if time.time() - os.stat(d).st_mtime > quiet:
+                                raise ValueError("the test runner for %s hangs: no test started or ended for %d seconds. CT_ZYGOTE=0 runs the tests without it" % (cl, quiet)) from None
+                except FileNotFoundError:
+                    raise ValueError("this command needs luajit, which is not installed. Install it with: %s (ct doctor checks the tools)" % luajit_hint())
+                except BaseException:
+                    if proc is not None and proc.poll() is None:
+                        with contextlib.suppress(OSError):
+                            os.killpg(proc.pid, signal.SIGKILL)
+                        with contextlib.suppress(Exception):
+                            proc.wait(timeout=5)
+                    raise
+                finally:
+                    if proc is not None:   # a process that a test started and that outlived its test
+                        with contextlib.suppress(OSError):
+                            os.killpg(proc.pid, signal.SIGKILL)
+                out_map = {}
+                for idx, path, payload, out, print_out, elapsed_out in meta_list:
+                    printed = ""
+                    if os.path.exists(print_out):
+                        with open(print_out, encoding="utf-8", errors="replace") as pf:
+                            printed = pf.read()
+                    spent = 0.0
+                    if os.path.exists(elapsed_out):
+                        with contextlib.suppress(OSError, ValueError):
+                            with open(elapsed_out, encoding="utf-8") as ef:
+                                spent = float(ef.read().strip())
+                    try:
+                        with open(out, encoding="utf-8") as rf:
+                            res = json.load(rf)
+                    except (OSError, ValueError):
+                        why = z_stderr.strip() or "the runner wrote no result"
+                        res = {"error": why, "tests": []}
+                    if res.get("alone") or res.get("needsUiSource") and "pinnedSource" not in payload:
+                        if not res.get("alone"):
+                            pinned_source(cl)
+                        with contextlib.suppress(OSError):
+                            os.remove(out)
+                        out_map[(cl, path)] = spent   # run_one goes on from here when the slot is free
+                    else:
+                        if timing:
+                            times.append({"client": cl, "file": shown(path), "seconds": spent, **(res.get("timing") or {})})
+                        out_map[(cl, path)] = (cl, path, res, printed)
+                return out_map
+
+            by_client = {cl: [] for cl in clients}
+            for idx, (cl, path) in enumerate(tasks):
+                by_client[cl].append((idx, path))
+            results_map = {}
+            # One slot covers the Era + Forever zygote pair (jointly budgeted to total_w and under 1 GB combined) so a single ct test run never self-serializes.
+            with slots.slot("addon_test.lua") as held:
+                if len(clients) > 1:
+                    ex = ThreadPoolExecutor(max_workers=min(len(clients), total_w))   # -j 1 runs one client after the other
+                    try:
+                        futs = {cl: ex.submit(run_zygote_client, cl, by_client[cl], held) for cl in clients}
+                        for cl in clients:
+                            results_map.update(futs[cl].result())
+                    finally:
+                        ex.shutdown(wait=True, cancel_futures=True)
+                else:
+                    cl = clients[0]
+                    results_map.update(run_zygote_client(cl, by_client[cl], held))
+            with ThreadPoolExecutor(max_workers=max(1, min(total_w, len(tasks)))) as ex:
+                alone = {task: ex.submit(run_one, idx, *task, results_map[task]) for idx, task in enumerate(tasks) if not isinstance(results_map[task], tuple)}
+            for task in tasks:
+                completed.append(alone[task].result() if task in alone else results_map[task])
+        elif workers > 1 and not fail_fast:
             from concurrent.futures import ThreadPoolExecutor
             from itertools import product
             ex = ThreadPoolExecutor(max_workers=workers)
@@ -7835,7 +8152,7 @@ def main(argv=None):
     p.add_argument("--save-fixture", help="save a reproduced numeric --run --fact failure in a new folder")
     p = sub.add_parser("offline", help="run a plan's offline block (mocks, entry calls, fake events) in the fake client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts; the plan's toc is read from inside it (default: the folder above this repository, or above the current folder when ct.py runs from an installed skill)"); p.add_argument("-o"); p.add_argument("--specs", help=specs_help); p.add_argument("--build", help="split the nil-read report with the census of this build (tests/manifests/*.json); needed when the interface matches several builds"); p.add_argument("--client", choices=(*CLIENT_ALIAS, "both"), help="run the block with the TOC of offline.tocs for that client; both runs it twice and prefixes each case with its client. Without it the block runs once with offline.toc, as before")
     p.add_argument("--ui-helper", action="append", default=[], help="require this Blizzard UI helper on each load (repeatable, implies --ui-source)")
-    p.add_argument("--ui-source", action="store_true", help="require pinned Blizzard UI providers on every level 9 plan load")
+    p.add_argument("--ui-source", action="store_true", help="require pinned Blizzard UI providers on every plan load at level 9 and up (needed at levels 10 and 11)")
     p = sub.add_parser("replay-flow", help="play a plan's steps in the fake client and report plan mistakes (needs luajit). Log lines the plan expects are written by the replay: it checks the plan, not the addon"); p.add_argument("plan"); p.add_argument("--hooks", help="Lua hooks file for steps that need more than a Pass (see docs/authoring-plans.md)"); p.add_argument("--specs", help=specs_help)
     p = sub.add_parser("lines", help="check that each log line and fact key a plan asserts appears in the addon's Lua source"); p.add_argument("plan"); p.add_argument("--addon-src", dest="addon_src", required=True, help="the addon's folder (the one with its TOC)"); p.add_argument("--strict", action="store_true", help="exit 1 when a line is missing"); p.add_argument("--all-runs", dest="all_runs", action="store_true", help="count a pattern as not found unless one source line holds every literal part of it in order")
     p = sub.add_parser("decode", help="print the JSON inside a !CT1! plan or run string, or a file that holds one"); p.add_argument("string_or_file")
@@ -7850,7 +8167,7 @@ def main(argv=None):
     p = sub.add_parser("setup", help="create the per-user Python environment with the tools' requirements (PyYAML, jsonschema) that the ct launcher and the skills use; needs Python 3 with venv and network access once")
     p.add_argument("--ui-source", nargs="?", const="both", choices=("era", "forever", "both"), help="instead, download Blizzard's own UI code for one or both clients to a folder of this user, or verify the copy that is there (needs Git and LuaJIT, and network access once for each game version)")
     p = sub.add_parser("doctor", help="say where collect looks for saved variables, what it finds, the file times and the likely reason for a miss (reads folder listings only)"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder"); p.add_argument("--plan", help="look for the files collect --plan would copy"); p.add_argument("--tools", action="store_true", help="check only Python, its packages and LuaJIT (exit 0 when ready); saved variables are not read")
-    p.add_argument("--compare-skills", metavar="DIR", help="with --tools, compare this toolkit's guides and examples with a directory containing both skills")
+    p.add_argument("--compare-skills", metavar="DIR", help="with --tools, compare this toolkit's guides and examples with a directory containing the three skills")
     p = sub.add_parser("recordings", help="turn the CTProbe saved variables (CTProbe.lua after /ctp record and /reload) into <folder>/<client>.json, the recorded calls a plan mock can name (docs/offline-and-recordings.md, Record what your addon needs)"); p.add_argument("--src", help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="folder for the recording, such as a folder in your addon's repository that the plan's offline.recordings names (default in a checkout: tools/recordings; an installed copy of the tools needs -o, because an update replaces it)"); p.add_argument("--merge", action="store_true", help="keep the calls of the existing file that this run did not record (this run wins where both have a call)"); p.add_argument("--contribute", action="store_true", help="print, between markers, the calls this run recorded that tools/recordings/<client>.json lacks or holds in another shape and that fit signatures.json, ready for a pull request (docs/harvesting.md); writes no file, so an installed copy needs no -o"); p.add_argument("--suggest", metavar="FOLDER", help="run the addon's ct tests in FOLDER and print the /ctp record lines for the game calls that answered nothing (#372); writes no file"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="with --suggest: one client only"); p.add_argument("--tests", metavar="DIR", help="with --suggest: the addon's ct tests folder, as for ct test --tests")
     p = sub.add_parser("shapes", help=MAINTAINER_NOTE + "merge the counts and types that /ctp shapes saved (CTProbe.lua after /reload) into tools/clients/measured-shapes.json, one entry for each undocumented read-only function"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-shapes.json)")
     p = sub.add_parser("check-plan", help="check a plan before you give it to a player: routes, a replay of the import and test evidence")
@@ -7882,7 +8199,7 @@ def main(argv=None):
     p.add_argument("--dest", default=os.path.join(ROOT, "evidence"))
     p.add_argument("--probe", action="append", default=[], help="saved CTProbe.lua after /ctp behavior, once per client")
     p.add_argument("--jobs", type=int, help="parallel test processes (default: available CPUs up to 8)")
-    p.add_argument("--ui-source", action="store_true", help="require both pinned local Blizzard UI trees for level 9 scenarios and seeded controls")
+    p.add_argument("--ui-source", action="store_true", help="require both pinned local Blizzard UI trees for level 9 and up scenarios and seeded controls (needed at levels 10 and 11)")
     p.add_argument("--offline-only", action="store_true", help="check only the offline criteria in CI")
     p.add_argument("--require-attempt-writer", metavar="VERSION", help="fail unless one finished run per client has every matched attempt opened and finished by this CheckThat version")
     p.add_argument("--require-error-coverage", action="store_true", help="fail when a matched attempt did not record confirmed Lua error coverage (formatRev 10)")

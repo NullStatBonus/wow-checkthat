@@ -25,7 +25,21 @@ M.here = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "tests"
 M.EXCLUDE = { "Blizzard_StaticPopup/" }
 function M.excluded(id) for _, p in ipairs(M.EXCLUDE) do if id:find(p, 1, true) then return true end end return false end
 local debug = debug -- the client hides it once addon code runs, and an addon that loads on demand still needs it here
+local jitOff = jit and jit.off
 local ioerr, dbgtb = io.stderr, debug.traceback
+local function getBinCache()
+    local bc = package.loaded["checkthat.binCache"]
+    return type(bc) == "table" and bc.enabled() and bc or nil
+end
+local function precompileEntries(tbl)
+    if type(tbl) ~= "table" or not string.dump then return end
+    for _, entry in pairs(tbl) do
+        if type(entry) == "table" and not entry.bytecode and type(entry.text) == "string" then
+            local chunk = loadstring(entry.text, "@" .. entry.path, "t")
+            if chunk then entry.bytecode, entry.text = string.dump(chunk), nil end
+        end
+    end
+end
 local inert = setmetatable({}, { __index = function(t, k) if type(k) ~= "number" then return t end end, __call = function(t) return t end, __newindex = function() end,
     -- What a stub that answers nothing would give where a value is used: no text, zero, false.
     __tostring = function() return "" end, __concat = function(a, b) return (a == nil or type(a) == "table" and "" or a) .. (b == nil or type(b) == "table" and "" or b) end,
@@ -144,6 +158,13 @@ function M.intrinsics(folder, client)
     -- One XML scan for each folder and client. A caller reads the templates and never changes them.
     local key = folder .. "\0" .. client
     if intrinsicCache[key] then return intrinsicCache[key] end
+    local bc = getBinCache()
+    local uiStamp = bc and bc.stamps["uiSourceRoot:" .. client] == folder and bc.stamps["uiSource:" .. client]
+    local cacheKey = uiStamp and ("uisrc_intr_" .. client .. "_" .. uiStamp:sub(1, 12))
+    if cacheKey then
+        local cached = bc.get(cacheKey, uiStamp)
+        if type(cached) == "table" then intrinsicCache[key] = cached; return cached end
+    end
     local X = M.loadfile(M.here .. "/fake_xml.lua")()
     local gameTypes = M.GAME_TYPES[client] or M.GAME_TYPES.forever
     local out, seen = {}, {}
@@ -176,6 +197,7 @@ function M.intrinsics(folder, client)
         if toc then for _, rel in ipairs(M.tocFiles(toc, gameTypes, "xml")) do readXml(folder .. "/" .. addon .. "/" .. rel) end end
     end
     intrinsicCache[key] = out
+    if cacheKey then bc.put(cacheKey, uiStamp, out) end
     return out
 end
 
@@ -345,6 +367,14 @@ function M.sourceTemplates(folder, client, wanted)
     table.sort(names)
     local key = folder .. "|" .. client .. "|" .. table.concat(names, ",")
     if templateCache[key] then return templateCache[key] end
+    local bc = getBinCache()
+    local uiStamp = bc and bc.stamps["uiSourceRoot:" .. client] == folder and bc.stamps["uiSource:" .. client]
+    local fullStamp = uiStamp and (uiStamp .. "|" .. bc.hashBytes(key))
+    local cacheKey = fullStamp and ("uisrc_tmpl_" .. client .. "_" .. bc.hashBytes(fullStamp):sub(1, 12))
+    if cacheKey then
+        local cached = bc.get(cacheKey, fullStamp)
+        if type(cached) == "table" then templateCache[key] = cached; return cached end
+    end
     local found = {}
     templateCache[key] = found
     local gameTypes = M.GAME_TYPES[client] or M.GAME_TYPES.forever
@@ -384,6 +414,7 @@ function M.sourceTemplates(folder, client, wanted)
             end
         end
     end
+    if cacheKey then bc.put(cacheKey, fullStamp, found) end
     return found
 end
 
@@ -1215,6 +1246,7 @@ function M.sandbox(index, st, late, registrants)
             if chunk and not entry.bytecode and string.dump then
                 entry.bytecode, entry.text = string.dump(chunk), nil
             end
+            if chunk and jitOff then jitOff(chunk, true) end
             local ok, scope = nil, E
             if id:match("^Blizzard_CombatLogBase/") or id == "Blizzard_CombatLogProcessor/Blizzard_CombatLogProcessor.lua" then
                 if not combatLogScope then
@@ -1520,7 +1552,23 @@ function M.load(st, folder, client, env, late)
     local key = root .. "\0" .. client .. (late and ":late" or ":early")
     local index = indexes[key]
     if not index then
-        index = M.index(root, client, late)
+        local bc = not (env and env.inspectUISource) and getBinCache()
+        local uiStamp = bc and bc.stamps["uiSourceRoot:" .. client] == root and bc.stamps["uiSource:" .. client]
+        local cacheKey = uiStamp and ("uisrc_" .. client .. (late and "_late_" or "_early_") .. uiStamp:sub(1, 12))
+        if cacheKey then
+            local cached = bc.get(cacheKey, uiStamp)
+            if type(cached) == "table" and type(cached.files) == "table" and type(cached.text) == "table" then
+                index = cached
+            end
+        end
+        if not index then
+            index = M.index(root, client, late)
+            if cacheKey then
+                precompileEntries(index.text)
+                if index.settings then precompileEntries(index.settings.text) end
+                bc.put(cacheKey, uiStamp, index)
+            end
+        end
         indexes[key] = index
     end
     if not late then st.modifiedClicks = index.modifiedClicks end

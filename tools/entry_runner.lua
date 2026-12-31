@@ -219,7 +219,16 @@ local function materializeChunks(H, items)
     return chunks
 end
 -- TOC text already passed the scanner. Keep the host compiler for late loads.
-local compileChunk = loadstring
+local hostJitOff = jit and jit.off
+local function nojitChunk(fn)
+    if hostJitOff and type(fn) == "function" then hostJitOff(fn, true) end
+    return fn
+end
+local function compileChunk(code, name, mode)
+    local fn, err = loadstring(code, name, mode)
+    if fn then nojitChunk(fn) end
+    return fn, err
+end
 local SecretGuard -- tools/secret_guard.lua, set by Runner.run
 local function compileToc(Lua51, H, path, tocOpts)
     local cacheKey
@@ -263,14 +272,48 @@ local function compileToc(Lua51, H, path, tocOpts)
     local secrets = tocOpts and tocOpts.secrets
     local found, warnings, fix = {}, cacheKey and ownWarn or (tocOpts and tocOpts.warnings or {}), {}
     local sources, usesFreeze = {}, false
+    local bc = hostPackage.loaded["checkthat.binCache"]
+    local compilerStamp = type(bc) == "table" and bc.enabled() and bc.stamps.tocCompiler or nil
+    local fileHits, fileStamps, fileFindings, fileFreezes, fileGuardedWarn = {}, {}, {}, {}, {}
+    local function stampOf(file)
+        local fh = io.open(file, "rb")
+        if not fh then return nil end
+        local raw = fh:read("*a"); fh:close()
+        return bc.hashBytes(raw .. "\0" .. file .. "\0" .. tostring(secrets and true or false) .. "\0" .. compilerStamp), raw
+    end
+    -- The file is read more than once on the way here. An edit in between must not go into the cache under the old text.
+    local function keep(file, chunk, hasGuardedText)
+        local stamp = fileStamps[file]
+        if not stamp or not string.dump or stampOf(file) ~= stamp then return end
+        bc.put("tocf_" .. stamp:sub(1, 20), stamp, { findings = fileFindings[file] or {}, usesFreeze = fileFreezes[file] or false,
+            guardedWarn = fileGuardedWarn[file], hasGuardedText = hasGuardedText, bytecode = string.dump(chunk) })
+    end
     for _, file in ipairs(files) do
         if type(file) == "table" then -- level 8 (#374): an XML widget or inline script; its file was scanned as XML
         else
-            local findings, _, text = Lua51.check(file)
+            local hit, findings, text
+            if compilerStamp then
+                local stKey, raw = stampOf(file)
+                if stKey then
+                    fileStamps[file] = stKey
+                    local got = bc.get("tocf_" .. stKey:sub(1, 20), stKey)
+                    if type(got) == "table" and type(got.findings) == "table" and type(got.bytecode) == "string" then
+                        hit, findings = got, got.findings
+                        text = raw:sub(1, 3) == "\239\187\191" and raw:sub(4) or raw
+                        fileHits[file] = hit
+                    end
+                end
+            end
+            if not hit then
+                findings, _, text = Lua51.check(file)
+                fileFindings[file] = findings
+            end
             if tocOpts and tocOpts.l9 and text then
                 if tocOpts.scan then tocOpts.scan(text, file) end
                 sources[file] = text
-                usesFreeze = usesFreeze or text:find("%f[%w_]freeze%f[^%w_]")
+                local uf = hit and hit.usesFreeze or (text:find("%f[%w_]freeze%f[^%w_]") ~= nil)
+                fileFreezes[file] = uf
+                usesFreeze = usesFreeze or uf
             end
             for _, m in ipairs(findings) do
                 if Lua51.isWarning(m) then warnings[#warnings + 1] = m; fix[file] = true else found[#found + 1] = m end
@@ -285,10 +328,20 @@ local function compileToc(Lua51, H, path, tocOpts)
     local items, guardedText = {}, {}
     for _, file in ipairs(secrets and files or {}) do
         local text = type(file) == "string" and sources[file]
-        if text then guardedText[file] = rewrite(Lua51.fixText(text), file) end
+        if text then
+            local hit = fileHits[file]
+            if hit then
+                if hit.guardedWarn then ownWarn[#ownWarn + 1] = hit.guardedWarn end
+            else
+                local beforeN = #ownWarn
+                guardedText[file] = rewrite(Lua51.fixText(text), file)
+                if #ownWarn > beforeN then fileGuardedWarn[file] = ownWarn[#ownWarn] end
+            end
+        end
     end
     for _, file in ipairs(files) do
         local chunk, lerr
+        local hit = type(file) == "string" and fileHits[file] or nil
         if type(file) == "table" and file.widget then
             items[#items + 1] = { widget = file.widget }
         elseif type(file) == "table" then -- an inline <Script> body: scanned and read as a .lua file is
@@ -307,6 +360,19 @@ local function compileToc(Lua51, H, path, tocOpts)
                 return false, lerr
             end
             items[#items + 1] = { chunk = chunk }
+        elseif hit then
+            chunk, lerr = compileChunk(hit.bytecode, "@" .. file, "b")
+            if not chunk then
+                if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = lerr, warnings = ownWarn } end
+                return false, lerr
+            end
+            local modFile
+            if hit.hasGuardedText or fix[file] then
+                modFile = hit.hasGuardedText and tocOpts.client == "forever" and file:gsub("\\", "/") or nil
+            else
+                modFile = tocOpts and tocOpts.l9 and tocOpts.client == "forever" and file:gsub("\\", "/")
+            end
+            items[#items + 1] = { chunk = chunk, moduleFile = modFile }
         elseif fix[file] or guardedText[file] then
             local f = assert(io.open(file, "rb")); local text = f:read("*a"); f:close()
             chunk, lerr = compileChunk(guardedText[file] or Lua51.fixText(text), "@" .. file)
@@ -315,6 +381,7 @@ local function compileToc(Lua51, H, path, tocOpts)
                 return false, lerr
             end
             items[#items + 1] = { chunk = chunk, moduleFile = guardedText[file] and tocOpts.client == "forever" and file:gsub("\\", "/") or nil }
+            keep(file, chunk, guardedText[file] ~= nil)
         else
             chunk, lerr = loadfile(file)
             if not chunk then
@@ -332,11 +399,15 @@ local function compileToc(Lua51, H, path, tocOpts)
                     return false, lerr
                 end
             end
+            nojitChunk(chunk)
             items[#items + 1] = { chunk = chunk, moduleFile = tocOpts and tocOpts.l9 and tocOpts.client == "forever" and file:gsub("\\", "/") }
+            keep(file, chunk, false)
         end
         if usesFreeze and sources[file] then
-            local text = guardedText[file] or fix[file] and Lua51.fixText(sources[file]) or sources[file]
-            items[#items].guarded = Lua51.guardWrites(text, "@" .. file)
+            local gtext = guardedText[file]
+            if not gtext and hit and hit.hasGuardedText then gtext = rewrite(Lua51.fixText(sources[file]), file) end
+            local text = gtext or fix[file] and Lua51.fixText(sources[file]) or sources[file]
+            items[#items].guarded = nojitChunk(Lua51.guardWrites(text, "@" .. file))
         end
     end
     if cacheKey then
@@ -351,16 +422,175 @@ end
 -- The host's loadfile and dofile, taken when this file loads: a fake client built outside Runner.run (H.stubClient with no restore)
 -- strips them from _G, and a run (which loads the harness again) must still start. Run puts them back first.
 local hostLoadfile, hostDofile, hostRequire = loadfile, dofile, require
--- The harness compiles once per runner (perf/surface-cache); each run still runs it anew, so each run gets its own fake client.
-local harnessChunks = {}
+-- The harness compiles once per runner (perf/surface-cache) and its instance is reused across non-nested runs so
+-- LuaJIT keeps stable closure identities and native traces across tests and reloads.
+local harnessChunks, harnessPool, harnessBusy = {}, {}, {}
 local function harnessChunk(path)
     local chunk = harnessChunks[path]
     if not chunk then chunk = assert(hostLoadfile(path)); harnessChunks[path] = chunk end
     return chunk
 end
+local function acquireHarness(root)
+    local path = root .. "/tests/harness.lua"
+    if not harnessBusy[path] then
+        harnessBusy[path] = true
+        local H = harnessPool[path]
+        if not H then
+            local _, _, _, _, inst = harnessChunk(path)(hostRequire)()
+            H = inst
+            harnessPool[path] = H
+        end
+        H.deadBornCutoff = nil
+        return H, function()
+            H.visual, H.visualXML, H.addonRoots, H.budgetNojit = nil, nil, {}, false
+            H.activeFrames, H.errorState = nil, nil
+            if H.state9 then
+                if H.state9.setFrames then H.state9.setFrames(nil) end
+                H.state9.pointerGet, H.state9.pointerSet = nil, nil
+            end
+            harnessBusy[path] = false
+        end
+    end
+    local _, _, _, _, H = harnessChunk(path)(hostRequire)()
+    return H, function() end
+end
 local function restoreHostLoaders()
     if rawget(_G, "loadfile") == nil then rawset(_G, "loadfile", hostLoadfile) end
     if rawget(_G, "dofile") == nil then rawset(_G, "dofile", hostDofile) end
+end
+local cachedLua51, cachedSavedFile, cachedJson = {}, {}, {}
+local function getLua51(root)
+    local m = cachedLua51[root]
+    if not m then m = hostDofile(root .. "/tools/lua51_check.lua"); cachedLua51[root] = m end
+    return m
+end
+local function getSavedFile(root)
+    local m = cachedSavedFile[root]
+    if not m then m = hostDofile(root .. "/tools/saved_file.lua"); cachedSavedFile[root] = m end
+    return m
+end
+local function getJson(root)
+    local m = cachedJson[root]
+    if not m then
+        local ns = {}
+        assert(hostLoadfile(root .. "/CheckThat/Model/Json.lua"))("CheckThat", ns)
+        m = ns.Json
+        cachedJson[root] = m
+    end
+    return m
+end
+
+function Runner.isDeadWidget(root, t)
+    local H = harnessPool[root .. "/tests/harness.lua"]
+    return H and H.isDeadWidget and H.isDeadWidget(t) or false
+end
+function Runner.dropDeadWidgets(root)
+    local H = harnessPool[root .. "/tests/harness.lua"]
+    if H and H.dropBornAfter and H.deadBornCutoff then H.dropBornAfter(H.deadBornCutoff) end
+end
+-- Pre-boots a clean level-9+ client once in a zygote process so forked test workers can activate it in ~3ms via CoW.
+function Runner.warmClient(init)
+    restoreHostLoaders()
+    local root = init.root or "."
+    local H, releaseHarness = acquireHarness(root)
+    H.visual, H.visualXML, H.addonRoots, H.budgetNojit = nil, nil, {}, false
+    local Lua51 = getLua51(root)
+    SecretGuard = SecretGuard or hostDofile(root .. "/tools/secret_guard.lua")
+    SecretGuard.lua51 = Lua51
+    SecretGuard.remove()
+    getSavedFile(root)
+    getJson(root)
+    local level = init.level or Runner.DEFAULT
+    local tocPath = pathJoin(root, init.toc)
+    local iface = init.interface or tocInterface(tocPath)
+    local surface = assert(H.clientSurface(init.client or (iface and iface >= 16000 and "forever" or "era"), root))
+    local events = assert(H.eventList(surface.client))
+    local uiSource = level >= 9 and H.uiSourceDir(surface.client, init.uiSource) or nil
+    local folder = tocPath:match("^(.*)[/\\][^/\\]+$") or "."
+    local addonsRoot = folder:match("^(.*)[/\\][^/\\]+$") or ".."
+    local recDirs = type(init.recordings) == "string" and { pathJoin(root, init.recordings) } or nil
+    -- Precompile the addon TOC into tocCompileCache so forked workers skip reading/lexing/rewriting addon files.
+    local secrets = level >= 11 and (iface or 0) >= 16000
+    local tocOpts = { client = surface.client, root = addonsRoot, warnings = {}, xml = true, xmlCaseless = true, l9 = true, cache = true, secrets = secrets }
+    pcall(compileToc, Lua51, H, tocPath, tocOpts)
+    -- Capture clean Lua _G before stubClient() populates WoW globals.
+    local preBorn, preFrozen = H.wSerial()
+    local preGlobals = {}
+    for k in next, _G do preGlobals[k] = true end
+    local preSnap = H.snapshot()
+    local preCells = H.captureStateCells()
+    local count = math.max(1, tonumber(init.slots) or 1)
+    local slots = {}
+    for i = 1, count do
+        -- Seed stock Blizzard preloaded addons so fake_stock.build() sees the exact same addon list as normal boot.
+        local baseAddons = {}
+        local function preloaded(suffix, demand)
+            baseAddons[#baseAddons + 1] = { name = "Blizzard_" .. suffix, fields = { loadondemand = demand and "1" or "0" },
+                stock = true, state = function() return true, true end }
+        end
+        for _, suffix in ipairs({ "CUFProfiles", "Communities", "Minimap", "TokenUI" }) do preloaded(suffix) end
+        preloaded("TimeManager", true)
+        if surface.client == "forever" then preloaded("ObjectiveTracker"); preloaded("PetBattleUI") end
+        local bornLo, frozenLo = H.wSerial()
+        H.budgetFakeFree = true
+        H.budgetNojit = true
+        local st = H.stubClient({
+            taint = true,
+            scriptBudget = H.DEFAULT_BUDGET,
+            toc = iface,
+            allInsecure = false,
+            loggedIn = false,
+            clock = { precise = true, frameStep = H.FRAME_STEP },
+            client = surface,
+            widgets = true,
+            gameData = true,
+            level8 = true,
+            level9 = true,
+            level10 = level >= 10,
+            level11 = level >= 11,
+            uiSource = uiSource,
+            events = events,
+            recordingsDirs = recDirs,
+            addonsRoot = addonsRoot,
+            addons = baseAddons,
+            rebindable = true,
+            name = "Tester",
+            realm = "Realm",
+            reloadingUI = false,
+        })
+        local bornHi, frozenHi = H.wSerial()
+        local postSnap = H.snapshot()
+        local postCells = H.captureStateCells()
+        -- Park _G back to clean Lua while keeping st and all frames/widget-states alive in CoW pages.
+        preSnap(true)
+        H.applyStateCells(preCells)
+        slots[i] = {
+            st = st,
+            bornLo = bornLo,
+            bornHi = bornHi,
+            frozenLo = frozenLo,
+            frozenHi = frozenHi,
+            postSnap = postSnap,
+            postCells = postCells,
+        }
+    end
+    releaseHarness()
+    Runner.zygote = {
+        root = root,
+        H = H,
+        client = surface.client,
+        level = level,
+        tocIface = iface,
+        uiSource = uiSource,
+        recordings = type(init.recordings) == "string" and init.recordings or false,
+        addonsRoot = addonsRoot,
+        preBorn = preBorn,
+        preFrozen = preFrozen,
+        preGlobals = preGlobals,
+        slots = slots,
+        nextSlot = 1,
+    }
+    return Runner.zygote
 end
 
 local function runChunks(chunks, name, ns, st)
@@ -663,9 +893,14 @@ local function run(spec, opts)
     end
     restoreHostLoaders()
     local root = opts.root or "."
-    local jns = {}
-    assert(hostLoadfile(root .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
-    local _, _, _, _, H = harnessChunk(root .. "/tests/harness.lua")(hostRequire)()
+    local jns = { Json = getJson(root) }
+    local H, releaseHarness = acquireHarness(root)
+    H.visual, H.visualXML, H.addonRoots, H.budgetNojit = nil, nil, {}, false
+    local origEventOrders = H.eventOrders
+    local function finishHarness()
+        H.eventOrders = origEventOrders
+        releaseHarness()
+    end
     if opts and opts.eventOrders then -- CheckThat's own tests plant a fault in the recorded orders
         local load = H.eventOrders
         H.eventOrders = function() local M = load(); opts.eventOrders(M); return M end
@@ -674,11 +909,11 @@ local function run(spec, opts)
         H.visual = opts.visual
         H.visualXML = hostLoadfile(root .. "/tests/fake_xml.lua")("visual")
     end
-    local Lua51 = hostDofile(root .. "/tools/lua51_check.lua")
+    local Lua51 = getLua51(root)
     SecretGuard = SecretGuard or hostDofile(root .. "/tools/secret_guard.lua")
     SecretGuard.lua51 = Lua51
     SecretGuard.remove() -- an earlier run in this process can have had the option
-    SavedFile = hostDofile(root .. "/tools/saved_file.lua")
+    SavedFile = getSavedFile(root)
     local tocPath = pathJoin(root, spec.toc)
     -- The TOC's interface: its first number, or the one ct test names for the client it runs (opts, never a plan's key).
     local function tocIface() return opts.interface or tocInterface(tocPath) end
@@ -908,7 +1143,20 @@ local function run(spec, opts)
     -- Level 9 (feat/bar-capi): ctx.state keeps the other C_* state (st.capi: game rules, mounts, equipment sets, gossip, ...). Replayed like the character.
     local groupItems -- level 7: the uncached item ids of the group (a set); data that came in stays across a reload
 
-    local restoreGlobals = H.snapshot()
+    local folder = tocPath:match("^(.*)[/\\][^/\\]+$") or "."
+    local uiSource = l9 and surface and H.uiSourceDir(surface.client, opts.uiSource) or nil
+    local activeZygote
+    do
+        local z = Runner.zygote
+        if z and z.H == H and z.slots and z.nextSlot <= #z.slots and surface and z.client == surface.client and z.level == level
+            and z.tocIface == tocIface() and z.uiSource == uiSource
+            and z.recordings == (type(spec.recordings) == "string" and spec.recordings or false)
+            and z.addonsRoot == (folder:match("^(.*)[/\\][^/\\]+$") or "..")
+            and level >= 9 and not opts.visual and not opts.gapTrace then
+            activeZygote = z
+        end
+    end
+    local restoreGlobals = activeZygote and H.snapshot(activeZygote.preBorn, activeZygote.preFrozen) or H.snapshot()
     -- Level 9: whether the addon made an object with a finalizer (newproxy(true), the one way Lua 5.1 gives __gc), so the end of the run collects only then.
     local finalizers = 0
     if l9 then
@@ -918,7 +1166,6 @@ local function run(spec, opts)
     local plainCreate, oldCT -- what the run puts back at the end: the stub client's CreateFrame and CheckThat after prepare
     -- The game passes the folder name; ct test names the addon from its TOC files (opts.addonName), as a checkout's folder may differ.
     local name = opts.addonName or spec.toc:match("([^/\\]+)[/\\][^/\\]+%.toc$") or spec.toc:match("([^/\\]+)%.toc$") or "Addon"
-    local folder = tocPath:match("^(.*)[/\\][^/\\]+$") or "."
     local absence = absenceTracker(spec.absenceRules, surface, tocPath, folder, H, l9, root)
     -- ADDON_LOADED's second value: whether the addon folder holds Bindings.xml. ADDONS_UNLOADING gets closingClient false.
     local hasBindings, ctBindings = false, false
@@ -1169,13 +1416,23 @@ local function run(spec, opts)
                 end
             end
         end
-        -- By index: a frame a handler creates gets the event too. Few of the thousands of frames listen, so the first test drops the others.
-        local frames, index, allEvents = cur.st.frames, 0, H.state9.ALL_EVENTS
+        -- Only scan frames that ever registered an event, in rising creation order (same semantics as scanning all frames).
+        local frames, allEvents = cur.st.frames, H.state9.ALL_EVENTS
+        local evFrames = frames.eventFrames
+        local index = 0
         while true do
-            index = index + 1
-            local f = frames[index]
-            if f == nil then break end
-            local evs = rawget(f, "events")
+            local f
+            if evFrames then
+                local nextSlot = H.nextUpdater(evFrames, index, 1)
+                if not nextSlot then break end
+                index = nextSlot
+                f = frames[index]
+            else
+                index = index + 1
+                f = frames[index]
+                if f == nil then break end
+            end
+            local evs = f and rawget(f, "events")
             local heard = type(evs) == "table" and (evs[ev] or evs[allEvents])
             local units = heard and rawget(f, "units")
             local forUnit = heard and (not (units and units[ev]) or units[ev][(...)])
@@ -1186,7 +1443,7 @@ local function run(spec, opts)
                 local ok, err = cur.st.pathCall(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, f, ...)
                 if not ok then return nil, tostring(err) end
                 if not rawget(f, "_blizzard") then fired = fired + 1 end
-            elseif f.scripts.OnEvent then
+            elseif rawget(f, "scripts") and f.scripts.OnEvent then
                 observe(f.scripts.OnEvent)
                 -- WorldMapFrame forwards events to addon providers. Registration alone is not delivery.
                 local st = cur.st
@@ -1201,7 +1458,8 @@ local function run(spec, opts)
                 if not rawget(f, "_blizzard") then fired = fired + 1 end -- level 7: Blizzard's ChatFrame1 is not one of the addon's frames
                 if not ok then return nil, tostring(err) end
                 if real then -- level 7: HookScript("OnEvent") hooks run after the handler, in the order they were added
-                    for _, hook in ipairs(f.hooks.OnEvent or {}) do
+                    local fh = rawget(f, "hooks")
+                    for _, hook in ipairs(fh and fh.OnEvent or {}) do
                         observe(hook)
                         ok, err = cur.st.pathCall(H.budgeted, strict and H.DEFAULT_BUDGET or nil, hook, f, ev, ...)
                         if not ok then return nil, tostring(err) end
@@ -1298,7 +1556,6 @@ local function run(spec, opts)
         curList, lodSeen = list, {} -- a reload unloads the load-on-demand addons
         return list
     end
-    local uiSource = l9 and surface and H.uiSourceDir(surface.client, opts.uiSource) or nil
     local madeClients = {} -- the fake clients of every load, for the templates no data knows (#391)
     -- What the report below reads of a client. A reload replaces the client by this, because a whole one holds 100 to 200 MB (#1248).
     -- The lists are the client's own, so an old frame that the test still holds can add to them.
@@ -1312,6 +1569,54 @@ local function run(spec, opts)
     end
     local function client(reloading)
         H.budgetFakeFree = l9 and true or false
+        H.budgetNojit = l9 and opts.nojitUserCode and true or false
+        if activeZygote and Runner.zygote == activeZygote and activeZygote.nextSlot <= #activeZygote.slots then
+            local z = activeZygote
+            local slot = z.slots[z.nextSlot]
+            z.slots[z.nextSlot] = nil
+            z.nextSlot = z.nextSlot + 1
+            if z.nextSlot > #z.slots then Runner.zygote = nil end
+            local extraGlobals = {}
+            for k, v in next, _G do
+                if z.preGlobals[k] == nil then extraGlobals[k] = v end
+            end
+            local wrappedNewproxy = rawget(_G, "newproxy")
+            slot.postSnap(true)
+            H.applyStateCells(slot.postCells)
+            rawset(_G, "newproxy", wrappedNewproxy)
+            local st = slot.st
+            if st.stockScopeHeld then st.stockScopeHeld.st = st end
+            for k, v in next, extraGlobals do
+                if rawget(_G, k) == nil then
+                    rawset(_G, k, v)
+                    if st.secure then st.secure[k] = true end
+                    if st.secureValue then st.secureValue[k] = v end
+                end
+            end
+            st.scriptBudget = strict and H.DEFAULT_BUDGET or nil
+            st.loadOnDemand = l9 and lodLoad or nil
+            st.reloadingUI = (reloading and not freshLogin) and true or false
+            if reloading or clockStart ~= nil or sessionStart ~= nil then
+                local newNow = clockStart or 1
+                local delta = newNow - (st.now or 1)
+                st.now = newNow
+                st.sessionStart = sessionStart or newNow
+                if st.profileStart then st.profileStart = st.profileStart + delta end
+                if delta ~= 0 and st.queue then
+                    for i = 1, #st.queue do st.queue[i].due = st.queue[i].due + delta end
+                end
+            end
+            if real and st.setAddons then curList = st.setAddons(addonList()) end
+            if st.setPlayerIdentity then st.setPlayerIdentity(curChar and curChar.name, curChar and curChar.realm) end
+            interface = select(4, _G.GetBuildInfo())
+            madeClients[#madeClients + 1] = st
+            local timing = opts.timing -- the counters of ct test --timing
+            if timing then
+                local kind = reloading and "reloads" or "loads"
+                timing[kind], st.timing = timing[kind] + 1, timing
+            end
+            return st
+        end
         if opts.pauseGC then collectgarbage("stop") end -- ct test: a build makes little garbage, and each pass would walk the whole client
         local st = H.stubClient({ taint = level >= 6, scriptBudget = strict and H.DEFAULT_BUDGET or nil, toc = level >= 2 and tocIface() or nil, allInsecure = level < 2, loggedIn = not lifecycle,
             clock = timed and { start = clockStart, sessionStart = sessionStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, level9 = l9, level10 = level >= 10, level11 = level >= 11, uiSource = uiSource, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil, loadOnDemand = l9 and lodLoad or nil,
@@ -1338,7 +1643,17 @@ local function run(spec, opts)
 
     -- One load of the addon. sv is what the saved-variables file holds; mocks and counts belong to the group.
     local function load(chunks, mocks, counts, sv, reloading, liveChar, itemGUIDs, switched)
-        if loads > 0 then stopLoad(); restoreGlobals("carry") end -- a reload: a frame the test holds keeps its widget state (dropped at the end of the run)
+        if loads > 0 then
+            stopLoad()
+            local mode = opts.singleShot and "fastCarry" or "carry"
+            local z = activeZygote
+            if z and Runner.zygote == z and z.nextSlot <= #z.slots then
+                local nxt, last = z.slots[z.nextSlot], z.slots[#z.slots]
+                restoreGlobals(mode, nxt.bornLo, last.bornHi, nxt.frozenLo, last.frozenHi)
+            else
+                restoreGlobals(mode)
+            end
+        end -- a reload: a frame the test holds keeps its widget state (dropped at the end of the run)
         loads = loads + 1
         local st = client(reloading)
         local previous = reloading and cur and cur.st
@@ -1394,120 +1709,158 @@ local function run(spec, opts)
         if previous and l9 then st.character.closeWindows() end
         plainCreate = _G.CreateFrame
         -- What the shared fake client lacked: a record of the events a frame registered.
+        -- Hoist the event methods once per client so every frame shares the same closures instead of allocating ~9 closures per frame.
         local unitOrder = setmetatable({}, { __mode = "k" }) -- level 7: the units of a unit event, in the order they were named
         local create = _G.CreateFrame
-        local registration -- the event registration methods of a frame, set on each frame CreateFrame makes and on ChatFrame1
-        if not l9 then _G.CreateFrame = function(...) return registration(create(...)) end end
-        registration = function(f)
-            f.events = {}
-            rawset(f, "RegisterEvent", function(self, ev) self.events[ev] = true end)
-            if lifecycle then rawset(f, "UnregisterEvent", function(self, ev) self.events[ev] = nil end) end
-            if timed then -- the client refuses an event it does not have
-                -- Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap H6): the client reads an event name in any case; an unknown name
-                -- (a number or "" too) raises the text with its function name twice for RegisterEvent and UnregisterEvent and once for
-                -- RegisterUnitEvent; no name at all raises the usage text.
-                local function canon(ev)
-                    if type(ev) == "string" and not events[ev] and events[ev:upper()] then return ev:upper() end
-                    return ev
-                end
-                local function register(self, ev, unit)
-                    if ev == nil then error("bad argument #2 to '?' (Usage: local registered = self:" .. (unit and "RegisterUnitEvent(eventName [, unit...])" or "RegisterEvent(eventName)") .. ")", 3) end
-                    ev = canon(ev)
-                    if not events[ev] then
-                        local name = unit and "Frame:RegisterUnitEvent(): " or "Frame:RegisterEvent(): Frame:RegisterEvent(): "
-                        error((name .. "Attempt to register unknown event \"%s\""):format(tostring(ev)), 3)
-                    end
-                    local unavailable = l9 and st.character.state().unavailableEvents
-                    if unavailable and unavailable[ev] then
-                        local level, caller = 3, getinfo(3, "f")
-                        -- Skip the API's protected call and the harness's protected dispatch.
-                        for _ = 1, 2 do
-                            if not caller or (caller.func ~= nativePcall and caller.func ~= nativeXpcall) then break end
-                            level = level + 1
-                            caller = getinfo(level, "f")
-                        end
-                        local target = caller and caller.func
-                        local tailTarget
-                        if target == st.pathCall then
-                            local _, protect = getlocal(level, 1)
-                            local slot = protect == H.budgeted and -2 or -1
-                            -- LuaJIT can remove a tail-returning chunk or callback.
-                            -- pathCall retains that target in its dispatch arguments.
-                            local _, dispatched = getlocal(level, slot)
-                            if type(dispatched) == "function" then
-                                target, tailTarget = dispatched, dispatched
-                            end
-                        end
-                        if opts.chosenDefaults and target and addonHandler(target) then
-                            opts.chosenDefaults["inferred.eventRegistration." .. ev] = true
-                        end
-                        if st.traceGap then st.traceGap(ev, "registration-refused", tailTarget) end
-                        return
-                    end
-                    local had = self.events[ev]
-                    self.events[ev] = true
-                    if st.traceGap then st.traceGap(ev, "registration") end
-                    return ev, not had
-                end
-                -- Level 10: true, or false for an event the frame has already (wiki: API Frame RegisterEvent, #1108).
-                local function registered(new) if st.level10 then return new end end
-                rawset(f, "RegisterEvent", function(self, ev)
-                    local new
-                    ev, new = register(self, ev)
-                    if not ev then return end
-                    local u = rawget(self, "units"); if u then u[ev] = nil end
-                    if unitOrder[self] then unitOrder[self][ev] = nil end
-                    return registered(new)
-                end)
-                -- A unit event reaches the frame only for its units: the first value of the event names the unit.
-                rawset(f, "RegisterUnitEvent", function(self, ev, ...)
-                    local new
-                    ev, new = register(self, ev, true)
-                    if not ev then return end
-                    local units, order = {}, {}
-                    for i = 1, select("#", ...) do local u = select(i, ...); if u and not units[u] then units[u] = true; order[#order + 1] = u end end
-                    if next(units) then local u = rawget(self, "units") or {}; rawset(self, "units", u); u[ev] = units end
-                    unitOrder[self] = unitOrder[self] or {}
-                    unitOrder[self][ev] = order[1] and order or nil
-                    return registered(new)
-                end)
+        local function noteEv(self)
+            local fr = rawget(self, "_frames8") or st.frames
+            if fr and H.noteEventFrame then H.noteEventFrame(fr, self) end
+        end
+        local regEvent, unregEvent, regUnitEvent, unregAllEvents, isEvRegistered
+        regEvent = function(self, ev)
+            local evs = rawget(self, "events")
+            if not evs then evs = {}; rawset(self, "events", evs) end
+            evs[ev] = true
+            noteEv(self)
+        end
+        if lifecycle then
+            unregEvent = function(self, ev)
+                local evs = rawget(self, "events")
+                if evs then evs[ev] = nil end
             end
-            if real then -- level 7: the rest of the game's event registration (wiki: Frame:UnregisterAllEvents, RegisterAllEvents, IsEventRegistered)
-                rawset(f, "UnregisterAllEvents", function(self) self.events = {}; rawset(self, "units", nil); unitOrder[self] = nil end)
-                -- After RegisterAllEvents an UnregisterEvent of one event does not stop it (wiki, patch 8.0.1): the flag is apart from the names.
-                rawset(f, "RegisterAllEvents", H.state9.registerAllEvents)
-                -- true and the units RegisterUnitEvent named, in their order; false for an event the frame does not get, and for one
-                -- it gets only through RegisterAllEvents (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1: BAG_UPDATE and PLAYER_LOGIN)
-                rawset(f, "IsEventRegistered", function(self, ev)
-                    if l9 and ev == nil then error("Usage: IsEventRegistered(event)", 2) end
-                    if type(ev) == "string" and not self.events[ev] and self.events[ev:upper()] then ev = ev:upper() end -- any case (gap H6)
-                    local registered = not not self.events[ev]
-                    local order = registered and unitOrder[self] and unitOrder[self][ev]
-                    if order then return true, unpack(order) end
-                    if l9 then return registered, nil end -- H6 on both clients includes the empty unit result
-                    return registered
-                end)
-                rawset(f, "UnregisterEvent", function(self, ev)
-                    if timed and events then -- gap H6: an event the client does not have raises
-                        if type(ev) == "string" and not events[ev] and events[ev:upper()] then ev = ev:upper() end
-                        if ev ~= nil and not events[ev] then
-                            error(("Frame:UnregisterEvent(): Frame:UnregisterEvent(): Attempt to unregister unknown event \"%s\""):format(tostring(ev)), 2)
+        end
+        if timed then -- the client refuses an event it does not have
+            -- Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap H6): the client reads an event name in any case; an unknown name
+            -- (a number or "" too) raises the text with its function name twice for RegisterEvent and UnregisterEvent and once for
+            -- RegisterUnitEvent; no name at all raises the usage text.
+            local function canon(ev)
+                if type(ev) == "string" and not events[ev] and events[ev:upper()] then return ev:upper() end
+                return ev
+            end
+            local function register(self, ev, unit)
+                if ev == nil then error("bad argument #2 to '?' (Usage: local registered = self:" .. (unit and "RegisterUnitEvent(eventName [, unit...])" or "RegisterEvent(eventName)") .. ")", 3) end
+                ev = canon(ev)
+                if not events[ev] then
+                    local name = unit and "Frame:RegisterUnitEvent(): " or "Frame:RegisterEvent(): Frame:RegisterEvent(): "
+                    error((name .. "Attempt to register unknown event \"%s\""):format(tostring(ev)), 3)
+                end
+                local unavailable = l9 and st.character.state().unavailableEvents
+                if unavailable and unavailable[ev] then
+                    local level, caller = 3, getinfo(3, "f")
+                    -- Skip the API's protected call and the harness's protected dispatch.
+                    for _ = 1, 2 do
+                        if not caller or (caller.func ~= nativePcall and caller.func ~= nativeXpcall) then break end
+                        level = level + 1
+                        caller = getinfo(level, "f")
+                    end
+                    local target = caller and caller.func
+                    local tailTarget
+                    if target == st.pathCall then
+                        local _, protect = getlocal(level, 1)
+                        local slot = protect == H.budgeted and -2 or -1
+                        -- LuaJIT can remove a tail-returning chunk or callback.
+                        -- pathCall retains that target in its dispatch arguments.
+                        local _, dispatched = getlocal(level, slot)
+                        if type(dispatched) == "function" then
+                            target, tailTarget = dispatched, dispatched
                         end
                     end
-                    self.events[ev] = nil
-                    local u = rawget(self, "units"); if u then u[ev] = nil end
-                    if unitOrder[self] then unitOrder[self][ev] = nil end
-                end)
+                    if opts.chosenDefaults and target and addonHandler(target) then
+                        opts.chosenDefaults["inferred.eventRegistration." .. ev] = true
+                    end
+                    if st.traceGap then st.traceGap(ev, "registration-refused", tailTarget) end
+                    return
+                end
+                local evs = rawget(self, "events")
+                if not evs then evs = {}; rawset(self, "events", evs) end
+                local had = evs[ev]
+                evs[ev] = true
+                noteEv(self)
+                if st.traceGap then st.traceGap(ev, "registration") end
+                return ev, not had
+            end
+            -- Level 10: true, or false for an event the frame has already (wiki: API Frame RegisterEvent, #1108).
+            local function registered(new) if st.level10 then return new end end
+            regEvent = function(self, ev)
+                local new
+                ev, new = register(self, ev)
+                if not ev then return end
+                local u = rawget(self, "units"); if u then u[ev] = nil end
+                if unitOrder[self] then unitOrder[self][ev] = nil end
+                return registered(new)
+            end
+            -- A unit event reaches the frame only for its units: the first value of the event names the unit.
+            regUnitEvent = function(self, ev, ...)
+                local new
+                ev, new = register(self, ev, true)
+                if not ev then return end
+                local units, order = {}, {}
+                for i = 1, select("#", ...) do local u = select(i, ...); if u and not units[u] then units[u] = true; order[#order + 1] = u end end
+                if next(units) then local u = rawget(self, "units") or {}; rawset(self, "units", u); u[ev] = units end
+                unitOrder[self] = unitOrder[self] or {}
+                unitOrder[self][ev] = order[1] and order or nil
+                return registered(new)
+            end
+        end
+        if real then -- level 7: the rest of the game's event registration (wiki: Frame:UnregisterAllEvents, RegisterAllEvents, IsEventRegistered)
+            unregAllEvents = function(self) self.events = {}; rawset(self, "units", nil); unitOrder[self] = nil end
+            isEvRegistered = function(self, ev)
+                if l9 and ev == nil then error("Usage: IsEventRegistered(event)", 2) end
+                local evs = rawget(self, "events")
+                if not evs then
+                    if l9 then return false, nil end
+                    return false
+                end
+                if type(ev) == "string" and not evs[ev] and evs[ev:upper()] then ev = ev:upper() end -- any case (gap H6)
+                local registered = not not evs[ev]
+                local order = registered and unitOrder[self] and unitOrder[self][ev]
+                if order then return true, unpack(order) end
+                if l9 then return registered, nil end -- H6 on both clients includes the empty unit result
+                return registered
+            end
+            unregEvent = function(self, ev)
+                if timed and events then -- gap H6: an event the client does not have raises
+                    if type(ev) == "string" and not events[ev] and events[ev:upper()] then ev = ev:upper() end
+                    if ev ~= nil and not events[ev] then
+                        error(("Frame:UnregisterEvent(): Frame:UnregisterEvent(): Attempt to unregister unknown event \"%s\""):format(tostring(ev)), 2)
+                    end
+                end
+                local evs = rawget(self, "events")
+                if evs then evs[ev] = nil end
+                local u = rawget(self, "units"); if u then u[ev] = nil end
+                if unitOrder[self] then unitOrder[self][ev] = nil end
+            end
+        end
+        local registration = function(f)
+            if not rawget(f, "events") then f.events = {} end
+            rawset(f, "RegisterEvent", regEvent)
+            if unregEvent then rawset(f, "UnregisterEvent", unregEvent) end
+            if regUnitEvent then rawset(f, "RegisterUnitEvent", regUnitEvent) end
+            if real then
+                rawset(f, "UnregisterAllEvents", unregAllEvents)
+                rawset(f, "RegisterAllEvents", H.state9.registerAllEvents)
+                rawset(f, "IsEventRegistered", isEvRegistered)
             end
             return f
         end
+        if not l9 then _G.CreateFrame = function(...) return registration(create(...)) end end
         -- Level 9 installs event methods before template OnLoad, so its registrations and unit filters survive creation.
-        if l9 then st.frames.registerCreated = registration end
+        if l9 then
+            st.frames.registerCreated = registration
+            -- Index any frames already registered before the runner attached (e.g. stock frames from stubClient).
+            st.frames.eventFrames = st.frames.eventFrames or {}
+            st.frames.eventListed = st.frames.eventListed or {}
+            for i = 1, #st.frames do
+                local evs = rawget(st.frames[i], "events")
+                if type(evs) == "table" and next(evs) ~= nil then H.noteEventFrame(st.frames, st.frames[i]) end
+            end
+        end
         -- Level 7: Blizzard's ChatFrame1 registers the client's chat events, with the same registration methods as an addon's frame.
         local cf = real and rawget(_G, "ChatFrame1")
         if type(cf) == "table" and rawget(cf, "_blizzard") then
             registration(cf)
             for ev in pairs(events or {}) do if H.isChatEvent(ev, surface and surface.client) then cf.events[ev] = true end end
+            noteEv(cf)
         end
         if opts.prepare then opts.prepare(H, st) end
         if real then -- level 7: item data that comes in fires its events at the addon's frames; the group's uncached items
@@ -1576,7 +1929,13 @@ local function run(spec, opts)
         for i = 3, #skip do testSkip[#testSkip + 1] = skip[i] end
         cur.testSkip = testSkip
         if opts.visual then opts.visual.source(folder:match("[^/\\]+$"), testSkip) end
-        if l9 and rawget(_G, "loadstring") then _G.loadstring = Lua51.loadstring end
+        if l9 and rawget(_G, "loadstring") then
+            _G.loadstring = function(text, name, mode)
+                local fn, err = Lua51.loadstring(text, name, mode)
+                if fn then nojitChunk(fn) end
+                return fn, err
+            end
+        end
         if l9 and spec.secrets then
             cur.st.startSecrets(level >= 11)
             SecretGuard.install(cur.st.secretParts)
@@ -1585,11 +1944,11 @@ local function run(spec, opts)
                     local fine, why = Lua51.loadstring(text, name, mode)
                     local code = fine and type(text) == "string" and SecretGuard.rewrite(Lua51.fixText(text))
                     local guarded = code and Lua51.loadstring(code, name or text, mode)
-                    if guarded then return guarded end
+                    if guarded then return nojitChunk(guarded) end
                     if fine and type(text) == "string" and text:byte() ~= 27 then
                         runWarnings[#runWarnings + 1] = ("loadstring %s: operations on secret values are not checked in this text"):format(tostring(name or "without a name"))
                     end
-                    return fine, why
+                    return nojitChunk(fine), why
                 end
             end
         end
@@ -3044,7 +3403,14 @@ local function run(spec, opts)
     SecretGuard.remove()
     if lifecycle then
         local fake = l9 and finalizers > 0 and (function() local c = {}; for k, v in next, _G do c[k] = v end; return c end)()
-        restoreGlobals()
+        local endMode = (opts.singleShot and not fake) and "fastEnd" or nil
+        local z = activeZygote
+        if z and Runner.zygote == z and z.nextSlot <= #z.slots then
+            local nxt, last = z.slots[z.nextSlot], z.slots[#z.slots]
+            restoreGlobals(endMode, nxt.bornLo, last.bornHi, nxt.frozenLo, last.frozenHi)
+        else
+            restoreGlobals(endMode)
+        end
         if fake then
             -- Level 9: an addon's __gc handler (OPie's Ware.lua calls InCombatLockdown) that runs once the run's globals are gone raised
             -- "ERROR in finalizer" at the end of the process. The objects nothing holds now are finalized here, with the run's globals visible.
@@ -3059,6 +3425,7 @@ local function run(spec, opts)
             setmetatable(_G, gmt)
         end
     end
+    finishHarness()
     local nilReads, fresh = {}, {}
     for n, expected in pairs(nilSeen) do
         nilReads[#nilReads + 1] = n

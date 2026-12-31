@@ -1121,16 +1121,16 @@ end
                     "local ct = ...\nlocal say = io.write\n%s\nct.test('a', function() %s; say(math.random(1000000), ' ') end)\n"
                     "ct.test('b', function() assert(%s); say(math.random(1000000), ' ') end)\nct.test('c', function() say(math.random(1000000), ' ') end)\n" % (top, change, check))
                 got = {}
-                for mode in ("0", None):
-                    if mode is None: os.environ.pop("CT_FORK")
-                    else: os.environ["CT_FORK"] = mode
+                for mode in ("CT_FORK=0", "CT_ZYGOTE=0", None):   # None: a copy of a prepared client for each test (tools/ct_zygote.lua)
                     out, err = io.StringIO(), io.StringIO()
-                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    os.environ.pop("CT_FORK", None)
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                            unittest.mock.patch.dict(os.environ, dict([mode.split("=")] if mode else [])):
                         code = ct.main(["test", folder, "--format", "json", "--timing"])
                     got[mode] = (code, out.getvalue())
-                self.assertEqual(got["0"], got[None])
+                    self.assertEqual(got["CT_FORK=0"], got[mode], mode)
+                    self.assertEqual("3 shared results used" in err.getvalue(), mode == "CT_ZYGOTE=0" and shares and FORKS, err.getvalue())
                 self.assertEqual(got[None][0], 0, got[None][1])
-                self.assertEqual("3 shared results used" in err.getvalue(), shares and FORKS, err.getvalue())
                 numbers = re.findall(r"\b\d+ ", json.dumps(json.loads(got[None][1])["outputs"]))
                 self.assertEqual(len(numbers), 3, got[None][1])
                 if "42" not in top:
@@ -1478,6 +1478,231 @@ for _, test in ipairs(tests) do io.write(results[test] and results[test].seen or
                 "ct.test('a', { savedVariables = { OneDB = { a = 'b=string:c' } } }, function() assert(OneDB.a) end)\n"
                 "ct.test('b', { savedVariables = { OneDB = { ['a=string:b'] = 'c' } } }, function() assert(not OneDB.a) end)\n")
             self.assertEqual([r["ok"] for r in ct.addon_tests(folder)["results"]], [True, True])
+
+
+@unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+@unittest.skipIf(os.name == "nt", "POSIX fork zygote")
+class ZygoteAndCache(unittest.TestCase):
+    """Universal post-stubClient() fork zygote (tools/ct_zygote.lua), multi-slot reloads, PROTO_NOJIT budget, and binary cache (tools/bin_cache.lua)."""
+
+    def test_zygote_parity_with_ct_fork_0_single_and_multi_slot(self):
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(os.path.join(folder, "tests"))
+            for suffix, number in (("Vanilla", 11509), ("Camelot", 16001)):
+                Path(folder, "Zyg_%s.toc" % suffix).write_text("## Interface: %d\n## SavedVariables: ZygDB\nCore.lua\n" % number)
+            Path(folder, "Core.lua").write_text("""
+ZygLoads = (ZygLoads or 0) + 1
+ZygDB = ZygDB or { seen = 0 }
+ZygBtn = CreateFrame("Button", "ZygBtn", UIParent)
+ZygBtn:SetText("v" .. tostring(ZygDB.seen))
+local f = CreateFrame("Frame")
+f:RegisterEvent("ADDON_LOADED")
+f:SetScript("OnEvent", function(_, _, name)
+    if name == "Zyg" then ZygDB = ZygDB or { seen = 0 }; ZygBtn:SetText("v" .. tostring(ZygDB.seen)) end
+end)
+""")
+            Path(folder, "tests", "test_zyg_parity.lua").write_text("""local ct = ...
+local painted = setmetatable({}, { __mode = "k" })
+ct.test("weak widget table and taint parity", function(ctx)
+    local tex = ZygBtn:CreateTexture()
+    painted[tex] = true
+    assert(ZygLoads == 1)
+    assert(issecurevariable("UIParent") == true)
+    assert(issecurevariable("ZygLoads") == false)
+end)
+ct.test("character identity and saved variables", { savedVariables = { ZygDB = { seen = 7 } }, character = { name = "ZygHero", realm = "ZygRealm" } }, function(ctx)
+    local n, r = UnitName("player")
+    assert(n == "ZygHero", tostring(n))
+    assert(GetRealmName() == "ZygRealm", tostring(GetRealmName()))
+    assert(ZygDB.seen == 7 and ZygBtn:GetText() == "v7")
+end)
+ct.test("reload keeps held widget, advances clock, and toggles IsFirstLoadThisSession", { savedVariables = { ZygDB = { seen = 2 } } }, function(ctx)
+    local oldBtn = ZygBtn
+    assert(C_Glue.IsFirstLoadThisSession() == true)
+    ctx.advance(3)
+    local t1 = GetTime()
+    local s1 = GetSessionTime()
+    ZygDB.seen = 9
+    ctx.reload()
+    assert(C_Glue.IsFirstLoadThisSession() == false)
+    assert(GetTime() >= t1, "clock preserved across reload")
+    assert(GetSessionTime() >= s1, "session time preserved across reload")
+    assert(oldBtn ~= ZygBtn and oldBtn:GetText() == "v2", "held frame kept old state")
+    assert(ZygBtn:GetText() == "v9", "new frame loaded saved variable")
+end)
+ct.test("checkThat late and missing options", { checkThat = "missing" }, function(ctx)
+    assert(CheckThat == nil)
+end)
+""")
+            Path(folder, "tests", "test_zyg_fallback.lua").write_text("""local ct = ...
+local sharedCount = 0
+ct.test("mutates file state", function(ctx)
+    sharedCount = sharedCount + 1
+    assert(sharedCount == 1)
+    assert(UIParent:GetWidth() > 0, "slot 1 UIParent width")
+    assert(ChatFrame1:GetFontObject() ~= nil, "slot 1 chat font")
+end)
+ct.test("observes mutated file state via sequential fallback", function(ctx)
+    sharedCount = sharedCount + 1
+    assert(sharedCount == 2)
+    -- Slot 2 must retain its pre-warmed W[f] widget state after Test 1's end-of-run restoreGlobals.
+    assert(UIParent:GetWidth() > 0, "slot 2 UIParent width")
+    assert(ChatFrame1:GetFontObject() ~= nil, "slot 2 chat font")
+    assert(ChatFrame1:GetParent() == UIParent, "slot 2 chat parent")
+end)
+ct.test("third sequential test past pre-warmed slot count", function(ctx)
+    sharedCount = sharedCount + 1
+    assert(sharedCount == 3)
+    assert(UIParent:GetWidth() > 0, "fresh client UIParent width")
+    assert(ChatFrame1:GetFontObject() ~= nil, "fresh client chat font")
+    assert(ChatFrame1:GetParent() == UIParent, "fresh client chat parent")
+end)
+""")
+            ref = None
+            for label, extra_env in (
+                ("fork0", {"CT_FORK": "0", "CT_ZYGOTE": "0"}),
+                ("zygote_off", {"CT_ZYGOTE": "0"}),
+                ("zygote_1slot", {"CT_ZYGOTE": "1", "CT_ZYGOTE_SLOTS": "1"}),
+                ("zygote_2slot", {"CT_ZYGOTE": "1", "CT_ZYGOTE_SLOTS": "2"}),
+            ):
+                with self.subTest(label):
+                    env = {k: v for k, v in os.environ.items() if k not in ("CT_FORK", "CT_ZYGOTE", "CT_ZYGOTE_SLOTS")}
+                    env.update(extra_env)
+                    with unittest.mock.patch.dict(os.environ, env, clear=True):
+                        got = ct.addon_tests(folder, level=9)
+                    self.assertTrue(all(r["ok"] for r in got["results"]), got["results"])
+                    if ref is None:
+                        ref = got
+                    else:
+                        for key in ("results", "nilReads", "emptyCalls", "handledErrors", "builds"):
+                            self.assertEqual(got[key], ref[key], f"{label}:{key}")
+
+    def test_zygote_crash_not_rerun_and_runaway_loop_stopped_under_nojit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(os.path.join(folder, "tests"))
+            Path(folder, "Safe.toc").write_text("## Interface: 11509\nCore.lua\n")
+            Path(folder, "Core.lua").write_text("""
+local f = CreateFrame("Frame")
+f:RegisterEvent("MERCHANT_SHOW")
+f:SetScript("OnEvent", function()
+    local i = 0
+    while true do i = i + 1 end
+end)
+""")
+            runs_file = os.path.join(folder, "crash_runs")
+            # io and os by a name that Fork.hidden does not see: a file that names them does not run in copies of the prepared client.
+            Path(folder, "tests", "test_safe.lua").write_text("""local ct = ...
+local open, exit, path, changed = _G["i" .. "o"].open, _G["o" .. "s"].exit, %r, false
+ct.test("changes state after the next test crashed", function()
+    changed = true
+    repeat local f = open(path) until f and f:close()
+end)
+ct.test("crashes once", function()
+    local f = open(path, "a")
+    f:write("x"); f:close()
+    exit(7)
+end)
+ct.test("runaway loop in event handler hits script budget under PROTO_NOJIT", function(ctx)
+    local ok, err = pcall(ctx.fire, "MERCHANT_SHOW")
+    assert(not ok and tostring(err):find("script ran too long", 1, true), "expected budget error, got " .. tostring(err))
+end)
+""" % runs_file)
+            env = {k: v for k, v in os.environ.items() if k not in ("CT_FORK", "CT_ZYGOTE")}
+            with unittest.mock.patch.dict(os.environ, env, clear=True), unittest.mock.patch.object(ct, "TEST_TIMEOUT", 15):
+                got = ct.addon_tests(folder, level=9, jobs=2)["results"]
+            self.assertEqual([r["ok"] for r in got], [True, False, True], got)
+            self.assertIn("did not finish: it ended with exit code 7", got[1]["detail"])
+            self.assertEqual(Path(runs_file).read_text(), "x", "crashing worker must not be re-run")
+
+    def test_an_addon_that_loads_later_is_in_the_list_of_the_client(self):
+        with tempfile.TemporaryDirectory() as root:
+            for name, more in (("Zyg", ""), ("Later", "## LoadOnDemand: 1\n")):
+                os.makedirs(os.path.join(root, name, "tests"))
+                Path(root, name, name + ".toc").write_text("## Interface: 11509\n%sCore.lua\n" % more)
+                Path(root, name, "Core.lua").write_text("%sLoads = (%sLoads or 0) + 1\n" % (name, name))
+            Path(root, "Zyg", "tests", "test_later.lua").write_text("""local ct = ...
+ct.test("loads once", function(ctx)
+    local function check()
+        assert(not C_AddOns.IsAddOnLoaded("Later"))
+        for _ = 1, 2 do
+            local ok, why = C_AddOns.LoadAddOn("Later")
+            assert(ok, tostring(why))
+            assert(C_AddOns.IsAddOnLoaded("Later") and LaterLoads == 1)
+        end
+    end
+    check()
+    ctx.reload()
+    check()
+end)
+""")
+            for mode in ({"CT_FORK": "0"}, {"CT_ZYGOTE_SLOTS": "1"}, {"CT_ZYGOTE_SLOTS": "2"}):
+                env = {k: v for k, v in os.environ.items() if k not in ("CT_FORK", "CT_ZYGOTE")}
+                with self.subTest(mode), unittest.mock.patch.dict(os.environ, dict(env, **mode), clear=True):
+                    got = ct.addon_tests(os.path.join(root, "Zyg"), level=9)["results"]
+                    self.assertEqual([r["ok"] for r in got], [True], got)
+
+    def test_bin_cache_invalidation_corruption_and_opt_out(self):
+        # 1. Direct bin_cache.lua contract: disabled without CT_CACHE_DIR, hit/miss, corruption recovery, CT_CACHE=0 opt-out.
+        lua_check = """
+local bc = dofile("tools/bin_cache.lua")
+assert(not bc.enabled(), "disabled when CT_CACHE_DIR unset")
+local dir = arg[1]
+bc.setDir(dir)
+assert(bc.enabled(), "enabled with explicit dir")
+assert(bc.get("item", "s1") == nil)
+assert(bc.put("item", "s1", { a = 42, b = { "x", true } }))
+local hit = bc.get("item", "s1")
+assert(hit and hit.a == 42 and hit.b[1] == "x" and hit.b[2] == true)
+assert(bc.get("item", "s2") == nil, "stamp mismatch must miss")
+-- Truncated/corrupted entry recovers cleanly
+local f = assert(io.open(dir .. "/item.bin", "wb")); f:write("CTBIN1\\ncorrupted"); f:close()
+assert(bc.get("item", "s1") == nil, "corrupted file must miss")
+assert(bc.put("item", "s1", { a = 99 }))
+assert(bc.get("item", "s1").a == 99)
+"""
+        with tempfile.TemporaryDirectory() as d:
+            cache_unit = os.path.join(d, "unit_cache")
+            script = os.path.join(d, "check_cache.lua")
+            Path(script).write_text(lua_check)
+            env = {k: v for k, v in os.environ.items() if k not in ("CT_CACHE", "CT_CACHE_DIR")}
+            r = subprocess.run(["luajit", script, cache_unit], cwd=ROOT, env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+
+            # 2. End-to-end compileToc binary cache invalidation, corruption recovery, and CT_CACHE=0 opt-out.
+            addon = os.path.join(d, "Addon")
+            os.makedirs(os.path.join(addon, "tests"))
+            Path(addon, "Cached.toc").write_text("## Interface: 11509\nCore.lua\n")
+            Path(addon, "Core.lua").write_text("CachedVal = 1\n")
+            Path(addon, "tests", "test_cached.lua").write_text("local ct = ...\nct.test('val', function() assert(CachedVal == 1) end)\n")
+
+            cdir = os.path.join(d, "bin_cache")
+            base_env = {k: v for k, v in os.environ.items() if k not in ("CT_FORK", "CT_ZYGOTE", "CT_CACHE", "CT_CACHE_DIR")}
+            with unittest.mock.patch.dict(os.environ, dict(base_env, CT_CACHE_DIR=cdir), clear=True):
+                res1 = ct.addon_tests(addon, level=9)["results"]
+            self.assertTrue(all(x["ok"] for x in res1), res1)
+            bins = list(Path(cdir).glob("*.bin"))
+            self.assertTrue(any(p.name.startswith("tocf_") for p in bins), bins)
+
+            # Edit Core.lua by 1 byte -> must invalidate cache immediately.
+            Path(addon, "Core.lua").write_text("CachedVal = 2\n")
+            Path(addon, "tests", "test_cached.lua").write_text("local ct = ...\nct.test('val', function() assert(CachedVal == 2) end)\n")
+            with unittest.mock.patch.dict(os.environ, dict(base_env, CT_CACHE_DIR=cdir), clear=True):
+                res2 = ct.addon_tests(addon, level=9)["results"]
+            self.assertTrue(all(x["ok"] for x in res2), res2)
+
+            # Corrupt every .bin file -> must recover and pass.
+            for p in Path(cdir).glob("*.bin"):
+                p.write_bytes(b"corrupt")
+            with unittest.mock.patch.dict(os.environ, dict(base_env, CT_CACHE_DIR=cdir), clear=True):
+                res3 = ct.addon_tests(addon, level=9)["results"]
+            self.assertTrue(all(x["ok"] for x in res3), res3)
+
+            # CT_CACHE=0 must write zero files.
+            off_dir = os.path.join(d, "off_cache")
+            with unittest.mock.patch.dict(os.environ, dict(base_env, CT_CACHE="0", CT_CACHE_DIR=off_dir), clear=True):
+                res4 = ct.addon_tests(addon, level=9)["results"]
+            self.assertTrue(all(x["ok"] for x in res4), res4)
+            self.assertFalse(os.path.exists(off_dir))
 
     def test_each_kind_of_carried_state_ends_the_sharing(self):
         for change, check in (('require("helper").n = 1', 'require("helper").n == nil'), ("Made.n = 1", "Made.n == 0"),
@@ -4994,8 +5219,10 @@ end)
         busy = "local function work() local t = os.clock(); while os.clock() - t < 1 do end end\n"
         many = "local ct = ...\n" + busy + "for i = 1, 6 do ct.test('work ' .. i, work) end\n"
         loop = many + "ct.test('endless++', function() while true do end end)\nct.test('after', function() end)\n"
-        for fork in ("0", "1") if FORKS else ("0",):
-            with self.subTest(fork), unittest.mock.patch.dict(os.environ, CT_FORK=fork, CT_TEST_TIMEOUT="4"):
+        # "": a copy of a prepared client for each test, and with a coroutine in the file all tests in one copy.
+        for fork, top in (("0", ""), ("1", ""), ("", ""), ("", "local co = coroutine.create(work)\nct.test('work 0', function() return co end)\n")) if FORKS else (("0", ""),):
+            many, loop = (text.replace("for i = 1, 6", top + "for i = 1, 6") for text in (many, loop))
+            with self.subTest(fork=fork, top=top), unittest.mock.patch.dict(os.environ, CT_FORK=fork, CT_TEST_TIMEOUT="4"):
                 code, out, _ = self.run_test(self.folder({"tests/test_many.lua": many}, bare=True), "--client", "era", "--name", "work")
                 self.assertEqual(code, 0, out)
                 self.assertNotIn("ran longer", out)
@@ -7197,7 +7424,7 @@ class InstallSkill(unittest.TestCase):
     SRC = os.path.join(ROOT, "skills", "ct-test-plan")
     BUNDLE = ("tools/ct.py", "tools/ui_source.py", "tools/coverage.py", "tools/model-scopes.json", "tools/coverage_probe.lua", "tools/corpus_scan.py", "tests/fake_uisource.lua", "schema/test-plan.schema.json", "CONTRIBUTING.md",
               "openspec/specs/test-plan-format/spec.md", "CheckThat/Model/Plan.lua", "CheckThat/Model/Json.lua", "CheckThat/Model/Evidence.lua", "CheckThat/UI/Card.lua", "CheckThat/CheckThat_Vanilla.toc", "tools/sv2json.lua", "tools/replay_sv.lua",
-              "tools/ct", "tools/ct.cmd", "tools/entry_runner.lua", "tools/addon_test.lua", "tests/harness.lua", "tests/replay.lua", "tests/replay_plan.lua",
+              "tools/ct", "tools/ct.cmd", "tools/entry_runner.lua", "tools/addon_test.lua", "tools/ct_zygote.lua", "tools/bin_cache.lua", "tests/harness.lua", "tests/replay.lua", "tests/replay_plan.lua",
               "tests/fake_xml.lua", "tests/fake_alerts.lua", "tests/fake_alert_collection.lua", "tests/fake_alert_garrison.lua", "tests/fake_alert_loot.lua", "tests/fake_alert_scenario.lua", "tests/fake_chat.lua", "tests/fake_unit_popup.lua", "tests/fake_grid.lua", "tests/fake_status.lua", "tests/fake_powerbar.lua", "tests/fake_questframe.lua", "tests/fake_questinfo.lua", "tests/fake_questlog.lua", "tests/fake_maptracking.lua", "tests/fake_areapins.lua", "tests/fake_mapfilters.lua", "tests/fake_dropdownbutton.lua", "tests/fake_worldquest.lua", "tests/fake_scrollcontroller.lua", "tests/fake_scrollbar.lua", "tests/fake_scrollselection.lua", "tests/fake_eventframe.lua", "tests/fake_eventbutton.lua", "tests/fake_eventedit.lua", "tests/fake_scrollview.lua", "tests/fake_mapscroll.lua", "tests/fake_paperdoll.lua", "tests/fake_mail.lua", "tests/fake_lootframe.lua", "tests/fake_textspan.lua", "tests/fake_inherited.lua", "tests/fake_inherited_era.lua", "tests/fake_inherited_forever.lua", "tests/fake_shared_utils.lua", "tests/fake_controls.lua", "tests/fake_tracker.lua", "tests/fake_nameplate.lua", "tests/fake_castbar.lua", "tests/fake_plateauras.lua", "tests/fake_platehealth.lua", "tests/fake_buffframe.lua", "tests/fake_platedriver.lua", "tests/fake_orbit.lua", "tests/fake_modelscene.lua", "tests/fake_scenecontrols.lua", "tests/fake_stablemodel.lua", "tests/fake_talentbutton.lua", "tests/fake_talentframe.lua", "tests/fake_talentedges.lua", "tests/fake_actionbuttons.lua", "tests/fake_animatedbars.lua", "tests/fake_widgetbars.lua", "tests/fake_vieweritem.lua", "tests/fake_tradeframe.lua", "tests/fake_bankbuttons.lua", "tests/fake_equipmentmanager.lua", "tests/fake_moneydisplay.lua", "tests/fake_reputationframe.lua", "tests/fake_friendbuttons.lua", "tests/fake_multicast.lua", "tests/fake_chatdelivery.lua", "tests/fake_voicecontrols.lua", "tests/fake_voiceactivity.lua", "tests/fake_lfglisting.lua", "tests/fake_partyframes.lua", "tests/fake_compositor.lua", "tests/fake_helptip.lua", "tests/fake_glowemitter.lua", "tests/fake_tooltipdata.lua", "tests/fake_communityrows.lua", "tests/fake_bagmanager.lua", "tests/fake_worldpins.lua", "tests/fake_colorquality.lua", "tests/fake_iconselection.lua", "tests/fake_pagedcontent.lua", "tests/fake_resizelayout.lua", "tests/fake_pingframes.lua", "tests/fake_prompted.lua", "tests/fake_unitactions.lua", "tests/fake_trackingrows.lua", "tests/fake_collectiongaps.lua", "tests/fake_companionchoices.lua", "tests/fake_clientpanels.lua", "tests/fake_classpower.lua", "tests/fake_diminishtray.lua", "tests/fake_supertracked.lua", "tests/fake_messagehistory.lua", "tests/fake_canvascontrols.lua", "tests/fake_accountsettings.lua", "tests/fake_trackermodules.lua", "tests/fake_channelcontrols.lua", "tests/fake_gamedialog.lua", "tests/fake_textsize.lua", "tests/fake_devconsole.lua", "tests/fake_reportframe.lua", "tests/fake_lootcontrols.lua", "tests/fake_socialtoast.lua", "tests/fake_voicetest.lua", "tests/fake_meterwindows.lua", "tests/fake_metermenus.lua", "tests/fake_quickkeys.lua", "tests/fake_panelspells.lua", "tests/fake_paneltransform.lua", "tests/fake_rosterbuttons.lua", "tests/fake_micromenu.lua", "tests/fake_bagbar.lua", "tests/fake_overridemenu.lua", "tests/fake_uierrors.lua", "tests/fake_compartment.lua", "tests/fake_settingspanel.lua", "tests/fake_quickjoin.lua", "tests/fake_recentallies.lua", "tests/fake_recruitfriend.lua", "tests/fake_socialframe.lua", "tests/fake_socialbnet.lua", "tests/fake_socialignore.lua", "tests/fake_socialraid.lua", "tests/fake_communitylist.lua", "tests/fake_communitiesframe.lua", "tests/fake_communitymembers.lua", "tests/fake_communitychat.lua", "tests/fake_clubtickets.lua", "tests/fake_clubsettings.lua", "tests/fake_clublanguage.lua", "tests/fake_guildutil.lua", "tests/fake_guildnews.lua", "tests/fake_guilddetails.lua", "tests/fake_guildpreferences.lua", "tests/fake_guildcontrol.lua", "tests/fake_guildstatus.lua", "tests/fake_guildrename.lua", "tests/fake_guildachievements.lua", "tests/fake_interactionmanager.lua", "tests/fake_guildbank.lua", "tests/fake_tutorials.lua", "tests/fake_queuecontrols.lua", "tests/fake_rewardrows.lua", "tests/fake_statrows.lua", "tests/fake_reprows.lua", "tests/fake_icons.lua", "tests/fake_platepreview.lua", "tests/fake_editsystem.lua", "tests/fake_editdialogs.lua", "tests/fake_loadsystem.lua", "tests/fake_timecontrols.lua", "tests/fake_speechcommands.lua", "tests/fake_combataudio.lua", "tests/fake_privateaurasettings.lua", "tests/fake_groupmap.lua", "tests/fake_raidmanager.lua", "tests/fake_dropdowncontrols.lua", "tests/fake_modelpreview.lua", "tests/fake_audioalerts.lua", "tests/fake_playercontrols.lua", "tests/fake_coolcontrols.lua", "tests/fake_bagcontrols.lua", "tests/fake_statcontrols.lua", "tests/fake_viewercontrols.lua", "tests/fake_capstonecontrols.lua", "tests/fake_smartcontrols.lua", "tests/fake_editsystems.lua", "tests/fake_viewerlayout.lua", "tests/fake_bookcontrols.lua", "tests/fake_tipcontrols.lua", "tests/fake_tutorialbase.lua", "tests/fake_tutorialtalents.lua", "tests/fake_tutorialprofessions.lua", "tests/fake_consolecontrols.lua", "tests/fake_tutorialbags.lua", "tests/fake_padtarget.lua", "tests/fake_gamepadmode.lua", "tests/fake_headercontrols.lua", "tests/fake_barcontrols.lua", "tests/fake_gossipcontrols.lua", "tests/fake_friendcontrols.lua", "tests/fake_navigationcontrols.lua", "tests/fake_keycontrols.lua", "tests/fake_trackingbars.lua", "tests/fake_chatcontrols.lua", "tests/fake_speechcontrols.lua", "tests/fake_itemcontrols.lua", "tests/fake_addoncontrols.lua", "tests/fake_petbar.lua", "tests/fake_settingsnavigation.lua", "tests/fake_spinnercontrols.lua", "tests/fake_chatdock.lua", "tests/fake_compactcontrols.lua", "tests/fake_merchantcontrols.lua", "tests/fake_panelhelpers.lua", "tests/fake_interfacecontrols.lua", "tests/fake_settingsinputs.lua", "tests/fake_editframecontrols.lua", "tests/fake_targetcontrols.lua", "tests/fake_padbars.lua", "tests/fake_padbuttons.lua", "tests/fake_padflyouts.lua", "tests/fake_vignettepins.lua", "tests/fake_mapregions.lua", "tests/fake_mapunits.lua", "tests/fake_mapquests.lua", "tests/fake_worldmapcontrols.lua", "tests/fake_visualalerts.lua", "tests/fake_panelcontrols.lua", "tests/fake_containerframes.lua", "tests/fake_unitpopupshared.lua", "tests/fake_settingsmodel.lua", "tests/fake_settingsregistrar.lua", "tests/fake_combatlogutil.lua", "tests/fake_dialogactions.lua", "tests/fake_targetbars.lua", "tests/fake_actionedit.lua", "tests/fake_itemdialogs.lua", "tests/fake_socialdialogs.lua", "tests/fake_talentdisplay.lua", "tests/fake_lfgbrowse.lua", "tests/fake_menucallbacks.lua", "tests/fake_unitindicators.lua", "tests/fake_listviewextent.lua", "tests/fake_canvasdetail.lua", "tests/fake_widgetactions.lua", "tests/fake_slicebuttons.lua", "tests/fake_popupdifficulty.lua", "tests/fake_widgetrows.lua", "tests/fake_popupsocial.lua", "tests/fake_popuploot.lua", "tests/fake_bnetfriends.lua", "tests/fake_channelactions.lua", "tests/fake_questdetails.lua", "tests/fake_accessibility.lua", "tests/fake_stockindicators.lua", "tests/fake_socialcommands.lua", "tests/fake_poibutton.lua", "tests/fake_windows.lua", "tests/fake_scrolllist.lua", "tests/fake_scrolldrag.lua", "tests/fake_spellsearch.lua", "tests/fake_chatconfig.lua", "tests/fake_flowcontainer.lua", "tests/fake_unitposition.lua", "tests/fake_channelframe.lua", "tests/fake_searchboxlist.lua", "tests/fake_portraitframe.lua", "tests/fake_widgetcontainer.lua", "tests/fake_gameevent.lua", "tests/fake_gameevent_start.lua", "tests/fake_gameevent_group.lua", "tests/fake_gameevent_player.lua", "tests/fake_compact.lua", "tests/fake_aura_container.lua", "tests/fake_popup.lua", "tests/fake_defaults.lua", "tests/fake_blizzard.lua", "tests/fake_encoding.lua", "tools/clients/widget-returns.json", "tools/clients/templates.json", "tools/clients/frame-fields.json",
               "requirements.txt", "tools/ct_tui.py", "requirements-tui.txt", "tools/events/era.json", "tools/events/forever.json", "tools/clients/era.json", "tools/clients/forever.json",
               "tests/manifests/README.md") + tuple("docs/" + n for n in sorted(os.listdir(os.path.join(ROOT, "docs"))) if n.endswith(".md"))

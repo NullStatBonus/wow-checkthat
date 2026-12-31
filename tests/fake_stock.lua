@@ -2,6 +2,7 @@
 -- #1121). The captured frames have the right names and parents but never ran their OnLoad, so a player frame showed no health and a chat
 -- tab did not switch. Each definition is applied to the captured frame of its name, or makes the frame.
 local getinfo, unpack = debug.getinfo, unpack or table.unpack
+local jitLib = rawget(_G, "jit")
 local function pack(...) return { ... }, select("#", ...) end
 -- Functions that need the client's own part (protected frames, saved windows), so the model keeps them.
 local MODEL = {}
@@ -96,14 +97,27 @@ return function(st, H, folder, load, open, M)
     stockAnswers(st)
     local key = folder .. "\0" .. st.surface.client
     if not parsed[key] then
-        local list = {}
-        for _, rel in ipairs(files(M, folder, st.surface.client)) do
-            local path = folder .. "/Interface/AddOns/" .. rel
-            local f = open(path, "r")
-            local tree = f and X.parse(f:read("*a"), true)
-            if f then f:close() end
-            for _, item in ipairs(tree and X.items(tree, true, true, true, true) or {}) do
-                if item.def then list[#list + 1] = { def = item.def, rel = rel, path = path } end
+        local client = st.surface.client
+        local bc = H.binCache and H.binCache()
+        local stockStamp = bc and bc.enabled() and bc.stamps["uiSourceFolder:" .. client] == folder and bc.stamps["uiSource:" .. client]
+        local cacheKey = stockStamp and ("stockxml_" .. client .. "_" .. stockStamp:sub(1, 12))
+        local list = cacheKey and bc.get(cacheKey, stockStamp)
+        if type(list) ~= "table" then
+            list = {}
+            for _, rel in ipairs(files(M, folder, client)) do
+                local path = folder .. "/Interface/AddOns/" .. rel
+                local f = open(path, "r")
+                local tree = f and X.parse(f:read("*a"), true)
+                if f then f:close() end
+                for _, item in ipairs(tree and X.items(tree, true, true, true, true) or {}) do
+                    if item.def then list[#list + 1] = { def = item.def, rel = rel, path = path } end
+                end
+            end
+            if cacheKey then
+                if H.precompileXmlScripts then
+                    for _, item in ipairs(list) do H.precompileXmlScripts(item.def, item.path) end
+                end
+                bc.put(cacheKey, stockStamp, list)
             end
         end
         parsed[key] = list
@@ -116,6 +130,14 @@ return function(st, H, folder, load, open, M)
         if def.intrinsic and not (known and known.intrinsic) then st.frames.templates8[def.name] = def end
     end
     local function build()
+    -- Building 65k polymorphic stock frames overflows LuaJIT's 1000-trace cache 7-13 times per start, wasting CPU and wiping warm harness traces.
+    -- Running build() interpreted is both faster and keeps compiled harness/addon traces intact across reloads.
+    local jitWasOn = jitLib and jitLib.status and jitLib.status()
+    if jitWasOn then jitLib.off() end
+    local function finishJit()
+        if jitWasOn then jitLib.on() end
+    end
+    local okBuild, errBuild = xpcall(function()
     -- Each error of Blizzard's code while the windows are built, by its place (#1154).
     st.stockErrors = {}
     local function failed(what, at, err) table.insert(st.stockErrors, { what = what, at = at or "?", err = err }) end
@@ -206,14 +228,29 @@ return function(st, H, folder, load, open, M)
     -- Every template first: a frame can use one of an addon that this order builds later.
     -- Blizzard's scripts write globals here. st.clientWrite comes after the login, with the taint record.
     -- The parsed files outlive the client and keep its compiled scripts until the next one, so the scope does not hold the client (#1248).
-    local held = setmetatable({ st = st }, { __mode = "v" })
-    local scope = setmetatable({}, { __index = _G, __newindex = function(_, k, v)
-        local write = held.st and held.st.clientWrite
-        if write then write(k, v) else rawset(_G, k, v) end
-    end })
-    for _, item in ipairs(parsed[key]) do
-        H.compileXmlScripts(item.def, item.path, nil, nil, scope)
-        if item.def.virtual then H.xmlWidget(item.def) end
+    local scopeEntry = parsed[key .. "\0scope"]
+    if not scopeEntry then
+        local held = setmetatable({}, { __mode = "v" })
+        local scope = setmetatable({}, { __index = _G, __newindex = function(_, k, v)
+            local write = held.st and held.st.clientWrite
+            if write then write(k, v) else rawset(_G, k, v) end
+        end })
+        scopeEntry = { held = held, scope = scope, compiled = false }
+        parsed[key .. "\0scope"] = scopeEntry
+    end
+    scopeEntry.held.st = st
+    st.stockScopeHeld = scopeEntry.held
+    if not scopeEntry.compiled then
+        local scope = scopeEntry.scope
+        for _, item in ipairs(parsed[key]) do
+            H.compileXmlScripts(item.def, item.path, nil, nil, scope)
+            if item.def.virtual then H.xmlWidget(item.def) end
+        end
+        scopeEntry.compiled = true
+    else
+        for _, item in ipairs(parsed[key]) do
+            if item.def.virtual then H.xmlWidget(item.def) end
+        end
     end
     for _, item in ipairs(parsed[key]) do if not item.def.virtual and not item.def.intrinsic then
         local def = item.def
@@ -289,6 +326,9 @@ return function(st, H, folder, load, open, M)
     st.frames.recorded10, st.frames.rebuilt10 = nil, nil
     for _, e in ipairs(st.frames.onLoadErrors or {}) do if not e.addon then failed("OnLoad", e.stack, e.message) end end
     st.onUIFailure = heard
+    end, debug.traceback)
+    finishJit()
+    if not okBuild then error(errBuild, 0) end
     end
     return { names = names, build = build }
 end

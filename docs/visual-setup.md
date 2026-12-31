@@ -125,6 +125,8 @@ Expect a Playwright version and a Chromium version. The last command confirms th
 
 Use the copy of [SampleAddon](../evals/ct-test-plan/fixtures/SampleAddon/tests/test_foundation.lua) in your working folder. Its [display card](../evals/ct-test-plan/fixtures/SampleAddon/plans/rendered.yaml) requires “Sample alert” to fit, paint visibly and sit within one pixel of center.
 
+`SampleAddon` runs at default offline level 11, which needs Blizzard's UI code once (`ct setup --ui-source`; [Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional)), or set `CT_TEST_LEVEL=9` to run without it.
+
 ```sh
 ct check-plan SampleAddon SampleAddon/plans/rendered.yaml --visual --visual-profile synthetic --build-dir build/alert --out build/alert.json
 ```
@@ -170,7 +172,7 @@ For your own addon, [bind a card to a Lua frame](addon-tests.md#verify-rendered-
 
 Install agent access only if you want to inspect a preview or try a click through Playwright MCP. Automated checks above use the library directly.
 
-- **Toolkit ZIP** — Extract both skill folders into your agent’s skills directory and follow [Python setup](setup.md#option-a-toolkit-zip-any-editor-or-coding-agent).
+- **Toolkit ZIP** — Extract all three skill folders (`ct-test-plan`, `ct-verify`, and `ct-write-tests`) into your agent’s skills directory and follow [Python setup](setup.md#option-a-toolkit-zip-any-editor-or-coding-agent).
 - **Source checkout** — Installing skills replaces earlier CheckThat skills for that agent. Use the [same launcher directory](setup.md#3-put-ct-on-your-path) as your other tools.
 - **Existing installation** — Reuse working skills and a working server. Run the list command in your agent section before registering anything. If `playwright` is already taken, use a free name such as `checkthat-playwright` in all commands below. Registration can replace an existing configuration.
 
@@ -201,7 +203,7 @@ Open `docs/visual-setup.html` from the toolkit for keyboard-accessible tabs, or 
 
 ## Claude Code
 
-Install into `~/.claude/skills`. Use `/ct-test-plan` to author and `/ct-verify` to inspect evidence. The CheckThat plugin provides `/checkthat:plan` and `/checkthat:verify` instead.
+Install into `~/.claude/skills`. Use `/ct-test-plan` to author plans, `/ct-verify` to inspect evidence, and `/ct-write-tests` to write offline tests. The CheckThat plugin provides `/checkthat:plan`, `/checkthat:verify`, and `/checkthat:write-tests` instead.
 
 **Source checkout only, macOS or Linux** — Run from the repository root in a separate terminal. Skip this step for a ZIP, plugin or existing skill install.
 
@@ -226,7 +228,7 @@ Open Claude Code and use `/mcp` to check the connection.
 
 ## Codex
 
-The installer uses `$CODEX_HOME/skills`, normally `~/.codex/skills`. If Codex discovers [skills](https://developers.openai.com/codex/skills/) under `~/.agents/skills`, use `SKILL_DIR="$HOME/.agents/skills"` instead of `AGENT=codex`. Start a new thread and select `$ct-test-plan` or `$ct-verify`.
+The installer uses `$CODEX_HOME/skills`, normally `~/.codex/skills`. If Codex discovers [skills](https://developers.openai.com/codex/skills/) under `~/.agents/skills`, use `SKILL_DIR="$HOME/.agents/skills"` instead of `AGENT=codex`. Start a new thread and select `$ct-test-plan`, `$ct-verify`, or `$ct-write-tests`.
 
 **Source checkout only, macOS or Linux** — Run from the repository root in a separate terminal. Skip this step for a ZIP, plugin or existing skill install.
 
@@ -261,7 +263,7 @@ codex mcp get playwright
 
 ## Antigravity (agy)
 
-Install into `~/.gemini/config/skills`. In a new session ask agy to use `ct-test-plan` to author the plan or `ct-verify` to inspect evidence.
+Install into `~/.gemini/config/skills`. In a new session ask agy to use `ct-test-plan` to author the plan, `ct-verify` to inspect evidence, or `ct-write-tests` to write offline tests.
 
 **Source checkout only, macOS or Linux** — Run from the repository root in a separate terminal. Skip this step for a ZIP, plugin or existing skill install.
 

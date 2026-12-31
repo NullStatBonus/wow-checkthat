@@ -182,22 +182,56 @@ DEFAULT9.GetTexelSnappingBias, DEFAULT9.IsSnappingToPixelGrid = D(0.300000011920
 
 -- The values a typed default gives for the documented returns of a method.
 local function typedOut(frames, k)
-    local spec = frames.returns and frames.returns[k] or {}
-    local out = {}
-    for i, r in ipairs(spec) do out[i] = H.defaultReturn(frames, k, r[1], r[2]) end
+    local cache = frames.typedOutCache
+    if not cache then cache = {}; frames.typedOutCache = cache end
+    local hit = cache[k]
+    if hit ~= nil then
+        if hit ~= false then return hit, hit._n end
+    end
+    local spec = frames.returns and frames.returns[k]
+    if not spec or not spec[1] then
+        cache[k] = { _n = 0 }
+        return cache[k], 0
+    end
+    local out, static = {}, true
+    for i = 1, #spec do
+        local r = spec[i]
+        local v = H.defaultReturn(frames, k, r[1], r[2])
+        if type(v) == "table" then static = false end
+        out[i] = v
+    end
+    if static then
+        out._n = #spec
+        cache[k] = out
+    else
+        cache[k] = false
+    end
     return out, #spec
 end
 local function record(self, k, ...)
     if type(self) ~= "table" then return end
+    local fr = rawget(self, "_frames8")
+    if fr and fr.recorded10 and k ~= "SetGradient" then return end
     local c = rawget(self, "calls")
     if not c then c = {}; rawset(self, "calls", c) end
     c[k] = { n = select("#", ...), ... }
 end
 
+local TRUE_PACK, FALSE_PACK = { n = 1, true }, { n = 1, false }
 local function setter(frames, k, role, slot, defaults)
     local fallback = (role == "a" or role == "clr") and H.memberClass(frames,k) == "defaulted" and ("widgetMethods."..k)
     local scrollEvent = k=="SetVerticalScroll" and "OnVerticalScroll" or k=="SetHorizontalScroll" and "OnHorizontalScroll"
     local enable = k == "SetEnabled" or k == "Enable" or k == "Disable"
+    local defList
+    if defaults then
+        for pos, d in pairs(defaults) do
+            local p = tonumber(pos)
+            if p then
+                if not defList then defList = {} end
+                defList[#defList + 1] = { p, d }
+            end
+        end
+    end
     return function(self, ...)
         record(self, k, ...)
         -- W23 on both tracks: a bare StatusBar stays white until it has a fill texture.
@@ -216,15 +250,18 @@ local function setter(frames, k, role, slot, defaults)
             if k == "Clear" then t.cooldown, t.messages = nil, nil end
             if role == "en" then
                 local n, a = select("#", ...), ...
-                t[slot] = pack(n == 0 or (a and true or false))
-            elseif role == "dis" or role == "off" then t[slot] = pack(false)
-            elseif role == "on" then t[slot] = pack(true)
+                t[slot] = (n == 0 or (a and true or false)) and TRUE_PACK or FALSE_PACK
+            elseif role == "dis" or role == "off" then t[slot] = FALSE_PACK
+            elseif role == "on" then t[slot] = TRUE_PACK
             elseif role == "clr" then t[slot] = nil
             else
                 local v = pack(...)
-                for pos, d in pairs(defaults or {}) do
-                    pos = tonumber(pos)
-                    if pos and v[pos] == nil then v[pos] = d; if pos > v.n then v.n = pos end end
+                if defList then
+                    for i = 1, #defList do
+                        local pair = defList[i]
+                        local pos = pair[1]
+                        if v[pos] == nil then v[pos] = pair[2]; if pos > v.n then v.n = pos end end
+                    end
                 end
                 -- W23 on both clients: FontString accepts a sublevel but reports zero.
                 if k == "SetDrawLayer" and kindOf(self) == "fontstring" then v[2] = 0 end
@@ -278,8 +315,42 @@ local function setter(frames, k, role, slot, defaults)
 end
 -- W23 distinguishes no values from a single nil or a tuple of zeros.
 local emptyBeforeSet = { GetStartPoint = true, GetEndPoint = true, GetTextureSliceMode = true, GetTextureSliceMargins = true }
+local function take1(...) return select("#", ...), (...) end
 local function getter(frames, k, slot, defaults)
     local spec = frames.returns and frames.returns[k] or {}
+    local nspec = #spec
+    if nspec == 1 then
+        local r1 = spec[1]
+        local rtype, rnil = r1[1], r1[2]
+        local isBool = rtype == "bool"
+        local isSimple = rtype:match("^Simple") ~= nil
+        local def1 = defaults and defaults["1"]
+        local dflt = DEFAULT9[k]
+        local isFontObj = k == "GetFontObject"
+        local isEmptyBefore = emptyBeforeSet[k]
+        return function(self)
+            local v = type(self) == "table" and slots(self)[slot] or nil
+            if not v and isEmptyBefore then return end
+            if isFontObj and FONT_REFERENCE_KINDS[kindOf(self)] then
+                if not v then return defaultFontReference(self, slots(self)) end
+                local font = v[1]
+                if type(font) == "string" then return rawget(_G, font) or font end
+                return font
+            end
+            local val
+            if v and v.n >= 1 then val = v[1]
+            elseif dflt then
+                local dn, dv = take1(dflt(self))
+                if dn >= 1 then val = dv
+                elseif def1 ~= nil then val = def1
+                else val = H.defaultReturn(frames, k, rtype, rnil) end
+            elseif def1 ~= nil then val = def1
+            else val = H.defaultReturn(frames, k, rtype, rnil) end
+            if isBool and val ~= nil then val = val and true or false end
+            if isSimple and type(val) == "string" then val = rawget(_G, val) or val end
+            return val
+        end
+    end
     return function(self)
         local v = type(self) == "table" and slots(self)[slot] or nil
         if not v and emptyBeforeSet[k] then return end
@@ -303,7 +374,7 @@ local function getter(frames, k, slot, defaults)
             if type(val) == "string" and r[1]:match("^Simple") then val = rawget(_G, val) or val end
             out[i] = val
         end
-        return unpack(out, 1, #spec)
+        return unpack(out, 1, nspec)
     end
 end
 
@@ -323,8 +394,22 @@ end
 -- The frame's rectangle { l, b, w, h } from its anchors and size, or nil while an anchor leads nowhere (the game's GetLeft is nil for
 -- a frame with no anchors). Scales are not applied (unmeasured, chosen, gap W23).
 local function effScale(f)
-    local s, seen = 1, {}
-    while type(f) == "table" and not seen[f] do seen[f] = true; s = s * (W[f] and W[f].scale or 1); f = parentOf(f) end
+    local s, d = 1, 0
+    while type(f) == "table" do
+        d = d + 1
+        if d > 32 then
+            local seen = {}
+            while type(f) == "table" and not seen[f] do seen[f] = true; s = s * (W[f] and W[f].scale or 1); f = parentOf(f) end
+            return s
+        end
+        local wf = W[f]
+        if wf then
+            if wf.scale then s = s * wf.scale end
+            f = wf.parent
+        else
+            break
+        end
+    end
     return s
 end
 -- Absolute rectangle, in screen units: a size and an anchor offset are in the frame's own scale, so the effective scale of the frame
@@ -424,7 +509,7 @@ computeRect = function(self, depth, memo)
     local w, h = (W[self] and W[self].w or 0) * sc, (W[self] and W[self].h or 0) * sc
     local left, right, cx, bottom, top, cy
     local measured = level10(self)
-    if measured then
+    if measured and #pts > 1 then
         local byName = {}
         for _, p in ipairs(pts) do byName[p.point] = p end
         pts = {}
@@ -602,7 +687,8 @@ X.CanWordWrap = wraps
 function X.SetVertexColor(self, ...)
     record(self, "SetVertexColor", ...)
     -- One color for all four corners replaces an earlier gradient (inferred, gap W23). The renderer reads this.
-    slots(self).gradientReplaced = rawget(self, "calls").SetGradient
+    local calls = rawget(self, "calls")
+    slots(self).gradientReplaced = calls and calls.SetGradient or nil
     ctx.setColor(self, true, ...)
 end
 function X.GetVertexColor(self) return ctx.getColor(self, true) end
@@ -690,49 +776,76 @@ function M.setPart(self, p, r) local t = slots(self); t.parts = t.parts or {}; t
 function M.getPart(self, p, initial) return part(self, p, initial and "default") end
 function dependsOn(region, target, seen)
     if region == target then return true end
-    if seen[region] or not W[region] then return false end
+    local wr = W[region]
+    if not wr or seen[region] then return false end
+    local s9 = wr.s9
+    local pts = s9 and s9.points
+    if not pts or not pts[1] then return false end
     seen[region] = true
-    for _, p in ipairs(slots(region).points or {}) do
-        if type(p.rel) == "table" and dependsOn(p.rel, target, seen) then return true end
+    for i = 1, #pts do
+        local rel = pts[i].rel
+        if type(rel) == "table" and dependsOn(rel, target, seen) then return true end
     end
     return false
+end
+local function hasCycle(rel, self)
+    if rel == self then return true end
+    local wr = W[rel]
+    local s9 = wr and wr.s9
+    local pts = s9 and s9.points
+    if not pts or not pts[1] then return false end
+    if #pts == 1 then
+        local r1 = pts[1].rel
+        if r1 == self then return true end
+        if type(r1) ~= "table" then return false end
+        local wr1 = W[r1]
+        local s91 = wr1 and wr1.s9
+        local p1 = s91 and s91.points
+        if not p1 or not p1[1] then return false end
+    end
+    return dependsOn(rel, self, {})
+end
+local function pointOffset(v)
+    if type(v) == "number" then return v end
+    if v == nil then return 0 end
+    local issec = rawget(_G, "issecretvalue")
+    if issec and issec(v) then return v end
+    return tonumber(v) or 0
 end
 -- An anchor can change the size, so the next frame lays out again.
 local function relayout(self)
     local frames = rawget(self, "_frames8")
     if frames and frames.l9 then frames.sizeDirty = true end
-    if W[self] then W[self].xmlPlaced = nil end
+    local w = W[self]
+    if w then w.xmlPlaced = nil end
 end
 function X.SetPoint(self, point, a, b, c, d)
     record(self, "SetPoint", point, a, b, c, d)
     relayout(self)
     local rel, relPoint, x, y
-    if type(a) == "number" or (_G.issecretvalue and _G.issecretvalue(a)) then x, y = a, b
+    if type(a) == "number" or (rawget(_G, "issecretvalue") and _G.issecretvalue(a)) then x, y = a, b
     else
         rel = a
         if type(b) == "string" or (b == nil and d ~= nil) then relPoint, x, y = b, c, d else x, y = b, c end
     end
     if type(rel) == "string" then rel = rawget(_G, rel) end
     if rel == true then rel = nil end
-    local side = type(point) == "string" and point:upper()
+    local side = SIDES[point] and point or (type(point) == "string" and point:upper())
     if not SIDES[side] then error(kindName(self) .. (point == nil and ':SetPoint(): Usage: ("point" [, region or nil] [, "relativePoint"] [, offsetX, offsetY]'
         or ":SetPoint(): Invalid region point " .. tostring(point)), 2) end
     point = side
-    if type(relPoint) == "string" then
-        if not SIDES[relPoint:upper()] then error(kindName(self) .. ":SetPoint(): Unknown region point " .. relPoint, 2) end
-        relPoint = relPoint:upper()
+    if type(relPoint) == "string" and not SIDES[relPoint] then
+        local up = relPoint:upper()
+        if not SIDES[up] then error(kindName(self) .. ":SetPoint(): Unknown region point " .. relPoint, 2) end
+        relPoint = up
     end
     if rel == self then error("Action[SetPoint] failed because[Cannot anchor to itself]: attempted from: " .. kindName(self) .. ":SetPoint.", 2) end
-    if type(rel) == "table" and dependsOn(rel, self, {}) then
+    if type(rel) == "table" and hasCycle(rel, self) then
         error("Action[SetPoint] failed because[Cannot anchor to a region dependent on it]: attempted from: " .. kindName(self) .. ":SetPoint.", 2)
     end
     local pts = pointsOf(self)
-    local function offset(v)
-        if _G.issecretvalue and _G.issecretvalue(v) then return v end
-        return tonumber(v) or 0
-    end
-    local entry = { point = point, rel = rel or parentOf(self), relPoint = relPoint or point, x = offset(x), y = offset(y) }
-    for i, p in ipairs(pts) do if p.point == point then pts[i] = entry; return end end
+    local entry = { point = point, rel = rel or parentOf(self), relPoint = relPoint or point, x = pointOffset(x), y = pointOffset(y) }
+    for i = 1, #pts do if pts[i].point == point then pts[i] = entry; return end end
     pts[#pts + 1] = entry
 end
 -- Measured on both clients (CTSample points, #1108): the points come row by row from the top left, not in the order of the SetPoint calls.
@@ -779,7 +892,12 @@ function X.ClearPointsOffset(self)
         if p.baseX ~= nil then p.x, p.y, p.baseX, p.baseY = p.baseX, p.baseY, nil, nil end
     end
 end
-function X.ClearAllPoints(self) record(self, "ClearAllPoints"); slots(self).points = {} end
+function X.ClearAllPoints(self)
+    record(self, "ClearAllPoints")
+    local w = W[self]
+    local s9 = w and w.s9
+    if s9 and s9.points and s9.points[1] then s9.points = {} end
+end
 function X.SetAllPoints(self, rel)
     record(self, "SetAllPoints", rel)
     relayout(self)
@@ -1022,9 +1140,11 @@ end
 -- The all-events marker cannot collide with event names or imply explicit registration.
 M.ALL_EVENTS = {}
 function X.RegisterAllEvents(self)
-    local events = rawget(self, "events") or {}
+    local events = rawget(self, "events")
+    if not events then events = {}; rawset(self, "events", events) end
     events[M.ALL_EVENTS] = true
-    self.events = events
+    local frames = rawget(self, "_frames8")
+    if frames and H.noteEventFrame then H.noteEventFrame(frames, self) end
 end
 M.registerAllEvents = X.RegisterAllEvents
 function X.RegisterForClicks(self, ...)
@@ -1690,8 +1810,20 @@ local function eventsOf(self)
     if not e then e = {}; rawset(self, "events", e) end
     return e
 end
-function X.RegisterEvent(self, ev) record(self, "RegisterEvent", ev); eventsOf(self)[ev] = true; return true end
-function X.RegisterUnitEvent(self, ev, ...) record(self, "RegisterUnitEvent", ev, ...); eventsOf(self)[ev] = true; return true end
+function X.RegisterEvent(self, ev)
+    record(self, "RegisterEvent", ev)
+    eventsOf(self)[ev] = true
+    local frames = rawget(self, "_frames8")
+    if frames and H.noteEventFrame then H.noteEventFrame(frames, self) end
+    return true
+end
+function X.RegisterUnitEvent(self, ev, ...)
+    record(self, "RegisterUnitEvent", ev, ...)
+    eventsOf(self)[ev] = true
+    local frames = rawget(self, "_frames8")
+    if frames and H.noteEventFrame then H.noteEventFrame(frames, self) end
+    return true
+end
 -- Store the callback in the existing registration slot, so unregistration
 -- and unit filtering use the same path as a normal frame event.
 local function registerCallback(self, ev, cb, unit, ...)
