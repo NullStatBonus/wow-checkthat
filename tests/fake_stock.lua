@@ -2,6 +2,7 @@
 -- #1121). The captured frames have the right names and parents but never ran their OnLoad, so a player frame showed no health and a chat
 -- tab did not switch. Each definition is applied to the captured frame of its name, or makes the frame.
 local getinfo, unpack = debug.getinfo, unpack or table.unpack
+local jitLib = rawget(_G, "jit")
 local function pack(...) return { ... }, select("#", ...) end
 -- Functions that need the client's own part (protected frames, saved windows), so the model keeps them.
 local MODEL = {}
@@ -116,6 +117,14 @@ return function(st, H, folder, load, open, M)
         if def.intrinsic and not (known and known.intrinsic) then st.frames.templates8[def.name] = def end
     end
     local function build()
+    -- Building 65k polymorphic stock frames overflows LuaJIT's 1000-trace cache 7-13 times per start, wasting CPU and wiping warm harness traces.
+    -- Running build() interpreted is both faster and keeps compiled harness/addon traces intact across reloads.
+    local jitWasOn = jitLib and jitLib.status and jitLib.status()
+    if jitWasOn then jitLib.off() end
+    local function finishJit()
+        if jitWasOn then jitLib.on() end
+    end
+    local okBuild, errBuild = xpcall(function()
     -- Each error of Blizzard's code while the windows are built, by its place (#1154).
     st.stockErrors = {}
     local function failed(what, at, err) table.insert(st.stockErrors, { what = what, at = at or "?", err = err }) end
@@ -303,6 +312,9 @@ return function(st, H, folder, load, open, M)
     st.frames.recorded10, st.frames.rebuilt10 = nil, nil
     for _, e in ipairs(st.frames.onLoadErrors or {}) do if not e.addon then failed("OnLoad", e.stack, e.message) end end
     st.onUIFailure = heard
+    end, debug.traceback)
+    finishJit()
+    if not okBuild then error(errBuild, 0) end
     end
     return { names = names, build = build }
 end

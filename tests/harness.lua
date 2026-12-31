@@ -1763,12 +1763,30 @@ end
 function H.moveInIndex(frames, self, p, isFrame)
     local ix = frames and rawget(frames, "childIndex")
     if not ix then return end
-    if not isFrame then rawset(frames, "childIndex", nil) return end
     if ix.at[self] == nil then return end -- it joins with its new parent when the index grows
-    local old, new = ix.kids[ix.at[self]], p ~= nil and (ix.kids[p] or {}) or nil
-    for i, child in ipairs(old or {}) do if child == self then table.remove(old, i) break end end
-    if new then new[#new + 1] = self; ix.kids[p] = new end
-    ix.moved = ix.moved or {}; ix.moved[self] = ws(self).childOrder
+    local old = ix.kids[ix.at[self]]
+    if old then
+        for i = 1, #old do if old[i] == self then table.remove(old, i) break end end
+    end
+    if p ~= nil then
+        local new = ix.kids[p]
+        if not new then new = {}; ix.kids[p] = new end
+        if isFrame then
+            new[#new + 1] = self
+            ix.moved = ix.moved or {}; ix.moved[self] = ws(self).childOrder
+        else
+            local myOrder = (W[self] and W[self].childOrder) or ix.pos[self] or 0
+            local at = #new + 1
+            local moved, pos = ix.moved, ix.pos
+            while at > 1 do
+                local prev = new[at - 1]
+                local prevOrder = (moved and moved[prev]) or pos[prev] or 0
+                if prevOrder <= myOrder then break end
+                at = at - 1
+            end
+            table.insert(new, at, self)
+        end
+    end
     ix.at[self] = p or false
     if not p then ix.roots[self] = true elseif ix.at[p] == nil then ix.roots[p] = true end
 end
@@ -6811,10 +6829,24 @@ function H.xmlLayout(frames, f, def, parent, depth)
             if nm:find("$", 1, true) then nm = nm:gsub("%$[pP]arent", pname or "") end
             rel = rawget(_G, nm)
         elseif a.relativeKey then
-            rel = parent
-            local rest = a.relativeKey:match("^%$[pP]arent(.*)$")
-            if rest == nil then rel = nil else
-                for k in rest:gmatch("%.([^.]+)") do rel = type(rel) == "table" and rawget(rel, k) or nil end
+            local keys = a._relKeys
+            if keys == nil then
+                local rest = a.relativeKey:match("^%$[pP]arent(.*)$")
+                if rest == nil then
+                    keys = false
+                else
+                    keys = {}
+                    for k in rest:gmatch("%.([^.]+)") do keys[#keys + 1] = k end
+                end
+                a._relKeys = keys
+            end
+            if keys == false then
+                rel = nil
+            else
+                rel = parent
+                for j = 1, #keys do
+                    rel = type(rel) == "table" and rawget(rel, keys[j]) or nil
+                end
             end
         else rel = parent end
         if type(rel) == "table" and a.point then
