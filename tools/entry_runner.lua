@@ -1205,13 +1205,23 @@ local function run(spec, opts)
                 end
             end
         end
-        -- By index: a frame a handler creates gets the event too. Few of the thousands of frames listen, so the first test drops the others.
-        local frames, index, allEvents = cur.st.frames, 0, H.state9.ALL_EVENTS
+        -- Only scan frames that ever registered an event, in rising creation order (same semantics as scanning all frames).
+        local frames, allEvents = cur.st.frames, H.state9.ALL_EVENTS
+        local evFrames = frames.eventFrames
+        local index = 0
         while true do
-            index = index + 1
-            local f = frames[index]
-            if f == nil then break end
-            local evs = rawget(f, "events")
+            local f
+            if evFrames then
+                local nextSlot = H.nextUpdater(evFrames, index, 1)
+                if not nextSlot then break end
+                index = nextSlot
+                f = frames[index]
+            else
+                index = index + 1
+                f = frames[index]
+                if f == nil then break end
+            end
+            local evs = f and rawget(f, "events")
             local heard = type(evs) == "table" and (evs[ev] or evs[allEvents])
             local units = heard and rawget(f, "units")
             local forUnit = heard and (not (units and units[ev]) or units[ev][(...)])
@@ -1222,7 +1232,7 @@ local function run(spec, opts)
                 local ok, err = cur.st.pathCall(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, f, ...)
                 if not ok then return nil, tostring(err) end
                 if not rawget(f, "_blizzard") then fired = fired + 1 end
-            elseif f.scripts.OnEvent then
+            elseif rawget(f, "scripts") and f.scripts.OnEvent then
                 observe(f.scripts.OnEvent)
                 -- WorldMapFrame forwards events to addon providers. Registration alone is not delivery.
                 local st = cur.st
@@ -1237,7 +1247,8 @@ local function run(spec, opts)
                 if not rawget(f, "_blizzard") then fired = fired + 1 end -- level 7: Blizzard's ChatFrame1 is not one of the addon's frames
                 if not ok then return nil, tostring(err) end
                 if real then -- level 7: HookScript("OnEvent") hooks run after the handler, in the order they were added
-                    for _, hook in ipairs(f.hooks.OnEvent or {}) do
+                    local fh = rawget(f, "hooks")
+                    for _, hook in ipairs(fh and fh.OnEvent or {}) do
                         observe(hook)
                         ok, err = cur.st.pathCall(H.budgeted, strict and H.DEFAULT_BUDGET or nil, hook, f, ev, ...)
                         if not ok then return nil, tostring(err) end
@@ -1429,120 +1440,158 @@ local function run(spec, opts)
         if previous and l9 then st.character.closeWindows() end
         plainCreate = _G.CreateFrame
         -- What the shared fake client lacked: a record of the events a frame registered.
+        -- Hoist the event methods once per client so every frame shares the same closures instead of allocating ~9 closures per frame.
         local unitOrder = setmetatable({}, { __mode = "k" }) -- level 7: the units of a unit event, in the order they were named
         local create = _G.CreateFrame
-        local registration -- the event registration methods of a frame, set on each frame CreateFrame makes and on ChatFrame1
-        if not l9 then _G.CreateFrame = function(...) return registration(create(...)) end end
-        registration = function(f)
-            f.events = {}
-            rawset(f, "RegisterEvent", function(self, ev) self.events[ev] = true end)
-            if lifecycle then rawset(f, "UnregisterEvent", function(self, ev) self.events[ev] = nil end) end
-            if timed then -- the client refuses an event it does not have
-                -- Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap H6): the client reads an event name in any case; an unknown name
-                -- (a number or "" too) raises the text with its function name twice for RegisterEvent and UnregisterEvent and once for
-                -- RegisterUnitEvent; no name at all raises the usage text.
-                local function canon(ev)
-                    if type(ev) == "string" and not events[ev] and events[ev:upper()] then return ev:upper() end
-                    return ev
-                end
-                local function register(self, ev, unit)
-                    if ev == nil then error("bad argument #2 to '?' (Usage: local registered = self:" .. (unit and "RegisterUnitEvent(eventName [, unit...])" or "RegisterEvent(eventName)") .. ")", 3) end
-                    ev = canon(ev)
-                    if not events[ev] then
-                        local name = unit and "Frame:RegisterUnitEvent(): " or "Frame:RegisterEvent(): Frame:RegisterEvent(): "
-                        error((name .. "Attempt to register unknown event \"%s\""):format(tostring(ev)), 3)
-                    end
-                    local unavailable = l9 and st.character.state().unavailableEvents
-                    if unavailable and unavailable[ev] then
-                        local level, caller = 3, getinfo(3, "f")
-                        -- Skip the API's protected call and the harness's protected dispatch.
-                        for _ = 1, 2 do
-                            if not caller or (caller.func ~= nativePcall and caller.func ~= nativeXpcall) then break end
-                            level = level + 1
-                            caller = getinfo(level, "f")
-                        end
-                        local target = caller and caller.func
-                        local tailTarget
-                        if target == st.pathCall then
-                            local _, protect = getlocal(level, 1)
-                            local slot = protect == H.budgeted and -2 or -1
-                            -- LuaJIT can remove a tail-returning chunk or callback.
-                            -- pathCall retains that target in its dispatch arguments.
-                            local _, dispatched = getlocal(level, slot)
-                            if type(dispatched) == "function" then
-                                target, tailTarget = dispatched, dispatched
-                            end
-                        end
-                        if opts.chosenDefaults and target and addonHandler(target) then
-                            opts.chosenDefaults["inferred.eventRegistration." .. ev] = true
-                        end
-                        if st.traceGap then st.traceGap(ev, "registration-refused", tailTarget) end
-                        return
-                    end
-                    local had = self.events[ev]
-                    self.events[ev] = true
-                    if st.traceGap then st.traceGap(ev, "registration") end
-                    return ev, not had
-                end
-                -- Level 10: true, or false for an event the frame has already (wiki: API Frame RegisterEvent, #1108).
-                local function registered(new) if st.level10 then return new end end
-                rawset(f, "RegisterEvent", function(self, ev)
-                    local new
-                    ev, new = register(self, ev)
-                    if not ev then return end
-                    local u = rawget(self, "units"); if u then u[ev] = nil end
-                    if unitOrder[self] then unitOrder[self][ev] = nil end
-                    return registered(new)
-                end)
-                -- A unit event reaches the frame only for its units: the first value of the event names the unit.
-                rawset(f, "RegisterUnitEvent", function(self, ev, ...)
-                    local new
-                    ev, new = register(self, ev, true)
-                    if not ev then return end
-                    local units, order = {}, {}
-                    for i = 1, select("#", ...) do local u = select(i, ...); if u and not units[u] then units[u] = true; order[#order + 1] = u end end
-                    if next(units) then local u = rawget(self, "units") or {}; rawset(self, "units", u); u[ev] = units end
-                    unitOrder[self] = unitOrder[self] or {}
-                    unitOrder[self][ev] = order[1] and order or nil
-                    return registered(new)
-                end)
+        local function noteEv(self)
+            local fr = rawget(self, "_frames8") or st.frames
+            if fr and H.noteEventFrame then H.noteEventFrame(fr, self) end
+        end
+        local regEvent, unregEvent, regUnitEvent, unregAllEvents, isEvRegistered
+        regEvent = function(self, ev)
+            local evs = rawget(self, "events")
+            if not evs then evs = {}; rawset(self, "events", evs) end
+            evs[ev] = true
+            noteEv(self)
+        end
+        if lifecycle then
+            unregEvent = function(self, ev)
+                local evs = rawget(self, "events")
+                if evs then evs[ev] = nil end
             end
-            if real then -- level 7: the rest of the game's event registration (wiki: Frame:UnregisterAllEvents, RegisterAllEvents, IsEventRegistered)
-                rawset(f, "UnregisterAllEvents", function(self) self.events = {}; rawset(self, "units", nil); unitOrder[self] = nil end)
-                -- After RegisterAllEvents an UnregisterEvent of one event does not stop it (wiki, patch 8.0.1): the flag is apart from the names.
-                rawset(f, "RegisterAllEvents", H.state9.registerAllEvents)
-                -- true and the units RegisterUnitEvent named, in their order; false for an event the frame does not get, and for one
-                -- it gets only through RegisterAllEvents (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1: BAG_UPDATE and PLAYER_LOGIN)
-                rawset(f, "IsEventRegistered", function(self, ev)
-                    if l9 and ev == nil then error("Usage: IsEventRegistered(event)", 2) end
-                    if type(ev) == "string" and not self.events[ev] and self.events[ev:upper()] then ev = ev:upper() end -- any case (gap H6)
-                    local registered = not not self.events[ev]
-                    local order = registered and unitOrder[self] and unitOrder[self][ev]
-                    if order then return true, unpack(order) end
-                    if l9 then return registered, nil end -- H6 on both clients includes the empty unit result
-                    return registered
-                end)
-                rawset(f, "UnregisterEvent", function(self, ev)
-                    if timed and events then -- gap H6: an event the client does not have raises
-                        if type(ev) == "string" and not events[ev] and events[ev:upper()] then ev = ev:upper() end
-                        if ev ~= nil and not events[ev] then
-                            error(("Frame:UnregisterEvent(): Frame:UnregisterEvent(): Attempt to unregister unknown event \"%s\""):format(tostring(ev)), 2)
+        end
+        if timed then -- the client refuses an event it does not have
+            -- Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap H6): the client reads an event name in any case; an unknown name
+            -- (a number or "" too) raises the text with its function name twice for RegisterEvent and UnregisterEvent and once for
+            -- RegisterUnitEvent; no name at all raises the usage text.
+            local function canon(ev)
+                if type(ev) == "string" and not events[ev] and events[ev:upper()] then return ev:upper() end
+                return ev
+            end
+            local function register(self, ev, unit)
+                if ev == nil then error("bad argument #2 to '?' (Usage: local registered = self:" .. (unit and "RegisterUnitEvent(eventName [, unit...])" or "RegisterEvent(eventName)") .. ")", 3) end
+                ev = canon(ev)
+                if not events[ev] then
+                    local name = unit and "Frame:RegisterUnitEvent(): " or "Frame:RegisterEvent(): Frame:RegisterEvent(): "
+                    error((name .. "Attempt to register unknown event \"%s\""):format(tostring(ev)), 3)
+                end
+                local unavailable = l9 and st.character.state().unavailableEvents
+                if unavailable and unavailable[ev] then
+                    local level, caller = 3, getinfo(3, "f")
+                    -- Skip the API's protected call and the harness's protected dispatch.
+                    for _ = 1, 2 do
+                        if not caller or (caller.func ~= nativePcall and caller.func ~= nativeXpcall) then break end
+                        level = level + 1
+                        caller = getinfo(level, "f")
+                    end
+                    local target = caller and caller.func
+                    local tailTarget
+                    if target == st.pathCall then
+                        local _, protect = getlocal(level, 1)
+                        local slot = protect == H.budgeted and -2 or -1
+                        -- LuaJIT can remove a tail-returning chunk or callback.
+                        -- pathCall retains that target in its dispatch arguments.
+                        local _, dispatched = getlocal(level, slot)
+                        if type(dispatched) == "function" then
+                            target, tailTarget = dispatched, dispatched
                         end
                     end
-                    self.events[ev] = nil
-                    local u = rawget(self, "units"); if u then u[ev] = nil end
-                    if unitOrder[self] then unitOrder[self][ev] = nil end
-                end)
+                    if opts.chosenDefaults and target and addonHandler(target) then
+                        opts.chosenDefaults["inferred.eventRegistration." .. ev] = true
+                    end
+                    if st.traceGap then st.traceGap(ev, "registration-refused", tailTarget) end
+                    return
+                end
+                local evs = rawget(self, "events")
+                if not evs then evs = {}; rawset(self, "events", evs) end
+                local had = evs[ev]
+                evs[ev] = true
+                noteEv(self)
+                if st.traceGap then st.traceGap(ev, "registration") end
+                return ev, not had
+            end
+            -- Level 10: true, or false for an event the frame has already (wiki: API Frame RegisterEvent, #1108).
+            local function registered(new) if st.level10 then return new end end
+            regEvent = function(self, ev)
+                local new
+                ev, new = register(self, ev)
+                if not ev then return end
+                local u = rawget(self, "units"); if u then u[ev] = nil end
+                if unitOrder[self] then unitOrder[self][ev] = nil end
+                return registered(new)
+            end
+            -- A unit event reaches the frame only for its units: the first value of the event names the unit.
+            regUnitEvent = function(self, ev, ...)
+                local new
+                ev, new = register(self, ev, true)
+                if not ev then return end
+                local units, order = {}, {}
+                for i = 1, select("#", ...) do local u = select(i, ...); if u and not units[u] then units[u] = true; order[#order + 1] = u end end
+                if next(units) then local u = rawget(self, "units") or {}; rawset(self, "units", u); u[ev] = units end
+                unitOrder[self] = unitOrder[self] or {}
+                unitOrder[self][ev] = order[1] and order or nil
+                return registered(new)
+            end
+        end
+        if real then -- level 7: the rest of the game's event registration (wiki: Frame:UnregisterAllEvents, RegisterAllEvents, IsEventRegistered)
+            unregAllEvents = function(self) self.events = {}; rawset(self, "units", nil); unitOrder[self] = nil end
+            isEvRegistered = function(self, ev)
+                if l9 and ev == nil then error("Usage: IsEventRegistered(event)", 2) end
+                local evs = rawget(self, "events")
+                if not evs then
+                    if l9 then return false, nil end
+                    return false
+                end
+                if type(ev) == "string" and not evs[ev] and evs[ev:upper()] then ev = ev:upper() end -- any case (gap H6)
+                local registered = not not evs[ev]
+                local order = registered and unitOrder[self] and unitOrder[self][ev]
+                if order then return true, unpack(order) end
+                if l9 then return registered, nil end -- H6 on both clients includes the empty unit result
+                return registered
+            end
+            unregEvent = function(self, ev)
+                if timed and events then -- gap H6: an event the client does not have raises
+                    if type(ev) == "string" and not events[ev] and events[ev:upper()] then ev = ev:upper() end
+                    if ev ~= nil and not events[ev] then
+                        error(("Frame:UnregisterEvent(): Frame:UnregisterEvent(): Attempt to unregister unknown event \"%s\""):format(tostring(ev)), 2)
+                    end
+                end
+                local evs = rawget(self, "events")
+                if evs then evs[ev] = nil end
+                local u = rawget(self, "units"); if u then u[ev] = nil end
+                if unitOrder[self] then unitOrder[self][ev] = nil end
+            end
+        end
+        local registration = function(f)
+            if not rawget(f, "events") then f.events = {} end
+            rawset(f, "RegisterEvent", regEvent)
+            if unregEvent then rawset(f, "UnregisterEvent", unregEvent) end
+            if regUnitEvent then rawset(f, "RegisterUnitEvent", regUnitEvent) end
+            if real then
+                rawset(f, "UnregisterAllEvents", unregAllEvents)
+                rawset(f, "RegisterAllEvents", H.state9.registerAllEvents)
+                rawset(f, "IsEventRegistered", isEvRegistered)
             end
             return f
         end
+        if not l9 then _G.CreateFrame = function(...) return registration(create(...)) end end
         -- Level 9 installs event methods before template OnLoad, so its registrations and unit filters survive creation.
-        if l9 then st.frames.registerCreated = registration end
+        if l9 then
+            st.frames.registerCreated = registration
+            -- Index any frames already registered before the runner attached (e.g. stock frames from stubClient).
+            st.frames.eventFrames = st.frames.eventFrames or {}
+            st.frames.eventListed = st.frames.eventListed or {}
+            for i = 1, #st.frames do
+                local evs = rawget(st.frames[i], "events")
+                if type(evs) == "table" and next(evs) ~= nil then H.noteEventFrame(st.frames, st.frames[i]) end
+            end
+        end
         -- Level 7: Blizzard's ChatFrame1 registers the client's chat events, with the same registration methods as an addon's frame.
         local cf = real and rawget(_G, "ChatFrame1")
         if type(cf) == "table" and rawget(cf, "_blizzard") then
             registration(cf)
             for ev in pairs(events or {}) do if H.isChatEvent(ev, surface and surface.client) then cf.events[ev] = true end end
+            noteEv(cf)
         end
         if opts.prepare then opts.prepare(H, st) end
         if real then -- level 7: item data that comes in fires its events at the addon's frames; the group's uncached items

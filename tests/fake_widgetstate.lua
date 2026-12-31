@@ -189,6 +189,8 @@ local function typedOut(frames, k)
 end
 local function record(self, k, ...)
     if type(self) ~= "table" then return end
+    local fr = rawget(self, "_frames8")
+    if fr and fr.recorded10 and k ~= "SetGradient" then return end
     local c = rawget(self, "calls")
     if not c then c = {}; rawset(self, "calls", c) end
     c[k] = { n = select("#", ...), ... }
@@ -280,6 +282,39 @@ end
 local emptyBeforeSet = { GetStartPoint = true, GetEndPoint = true, GetTextureSliceMode = true, GetTextureSliceMargins = true }
 local function getter(frames, k, slot, defaults)
     local spec = frames.returns and frames.returns[k] or {}
+    local nspec = #spec
+    if nspec == 1 then
+        local r1 = spec[1]
+        local rtype, rnil = r1[1], r1[2]
+        local isBool = rtype == "bool"
+        local isSimple = rtype:match("^Simple") ~= nil
+        local def1 = defaults and defaults["1"]
+        local dflt = DEFAULT9[k]
+        local isFontObj = k == "GetFontObject"
+        local isEmptyBefore = emptyBeforeSet[k]
+        return function(self)
+            local v = type(self) == "table" and slots(self)[slot] or nil
+            if not v and isEmptyBefore then return end
+            if isFontObj and FONT_REFERENCE_KINDS[kindOf(self)] then
+                if not v then return defaultFontReference(self, slots(self)) end
+                local font = v[1]
+                if type(font) == "string" then return rawget(_G, font) or font end
+                return font
+            end
+            local val
+            if v and v.n >= 1 then val = v[1]
+            elseif dflt then
+                local dv = dflt(self)
+                if dv ~= nil then val = dv
+                elseif def1 ~= nil then val = def1
+                else val = H.defaultReturn(frames, k, rtype, rnil) end
+            elseif def1 ~= nil then val = def1
+            else val = H.defaultReturn(frames, k, rtype, rnil) end
+            if isBool and val ~= nil then val = val and true or false end
+            if isSimple and type(val) == "string" then val = rawget(_G, val) or val end
+            return val
+        end
+    end
     return function(self)
         local v = type(self) == "table" and slots(self)[slot] or nil
         if not v and emptyBeforeSet[k] then return end
@@ -303,7 +338,7 @@ local function getter(frames, k, slot, defaults)
             if type(val) == "string" and r[1]:match("^Simple") then val = rawget(_G, val) or val end
             out[i] = val
         end
-        return unpack(out, 1, #spec)
+        return unpack(out, 1, nspec)
     end
 end
 
@@ -323,8 +358,22 @@ end
 -- The frame's rectangle { l, b, w, h } from its anchors and size, or nil while an anchor leads nowhere (the game's GetLeft is nil for
 -- a frame with no anchors). Scales are not applied (unmeasured, chosen, gap W23).
 local function effScale(f)
-    local s, seen = 1, {}
-    while type(f) == "table" and not seen[f] do seen[f] = true; s = s * (W[f] and W[f].scale or 1); f = parentOf(f) end
+    local s, d = 1, 0
+    while type(f) == "table" do
+        d = d + 1
+        if d > 32 then
+            local seen = {}
+            while type(f) == "table" and not seen[f] do seen[f] = true; s = s * (W[f] and W[f].scale or 1); f = parentOf(f) end
+            return s
+        end
+        local wf = W[f]
+        if wf then
+            if wf.scale then s = s * wf.scale end
+            f = wf.parent
+        else
+            break
+        end
+    end
     return s
 end
 -- Absolute rectangle, in screen units: a size and an anchor offset are in the frame's own scale, so the effective scale of the frame
@@ -424,7 +473,7 @@ computeRect = function(self, depth, memo)
     local w, h = (W[self] and W[self].w or 0) * sc, (W[self] and W[self].h or 0) * sc
     local left, right, cx, bottom, top, cy
     local measured = level10(self)
-    if measured then
+    if measured and #pts > 1 then
         local byName = {}
         for _, p in ipairs(pts) do byName[p.point] = p end
         pts = {}
@@ -602,7 +651,8 @@ X.CanWordWrap = wraps
 function X.SetVertexColor(self, ...)
     record(self, "SetVertexColor", ...)
     -- One color for all four corners replaces an earlier gradient (inferred, gap W23). The renderer reads this.
-    slots(self).gradientReplaced = rawget(self, "calls").SetGradient
+    local calls = rawget(self, "calls")
+    slots(self).gradientReplaced = calls and calls.SetGradient or nil
     ctx.setColor(self, true, ...)
 end
 function X.GetVertexColor(self) return ctx.getColor(self, true) end
@@ -1022,9 +1072,11 @@ end
 -- The all-events marker cannot collide with event names or imply explicit registration.
 M.ALL_EVENTS = {}
 function X.RegisterAllEvents(self)
-    local events = rawget(self, "events") or {}
+    local events = rawget(self, "events")
+    if not events then events = {}; rawset(self, "events", events) end
     events[M.ALL_EVENTS] = true
-    self.events = events
+    local frames = rawget(self, "_frames8")
+    if frames and H.noteEventFrame then H.noteEventFrame(frames, self) end
 end
 M.registerAllEvents = X.RegisterAllEvents
 function X.RegisterForClicks(self, ...)
@@ -1690,8 +1742,20 @@ local function eventsOf(self)
     if not e then e = {}; rawset(self, "events", e) end
     return e
 end
-function X.RegisterEvent(self, ev) record(self, "RegisterEvent", ev); eventsOf(self)[ev] = true; return true end
-function X.RegisterUnitEvent(self, ev, ...) record(self, "RegisterUnitEvent", ev, ...); eventsOf(self)[ev] = true; return true end
+function X.RegisterEvent(self, ev)
+    record(self, "RegisterEvent", ev)
+    eventsOf(self)[ev] = true
+    local frames = rawget(self, "_frames8")
+    if frames and H.noteEventFrame then H.noteEventFrame(frames, self) end
+    return true
+end
+function X.RegisterUnitEvent(self, ev, ...)
+    record(self, "RegisterUnitEvent", ev, ...)
+    eventsOf(self)[ev] = true
+    local frames = rawget(self, "_frames8")
+    if frames and H.noteEventFrame then H.noteEventFrame(frames, self) end
+    return true
+end
 -- Store the callback in the existing registration slot, so unregistration
 -- and unit filtering use the same path as a normal frame event.
 local function registerCallback(self, ev, cb, unit, ...)

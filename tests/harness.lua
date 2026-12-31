@@ -539,18 +539,22 @@ local function inCombat() return _G.InCombatLockdown and _G.InCombatLockdown() e
 local function runScript(f, ev, ...)
     -- The recorder reads slots 3–5 after a tail call. Two scripts can use the
     -- same game function, so keep the active registration as well as the target.
-    local callback = f.scripts[ev]
-    local slots, key = f.scripts, ev
+    local sc = rawget(f, "scripts")
+    local callback = sc and sc[ev]
+    local slots, key = sc, ev
     local visual = ev == "OnClick" and H.visual
     if callback then
         if visual then visual.callback(f, callback) end
         callback(f, ...)
     end
-    slots = f.hooks[ev]
-    for i, hook in ipairs(slots or {}) do
-        callback, key = hook, i
-        if visual then visual.callback(f) end
-        callback(f, ...)
+    local hk = rawget(f, "hooks")
+    slots = hk and hk[ev]
+    if slots then
+        for i, hook in ipairs(slots) do
+            callback, key = hook, i
+            if visual then visual.callback(f) end
+            callback(f, ...)
+        end
     end
 end
 
@@ -785,12 +789,15 @@ end
 -- fake client (the state driver manager) sets attributes through this too, past the combat rule a protected frame has.
 local function setAttr(f, name, value)
     if type(name) == "string" then name = name:lower() end
-    f.attrs[name] = value
+    local a = rawget(f, "attrs")
+    if not a then a = {}; rawset(f, "attrs", a) end
+    a[name] = value
     runScript(f, "OnAttributeChanged", name, value)
 end
 local function getAttr(f, name)
     if type(name) == "string" then name = name:lower() end
-    return f.attrs[name]
+    local a = rawget(f, "attrs")
+    return a and a[name] or nil
 end
 H.setAttr = setAttr
 H.setShown = function(f, v) return setShown(f, v) end
@@ -827,9 +834,10 @@ local function ws(f) local s = W[f]; if not s then s = {}; W[f] = s; wSerial = w
 function H.eventScript(f,ev,fn)
     local frames = rawget(f, "_frames8")
     local st = frames and frames.st
-    if ev == "OnUpdate" and fn then H.noteUpdater(f) end
+    if ev == "OnUpdate" and fn then H.noteUpdater(f)
+    elseif ev == "OnSizeChanged" and fn then H.noteSizeWatcher(f) end
     if st and st.noteCallback then st.noteCallback(fn) end
-    if st and st.traceScript then st.traceScript(f.scripts, ev, fn) end
+    if st and st.traceScript then st.traceScript(rawget(f, "scripts"), ev, fn) end
     local map=W[f] and W[f].intrinsicScripts
     local hook=map and map[ev]
     if not hook or fn==hook.combined then return fn end
@@ -842,13 +850,26 @@ end
 
 -- Shown, with every parent shown too (the game's IsVisible). A loop of parents counts as hidden.
 local function visible(f)
-    local seen = {}
+    local d = 0
     while type(f) == "table" do -- a parent that is no table (an addon passed a function, #387) ends the walk
-        if seen[f] or not rawget(f, "shown") then return false end
+        if not rawget(f, "shown") then return false end
         local frames = rawget(f, "_frames8")
         if frames and frames.rolesetFilter and frames.rolesetFilter(f) then return false end
-        seen[f] = true
-        f = W[f] and W[f].parent
+        d = d + 1
+        if d > 32 then
+            local seen = {}
+            while type(f) == "table" do
+                if seen[f] or not rawget(f, "shown") then return false end
+                local fr = rawget(f, "_frames8")
+                if fr and fr.rolesetFilter and fr.rolesetFilter(f) then return false end
+                seen[f] = true
+                local wf = W[f]
+                f = wf and wf.parent
+            end
+            return true
+        end
+        local wf = W[f]
+        f = wf and wf.parent
     end
     return true
 end
@@ -985,10 +1006,26 @@ local REAL = {
         end
     end,
     GetTextColor = function(self) return getColor(self, colorSteps and self.kind == "FontString") end,
-    GetScript = function(self, ev) return self.scripts[ev] end,
+    GetScript = function(self, ev) local sc = rawget(self, "scripts"); return sc and sc[ev] or nil end,
     -- SetScript replaces the handler and clears the hooks on it (wiki: ScriptRegion:HookScript)
-    SetScript = function(self, ev, fn) if fn then needsScript(self, "SetScript", ev) end; self.scripts[ev] = H.eventScript(self,ev,fn); self.hooks[ev] = nil end,
-    RegisterEvent = function(self, ev) if type(ev) == "string" then local e = rawget(self, "events"); if type(e) ~= "table" then e = {}; rawset(self, "events", e) end; e[ev] = true; return true end end,
+    SetScript = function(self, ev, fn)
+        if fn then needsScript(self, "SetScript", ev) end
+        local sc = rawget(self, "scripts")
+        if not sc then sc = H.scriptTable(rawget(self, "_frames8"), self); rawset(self, "scripts", sc) end
+        sc[ev] = H.eventScript(self,ev,fn)
+        local hk = rawget(self, "hooks")
+        if hk then hk[ev] = nil end
+    end,
+    RegisterEvent = function(self, ev)
+        if type(ev) == "string" then
+            local e = rawget(self, "events")
+            if type(e) ~= "table" then e = {}; rawset(self, "events", e) end
+            e[ev] = true
+            local fr = rawget(self, "_frames8")
+            if fr then H.noteEventFrame(fr, self) end
+            return true
+        end
+    end,
     UnregisterEvent = function(self, ev) local e = rawget(self, "events"); if type(e) == "table" and ev ~= nil then e[ev] = nil; return true end end,
     GetAlpha = function(self) return W[self] and W[self].alpha or 1 end,
     SetAlpha = function(self, a) H.usage(self, tonumber(a), "SetAlpha", "alpha"); ws(self).alpha = colorChannel(a) end,
@@ -1457,12 +1494,49 @@ H.defaultReturn = defaultReturn
 local function typedMember(frames, k)
     local spec = frames.returns and frames.returns[k]
     if not spec then return nil end
+    local nspec = #spec
+    if nspec == 0 then
+        return function(self, ...)
+            if not frames.recorded10 then
+                local c = rawget(self, "calls"); if not c then c = {}; rawset(self, "calls", c) end
+                c[k] = { n = select("#", ...), ... }
+            end
+        end
+    end
+    local dynamic = false
+    for i = 1, nspec do
+        local rtype, nilable = spec[i][1], spec[i][2]
+        if not nilable and (rtype == "vector3" or rtype:match("^Simple") or WIDGET_TYPES[rtype]) then dynamic = true; break end
+    end
+    if not dynamic then
+        if nspec == 1 then
+            local v1 = defaultReturn(frames, k, spec[1][1], spec[1][2])
+            return function(self, ...)
+                if not frames.recorded10 then
+                    local c = rawget(self, "calls"); if not c then c = {}; rawset(self, "calls", c) end
+                    c[k] = { n = select("#", ...), ... }
+                end
+                return v1
+            end
+        end
+        local vals = {}
+        for i = 1, nspec do vals[i] = defaultReturn(frames, k, spec[i][1], spec[i][2]) end
+        return function(self, ...)
+            if not frames.recorded10 then
+                local c = rawget(self, "calls"); if not c then c = {}; rawset(self, "calls", c) end
+                c[k] = { n = select("#", ...), ... }
+            end
+            return unpack(vals, 1, nspec)
+        end
+    end
     return function(self, ...)
-        rawset(self, "calls", rawget(self, "calls") or {})
-        self.calls[k] = { n = select("#", ...), ... }
+        if not frames.recorded10 then
+            local c = rawget(self, "calls"); if not c then c = {}; rawset(self, "calls", c) end
+            c[k] = { n = select("#", ...), ... }
+        end
         local out = {}
         for i, r in ipairs(spec) do out[i] = defaultReturn(frames, k, r[1], r[2]) end
-        return unpack(out, 1, #spec)
+        return unpack(out, 1, nspec)
     end
 end
 -- A texture or font string of a frame. Level 9 (#405): a name is the region's global name with $parent filled in, as the game
@@ -1482,37 +1556,53 @@ H.state9 = assert(loadfile(here .. "/fake_widgetstate.lua"))({ H = H, W = W, ws 
     newActor = function(scene, name, template) return stubFrame(rawget(scene, "_frames8"), template, name, "ModelSceneActor", scene) end })
 H.moveCursor = H.state9.moveCursor -- level 9: put the cursor over a frame, or at a point (tests/fake_widgetstate.lua)
 -- Level 9 only (levels 7 and 8 keep the stub: the attribute stays unset).
-local function setAttributeNoHandler9(self, a, v) if type(a) == "string" then a = a:lower() end; self.attrs[a] = v end
-local function member(frames, k)
-    if frames.l9 and frames.real and k == "SetAttributeNoHandler" then return setAttributeNoHandler9 end
+local function setAttributeNoHandler9(self, a, v)
+    if type(a) == "string" then a = a:lower() end
+    local at = rawget(self, "attrs")
+    if not at then at = {}; rawset(self, "attrs", at) end
+    at[a] = v
+end
+local function member(frames, k, noCache)
+    local mc = not noCache and frames.memberCache
+    if mc then local hit = mc[k]; if hit then return hit end end
+    local function cache(fn)
+        if not noCache then
+            mc = frames.memberCache
+            if not mc then mc = {}; frames.memberCache = mc end
+            mc[k] = fn
+        end
+        return fn
+    end
+    if frames.l9 and frames.real and k == "SetAttributeNoHandler" then return cache(setAttributeNoHandler9) end
     -- SecureHelper clears its dispatch key inside OnAttributeChanged.
     if frames.l9 and frames.real and k == "ClearAttribute" then
-        return function(self,name)
+        return cache(function(self,name)
             local present=getAttr(self,name)~=nil
             setAttributeNoHandler9(self,name,nil)
             return present
-        end
+        end)
     end
-    if frames.l9 and frames.real and k == "ClearAttributes" then return function(self) self.attrs={} end end
-    if frames.l9 and k == "GetName" then return function(self) return (H.widgetName(self)) end end
-    if frames.real and REAL[k] then return REAL[k] end
+    if frames.l9 and frames.real and k == "ClearAttributes" then return cache(function(self) rawset(self, "attrs", {}) end) end
+    if frames.l9 and k == "GetName" then return cache(function(self) return (H.widgetName(self)) end) end
+    if frames.real and REAL[k] then return cache(REAL[k]) end
     -- Level 9 (feat/l9-v17-consumers): a method the measured widget readings (tests/fake_recorded.lua, st.measuredWidgets) answer; a method
     -- a model above answers (REAL8, the tooltip tables) never gets here.
     if frames.l9 and frames.measured9 and frames.measured9[k] then
         local measured, answer, NO, rest = frames.measured9, frames.measured9[k], frames.noAnswer9, nil
-        return function(self, ...) -- the measured answer, or (it answers NO) the answer without it
-            local n, args = select("#", ...), { ... }
-            local function done(...)
-                if (...) ~= NO then return ... end
-                if not rest then frames.measured9 = nil; rest = member(frames, k); frames.measured9 = measured end
-                return rest(self, unpack(args, 1, n))
-            end
-            return done(answer(self, ...))
-        end
+        return cache(function(self, ...) -- the measured answer, or (it answers NO) the answer without it
+            local r = answer(self, ...)
+            if r ~= NO then return r end
+            if not rest then frames.measured9 = nil; rest = member(frames, k, true); frames.measured9 = measured end
+            return rest(self, ...)
+        end)
     end
-    if k == "SetScript" then return function(self, ev, fn) self.scripts[ev] = H.eventScript(self,ev,fn) end end
+    if k == "SetScript" then return cache(function(self, ev, fn)
+        local sc = rawget(self, "scripts")
+        if not sc then sc = H.scriptTable(frames, self); rawset(self, "scripts", sc) end
+        sc[ev] = H.eventScript(self,ev,fn)
+    end) end
     if k == "HookScript" then
-        return function(self, ev, fn)
+        return cache(function(self, ev, fn)
             if fn then needsScript(self, "HookScript", ev) end
             -- A client on the processor path has no OnTooltipSetItem script on its tooltip: registering the hook fails (measured; the message is not).
             if ev == "OnTooltipSetItem" and TIP[self] and frames.surface and frames.surface.tooltipHooks == "processor" then
@@ -1521,43 +1611,52 @@ local function member(frames, k)
             -- Level 7: a hook on a script with no handler is the handler (wiki: "equivalent to SetScript"), and it returns true.
             local remember = frames.st and frames.st.traceScript
             if frames.st and frames.st.noteCallback then frames.st.noteCallback(fn) end
-            if frames.real and not self.scripts[ev] then
-                self.scripts[ev] = fn
-                if ev == "OnUpdate" and fn then H.noteUpdater(self) end
-                if remember then remember(self.scripts, ev, fn) end
+            local sc = rawget(self, "scripts")
+            if not sc then sc = H.scriptTable(frames, self); rawset(self, "scripts", sc) end
+            if frames.real and not sc[ev] then
+                sc[ev] = fn
+                if ev == "OnUpdate" and fn then H.noteUpdater(self)
+                elseif ev == "OnSizeChanged" and fn then H.noteSizeWatcher(self) end
+                if remember then remember(sc, ev, fn) end
                 return true
             end
-            self.hooks[ev] = self.hooks[ev] or {}; table.insert(self.hooks[ev], fn)
-            if remember then remember(self.hooks[ev], #self.hooks[ev], fn) end
+            local hk = rawget(self, "hooks")
+            if not hk then hk = {}; rawset(self, "hooks", hk) end
+            hk[ev] = hk[ev] or {}; table.insert(hk[ev], fn)
+            if ev == "OnSizeChanged" and fn then H.noteSizeWatcher(self) end
+            if remember then remember(hk[ev], #hk[ev], fn) end
             if frames.real then return true end
-        end
+        end)
     end
-    if k == "SetAttribute" then return function(self, a, v) self.attrs[a] = v end end
+    if k == "SetAttribute" then return cache(function(self, a, v)
+        local at = rawget(self, "attrs"); if not at then at = {}; rawset(self, "attrs", at) end
+        at[a] = v
+    end) end
     -- Level 7: whether the widget type has a script handler, from the census (each kind's HasScript, measured 2026-11-28).
     if k == "HasScript" and frames.scripts then
-        return function(self, n)
+        return cache(function(self, n)
             for _, s in ipairs(frames.scripts[self.kind or "Frame"] or frames.scripts.Frame or {}) do if s == n then return true end end
             return false
-        end
+        end)
     end
-    if k == "Show" then return function(self) setShown(self, true) end end
-    if k == "Hide" then return function(self) setShown(self, false) end end
-    if k == "IsShown" or k == "IsVisible" then return function(self) return self.shown end end
+    if k == "Show" then return cache(function(self) setShown(self, true) end) end
+    if k == "Hide" then return cache(function(self) setShown(self, false) end) end
+    if k == "IsShown" or k == "IsVisible" then return cache(function(self) return self.shown end) end
     -- A chainable frame here would never terminate a parent walk (e.g. an embedded library looking up a style).
-    if k == "GetParent" and not frames.real then return REAL.GetParent end
-    if k == "GetFrameLevel" and not frames.real then return H.state9.levelOf end
-    if k == "GetPoint" and not frames.l9 then return function() return "CENTER", nil, "CENTER", 0, 0 end end
-    if k == "GetStringHeight" and not frames.l9 then return function() return 40 end end
-    if k == "GetStringWidth" and not frames.l9 then return function() return 80 end end
-    if k == "GetText" then return function(self) return self.text or "" end end
-    if k == "SetText" and not frames.l9 then return function(self, v) self.text = v end end
-    if k == "SetShown" then return function(self, v) setShown(self, v) end end
-    if k == "GetWidth" or k == "GetHeight" then return function() return 100 end end
+    if k == "GetParent" and not frames.real then return cache(REAL.GetParent) end
+    if k == "GetFrameLevel" and not frames.real then return cache(H.state9.levelOf) end
+    if k == "GetPoint" and not frames.l9 then return cache(function() return "CENTER", nil, "CENTER", 0, 0 end) end
+    if k == "GetStringHeight" and not frames.l9 then return cache(function() return 40 end) end
+    if k == "GetStringWidth" and not frames.l9 then return cache(function() return 80 end) end
+    if k == "GetText" then return cache(function(self) return self.text or "" end) end
+    if k == "SetText" and not frames.l9 then return cache(function(self, v) self.text = v end) end
+    if k == "SetShown" then return cache(function(self, v) setShown(self, v) end) end
+    if k == "GetWidth" or k == "GetHeight" then return cache(function() return 100 end) end
     -- Level 7: a region has its name and its frame as parent
     if k == "CreateFontString" or k == "CreateTexture"
         or frames.l9 and (k == "CreateMaskTexture" or k == "CreateLine" or k == "CreateVectorGraphics") then
         local kind = k:sub(7)
-        return function(self, n, layer, template, sublevel)
+        return cache(function(self, n, layer, template, sublevel)
             if kind == "FontString" then sublevel = nil end
             local region = H.makeRegion(frames, self, n, kind, layer, sublevel, kind == "VectorGraphics" and template or nil)
             if frames.l9 and kind == "FontString" then
@@ -1565,33 +1664,38 @@ local function member(frames, k)
                 ws(region).needsFont = true
                 if template and template ~= "" then region:SetFontObject(template) end
             end
-            if frames.l9 and frames.st and frames.st.sourceLocation then
+            if frames.l9 and not frames.recorded10 and frames.st and frames.st.sourceLocation then
                 ws(region).sourceLocation = frames.st.sourceLocation(3)
             end
             if kind == "Line" and template == "MagnetismPreviewLineTemplate" then
                 _G.Mixin(region, _G.MagnetismPreviewLineMixin)
             end
             return region
-        end
+        end)
     end
-    if k == "CreateAnimationGroup" then return function(self) if frames.l9 then return H.makeAnimGroup(frames, self) end return stubFrame(frames) end end
+    if k == "CreateAnimationGroup" then return cache(function(self) if frames.l9 then return H.makeAnimGroup(frames, self) end return stubFrame(frames) end) end
     -- Level 9: a setter keeps its state and the getter of its slot answers it; an unset getter answers its default.
-    if frames.l9 then local m = H.state9.member(frames, k); if m then return m end end
+    if frames.l9 then local m = H.state9.member(frames, k); if m then return cache(m) end end
     -- Level 8: a documented method answers its typed default (#367).
     local typed = frames.l8 and typedMember(frames, k)
-    if typed then return typed end
+    if typed then return cache(typed) end
     -- chainable: GetNormalTexture():SetTexCoord() works. The last arguments of each call are kept in .calls.
-    return function(self, ...)
-        rawset(self, "calls", rawget(self, "calls") or {})
-        self.calls[k] = { n = select("#", ...), ... }
+    local reuseAnswer = k:find("^Set") and not k:find("^Set[Uu]p") or k:find("^Update") or k:find("^Refresh")
+    return cache(function(self, ...)
+        if not frames.recorded10 then
+            local c = rawget(self, "calls"); if not c then c = {}; rawset(self, "calls", c) end
+            c[k] = { n = select("#", ...), ... }
+        end
         -- At level 10 Blizzard's code makes such calls at each event: one answer for each method, or the client grows all the time. Only for
         -- a method that acts. One that makes an object gives a new one each time (AlertFrame:AddQueuedAlertFrameSubSystem).
-        if not (frames.st and frames.st.level10 and (k:find("^Set") and not k:find("^Set[Uu]p") or k:find("^Update") or k:find("^Refresh"))) then return stubFrame(frames) end
-        local answers = ws(self).answers or {}
-        ws(self).answers = answers
-        answers[k] = answers[k] or stubFrame(frames)
-        return answers[k]
-    end
+        if not (reuseAnswer and frames.st and frames.st.level10) then return stubFrame(frames) end
+        local w = ws(self)
+        local answers = w.answers
+        if not answers then answers = {}; w.answers = answers end
+        local ans = answers[k]
+        if not ans then ans = stubFrame(frames); answers[k] = ans end
+        return ans
+    end)
 end
 
 -- The names a frame of this widget type made from these templates (a comma or space list) answers to: the type's methods, and
@@ -1818,7 +1922,8 @@ local function reportSize(f)
     -- A part of a stock frame or template has its first layout behind it: only a later change is news.
     local first = state.sentW == nil and (state.settled or state.census or not state.resized and not state.createdAs)
     state.sentW, state.sentH = w, h
-    if first or not (f.scripts.OnSizeChanged or f.hooks.OnSizeChanged) or state.intrinsicScripts and state.intrinsicScripts.OnSizeChanged then return end
+    local sc, hk = rawget(f, "scripts"), rawget(f, "hooks")
+    if first or not ((sc and sc.OnSizeChanged) or (hk and hk.OnSizeChanged)) or state.intrinsicScripts and state.intrinsicScripts.OnSizeChanged then return end
     runScript(f, "OnSizeChanged", w, h)
 end
 -- The stock interface is laid out before an addon loads, so its frames have nothing to report then.
@@ -1833,16 +1938,24 @@ function H.reportSizes(frames)
     for _ = 1, 20 do -- a handler can change another size; what is still moving after 20 rounds goes on in the next frame
         if not frames.sizeDirty then return end
         frames.sizeDirty = nil
-        for i = 1, #frames do
-            local f = frames[i]
-            if f.scripts and (f.scripts.OnSizeChanged or f.hooks.OnSizeChanged) then reportSize(f) end
+        local watchers = frames.sizeWatchers
+        if watchers then
+            local idx = 1
+            while idx <= #watchers do
+                local f = frames[watchers[idx]]
+                if f then
+                    local sc, hk = rawget(f, "scripts"), rawget(f, "hooks")
+                    if (sc and sc.OnSizeChanged) or (hk and hk.OnSizeChanged) then reportSize(f) end
+                end
+                idx = idx + 1
+            end
         end
     end
 end
 local function readDimensions(self, ignoreRect)
     local frames = rawget(self, "_frames8")
     local w, h = dimensions(self, ignoreRect)
-    if frames and frames.l9 and self.scripts then reportSize(self) end -- the caller gets the size its script then may change
+    if frames and frames.l9 and rawget(self, "scripts") then reportSize(self) end -- the caller gets the size its script then may change
     return w, h
 end
 H.FRAME_KIND = {}
@@ -1856,10 +1969,10 @@ local REAL8 = {
     end,
     IsObjectType = function(self, t)
         if type(t) ~= "string" then return false end
-        local want, k, seen = t:lower(), tostring(self.kind or "Frame"):lower(), {}
-        while k and not seen[k] do
+        local want, k = t:lower(), tostring(self.kind or "Frame"):lower()
+        for _ = 1, 12 do
+            if not k then return false end
             if k == want then return true end
-            seen[k] = true
             k = WIDGET_PARENT[k]
         end
         return false
@@ -1915,8 +2028,22 @@ local REAL8 = {
     GetNineSlicePiece = function(self, name) return rawget(self, name) end,
     GetScrollChild = function(self) return W[self] and W[self].scrollChild end,
     GetEffectiveScale = function(self)
-        local s, f, seen = 1, self, {}
-        while f and not seen[f] do seen[f] = true; s = s * (W[f] and W[f].scale or 1); f = W[f] and W[f].parent end
+        local s, f, d = 1, self, 0
+        while f do
+            d = d + 1
+            if d > 32 then
+                local seen = {}
+                while f and not seen[f] do seen[f] = true; s = s * (W[f] and W[f].scale or 1); f = W[f] and W[f].parent end
+                return s
+            end
+            local wf = W[f]
+            if wf then
+                if wf.scale then s = s * wf.scale end
+                f = wf.parent
+            else
+                break
+            end
+        end
         return s
     end,
 }
@@ -2064,92 +2191,124 @@ local function sharedMeta(frames, kind, census)
         local requiresArg = frames.l9 and NEEDS_ARGUMENT9[k]
         local lineAnchor = frames.l9 and (key == "line" or key == "census9:line") and (k == "GetPoint" or k == "GetNumPoints")
         local htmlArgs = frames.l9 and (key == "simplehtml" or key == "census9:simplehtml") and HTML_FORMAT_ARGS9[k]
-        local fn = function(self, ...)
-            if lineAnchor then error("Line:" .. k .. "(): Wrong object type for function", 2) end
-            if requiresArg and select("#", ...) == 0 then
-                error("Usage: " .. k .. " requires an argument", 2)
-            end
-            local real = (vector and vector[k])
-                or (type(self) == "table" and TIP[self] and ((frames.l9 and TOOLTIP9[k]) or TOOLTIP7[k])) or REAL8[k]
-                or (frames.l9 and SMF9[k] and type(self) == "table" and (tostring(rawget(self, "kind")):lower() == "scrollingmessageframe"
-                    or (H.widgetName(self) or ""):match("^ChatFrame%d+$")) and smfMethod(k)) or member(frames, k)
-            if type(self) == "table" and self.protected and combatRestricted(frames,k) then
-                if inCombat() and not (frames.st and frames.st.secureCall and frames.st.secureCall(k, self)) then
-                    if frames.st then
-                        frames.st.blockedActions = frames.st.blockedActions or {}
-                        frames.st.blockedActions[#frames.st.blockedActions + 1] = { addon = "Addon", action = k, frame = self.name }
+        local restricted = combatRestricted(frames, k)
+        local hasTip = (frames.l9 and TOOLTIP9[k]) or TOOLTIP7[k]
+        local hasSmf = frames.l9 and SMF9[k]
+        local hasVec = vector and vector[k]
+        local specialKind = k == "SetPoint" or k == "SetValue" or k == "GetValue" or k == "SetMinMaxValues" or (frames.l9 and H.slider10[k])
+        local cachedReal, cachedGen
+        local fn
+        if not lineAnchor and not requiresArg and not htmlArgs and not restricted and not hasTip and not hasSmf and not hasVec and not specialKind then
+            if REAL8[k] then
+                fn = REAL8[k]
+            else
+                fn = function(self, ...)
+                    local gen = frames.memberGen or 0
+                    if cachedGen ~= gen then
+                        cachedReal = member(frames, k)
+                        cachedGen = gen
                     end
-                    for _, fr in ipairs(frames) do
-                        local evs, sc = rawget(fr, "events"), rawget(fr, "scripts")
-                        if type(evs) == "table" and evs.ADDON_ACTION_BLOCKED and type(sc) == "table" and sc.OnEvent then
-                            pcall(sc.OnEvent, fr, "ADDON_ACTION_BLOCKED", "Addon", k)
+                    return cachedReal(self, ...)
+                end
+            end
+        else
+            local smfFn = hasSmf and smfMethod(k) or nil
+            fn = function(self, ...)
+                if lineAnchor then error("Line:" .. k .. "(): Wrong object type for function", 2) end
+                if requiresArg and select("#", ...) == 0 then
+                    error("Usage: " .. k .. " requires an argument", 2)
+                end
+                local real = hasVec
+                    or (hasTip and type(self) == "table" and TIP[self] and hasTip)
+                    or REAL8[k]
+                    or (smfFn and type(self) == "table" and (tostring(rawget(self, "kind")):lower() == "scrollingmessageframe"
+                        or (H.widgetName(self) or ""):match("^ChatFrame%d+$")) and smfFn)
+                if not real then
+                    local gen = frames.memberGen or 0
+                    if cachedGen ~= gen then
+                        cachedReal = member(frames, k)
+                        cachedGen = gen
+                    end
+                    real = cachedReal
+                end
+                if restricted and type(self) == "table" and self.protected then
+                    if inCombat() and not (frames.st and frames.st.secureCall and frames.st.secureCall(k, self)) then
+                        if frames.st then
+                            frames.st.blockedActions = frames.st.blockedActions or {}
+                            frames.st.blockedActions[#frames.st.blockedActions + 1] = { addon = "Addon", action = k, frame = self.name }
                         end
+                        for _, fr in ipairs(frames) do
+                            local evs, sc = rawget(fr, "events"), rawget(fr, "scripts")
+                            if type(evs) == "table" and evs.ADDON_ACTION_BLOCKED and type(sc) == "table" and sc.OnEvent then
+                                pcall(sc.OnEvent, fr, "ADDON_ACTION_BLOCKED", "Addon", k)
+                            end
+                        end
+                        error(("Interface action failed because of an AddOn: %s on protected frame %s in combat"):format(k, tostring(self.name)), 2)
                     end
-                    error(("Interface action failed because of an AddOn: %s on protected frame %s in combat"):format(k, tostring(self.name)), 2)
                 end
-            end
-            -- Level 8: a protected frame anchors to any frame; one anchored to a font string ignores the call without an error
-            -- (wiki: API ScriptRegionResizing SetPoint, Details). Level 7 raised for any frame but UIParent.
-            if k == "SetPoint" and type(self) == "table" and self.protected then
-                local rel = select(2, ...)
-                if type(rel) == "string" then rel = rawget(_G, rel) end
-                if type(rel) == "table" and tostring(rel.kind):lower() == "fontstring" then return end
-            end
-            -- Both W23 runs set the value before the first range. Fresh bars and sliders stay at zero.
-            if frames.l9 and k == "SetValue" and (key == "slider" or key == "statusbar") and ws(self).lo == nil then return end
-            if frames.l9 and k == "SetValue" and kind and kind:lower() == "statusbar" then
-                local before = self:GetValue()
-                if frames.st and frames.st.level10 then before = ws(self).value end -- the first value always tells (#1108)
-                H.state9.setStatusValue(self, ...)
-                local value = self:GetValue()
-                if value ~= before then runScript(self, "OnValueChanged", value) end
-                return
-            end
-            local ten = frames.l9 and frames.st and frames.st.level10 and type(self) == "table"
-            -- Measured on both clients (CTSample values, #1108): a status bar that has no value yet answers its minimum.
-            if ten and k == "GetValue" and kind and kind:lower() == "statusbar" and W[self] and W[self].value == nil then return W[self].lo or 0 end
-            if ten and H.slider10[k] and kind and kind:lower() == "slider" then return H.slider10[k](self, real, census, ...) end
-            if frames.l9 and k == "SetMinMaxValues" and kind and (kind:lower() == "statusbar" or key == "slider") then
-                local lo, hi = self:GetMinMaxValues()
-                if ten and ws(self).lo == nil then lo = nil end -- the first range always tells, also 0 to 0
-                local from, to = tonumber((...)) or 0, tonumber((select(2, ...))) or 0
-                -- Measured (CTProbeWidgets, gap W23): a reversed range is an error on a Slider, and the upper value twice on a StatusBar.
-                if from > to then
-                    if key == "slider" then error("Slider:SetMinMaxValues(): max must be >= min", 2) end
-                    from = to
+                -- Level 8: a protected frame anchors to any frame; one anchored to a font string ignores the call without an error
+                -- (wiki: API ScriptRegionResizing SetPoint, Details). Level 7 raised for any frame but UIParent.
+                if k == "SetPoint" and type(self) == "table" and self.protected then
+                    local rel = select(2, ...)
+                    if type(rel) == "string" then rel = rawget(_G, rel) end
+                    if type(rel) == "table" and tostring(rel.kind):lower() == "fontstring" then return end
                 end
-                real(self, from, to, select(3, ...))
-                local newLo, newHi = self:GetMinMaxValues()
-                if newLo ~= lo or newHi ~= hi then runScript(self, "OnMinMaxChanged", newLo, newHi) end
-                -- A narrower range moves the value into it. A value that nobody set does not move and tells nothing (#1108).
-                if ten and ws(self).value == nil then return end
-                if H.inRange(self, self:GetValue()) ~= self:GetValue() then self:SetValue(self:GetValue()) end
-                return
-            end
-            if frames.l9 and key == "slider" and k == "SetValue" then
-                local before = self:GetValue()
-                real(self, H.inRange(self, tonumber((...)) or 0))
-                local value = self:GetValue()
-                if value ~= before then runScript(self, "OnValueChanged", value, false) end
-                return
-            end
-            if htmlArgs then
-                local tag = type((...)) == "string" and (...):upper()
-                if not HTML_TAG9[tag] or select(htmlArgs, ...) == nil then
-                    error("Usage: SimpleHTML:" .. k .. " requires a text type and its formatting arguments", 2)
+                -- Both W23 runs set the value before the first range. Fresh bars and sliders stay at zero.
+                if frames.l9 and k == "SetValue" and (key == "slider" or key == "statusbar") and ws(self).lo == nil then return end
+                if frames.l9 and k == "SetValue" and kind and kind:lower() == "statusbar" then
+                    local before = self:GetValue()
+                    if frames.st and frames.st.level10 then before = ws(self).value end -- the first value always tells (#1108)
+                    H.state9.setStatusValue(self, ...)
+                    local value = self:GetValue()
+                    if value ~= before then runScript(self, "OnValueChanged", value) end
+                    return
                 end
-                -- ItemTextFrame formats paragraphs and headings independently. Use the same font methods for each tag.
-                local state = ws(self)
-                state.htmlStyles = state.htmlStyles or {}
-                local style = state.htmlStyles[tag]
-                if not style then
-                    style = { kind = "FontString", _frames8 = frames }
-                    state.htmlStyles[tag] = style
+                local ten = frames.l9 and frames.st and frames.st.level10 and type(self) == "table"
+                -- Measured on both clients (CTSample values, #1108): a status bar that has no value yet answers its minimum.
+                if ten and k == "GetValue" and kind and kind:lower() == "statusbar" and W[self] and W[self].value == nil then return W[self].lo or 0 end
+                if ten and H.slider10[k] and kind and kind:lower() == "slider" then return H.slider10[k](self, real, census, ...) end
+                if frames.l9 and k == "SetMinMaxValues" and kind and (kind:lower() == "statusbar" or key == "slider") then
+                    local lo, hi = self:GetMinMaxValues()
+                    if ten and ws(self).lo == nil then lo = nil end -- the first range always tells, also 0 to 0
+                    local from, to = tonumber((...)) or 0, tonumber((select(2, ...))) or 0
+                    -- Measured (CTProbeWidgets, gap W23): a reversed range is an error on a Slider, and the upper value twice on a StatusBar.
+                    if from > to then
+                        if key == "slider" then error("Slider:SetMinMaxValues(): max must be >= min", 2) end
+                        from = to
+                    end
+                    real(self, from, to, select(3, ...))
+                    local newLo, newHi = self:GetMinMaxValues()
+                    if newLo ~= lo or newHi ~= hi then runScript(self, "OnMinMaxChanged", newLo, newHi) end
+                    -- A narrower range moves the value into it. A value that nobody set does not move and tells nothing (#1108).
+                    if ten and ws(self).value == nil then return end
+                    if H.inRange(self, self:GetValue()) ~= self:GetValue() then self:SetValue(self:GetValue()) end
+                    return
                 end
-                if k == "SetFont" then real(style, select(2, ...)); return end
-                return real(style, select(2, ...))
+                if frames.l9 and key == "slider" and k == "SetValue" then
+                    local before = self:GetValue()
+                    real(self, H.inRange(self, tonumber((...)) or 0))
+                    local value = self:GetValue()
+                    if value ~= before then runScript(self, "OnValueChanged", value, false) end
+                    return
+                end
+                if htmlArgs then
+                    local tag = type((...)) == "string" and (...):upper()
+                    if not HTML_TAG9[tag] or select(htmlArgs, ...) == nil then
+                        error("Usage: SimpleHTML:" .. k .. " requires a text type and its formatting arguments", 2)
+                    end
+                    -- ItemTextFrame formats paragraphs and headings independently. Use the same font methods for each tag.
+                    local state = ws(self)
+                    state.htmlStyles = state.htmlStyles or {}
+                    local style = state.htmlStyles[tag]
+                    if not style then
+                        style = { kind = "FontString", _frames8 = frames }
+                        state.htmlStyles[tag] = style
+                    end
+                    if k == "SetFont" then real(style, select(2, ...)); return end
+                    return real(style, select(2, ...))
+                end
+                return real(self, ...)
             end
-            return real(self, ...)
         end
         rawset(t, k, fn)
         return fn
@@ -2336,11 +2495,24 @@ function H.foldedTemplate(surface, name)
     end
     return lower[name:lower()]
 end
+H.inheritsCache = {}
+function H.splitInherits(str)
+    if type(str) ~= "string" or str == "" then return nil end
+    local list = H.inheritsCache[str]
+    if list ~= nil then return list or nil end
+    list = {}
+    for name in str:gmatch("[^,%s]+") do list[#list + 1] = name end
+    H.inheritsCache[str] = list[1] and list or false
+    return list[1] and list or nil
+end
 local function noteUnknownTemplate(frames, template, raise)
     local surface = frames.surface
     local game = surface and surface.game
     if not (game and game.templateNames) then return end
-    for name in template:gmatch("[^,%s]+") do
+    local list = H.splitInherits(template)
+    if not list then return end
+    for i = 1, #list do
+        local name = list[i]
         if not (frames.addonTemplates[name] or (frames.templates8 and frames.templates8[name]) or (surface.templates8 and surface.templates8[name])
                 or game.templateNames[name] or (surface.templates and surface.templates[name])) then
             -- Forever 1.60.1.71619 raised this for CreateFrame (#1220). XML with a missing template only gets the warning: not measured (gap W12).
@@ -2404,9 +2576,18 @@ end
 -- Unmeasured for an unnamed parent (DBM relies on it working) (gap W13).
 function H.expandParent(name, parent)
     if type(name) ~= "string" or not name:find("$parent", 1, true) then return name end
-    local p, pname, seen = parent, nil, {}
-    while type(p) == "table" and not pname and not seen[p] do -- a parent chain that loops back ends the walk
-        seen[p] = true
+    local p, pname, d = parent, nil, 0
+    while type(p) == "table" and not pname do -- a parent chain that loops back ends the walk
+        d = d + 1
+        if d > 32 then
+            local seen = {}
+            while type(p) == "table" and not pname and not seen[p] do
+                seen[p] = true
+                pname = H.widgetName(p) or (p == rawget(_G, "UIParent") and "UIParent") or nil
+                if not pname then p = type(p.GetParent) == "function" and p:GetParent() or nil end
+            end
+            break
+        end
         pname = H.widgetName(p) or (p == rawget(_G, "UIParent") and "UIParent") or nil
         if not pname then p = type(p.GetParent) == "function" and p:GetParent() or nil end
     end
@@ -2425,6 +2606,31 @@ function H.noteUpdater(f)
     while i > 0 and list[i] > n do list[i + 1] = list[i]; i = i - 1 end
     list[i + 1] = n
 end
+function H.noteSizeWatcher(f)
+    local frames = H.framesOf[f]
+    local n = frames and frames.places[f]
+    if not n then return end
+    local seen = frames.sizeListed
+    if not seen then seen = {}; frames.sizeListed = seen; frames.sizeWatchers = {} end
+    if seen[n] then return end
+    seen[n] = true
+    local list = frames.sizeWatchers
+    local i = #list
+    while i > 0 and list[i] > n do list[i + 1] = list[i]; i = i - 1 end
+    list[i + 1] = n
+end
+function H.noteEventFrame(frames, f)
+    local n = frames and frames.places and frames.places[f]
+    if not n then return end
+    local seen = frames.eventListed
+    if not seen then seen = {}; frames.eventListed = seen; frames.eventFrames = {} end
+    if seen[n] then return end
+    seen[n] = true
+    local list = frames.eventFrames
+    local i = #list
+    while i > 0 and list[i] > n do list[i + 1] = list[i]; i = i - 1 end
+    list[i + 1] = n
+end
 -- An empty script table for a frame. The client writes some scripts straight into it, so the table reports a new OnUpdate itself.
 -- SetScript and HookScript report it too: an addon can put a table of its own in the field "scripts".
 function H.scriptTable(frames, f)
@@ -2433,7 +2639,10 @@ function H.scriptTable(frames, f)
         frames.owners, frames.listed, frames.updaters = owners, {}, {}
         frames.scriptMeta = { __newindex = function(t, k, v)
             rawset(t, k, v)
-            if k == "OnUpdate" and v ~= nil then H.noteUpdater(frames[owners[t]]) end
+            if v ~= nil then
+                if k == "OnUpdate" then H.noteUpdater(frames[owners[t]])
+                elseif k == "OnSizeChanged" then H.noteSizeWatcher(frames[owners[t]]) end
+            end
         end }
     end
     local t = setmetatable({}, frames.scriptMeta)
@@ -2455,21 +2664,31 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
     if eventType then kind = eventType.type end
     local intrinsic = frames.intrinsicBase and frames.intrinsicBase[kind] and kind -- level 10: its frame answers with the type it extends
     if intrinsic then kind = frames.intrinsicBase[intrinsic] end
-    local f = { shown = true, hooks = {}, attrs = {}, drivers = {}, events = {}, template = template, name = name, kind = kind }
+    local kindLower = type(kind) == "string" and kind:lower() or nil
+    local isRegion = kindLower ~= nil and REGION_KINDS[kindLower] == true
+    local f
+    if isRegion then
+        f = { shown = true, template = template, name = name, kind = kind }
+    else
+        f = { shown = true, hooks = {}, attrs = {}, events = {}, template = template, name = name, kind = kind }
+    end
     if frames.l9 then ws(f).widgetName, ws(f).census = name or false, census or nil end
     if parent then ws(f).parent = parent end
-    for method, fn in pairs(frames.kindMethods and frames.kindMethods[kind] or {}) do f[method] = fn end -- tests/fake_stock.lua
+    local km = frames.kindMethods and frames.kindMethods[kind]
+    if km then for method, fn in pairs(km) do f[method] = fn end end -- tests/fake_stock.lua
     if initial then
         f.shown = not initial.hidden
         ws(f).id = initial.id
     end
     f.protected = template and (template:find("Secure", 1, true) or frames.l9 and template:lower():find("%f[%a]secure")) and true or false
-    frames[#frames + 1] = f
-    frames.places = frames.places or setmetatable({}, { __mode = "k" })
-    frames.places[f], H.framesOf[f] = #frames, frames
-    f.scripts = H.scriptTable(frames, f)
-    if type(kind) == "string" and kind:lower() == "gametooltip" then setTipLines(f, {}); f.shown = false; rawset(f, "_frames", frames) end
-    local methods = frames.surface and type(kind) == "string" and frames.surface.widgetsByLower[kind:lower()]
+    local idx = #frames + 1
+    frames[idx] = f
+    local places = frames.places
+    if not places then places = setmetatable({}, { __mode = "k" }); frames.places = places end
+    places[f], H.framesOf[f] = idx, frames
+    if not isRegion then f.scripts = H.scriptTable(frames, f) end
+    if kindLower == "gametooltip" then setTipLines(f, {}); f.shown = false; rawset(f, "_frames", frames) end
+    local methods = frames.surface and kindLower and frames.surface.widgetsByLower[kindLower]
     local keys
     if methods and template then methods, keys = H.templateMethods(frames.surface, kind, template) end
     if frames.l8 then
@@ -2479,20 +2698,20 @@ function stubFrame(frames, template, name, kind, parent, census, register, initi
         local made = setmetatable(f, mt)
         if register then register(made) end
         -- The census's template methods the type lacks (BackdropTemplate's SetBackdrop) go on the frame, as a mixin puts them.
-        local typeSet = type(kind) == "string" and frames.surface and frames.surface.widgetsByLower[kind:lower()]
+        local typeSet = kindLower and frames.surface and frames.surface.widgetsByLower[kindLower]
         if methods and typeSet and methods ~= typeSet then
             for k in pairs(methods) do if not typeSet[k] and rawget(f, k) == nil then rawset(f, k, (frames.l9 and TIP[f] and (TOOLTIP9[k] or TOOLTIP7[k])) or member(frames, k)) end end
         end
         -- Level 9 (#405): an EditBox has a text font string and a caret texture of its own, in that order, before any template's
         -- regions (a frame's GetRegions lists them; Blizzard's InputBoxTemplate regions follow).
-        if frames.l9 and type(kind) == "string" and kind:lower() == "editbox" then
+        if frames.l9 and kindLower == "editbox" then
             ws(made).editBoxLabel = H.makeRegion(frames, made, nil, "FontString", "ARTWORK")
             frames.editBoxes9 = frames.editBoxes9 or {}
             table.insert(frames.editBoxes9, made)
             H.makeRegion(frames, made, nil, "Texture", "OVERLAY")
-        elseif frames.l9 and type(kind) == "string" and kind:lower() == "cooldown" then
+        elseif frames.l9 and kindLower == "cooldown" then
             ws(made).countdown = stubFrame(frames, nil, nil, "FontString", made)
-        elseif frames.l9 and type(kind) == "string" and kind:lower() == "dropdownbutton" and rawget(f, "intrinsic") == nil then
+        elseif frames.l9 and kindLower == "dropdownbutton" and rawget(f, "intrinsic") == nil then
             rawset(f, "intrinsic", "DropdownButton")
         end
         for k in pairs(keys or {}) do
@@ -3892,19 +4111,26 @@ function H.stubClient(opts)
             name = H.expandParent(name, parent)
             local forbidden = H.FORBIDDEN_TEMPLATES[surface and surface.client or ""]
             if forbidden and type(template) == "string" then
-                for t in template:gmatch("[^,%s]+") do
-                    -- W11: the legacy template belongs to Classic XML. A local virtual template can supply it.
-                    if surface.client == "forever" and t == "ItemButtonTemplate" and not st.frames.addonTemplates[t]
-                            and not (st.frames.templates8 and st.frames.templates8[t]) then
-                        error("CreateFrame(): Couldn't find inherited node 'ItemButtonTemplate'", 0)
+                local tlist = H.splitInherits(template)
+                if tlist then
+                    for i = 1, #tlist do
+                        local t = tlist[i]
+                        -- W11: the legacy template belongs to Classic XML. A local virtual template can supply it.
+                        if surface.client == "forever" and t == "ItemButtonTemplate" and not st.frames.addonTemplates[t]
+                                and not (st.frames.templates8 and st.frames.templates8[t]) then
+                            error("CreateFrame(): Couldn't find inherited node 'ItemButtonTemplate'", 0)
+                        end
+                        if forbidden[t:lower()] then error("CreateFrame(): Cannot create a forbidden frame from a tainted context.", 0) end
                     end
-                    if forbidden[t:lower()] then error("CreateFrame(): Cannot create a forbidden frame from a tainted context.", 0) end
                 end
             end
         end
         if st.level10 and type(template) == "string" then noteUnknownTemplate(st.frames, template, true) end
         local f = stubFrame(st.frames, template, name, kind, parent, nil, st.frames.l9 and registerFrame, initial)
-        if st.frames.l9 then ws(f).sourceLocation, ws(f).createdAs = st.sourceLocation(3), typed and type(kind) == "string" and kind or nil
+        if st.frames.l9 then
+            local wf = ws(f)
+            if not st.frames.recorded10 then wf.sourceLocation = st.sourceLocation(3) end
+            wf.createdAs = typed and type(kind) == "string" and kind or nil
         elseif name then _G[name] = f end
         if st.setupCompactRaidGroup and template=="CompactRaidGroupTemplate" then st.setupCompactRaidGroup(f) end
         if st.setupGuildControlTemplate and (template=="BankTabPermissionTemplate" or template=="RankChangeTemplate") then
@@ -4049,19 +4275,33 @@ function H.stubClient(opts)
     -- The secure state driver: [combat] hide; show. The game applies it with its own privileges, also in combat,
 -- and applies it again about five times a second. st.tick() is one such pass.
 local function applyDriver(f)
-    local cond = f.drivers.visibility
+    local d = rawget(f, "drivers")
+    local cond = d and d.visibility
     if not cond then return end
     local fn = cond:find("[combat] hide", 1, true) and (st.combat and "hide" or "show") or "show"
     setShown(f, fn == "show")
 end
-_G.RegisterStateDriver = function(f, state, cond) f.drivers[state] = cond; applyDriver(f) end
-_G.UnregisterStateDriver = function(f, state) f.drivers[state] = nil end
-function st.tick() for _, f in ipairs(st.frames) do applyDriver(f) end end
+st.driverFrames, st.driverSeen = {}, {}
+_G.RegisterStateDriver = function(f, state, cond)
+    local d = rawget(f, "drivers")
+    if not d then d = {}; rawset(f, "drivers", d) end
+    d[state] = cond
+    if not st.driverSeen[f] then st.driverSeen[f] = true; st.driverFrames[#st.driverFrames + 1] = f end
+    applyDriver(f)
+end
+_G.UnregisterStateDriver = function(f, state)
+    local d = rawget(f, "drivers")
+    if d then d[state] = nil end
+end
+function st.tick()
+    for i = 1, #st.driverFrames do applyDriver(st.driverFrames[i]) end
+end
 function st.setCombat(v) st.combat = v and true or false; st.tick() end
 -- What a click on a secure macro button runs: its macro text, or nil when the player cannot click it.
 function st.click(f)
-    if not f.shown or f.attrs.type ~= "macro" then return nil end
-    return f.attrs.macrotext
+    local a = rawget(f, "attrs")
+    if not f.shown or not a or a.type ~= "macro" then return nil end
+    return a.macrotext
 end
 -- The game's own names are secure: here, every global the fake client set up before addon code ran (st.secure, taken at
 -- the end of stubClient). A member of any other table counts as secure.
@@ -5305,6 +5545,8 @@ function H.applyGameData(st, game, generic)
         setmetatable(_G, mt)
     end
     st.frames.scripts = game.scripts
+    st.frames.memberCache = nil
+    st.frames.memberGen = (st.frames.memberGen or 0) + 1
 end
 
 -- Level 9 (#399): a census frame's fields and nested keys from Blizzard's source (tools/frame_fields_from_source.lua). A node is
@@ -5681,11 +5923,13 @@ function H.clock(st, clock)
             local i = H.nextUpdater(list, reverse and #st.frames + 1 or 0, step)
             while i do
                 local f = st.frames[i]
-                local fn = f.scripts.OnUpdate
+                local sc = rawget(f, "scripts")
+                local fn = sc and sc.OnUpdate
                 if fn and visible(f) then
                     local ok, err = st.pathCall(H.budgeted, st.scriptBudget, fn, f, elapsed)
                     if not ok and not firstErr then firstErr = tostring(err) end
-                    for _, hook in ipairs(f.hooks.OnUpdate or {}) do
+                    local hk = rawget(f, "hooks")
+                    for _, hook in ipairs(hk and hk.OnUpdate or {}) do
                         ok, err = st.pathCall(H.budgeted, st.scriptBudget, hook, f, elapsed)
                         if not ok and not firstErr then firstErr = tostring(err) end
                     end
@@ -5912,130 +6156,178 @@ function H.xmlLook(frames, f, def)
     if def.normalFont10 and type(f.SetNormalFontObject) == "function" and rawget(_G, def.normalFont10) then f:SetNormalFontObject(def.normalFont10) end
     if def.clampedToScreen ~= nil and type(f.SetClampedToScreen) == "function" then f:SetClampedToScreen(def.clampedToScreen) end
 end
-function H.applyTemplates(frames, f, templates, onLoads)
-    local top = onLoads == nil
-    onLoads = onLoads or newOnLoads()
-    local seen = {}
-    local applyDef
-    local function applyName(name, depth)
-        if depth > 20 or seen[name] then return end
-        seen[name] = true
-        local addon = frames.addonTemplates[name]
-        if frames.l9 and addon and addon.inherits then noteUnknownTemplate(frames, addon.inherits) end
-        local def = addon or (frames.templates8 and frames.templates8[name])
-        if name:find("Secure", 1, true) or (def and def.protected) then f.protected = true end
-        if def then applyDef(def, depth) end
-        if frames.l9 and frames.bindPowerBar and (name == "UnitPowerBarAltTemplate" or name == "UnitPowerBarAltPillTemplate") then
-            frames.bindPowerBar(f, name)
-        elseif frames.l9 and frames.animatedBars and frames.animatedBars[name] and not frames.addonTemplates[name] then
-            frames.animatedBars[name](f,onLoads)
-        elseif frames.l9 and name == "OptionsListButtonTemplate" and not addon then
-            -- DeprecatedTemplates.xml sets these in inline OnLoad scripts. AceGUI's tree reads both.
-            rawset(f, "toggle", rawget(f, "Toggle")); rawset(f, "text", rawget(f, "Text"))
-        elseif frames.bindPlateLevel and name == "BaseNamePlateUnitFrameTemplate" then
-            frames.bindPlateLevel(f)
-        elseif frames.l9 and (name == "ActionButtonTemplate" or name == "ActionBarButtonTemplate") then
-            local fname = H.widgetName(f)
-            for _, key in ipairs({ "HotKey", "Count", "Name" }) do
-                local overlay = rawget(f, "TextOverlayContainer")
-                if overlay and rawget(overlay, key) then rawset(f, key, overlay[key]) end
-                if rawget(f, key) == nil and type(f.CreateFontString) == "function" then
-                    local font = key == "Name" and "GameFontHighlightSmallOutline" or key == "Count" and "NumberFontNormal"
-                        or frames.surface.client == "era" and "LetterAndNumberFontNormalSmallGray" or "NumberFontNormalSmallGray"
-                    local fs = f:CreateFontString(fname and (fname .. key) or nil, "OVERLAY", font)
-                    rawset(f, key, fs)
-                    if fname then rawset(_G, fname .. key, fs) end
-                end
+do
+local METHOD_THUNKS, FUNC_THUNKS = {}, {}
+local function emptyScript() end
+local function methodThunk(name)
+    local fn = METHOD_THUNKS[name]
+    if not fn then
+        fn = function(self, ...) local m = self[name]; if type(m) == "function" then return m(self, ...) end end
+        METHOD_THUNKS[name] = fn
+    end
+    return fn
+end
+local function funcThunk(name)
+    local fn = FUNC_THUNKS[name]
+    if not fn then
+        fn = function(...) local g = rawget(_G, name); if type(g) == "function" then return g(...) end end
+        FUNC_THUNKS[name] = fn
+    end
+    return fn
+end
+local function scriptTbl(frames, f)
+    local sc = rawget(f, "scripts")
+    if not sc then sc = H.scriptTable(frames, f); rawset(f, "scripts", sc) end
+    return sc
+end
+local applyDef, applyName
+applyName = function(frames, f, onLoads, seen, name, depth)
+    if depth > 20 or seen[name] then return end
+    seen[name] = true
+    local addon = frames.addonTemplates[name]
+    if frames.l9 and addon and addon.inherits then noteUnknownTemplate(frames, addon.inherits) end
+    local def = addon or (frames.templates8 and frames.templates8[name])
+    if name:find("Secure", 1, true) or (def and def.protected) then f.protected = true end
+    if def then applyDef(frames, f, onLoads, seen, def, depth) end
+    if frames.l9 and frames.bindPowerBar and (name == "UnitPowerBarAltTemplate" or name == "UnitPowerBarAltPillTemplate") then
+        frames.bindPowerBar(f, name)
+    elseif frames.l9 and frames.animatedBars and frames.animatedBars[name] and not frames.addonTemplates[name] then
+        frames.animatedBars[name](f, onLoads)
+    elseif frames.l9 and name == "OptionsListButtonTemplate" and not addon then
+        -- DeprecatedTemplates.xml sets these in inline OnLoad scripts. AceGUI's tree reads both.
+        rawset(f, "toggle", rawget(f, "Toggle")); rawset(f, "text", rawget(f, "Text"))
+    elseif frames.bindPlateLevel and name == "BaseNamePlateUnitFrameTemplate" then
+        frames.bindPlateLevel(f)
+    elseif frames.l9 and (name == "ActionButtonTemplate" or name == "ActionBarButtonTemplate") then
+        local fname = H.widgetName(f)
+        for _, key in ipairs({ "HotKey", "Count", "Name" }) do
+            local overlay = rawget(f, "TextOverlayContainer")
+            if overlay and rawget(overlay, key) then rawset(f, key, overlay[key]) end
+            if rawget(f, key) == nil and type(f.CreateFontString) == "function" then
+                local font = key == "Name" and "GameFontHighlightSmallOutline" or key == "Count" and "NumberFontNormal"
+                    or frames.surface.client == "era" and "LetterAndNumberFontNormalSmallGray" or "NumberFontNormalSmallGray"
+                local fs = f:CreateFontString(fname and (fname .. key) or nil, "OVERLAY", font)
+                rawset(f, key, fs)
+                if fname then rawset(_G, fname .. key, fs) end
             end
-            if rawget(f, "icon") == nil and type(f.CreateTexture) == "function" then
-                local tex = f:CreateTexture(fname and (fname .. "Icon") or nil, "BACKGROUND")
-                rawset(f, "icon", tex)
-                if fname then rawset(_G, fname .. "Icon", tex) end
+        end
+        if rawget(f, "icon") == nil and type(f.CreateTexture) == "function" then
+            local tex = f:CreateTexture(fname and (fname .. "Icon") or nil, "BACKGROUND")
+            rawset(f, "icon", tex)
+            if fname then rawset(_G, fname .. "Icon", tex) end
+        end
+    end
+end
+applyDef = function(frames, f, onLoads, seen, def, depth, skipInherits)
+    if not skipInherits and def.inherits then
+        local list = H.splitInherits(def.inherits)
+        if list then
+            for i = 1, #list do applyName(frames, f, onLoads, seen, list[i], depth + 1) end
+        end
+    end
+    -- Lua-created roots and XML instances both inherit sizes before OnLoad.
+    if frames.l9 then H.xmlSize(f, def) end
+    H.xmlLook(frames, f, def)
+    if def.visualApprox then ws(f).visualApprox = def.visualApprox end
+    if def == frames.customAuraTemplate then
+        H.customAura = H.customAura or assert(loadfile(here .. "/fake_aura_container.lua"))()
+        H.customAura(f, frames.st and frames.st.stockAuraGroups)
+    end
+    -- Mainline/GameTooltip.xml replaces the inherited clear script with an inline body omitted by the census.
+    if frames.l9 and def.name == "GameTooltipTemplate" and def.inherits == "SharedTooltipTemplate" then
+        scriptTbl(frames, f).OnTooltipCleared = function(tip)
+            GameTooltip_ClearMoney(tip)
+            SharedTooltip_ClearInsertedFrames(tip)
+        end
+    end
+    local mixins = def.mixin
+    if mixins and mixins[1] then
+        local tip9 = frames.l9 and TIP[f] ~= nil
+        for i = 1, #mixins do
+            local t = rawget(_G, mixins[i])
+            if type(t) == "table" then
+                -- Level 9: keep measured widget methods ahead of the tooltip mixin.
+                if tip9 then
+                    for k, v in pairs(t) do if not (TOOLTIP9[k] or TOOLTIP7[k]) then rawset(f, k, v) end end
+                else
+                    for k, v in pairs(t) do rawset(f, k, v) end
+                end
             end
         end
     end
-    function applyDef(def, depth)
-        for name in tostring(def.inherits or ""):gmatch("[^,%s]+") do applyName(name, depth + 1) end
-        -- Lua-created roots and XML instances both inherit sizes before OnLoad.
-        if frames.l9 then H.xmlSize(f, def) end
-        H.xmlLook(frames, f, def)
-        if def.visualApprox then ws(f).visualApprox = def.visualApprox end
-        if def == frames.customAuraTemplate then
-            H.customAura = H.customAura or assert(loadfile(here .. "/fake_aura_container.lua"))()
-            H.customAura(f, frames.st and frames.st.stockAuraGroups)
-        end
-        -- Mainline/GameTooltip.xml replaces the inherited clear script with an inline body omitted by the census.
-        if frames.l9 and def.name == "GameTooltipTemplate" and def.inherits == "SharedTooltipTemplate" then
-            f.scripts.OnTooltipCleared = function(tip)
-                GameTooltip_ClearMoney(tip)
-                SharedTooltip_ClearInsertedFrames(tip)
-            end
-        end
-        for _, m in ipairs(def.mixin or {}) do
-            local t = rawget(_G, m)
-            if type(t) == "table" then
-                -- Level 9: keep measured widget methods ahead of the tooltip mixin.
-                local tip9 = frames.l9 and TIP[f] ~= nil
-                for k, v in pairs(t) do if not (tip9 and (TOOLTIP9[k] or TOOLTIP7[k])) then rawset(f, k, v) end end
-            end
-        end
-        for _, kv in ipairs(def.keyValues or {}) do
+    local kvs = def.keyValues
+    if kvs and kvs[1] then
+        local l9 = frames.l9
+        for i = 1, #kvs do
+            local kv = kvs[i]
             local key = kv[4] == "number" and tonumber(kv[1]) or kv[1]
-            if key ~= nil then rawset(f, key, kvValue(kv[2], kv[3], frames.l9)) end
+            if key ~= nil then rawset(f, key, kvValue(kv[2], kv[3], l9)) end
         end
-        if frames.l9 and def.historyLines then f:SetHistoryLines(def.historyLines) end
-        if frames.l9 and def.editBoxFont then
-            local label, font = ws(f).editBoxLabel, rawget(_G, def.editBoxFont)
-            if label and font then label:SetFontObject(font) end
+    end
+    if frames.l9 and def.historyLines then f:SetHistoryLines(def.historyLines) end
+    if frames.l9 and def.editBoxFont then
+        local label, font = ws(f).editBoxLabel, rawget(_G, def.editBoxFont)
+        if label and font then label:SetFontObject(font) end
+    end
+    if def.id then local fn = f.SetID; if type(fn) == "function" then fn(f, def.id) end end
+    local children = def.children
+    if children and children[1] then
+        for i = 1, #children do H.xmlChild(frames, f, children[i], onLoads) end
+    end
+    if frames.l9 and def.text ~= nil and f:IsObjectType("Button") then
+        f:SetText(rawget(_G, def.text) or def.text)
+    end
+    if frames.l9 and def.NormalFont then
+        local label = ws(f).buttonLabel
+        if label then
+            label:SetFontObject(def.NormalFont)
+            f:SetNormalFontObject(label:GetFontObject())
+            ws(label).needsFont = true
         end
-        if def.id then local fn = f.SetID; if type(fn) == "function" then fn(f, def.id) end end
-        for _, c in ipairs(def.children or {}) do H.xmlChild(frames, f, c, onLoads) end
-        if frames.l9 and def.text ~= nil and f:IsObjectType("Button") then
-            f:SetText(rawget(_G, def.text) or def.text)
+    end
+    -- SharedUIPanelTemplates.xml assigns NormalFont to ButtonText. The old
+    -- census retained the region but omitted its style.
+    if frames.l9 and def.name == "PanelTabButtonTemplate" and not frames.addonTemplates[def.name]
+            and frames.surface and frames.surface.client == "forever" and frames.fonts and frames.fonts.GameFontNormalSmall then
+        local label = ws(f).buttonLabel
+        if label and not ws(label).font then
+            label:SetFontObject("GameFontNormalSmall")
+            ws(label).needsFont = true
         end
-        if frames.l9 and def.NormalFont then
-            local label = ws(f).buttonLabel
-            if label then
-                label:SetFontObject(def.NormalFont)
-                f:SetNormalFontObject(label:GetFontObject())
-                ws(label).needsFont = true
-            end
+    end
+    if frames.l9 and def.name=="EditModeSettingCheckboxTemplate" then
+        -- EditModeTemplates.xml uses inline scripts on the child button.
+        f.Button:SetScript("OnClick",function() f:OnCheckButtonClick() end)
+        f.Button:SetScript("OnEnter",function() f:OnEnter() end)
+        f.Button:SetScript("OnLeave",function() f:OnLeave() end)
+    end
+    if frames.l9 and def.name=="SpinnerTemplate" and frames.st and frames.st.setupSpinner then frames.st.setupSpinner(f) end
+    if frames.l9 and def.name=="PartyMemberFrameTemplate" and frames.st and frames.st.setupPartyMemberFrame then
+        frames.st.setupPartyMemberFrame(f)
+    end
+    if frames.l9 and def.name=="UnitPositionFrameTemplate" and frames.st and frames.st.setupUnitPositionFrame then
+        frames.st.setupUnitPositionFrame(f)
+    end
+    if frames.l9 and def.scrollChildName and not ws(f).scrollChild then
+        H.xmlChild(frames, f, { type = "Frame", name = def.scrollChildName, scrollChild = true }, onLoads)
+    end
+    local secScripts = frames.secureScripts and def.name and frames.secureScripts[def.name]
+    if secScripts then
+        local sc = scriptTbl(frames, f)
+        for handler, fn in pairs(secScripts) do
+            if not sc[handler] then sc[handler] = fn end
         end
-        -- SharedUIPanelTemplates.xml assigns NormalFont to ButtonText. The old
-        -- census retained the region but omitted its style.
-        if frames.l9 and def.name == "PanelTabButtonTemplate" and not frames.addonTemplates[def.name]
-                and frames.surface and frames.surface.client == "forever" and frames.fonts and frames.fonts.GameFontNormalSmall then
-            local label = ws(f).buttonLabel
-            if label and not ws(label).font then
-                label:SetFontObject("GameFontNormalSmall")
-                ws(label).needsFont = true
-            end
-        end
-        if frames.l9 and def.name=="EditModeSettingCheckboxTemplate" then
-            -- EditModeTemplates.xml uses inline scripts on the child button.
-            f.Button:SetScript("OnClick",function() f:OnCheckButtonClick() end)
-            f.Button:SetScript("OnEnter",function() f:OnEnter() end)
-            f.Button:SetScript("OnLeave",function() f:OnLeave() end)
-        end
-        if frames.l9 and def.name=="SpinnerTemplate" and frames.st and frames.st.setupSpinner then frames.st.setupSpinner(f) end
-        if frames.l9 and def.name=="PartyMemberFrameTemplate" and frames.st and frames.st.setupPartyMemberFrame then
-            frames.st.setupPartyMemberFrame(f)
-        end
-        if frames.l9 and def.name=="UnitPositionFrameTemplate" and frames.st and frames.st.setupUnitPositionFrame then
-            frames.st.setupUnitPositionFrame(f)
-        end
-        if frames.l9 and def.scrollChildName and not ws(f).scrollChild then
-            H.xmlChild(frames, f, { type = "Frame", name = def.scrollChildName, scrollChild = true }, onLoads)
-        end
-        for handler, fn in pairs(frames.secureScripts and def.name and frames.secureScripts[def.name] or {}) do
-            if not f.scripts[handler] then f.scripts[handler] = fn end
-        end
-        for _, s in ipairs(def.scripts or {}) do
+    end
+    local scripts = def.scripts
+    if scripts and scripts[1] then
+        local sc = scriptTbl(frames, f)
+        for i = 1, #scripts do
+            local s = scripts[i]
             local fn
-            if s.method then fn = function(self, ...) local m = self[s.method]; if type(m) == "function" then return m(self, ...) end end
-            elseif s.func then fn = function(...) local g = rawget(_G, s.func); if type(g) == "function" then return g(...) end end
+            if s.method then fn = methodThunk(s.method)
+            elseif s.func then fn = funcThunk(s.func)
             elseif s.compiled then fn = s.compiled
-            elseif s.empty and frames.l9 then fn = function() end end -- <OnShow></OnShow> cancels the inherited handler
+            elseif s.empty and frames.l9 then fn = emptyScript end -- <OnShow></OnShow> cancels the inherited handler
             if fn then
                 -- Level 9 (#157): an intrinsic type's handlers (EventButton's OnLoad_Intrinsic) run with the frame's own, the OnLoad first and
                 -- the others after (the XML's intrinsicOrder="postcall"): a later definition no longer replaces them.
@@ -6071,17 +6363,34 @@ function H.applyTemplates(frames, f, templates, onLoads)
                     elseif inherit == "prepend" then onLoads.fn[f] = function(...) before(...); return fn(...) end
                     elseif inherit == "append" then onLoads.fn[f] = function(...) fn(...); return before(...) end
                     else onLoads.fn[f] = fn end
-                elseif inherit == "prepend" and f.scripts[s.handler] then
-                    local before = f.scripts[s.handler]
-                    f.scripts[s.handler] = function(...) before(...); return fn(...) end
-                elseif inherit == "append" and f.scripts[s.handler] then
-                    local after = f.scripts[s.handler]
-                    f.scripts[s.handler] = function(...) fn(...); return after(...) end
-                else f.scripts[s.handler] = H.eventScript(f,s.handler,fn) end
+                elseif inherit == "prepend" and sc[s.handler] then
+                    local before = sc[s.handler]
+                    sc[s.handler] = function(...) before(...); return fn(...) end
+                elseif inherit == "append" and sc[s.handler] then
+                    local after = sc[s.handler]
+                    sc[s.handler] = function(...) fn(...); return after(...) end
+                else sc[s.handler] = H.eventScript(f,s.handler,fn) end
             end
         end
     end
-    for name in tostring(templates or ""):gmatch("[^,%s]+") do applyName(name, 0) end
+end
+function H.applyInlineDef(frames, f, def, onLoads)
+    if not (def.mixin or def.keyValues or def.children or def.scripts or def.id
+        or def.historyLines or def.editBoxFont or def.text ~= nil or def.size or def.orientation
+        or def.minValue or def.maxValue or def.valueStep or def.defaultValue or def.pushedTextOffset
+        or def.color or def.normalFont10 or def.clampedToScreen ~= nil or def.visualApprox
+        or def.NormalFont or def.scrollChildName) then return end
+    applyDef(frames, f, onLoads, nil, def, 0, true)
+end
+function H.applyTemplates(frames, f, templates, onLoads)
+    if not templates or templates == "" then return end
+    local top = onLoads == nil
+    onLoads = onLoads or newOnLoads()
+    local list = H.splitInherits(templates)
+    if list then
+        local seen = {}
+        for i = 1, #list do applyName(frames, f, onLoads, seen, list[i], 0) end
+    end
     if top then
         runOnLoads(onLoads, function(err, addon, at)
             frames.templateErrors = frames.templateErrors or {}
@@ -6093,6 +6402,7 @@ function H.applyTemplates(frames, f, templates, onLoads)
         end, frames.l9 and frames.templates8 and true or false, frames.errorSite)
     end
 end
+end
 -- Makes a frame for a template child or an XML widget. A frame goes through the client's CreateFrame, so the runner's event
 -- registration reaches it as it does a frame addon code makes; a texture or font string is a region of its parent. The
 -- templates are applied by the caller.
@@ -6100,213 +6410,303 @@ local XML_REGIONS = { texture = true, fontstring = true, masktexture = true, lin
 -- Level 9 (fix/l9-idle2): an animation group keeps whether it plays. Play starts it (OnPlay), Pause holds it, Stop and Finish end it
 -- (OnStop, OnFinished). Blizzard's wiki: AnimationGroup:Play, Stop, Pause, Finish, IsPlaying, IsPaused, IsDone. Progress uses the simulated clock. A
 -- positive-length group completes or loops at a simulated cycle boundary (callback order measured in gap W9).
-function H.makeAnimGroup(frames, parent)
-    local g = stubFrame(frames, nil, nil, nil, parent)
-    ws(g).noChild = true -- a parent has the group, but GetChildren gives frames only
-    local state = { playing = false, paused = false, done = false, looping = "NONE", anims = {} }
-    if parent then
-        local owner = ws(parent)
-        owner.animationGroups = owner.animationGroups or {}
-        table.insert(owner.animationGroups, g)
+do
+local function animClock() return _G.GetTime() end
+local function animTiming(state, anim)
+    local groups, offset, total = {}, 0, 0
+    for _, a in ipairs(state.anims) do
+        local order = a:GetOrder() or 1
+        groups[order] = math.max(groups[order] or 0, a:GetStartDelay() + a:GetDuration() + a:GetEndDelay())
     end
-    local ownerState = ws(g)
-    ownerState.s9 = ownerState.s9 or {}
-    ownerState.s9.anims = state.anims
-    -- Animations of equal order run together. Each later order waits for the longest sibling.
-    local function timing(anim)
-        local groups, offset, total = {}, 0, 0
-        for _, a in ipairs(state.anims) do
-            local order = a:GetOrder() or 1
-            groups[order] = math.max(groups[order] or 0, a:GetStartDelay() + a:GetDuration() + a:GetEndDelay())
+    for order, length in pairs(groups) do
+        total = total + length
+        if anim and order < (anim:GetOrder() or 1) then offset = offset + length end
+    end
+    return total, offset
+end
+local function animElapsed(state, total)
+    if state.done then return total end
+    local t = state.playing and animClock() - state.started or state.elapsed or 0
+    if state.looping == "REPEAT" and total > 0 then return t % total end
+    if state.looping == "BOUNCE" and total > 0 then return total - math.abs(t % (2 * total) - total) end
+    return math.min(total, t)
+end
+local function animFire(g, name, ...)
+    local sc = rawget(g, "scripts")
+    local fn = sc and sc[name]
+    if type(fn) == "function" then
+        local ok, err = xpcall(fn, H.noteError, g, ...)
+        if not ok then local h = rawget(_G, "geterrorhandler"); if type(h) == "function" then h()(err) end end
+    end
+end
+local function animCancelBoundary(state)
+    if state.timer then state.timer:Cancel(); state.timer = nil end
+end
+local function animFinish(g, state)
+    animCancelBoundary(state)
+    state.controls = nil
+    local was = state.playing or state.paused
+    state.playing, state.paused, state.done, state.pending = false, false, true, nil
+    if was then animFire(g, "OnFinished", false) end
+end
+local animScheduleBoundary
+animScheduleBoundary = function(g, state, delay)
+    state.timer = _G.C_Timer.NewTimer(delay, function()
+        state.timer = nil
+        local total = animTiming(state)
+        if state.looping == "NONE" or state.pending then
+            animFinish(g, state)
+        elseif total > 0 then
+            animScheduleBoundary(g, state, total)
+            animFire(g, "OnLoop")
         end
-        for order, length in pairs(groups) do
-            total = total + length
-            if anim and order < (anim:GetOrder() or 1) then offset = offset + length end
-        end
-        return total, offset
-    end
-    local function clock() return _G.GetTime() end
-    local function elapsed(total)
-        if state.done then return total end
-        local t = state.playing and clock() - state.started or state.elapsed or 0
-        if state.looping == "REPEAT" and total > 0 then return t % total end
-        if state.looping == "BOUNCE" and total > 0 then return total - math.abs(t % (2 * total) - total) end
-        return math.min(total, t)
-    end
-    rawset(g, "GetDuration", function() return (timing()) end)
-    rawset(g, "GetElapsed", function() return elapsed(timing()) end)
-    rawset(g, "GetProgress", function()
-        local total = timing()
-        return total > 0 and elapsed(total) / total or 0
     end)
-    local function fire(name, ...)
-        local fn = rawget(g, "scripts") and g.scripts[name]
-        if type(fn) == "function" then
-            local ok, err = xpcall(fn, H.noteError, g, ...)
-            if not ok then local h = rawget(_G, "geterrorhandler"); if type(h) == "function" then h()(err) end end
-        end
+end
+local function animRearm(g, state)
+    animCancelBoundary(state)
+    local total = animTiming(state)
+    if not state.playing or total <= 0 or not _G.C_Timer.NewTimer then return end
+    local played = animClock() - state.started
+    if state.looping ~= "NONE" then played = played % total end
+    animScheduleBoundary(g, state, math.max(total - played, 0))
+end
+local function animControl(a)
+    local info = W[a] and W[a].animInfo
+    return info and info.state.controls and info.state.controls[a]
+end
+local function animPosition(a)
+    local info = W[a].animInfo
+    local state = info.state
+    local c = state.controls and state.controls[a]
+    if c then
+        if c.started then return animClock() - c.started - a:GetStartDelay() end
+        return c.held or 0
     end
-    rawset(g, "CreateAnimation", function(_, animType, name)
+    local total, offset = animTiming(state, a)
+    return animElapsed(state, total) - offset - a:GetStartDelay()
+end
+local function animSetControl(a, c)
+    local state = W[a].animInfo.state
+    state.controls = state.controls or {}
+    state.controls[a] = c
+end
+local ANIM_METHODS = {
+    IsPlaying = function(a)
+        local info = W[a] and W[a].animInfo
+        if not info or W[a].parent ~= info.group then return false end
+        local c = animControl(a)
+        if c then return c.started ~= nil end
+        return info.state.playing
+    end,
+    IsPaused = function(a)
+        local info = W[a] and W[a].animInfo
+        if not info or W[a].parent ~= info.group then return false end
+        local c = animControl(a)
+        if c then return c.held ~= nil end
+        return info.state.paused
+    end,
+    IsStopped = function(a) return not a:IsPlaying() and not a:IsPaused() end,
+    Play = function(a)
+        local info = W[a] and W[a].animInfo
+        if not info or W[a].parent ~= info.group then return end
+        local held = a:IsPaused() and animPosition(a)
+        animSetControl(a, { started = animClock() - (held and held + a:GetStartDelay() or 0) })
+    end,
+    Restart = function(a)
+        local info = W[a] and W[a].animInfo
+        if info and W[a].parent == info.group then animSetControl(a, { started = animClock() }) end
+    end,
+    Pause = function(a) if a:IsPlaying() then animSetControl(a, { held = animPosition(a) }) end end,
+    Stop = function(a)
+        local info = W[a] and W[a].animInfo
+        if info and W[a].parent == info.group then animSetControl(a, {}) end
+    end,
+    SetPlaying = function(a, play)
+        if play then
+            if not a:IsPlaying() then a:Play() end
+        elseif not a:IsStopped() then a:Stop() end
+    end,
+    GetRegionParent = function(a)
+        local info = W[a] and W[a].animInfo
+        if info and W[a].parent == info.group then return info.parent end
+    end,
+    GetElapsed = function(a)
+        local info = W[a] and W[a].animInfo
+        if not info or W[a].parent ~= info.group then return 0 end
+        return math.max(0, math.min(a:GetDuration(), animPosition(a)))
+    end,
+    GetProgress = function(a)
+        local duration = a:GetDuration()
+        return duration > 0 and a:GetElapsed() / duration or 0
+    end,
+    IsDelaying = function(a)
+        if a:IsStopped() then return false end
+        local t = animPosition(a)
+        return (t >= -a:GetStartDelay() and t < 0) or (t >= a:GetDuration() and t < a:GetDuration() + a:GetEndDelay())
+    end,
+}
+local ANIM_TRANS_SET_OFFSET = function(a, dx, dy)
+    assert(type(dx) == "number" and type(dy) == "number", "SetOffset requires two numbers")
+    local info = W[a].animInfo
+    info.dx, info.dy = dx, dy
+end
+local ANIM_TRANS_GET_OFFSET = function(a)
+    local info = W[a].animInfo
+    return info.dx or 0, info.dy or 0
+end
+local function animMetaFor(frames, animType)
+    local cache = frames.animMetaCache
+    if not cache then cache = {}; frames.animMetaCache = cache end
+    local key = animType or "Animation"
+    local mt = cache[key]
+    if mt then return mt end
+    local base = sharedMeta(frames, key)
+    if base.__factory then
+        cache[key] = false
+        return nil
+    end
+    local idx = setmetatable({}, { __index = base.__index })
+    for k, fn in pairs(ANIM_METHODS) do idx[k] = fn end
+    if animType == "Translation" then
+        idx.SetOffset, idx.GetOffset = ANIM_TRANS_SET_OFFSET, ANIM_TRANS_GET_OFFSET
+    end
+    mt = { __index = idx }
+    cache[key] = mt
+    return mt
+end
+local ANIM_GROUP_METHODS = {
+    GetDuration = function(g) return (animTiming(W[g].animGroup)) end,
+    GetElapsed = function(g) local st = W[g].animGroup; return animElapsed(st, animTiming(st)) end,
+    GetProgress = function(g) local st = W[g].animGroup; local total = animTiming(st); return total > 0 and animElapsed(st, total) / total or 0 end,
+    CreateAnimation = function(g, animType, name)
+        local frames = rawget(g, "_frames8")
+        local state = W[g].animGroup
         local a = stubFrame(frames, nil, name, animType or "Animation", g)
         state.anims[#state.anims + 1] = a
-        if animType == "Translation" then
-            local x, y = 0, 0
-            function a:SetOffset(dx, dy)
-                assert(type(dx) == "number" and type(dy) == "number", "SetOffset requires two numbers")
-                x, y = dx, dy
+        ws(a).animInfo = { group = g, state = state, parent = state.parent, dx = 0, dy = 0 }
+        local amt = animMetaFor(frames, animType)
+        if amt then
+            setmetatable(a, amt)
+        else
+            for k, fn in pairs(ANIM_METHODS) do rawset(a, k, fn) end
+            if animType == "Translation" then
+                rawset(a, "SetOffset", ANIM_TRANS_SET_OFFSET)
+                rawset(a, "GetOffset", ANIM_TRANS_GET_OFFSET)
             end
-            function a:GetOffset() return x, y end
         end
-        -- A directly controlled child uses its own clock until the next
-        -- group play, stop or finish. Leave sibling timing untouched.
-        local function control()
-            return state.controls and state.controls[a]
-        end
-        local function position()
-            local c = control()
-            if c then
-                if c.started then return clock() - c.started - a:GetStartDelay() end
-                return c.held or 0
-            end
-            local total, offset = timing(a)
-            return elapsed(total) - offset - a:GetStartDelay()
-        end
-        local function setControl(c)
-            state.controls = state.controls or {}
-            state.controls[a] = c
-        end
-        rawset(a, "IsPlaying", function()
-            if ws(a).parent ~= g then return false end
-            local c = control()
-            if c then return c.started ~= nil end
-            return state.playing
-        end)
-        rawset(a, "IsPaused", function()
-            if ws(a).parent ~= g then return false end
-            local c = control()
-            if c then return c.held ~= nil end
-            return state.paused
-        end)
-        rawset(a, "IsStopped", function() return not a:IsPlaying() and not a:IsPaused() end)
-        rawset(a, "Play", function()
-            if ws(a).parent ~= g then return end
-            local held = a:IsPaused() and position()
-            setControl({started = clock() - (held and held + a:GetStartDelay() or 0)})
-        end)
-        rawset(a, "Restart", function() if ws(a).parent == g then setControl({started=clock()}) end end)
-        rawset(a, "Pause", function() if a:IsPlaying() then setControl({held=position()}) end end)
-        rawset(a, "Stop", function() if ws(a).parent == g then setControl({}) end end)
-        rawset(a, "SetPlaying", function(_,play)
-            if play then
-                if not a:IsPlaying() then a:Play() end
-            elseif not a:IsStopped() then a:Stop() end
-        end)
-        rawset(a, "GetRegionParent", function() if ws(a).parent == g then return parent end end)
-        rawset(a, "GetElapsed", function() if ws(a).parent ~= g then return 0 end; return math.max(0, math.min(a:GetDuration(), position())) end)
-        rawset(a, "GetProgress", function()
-            local duration = a:GetDuration()
-            return duration > 0 and a:GetElapsed() / duration or 0
-        end)
-        rawset(a, "IsDelaying", function()
-            if a:IsStopped() then return false end
-            local t = position()
-            return (t >= -a:GetStartDelay() and t < 0) or (t >= a:GetDuration() and t < a:GetDuration() + a:GetEndDelay())
-        end)
         return a
-    end)
-    local function cancelBoundary()
-        if state.timer then state.timer:Cancel(); state.timer = nil end
-    end
-    local function finish()
-        cancelBoundary()
-        state.controls = nil
-        local was = state.playing or state.paused
-        state.playing, state.paused, state.done, state.pending = false, false, true, nil
-        if was then fire("OnFinished", false) end
-    end
-    local function scheduleBoundary(delay)
-        state.timer = _G.C_Timer.NewTimer(delay, function()
-            state.timer = nil
-            local total = timing()
-            if state.looping == "NONE" or state.pending then
-                finish()
-            elseif total > 0 then
-                scheduleBoundary(total)
-                fire("OnLoop")
-            end
-        end)
-    end
-    local function rearm()
-        cancelBoundary()
-        local total = timing()
-        if not state.playing or total <= 0 or not _G.C_Timer.NewTimer then return end
-        local played = clock() - state.started
-        if state.looping ~= "NONE" then played = played % total end
-        scheduleBoundary(math.max(total - played, 0))
-    end
-    rawset(g, "GetAnimations", function() return unpack(state.anims) end)
-    rawset(g, "Play", function(_, reverse, offset)
+    end,
+    GetAnimations = function(g) return unpack(W[g].animGroup.anims) end,
+    Play = function(g, reverse, offset)
+        local state = W[g].animGroup
         state.controls = nil
         offset = type(offset) == "number" and offset or 0
-        state.started, state.elapsed, state.pending = clock() - offset, offset, nil
+        state.started, state.elapsed, state.pending = animClock() - offset, offset, nil
         state.playing, state.paused, state.done = true, false, false
-        rearm()
-        fire("OnPlay")
-    end)
-    rawset(g, "Pause", function()
+        animRearm(g, state)
+        animFire(g, "OnPlay")
+    end,
+    Pause = function(g)
+        local state = W[g].animGroup
         if not state.playing then return end
-        cancelBoundary()
-        state.elapsed = clock() - state.started
+        animCancelBoundary(state)
+        state.elapsed = animClock() - state.started
         state.playing, state.paused = false, true
-        fire("OnPause")
-    end)
-    rawset(g, "Stop", function()
-        cancelBoundary()
+        animFire(g, "OnPause")
+    end,
+    Stop = function(g)
+        local state = W[g].animGroup
+        local frames = rawget(g, "_frames8")
+        animCancelBoundary(state)
         state.controls = nil
         state.elapsed, state.pending = 0, nil
         local was = state.playing or state.paused
         state.playing, state.paused, state.done = false, false, false
         -- Stopped in the frame that started it, a group gives OnStop only (measured on Forever 1.60.1.71619, #1108). Whether OnFinished follows in a
         -- later frame is not measured. After some frames both come (gap W9).
-        local fresh = frames.st and frames.st.level10 and clock() == state.started
-        if was then fire("OnStop"); if not fresh then fire("OnFinished", true) end end
-    end)
-    rawset(g, "Finish", function()
-        if not state.playing or state.looping == "NONE" or timing() <= 0 then return finish() end
+        local fresh = frames.st and frames.st.level10 and animClock() == state.started
+        if was then animFire(g, "OnStop"); if not fresh then animFire(g, "OnFinished", true) end end
+    end,
+    Finish = function(g)
+        local state = W[g].animGroup
+        if not state.playing or state.looping == "NONE" or animTiming(state) <= 0 then return animFinish(g, state) end
         state.pending = true
-    end)
-    rawset(g, "IsPlaying", function() return state.playing end)
-    rawset(g, "IsPaused", function() return state.paused end)
-    rawset(g, "IsDone", function() return state.done end)
-    rawset(g, "Resume", function()
+    end,
+    IsPlaying = function(g) return W[g].animGroup.playing end,
+    IsPaused = function(g) return W[g].animGroup.paused end,
+    IsDone = function(g) return W[g].animGroup.done end,
+    Resume = function(g)
+        local state = W[g].animGroup
         if not state.paused then return end
-        state.started = clock() - state.elapsed
+        state.started = animClock() - state.elapsed
         state.playing, state.paused = true, false
-        rearm()
-        fire("OnPlay")
-    end)
-    rawset(g, "SetPlaying", function(_,play)
+        animRearm(g, state)
+        animFire(g, "OnPlay")
+    end,
+    SetPlaying = function(g, play)
+        local state = W[g].animGroup
         if play then
             if state.paused then g:Resume() elseif not state.playing then g:Play() end
         elseif state.playing or state.paused then g:Stop() end
-    end)
-    rawset(g, "Restart", g.Play)
-    rawset(g, "IsPendingFinish", function() return state.pending ~= nil end)
-    rawset(g, "GetLoopState", function()
+    end,
+    IsPendingFinish = function(g) return W[g].animGroup.pending ~= nil end,
+    GetLoopState = function(g)
+        local state = W[g].animGroup
         if not (state.playing or state.paused) then return "NONE" end
-        local total = timing()
-        local t = state.playing and clock() - state.started or state.elapsed
+        local total = animTiming(state)
+        local t = state.playing and animClock() - state.started or state.elapsed
         if state.looping == "BOUNCE" and total > 0 and t % (2 * total) >= total then return "REVERSE" end
         return "FORWARD"
-    end)
-    rawset(g, "SetLooping", function(_, v)
+    end,
+    SetLooping = function(g, v)
+        local state = W[g].animGroup
         if state.looping == v then return end
         state.looping = v
-        rearm()
-    end)
-    rawset(g, "GetLooping", function() return state.looping end)
-    rawset(g, "GetObjectType", function() return "AnimationGroup" end)
+        animRearm(g, state)
+    end,
+    GetLooping = function(g) return W[g].animGroup.looping end,
+    GetObjectType = function() return "AnimationGroup" end,
+}
+ANIM_GROUP_METHODS.Restart = ANIM_GROUP_METHODS.Play
+local function animGroupMeta(frames)
+    local mt = frames.animGroupMeta
+    if mt ~= nil then return mt or nil end
+    local base = sharedMeta(frames, "AnimationGroup")
+    if base.__factory then
+        frames.animGroupMeta = false
+        return nil
+    end
+    local idx = setmetatable({}, { __index = base.__index })
+    for k, fn in pairs(ANIM_GROUP_METHODS) do idx[k] = fn end
+    mt = { __index = idx }
+    frames.animGroupMeta = mt
+    return mt
+end
+function H.makeAnimGroup(frames, parent)
+    local g = stubFrame(frames, nil, nil, "AnimationGroup", parent)
+    local ownerState = ws(g)
+    ownerState.noChild = true -- a parent has the group, but GetChildren gives frames only
+    local state = { playing = false, paused = false, done = false, looping = "NONE", anims = {}, parent = parent }
+    ownerState.animGroup = state
+    if parent then
+        local owner = ws(parent)
+        owner.animationGroups = owner.animationGroups or {}
+        owner.animationGroups[#owner.animationGroups + 1] = g
+    end
+    ownerState.s9 = ownerState.s9 or {}
+    ownerState.s9.anims = state.anims
+    local mt = animGroupMeta(frames)
+    if mt then
+        setmetatable(g, mt)
+        -- Preserve rawget checks on CreateAnimation, GetAnimations, and GetLooping using the shared function references.
+        rawset(g, "CreateAnimation", ANIM_GROUP_METHODS.CreateAnimation)
+        rawset(g, "GetAnimations", ANIM_GROUP_METHODS.GetAnimations)
+        rawset(g, "GetLooping", ANIM_GROUP_METHODS.GetLooping)
+    else
+        for k, fn in pairs(ANIM_GROUP_METHODS) do rawset(g, k, fn) end
+    end
     return g
+end
 end
 local function xmlMake(frames, template, name, kind, parent)
     if frames.l9 and kind == "AnimationGroup" then return H.makeAnimGroup(frames, parent) end
@@ -6328,30 +6728,43 @@ end
 -- an inherited template's attributes apply to the frame built from it (Blizzard_SharedXML uses parentKey/parentArray on
 -- templates, such as ScrollBar and Layouts-style containers). Each template's own value beats the ones it inherits, and a later
 -- name in an inherits list beats an earlier one.
-function H.rootAttrs(frames, templates)
-    local out, seen = {}, {}
-    local function take(name, depth)
-        if depth > 20 or seen[name] then return end
-        seen[name] = true
-        local def = frames.addonTemplates[name] or (frames.templates8 and frames.templates8[name])
-        if not def then return end
-        for n in tostring(def.inherits or ""):gmatch("[^,%s]+") do take(n, depth + 1) end
-        if def.parentKey then out.parentKey = def.parentKey end
-        if def.parentArray then out.parentArray = def.parentArray end
-        if def.hiddenSet then out.hidden = def.hidden end
-        if def.setAllPoints ~= nil then out.setAllPoints = def.setAllPoints end
+do
+local EMPTY_ROOT = {}
+local function takeRootAttrs(frames, out, seen, name, depth)
+    if depth > 20 or seen[name] then return end
+    seen[name] = true
+    local def = frames.addonTemplates[name] or (frames.templates8 and frames.templates8[name])
+    if not def then return end
+    if def.inherits then
+        local list = H.splitInherits(def.inherits)
+        if list then
+            for i = 1, #list do takeRootAttrs(frames, out, seen, list[i], depth + 1) end
+        end
     end
-    for n in tostring(templates or ""):gmatch("[^,%s]+") do take(n, 0) end
+    if def.parentKey then out.parentKey = def.parentKey end
+    if def.parentArray then out.parentArray = def.parentArray end
+    if def.hiddenSet then out.hidden = def.hidden end
+    if def.setAllPoints ~= nil then out.setAllPoints = def.setAllPoints end
+end
+function H.rootAttrs(frames, templates)
+    if not templates or templates == "" then return EMPTY_ROOT end
+    local list = H.splitInherits(templates)
+    if not list then return EMPTY_ROOT end
+    local out, seen = {}, {}
+    for i = 1, #list do takeRootAttrs(frames, out, seen, list[i], 0) end
     return out
+end
 end
 -- The frame's own attributes (own may be nil) over the inherited ones, applied to the frame and to its parent.
 function H.applyRoot(frames, f, parent, own, templates)
     local inh = H.rootAttrs(frames, templates)
-    own = own or {}
-    local key, array = own.parentKey or inh.parentKey, own.parentArray or inh.parentArray
+    local key = (own and own.parentKey) or inh.parentKey
+    local array = (own and own.parentArray) or inh.parentArray
     local hidden, all = inh.hidden, inh.setAllPoints
-    if own.hiddenSet then hidden = own.hidden end
-    if own.setAllPoints ~= nil then all = own.setAllPoints end
+    if own then
+        if own.hiddenSet then hidden = own.hidden end
+        if own.setAllPoints ~= nil then all = own.setAllPoints end
+    end
     if hidden then f.shown = false end
     if all then local fn = f.SetAllPoints; if type(fn) == "function" then pcall(fn, f) end end
     if type(parent) == "table" then
@@ -6361,9 +6774,9 @@ function H.applyRoot(frames, f, parent, own, templates)
             rawset(parent, key, f)
         end
         if array then
-            local arr = rawget(parent, array) or {}
+            local arr = rawget(parent, array)
+            if not arr then arr = {}; rawset(parent, array, arr) end
             arr[#arr + 1] = f
-            rawset(parent, array, arr)
         end
     end
 end
@@ -6374,16 +6787,28 @@ end
 function H.xmlLayout(frames, f, def, parent, depth)
     depth = depth or 0
     if depth > 20 then return end
-    for n in tostring(def.inherits or ""):gmatch("[^,%s]+") do
-        local t = frames.addonTemplates[n]
-        if t then H.xmlLayout(frames, f, t, parent, depth + 1) end
+    if def.inherits then
+        local list = H.splitInherits(def.inherits)
+        if list then
+            local addonT = frames.addonTemplates
+            for i = 1, #list do
+                local t = addonT[list[i]]
+                if t then H.xmlLayout(frames, f, t, parent, depth + 1) end
+            end
+        end
     end
     if depth == 0 then H.xmlSize(f, def) end
+    local anchors = def.anchors
+    if not anchors or not anchors[1] then return end
     local pname = type(parent) == "table" and H.widgetName(parent) or nil
-    for _, a in ipairs(def.anchors or {}) do
+    local setPoint = f.SetPoint
+    if type(setPoint) ~= "function" then return end
+    for i = 1, #anchors do
+        local a = anchors[i]
         local rel
         if a.relativeTo then
-            local nm = a.relativeTo:gsub("%$[pP]arent", pname or "")
+            local nm = a.relativeTo
+            if nm:find("$", 1, true) then nm = nm:gsub("%$[pP]arent", pname or "") end
             rel = rawget(_G, nm)
         elseif a.relativeKey then
             rel = parent
@@ -6392,8 +6817,8 @@ function H.xmlLayout(frames, f, def, parent, depth)
                 for k in rest:gmatch("%.([^.]+)") do rel = type(rel) == "table" and rawget(rel, k) or nil end
             end
         else rel = parent end
-        if type(rel) == "table" and a.point and type(f.SetPoint) == "function" then
-            pcall(f.SetPoint, f, a.point, rel, a.relativePoint or a.point, a.x, a.y)
+        if type(rel) == "table" and a.point then
+            pcall(setPoint, f, a.point, rel, a.relativePoint or a.point, a.x, a.y)
         end
     end
 end
@@ -6418,12 +6843,7 @@ function H.xmlChild(frames, parent, c, onLoads)
         H.applyTemplates(frames, child, c.intrinsicType, onLoads)
     end
     if c.inherits then H.applyTemplates(frames, child, c.inherits, onLoads) end
-    H.applyTemplates(frames, child, nil, onLoads)
-    local inline = { mixin = c.mixin, keyValues = c.keyValues, children = c.children, scripts = c.scripts, id = c.id,
-        historyLines = c.historyLines, editBoxFont = c.editBoxFont, text = c.text }
-    frames.addonTemplates["\0inline"] = inline
-    H.applyTemplates(frames, child, "\0inline", onLoads)
-    frames.addonTemplates["\0inline"] = nil
+    H.applyInlineDef(frames, child, c, onLoads)
     if frames.l9 then H.xmlLayout(frames, child, c, parent) end
     H.xmlLook(frames, child, c)
     if frames.l9 and c.drawLayer then child:SetDrawLayer(c.drawLayer) end
@@ -6530,10 +6950,7 @@ function H.xmlWidget(def, existing, onError)
         if kind and kind.intrinsic then H.applyTemplates(frames, f, def.type, onLoads) end
     end
     if def.inherits then H.applyTemplates(frames, f, def.inherits, onLoads) end
-    frames.addonTemplates["\0inline"] = { mixin = def.mixin, keyValues = def.keyValues, children = def.children, scripts = def.scripts,
-        id = def.id, historyLines = def.historyLines, editBoxFont = def.editBoxFont, text = def.text }
-    H.applyTemplates(frames, f, "\0inline", onLoads)
-    frames.addonTemplates["\0inline"] = nil
+    H.applyInlineDef(frames, f, def, onLoads)
     H.xmlLook(frames, f, def)
     if frames.l9 then
         H.xmlLayout(frames, f, def, parent)
@@ -6552,22 +6969,31 @@ end
 -- does not compile go to warnings (a list), and that handler is left out, as the game leaves it out with an error.
 local lua51, xmlDofile, xmlCompile, xmlSetfenv = nil, dofile, loadstring, setfenv
 function H.compileXmlScripts(def, file, warnings, rewrite, scope)
-    lua51 = lua51 or xmlDofile(here .. "/../tools/lua51_check.lua")
-    for _, s in ipairs(def.scripts or {}) do
-        if s.body and s.body:match("%S") and not s.method and not s.func then
-            for _, m in ipairs(lua51.checkText(s.body, file .. " <" .. tostring(s.handler) .. ">")) do
-                if warnings then warnings[#warnings + 1] = m end
-            end
-            local body = lua51.fixText(s.body)
-            local code = "return function(" .. (HANDLER_ARGS[s.handler] or "self, ...") .. ") " .. body .. "\nend"
-            local chunk, err = xmlCompile(rewrite and rewrite(code, file) or code, "@" .. file) -- rewrite gives only code that compiles
-            if chunk and jit then jit.off(chunk, true) end
-            if chunk and scope then xmlSetfenv(chunk, scope) end -- the global table that Blizzard's scripts write to (level 10)
-            if chunk then s.compiled = chunk()
-            elseif warnings then warnings[#warnings + 1] = ("%s: the %s handler does not compile, so it is left out: %s"):format(file, tostring(s.handler), tostring(err)) end
-        elseif not s.method and not s.func then s.empty = true end
+    local scripts = def.scripts
+    if scripts and scripts[1] then
+        lua51 = lua51 or xmlDofile(here .. "/../tools/lua51_check.lua")
+        for i = 1, #scripts do
+            local s = scripts[i]
+            if s.body and s.body:match("%S") and not s.method and not s.func then
+                if warnings then
+                    for _, m in ipairs(lua51.checkText(s.body, file .. " <" .. tostring(s.handler) .. ">")) do
+                        warnings[#warnings + 1] = m
+                    end
+                end
+                local body = lua51.fixText(s.body)
+                local code = "return function(" .. (HANDLER_ARGS[s.handler] or "self, ...") .. ") " .. body .. "\nend"
+                local chunk, err = xmlCompile(rewrite and rewrite(code, file) or code, "@" .. file) -- rewrite gives only code that compiles
+                if chunk and jit then jit.off(chunk, true) end
+                if chunk and scope then xmlSetfenv(chunk, scope) end -- the global table that Blizzard's scripts write to (level 10)
+                if chunk then s.compiled = chunk()
+                elseif warnings then warnings[#warnings + 1] = ("%s: the %s handler does not compile, so it is left out: %s"):format(file, tostring(s.handler), tostring(err)) end
+            elseif not s.method and not s.func then s.empty = true end
+        end
     end
-    for _, c in ipairs(def.children or {}) do H.compileXmlScripts(c, file, warnings, rewrite, scope) end
+    local children = def.children
+    if children and children[1] then
+        for i = 1, #children do H.compileXmlScripts(children[i], file, warnings, rewrite, scope) end
+    end
 end
 
 -- Offline level 8 (#373): the game data CTProbe's /ctp harvest recorded (ct recordings writes <client>-maps.json and
@@ -7214,6 +7640,15 @@ local function guardPlain(t)
 end
 
 function H.level8(st, env)
+    local chunkCache = package.loaded["checkthat.chunkCache"]
+    if not chunkCache then chunkCache = {}; package.loaded["checkthat.chunkCache"] = chunkCache end
+    local function cachedLoadfile(path)
+        local c = chunkCache[path]
+        if c ~= nil then return c or nil end
+        local fn, err = loadfile(path)
+        if fn then chunkCache[path] = fn; return fn end
+        return nil, err
+    end
     env.guardPlain, env.freezeGuard = guardPlain, freezeGuard
     local requests = env.level9 and requestProviders(env.client)
     env.chatLine = chatLine
@@ -7309,8 +7744,8 @@ function H.level8(st, env)
     -- ports below: they skip what it installed, so the real definition wins and the hand port stays where there is no source.
     if st.level9 and (env.uiSource or env.client == "forever") then
         env.emptyBody = H.emptyBody
-        local chunk = loadfile(here .. "/fake_uisource.lua")
-        env.loadfile = loadfile
+        local chunk = cachedLoadfile(here .. "/fake_uisource.lua")
+        env.loadfile = cachedLoadfile
         env.compileXmlScripts = H.compileXmlScripts
         local source = chunk and chunk()
         if source and env.client == "forever" then st.moduleValue = source.moduleValue end
@@ -7331,11 +7766,11 @@ function H.level8(st, env)
     if env.level9 then files[#files + 1] = "fake_character.lua" end -- level 9: the character state model (answers FROM st.character)
     if env.level9 then files[#files + 1] = "fake_capi.lua"; files[#files + 1] = "fake_capi_state.lua" end -- level 9: the item database, event list, game rules, registries (feat/bar-capi)
     if env.level9 then files[#files + 1] = "fake_final.lua" end -- level 9: state models of the last calls addons make (feat/bar-final)
-    if env.level9 then st.server = assert(loadfile(here .. "/fake_server.lua"))().new(st, env.client == "era" and "era" or "forever", H.eventOrders()) end
+    if env.level9 then st.server = assert(cachedLoadfile(here .. "/fake_server.lua"))().new(st, env.client == "era" and "era" or "forever", H.eventOrders()) end
     for _, file in ipairs(files) do
-        local chunk = loadfile(here .. "/" .. file)
+        local chunk = cachedLoadfile(here .. "/" .. file)
         if chunk then
-            env.loadfile, env.root, env.io = loadfile, here:match("^(.*)[/\\]tests$") or ".", io
+            env.loadfile, env.root, env.io = cachedLoadfile, here:match("^(.*)[/\\]tests$") or ".", io
             local defs = chunk()(env)
             local names = {}
             for path in pairs(defs) do names[#names + 1] = path end
@@ -7383,8 +7818,8 @@ function H.level8(st, env)
     -- Level 9, late pass: Blizzard's Lua of the addons a flavored TOC names (Classic Era's Blizzard_SharedXML_Vanilla.toc), for the names the hand
     -- ports above left census stubs.
     if st.level9 and env.uiSource then
-        local chunk = loadfile(here .. "/fake_uisource.lua")
-        env.loadfile = loadfile
+        local chunk = cachedLoadfile(here .. "/fake_uisource.lua")
+        env.loadfile = cachedLoadfile
         if chunk then for _, path in ipairs(chunk().load(st, env.uiSource, env.client, env, true)) do installed[#installed + 1] = path end end
     end
     for name, fn in pairs(measured) do
@@ -7413,8 +7848,8 @@ function H.level8(st, env)
     -- Panel setup depends on the frames and tables supplied by H.applySurface.
     if env.level9 and st.gameData then
         if env.after9 then env.after9() end
-        assert(loadfile(here .. "/fake_chat.lua"))(st, installed, env.client == "era")
-        assert(loadfile(here .. "/fake_unit_popup.lua"))(st, installed, env.client == "era")
+        assert(cachedLoadfile(here .. "/fake_chat.lua"))(st, installed, env.client == "era")
+        assert(cachedLoadfile(here .. "/fake_unit_popup.lua"))(st, installed, env.client == "era")
         local function regionMetatable(kind)
             local meta
             return function()
@@ -7432,7 +7867,7 @@ function H.level8(st, env)
         st.frames.textureMetatable = regionMetatable("Texture")
         st.applyTemplate = function(f, template) H.applyTemplates(st.frames, f, template) end
         for _, name in ipairs({"grid", "status", "powerbar", "questframe", "questinfo", "questlog", "maptracking", "areapins", "mapfilters", "dropdownbutton", "worldquest", "scrollcontroller", "scrollbar", "scrollselection", "eventframe", "eventbutton", "eventedit", "scrollview", "mapscroll", "paperdoll", "mail", "lootframe", "textspan", "shared_utils", "controls", "tracker", "nameplate", "castbar", "plateauras", "platehealth", "buffframe", "platedriver", "orbit", "modelscene", "scenecontrols", "stablemodel", "talentbutton", "talentframe", "talentedges", "actionbuttons", "animatedbars", "widgetbars", "vieweritem", "tradeframe", "bankbuttons", "equipmentmanager", "moneydisplay", "reputationframe", "friendbuttons", "multicast", "chatdelivery", "voicecontrols", "lfglisting", "partyframes", "compositor", "helptip", "glowemitter", "tooltipdata", "communityrows", "bagmanager", "worldpins", "colorquality", "iconselection", "pagedcontent", "resizelayout", "pingframes", "prompted", "unitactions", "trackingrows", "collectiongaps", "companionchoices", "clientpanels", "classpower", "diminishtray", "supertracked", "messagehistory", "canvascontrols", "accountsettings", "trackermodules", "channelcontrols", "gamedialog", "textsize", "devconsole", "reportframe", "lootcontrols", "socialtoast", "voicetest", "meterwindows", "metermenus", "quickkeys", "panelspells", "paneltransform", "rosterbuttons", "micromenu", "bagbar", "overridemenu", "uierrors", "compartment", "quickjoin", "recruitfriend", "recentallies", "socialframe", "socialbnet", "socialignore", "socialraid", "communitylist", "communitiesframe", "communitymembers", "communitychat", "clubtickets", "clubsettings", "clublanguage", "guildutil", "guildnews", "guilddetails", "guildpreferences", "guildcontrol", "guildstatus", "guildrename", "guildachievements", "interactionmanager", "guildbank", "tutorials", "voiceactivity", "queuecontrols", "rewardrows", "statrows", "reprows", "icons", "platepreview", "editsystem", "editdialogs", "loadsystem", "timecontrols", "speechcommands", "combataudio", "privateaurasettings", "groupmap", "raidmanager", "dropdowncontrols", "modelpreview", "audioalerts", "playercontrols", "coolcontrols", "bagcontrols", "statcontrols", "viewercontrols", "capstonecontrols", "smartcontrols", "editsystems", "viewerlayout", "bookcontrols", "tipcontrols", "tutorialbase", "tutorialtalents", "tutorialprofessions", "consolecontrols", "tutorialbags", "padtarget", "gamepadmode", "headercontrols", "barcontrols", "gossipcontrols", "friendcontrols", "navigationcontrols", "keycontrols", "trackingbars", "chatcontrols", "speechcontrols", "itemcontrols", "addoncontrols", "petbar", "settingsnavigation", "spinnercontrols", "chatdock", "compactcontrols", "merchantcontrols", "panelhelpers", "interfacecontrols", "settingsinputs", "editframecontrols", "targetcontrols", "padbars", "padbuttons", "padflyouts", "vignettepins", "mapregions", "mapunits", "mapquests", "worldmapcontrols", "visualalerts", "panelcontrols", "containerframes", "popupdifficulty", "unitpopupshared", "settingsmodel", "settingsregistrar", "combatlogutil", "dialogactions", "targetbars", "actionedit", "itemdialogs", "socialdialogs", "talentdisplay", "lfgbrowse", "menucallbacks", "unitindicators", "listviewextent", "canvasdetail", "widgetactions", "slicebuttons", "widgetrows", "popupsocial", "popuploot", "bnetfriends", "channelactions", "questdetails", "accessibility", "stockindicators", "socialcommands", "poibutton", "windows", "scrolllist", "scrolldrag", "spellsearch", "chatconfig", "flowcontainer", "unitposition", "channelframe", "searchboxlist", "portraitframe", "widgetcontainer", "gameevent", "compact"}) do
-            assert(loadfile(here .. "/fake_" .. name .. ".lua"))(st, installed, env.client == "era", env.events, here, loadfile)
+            assert(cachedLoadfile(here .. "/fake_" .. name .. ".lua"))(st, installed, env.client == "era", env.events, here, cachedLoadfile)
         end
         if st.loadTutorials and st.installTutorialClass then st.loadTutorials(installed) end
         st.loadTutorials = nil
@@ -7474,10 +7909,10 @@ function H.level8(st, env)
             tip:SetScript("OnHide", tip.OnHide)
             tip:OnLoad()
         end
-        assert(loadfile(here .. "/fake_alerts.lua"))(st, installed, here, loadfile)
+        assert(cachedLoadfile(here .. "/fake_alerts.lua"))(st, installed, here, cachedLoadfile)
         if not env.inspectUISource and (env.client == "era" or env.client == "forever") then
-            local rows = assert(loadfile(here .. "/fake_inherited_" .. env.client .. ".lua"))()
-            assert(loadfile(here .. "/fake_inherited.lua"))(st,installed,rows)
+            local rows = assert(cachedLoadfile(here .. "/fake_inherited_" .. env.client .. ".lua"))()
+            assert(cachedLoadfile(here .. "/fake_inherited.lua"))(st,installed,rows)
             observeHooks(st)
         end
         if env.client == "forever" and st.surface.game and st.surface.game.templateNames
@@ -7494,7 +7929,7 @@ function H.level8(st, env)
         end
         if env.templates9 and st.frames.templates8 then st.frames.templates8 = setmetatable(env.templates9, { __index = st.frames.templates8 }) end
         -- After the inherited methods and the templates: the panel's frames copy their mixins here, and its list makes rows.
-        if not env.inspectUISource then assert(loadfile(here .. "/fake_settingspanel.lua"))(st, installed, env.client == "era") end
+        if not env.inspectUISource then assert(cachedLoadfile(here .. "/fake_settingspanel.lua"))(st, installed, env.client == "era") end
     end
     -- Level 9 (#385): documented functions nothing above answers get their typed default (tests/fake_typed.lua).
     if st.level9 then
@@ -7512,7 +7947,7 @@ function H.level8(st, env)
                 return rawget(t, k)
             end })
         end
-        local typed = loadfile(here .. "/fake_typed.lua")
+        local typed = cachedLoadfile(here .. "/fake_typed.lua")
         if typed and returns then
             -- The undocumented globals (wiki signatures) join the documented ones; a documented entry wins.
             local u = H.undocumentedReturns(env.client)
@@ -7533,13 +7968,13 @@ function H.level8(st, env)
     -- default, a stub and a picked answer that is not a model (tests/fake_measured.lua).
     if st.level9 then
         local measured9 = H.measuredValues(env.client)
-        local fn = measured9 and loadfile(here .. "/fake_measured.lua")
+        local fn = measured9 and cachedLoadfile(here .. "/fake_measured.lua")
         if fn then for _, path in ipairs(fn()(st, measured9)) do installed[#installed + 1] = path end end
     end
     -- Level 9 (feat/l9-v17-consumers): the static data CTProbe v17 recorded (atlases, spell flags, traits, item classes, item fields, map groups,
     -- widget readings) feeds the functions above (tests/fake_recorded.lua); a client with no recording keeps its answers.
     if st.level9 and env.recorded or (st.level9 and type(env.data) == "table" and next(env.data)) then
-        local fn = loadfile(here .. "/fake_recorded.lua")
+        local fn = cachedLoadfile(here .. "/fake_recorded.lua")
         if fn then
             local ctx = { data = env.data, client = env.client, blizzard = H.blizzardFrames,
                 part = H.state9.getPart, has = H.dataHas, width = function(f) return W[f] and W[f].w or 0 end,
@@ -7549,10 +7984,10 @@ function H.level8(st, env)
     end
     if st.installSpellFlags then st.installSpellFlags() end
     if st.level9 then
-        local fn = loadfile(here .. "/fake_answers.lua")
+        local fn = cachedLoadfile(here .. "/fake_answers.lua")
         if fn then fn()(st, env.client) end
         local needs = not (st.uiSource and not st.uiSource.error) and H.level10Needs(env.client)
-        fn = needs and loadfile(here .. "/fake_level10.lua")
+        fn = needs and cachedLoadfile(here .. "/fake_level10.lua")
         if fn then fn()(st, needs, here) end
     end
     if st.installFallbacks then

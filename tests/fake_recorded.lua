@@ -635,11 +635,19 @@ return function(st, rec, ctx)
         -- The parent now (Frame:SetParent moves it), and only a frame counts: a function, a plain table or a region as parent is no parent here.
         local function liveParent(self)
             local s = state(self)
-            local ok, p = pcall(function() return self:GetParent() end)
+            local gp = self.GetParent
+            local ok, p
+            if type(gp) == "function" then
+                ok, p = pcall(gp, self)
+            else
+                ok = false
+            end
             if not ok then p = s.parent end
             if type(p) ~= "table" or not frameLike(p) or type(p.GetFrameStrata) ~= "function" or type(p.GetFrameLevel) ~= "function" then return nil end
             return p
         end
+        local baseStrata = lv and recordedStrata(lv.underUIParent)
+        local baseLevel = lv and recordedLevel(lv.underUIParent)
         local function strata(self)
             local s = state(self)
             if s.strata then return s.strata end
@@ -649,7 +657,7 @@ return function(st, rec, ctx)
                 if followsStrata then return p:GetFrameStrata() end
                 return s.strata0 or p:GetFrameStrata()
             end
-            return s.strata0 or (lv and recordedStrata(lv.underUIParent))
+            return s.strata0 or baseStrata
         end
         local function level(self)
             local s = state(self)
@@ -660,16 +668,33 @@ return function(st, rec, ctx)
                 if followsLevel then return p:GetFrameLevel() + delta end
                 return s.level0 or (p:GetFrameLevel() + delta)
             end
-            return s.level0 or (lv and recordedLevel(lv.underUIParent))
+            return s.level0 or baseLevel
         end
         -- Frame:GetFrameLevel and GetFrameStrata (measured, CTProbe v17): a frame under UIParent starts at the recorded level and strata; a child
         -- starts one level (the recorded step) over its parent in the parent's strata, and keeps following the parent until it is set itself.
-        if lv and recordedLevel(lv.underUIParent) then
+        if lv and baseLevel then
             frames.created9 = function(made, parent, kind)
                 if REGION[tostring(kind):lower()] then return end
                 local s = { parent = parent }
                 S[made] = s
-                s.strata0, s.level0 = strata(made), level(made) -- the creation-time values: a parent set later shows only where the game follows it
+                if made == rawget(_G, "UIParent") and uiParent then
+                    s.strata0, s.level0 = recordedStrata(uiParent), recordedLevel(uiParent)
+                elseif type(parent) == "table" and not isUIParent(parent) and frameLike(parent) then
+                    local ps = S[parent]
+                    if ps and ps.strata then s.strata0 = ps.strata
+                    elseif ps and ps.strata0 and not followsStrata then s.strata0 = ps.strata0
+                    elseif not followsStrata then s.strata0 = strata(made)
+                    else s.strata0 = ps and (ps.strata or ps.strata0) or strata(parent) end
+                    if delta then
+                        if ps and ps.level then s.level0 = ps.level + delta
+                        elseif ps and ps.level0 then s.level0 = ps.level0 + delta
+                        else s.level0 = level(parent) + delta end
+                    else
+                        s.level0 = baseLevel
+                    end
+                else
+                    s.strata0, s.level0 = baseStrata, baseLevel
+                end
             end
             M.GetFrameLevel = function(self) if not frameLike(self) then return NO end return level(self) end
             M.GetFrameStrata = function(self) if not frameLike(self) then return NO end return strata(self) end
@@ -874,6 +899,8 @@ return function(st, rec, ctx)
         end
         if next(M) then
             frames.measured9 = M
+            frames.memberCache = nil
+            frames.memberGen = (frames.memberGen or 0) + 1
             st.measuredFrameMethods = {}
             for name in pairs(M) do st.measuredFrameMethods[#st.measuredFrameMethods + 1] = name end
             table.sort(st.measuredFrameMethods)

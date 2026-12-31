@@ -206,14 +206,28 @@ return function(st, H, folder, load, open, M)
     -- Every template first: a frame can use one of an addon that this order builds later.
     -- Blizzard's scripts write globals here. st.clientWrite comes after the login, with the taint record.
     -- The parsed files outlive the client and keep its compiled scripts until the next one, so the scope does not hold the client (#1248).
-    local held = setmetatable({ st = st }, { __mode = "v" })
-    local scope = setmetatable({}, { __index = _G, __newindex = function(_, k, v)
-        local write = held.st and held.st.clientWrite
-        if write then write(k, v) else rawset(_G, k, v) end
-    end })
-    for _, item in ipairs(parsed[key]) do
-        H.compileXmlScripts(item.def, item.path, nil, nil, scope)
-        if item.def.virtual then H.xmlWidget(item.def) end
+    local scopeEntry = parsed[key .. "\0scope"]
+    if not scopeEntry then
+        local held = setmetatable({}, { __mode = "v" })
+        local scope = setmetatable({}, { __index = _G, __newindex = function(_, k, v)
+            local write = held.st and held.st.clientWrite
+            if write then write(k, v) else rawset(_G, k, v) end
+        end })
+        scopeEntry = { held = held, scope = scope, compiled = false }
+        parsed[key .. "\0scope"] = scopeEntry
+    end
+    scopeEntry.held.st = st
+    if not scopeEntry.compiled then
+        local scope = scopeEntry.scope
+        for _, item in ipairs(parsed[key]) do
+            H.compileXmlScripts(item.def, item.path, nil, nil, scope)
+            if item.def.virtual then H.xmlWidget(item.def) end
+        end
+        scopeEntry.compiled = true
+    else
+        for _, item in ipairs(parsed[key]) do
+            if item.def.virtual then H.xmlWidget(item.def) end
+        end
     end
     for _, item in ipairs(parsed[key]) do if not item.def.virtual and not item.def.intrinsic then
         local def = item.def
