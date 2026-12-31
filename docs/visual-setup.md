@@ -79,7 +79,7 @@ Install the Playwright library and its matching Chromium build. These commands u
 
 ```sh
 CT_BROWSER="$HOME/.local/share/checkthat/browser"
-npm install --prefix "$CT_BROWSER" --save-exact playwright@1.66.1
+npm install --prefix "$CT_BROWSER" --save-exact playwright@1.66.0-alpha-2026-11-18
 node "$CT_BROWSER/node_modules/playwright/cli.js" install chromium
 export NODE_PATH="$CT_BROWSER/node_modules${NODE_PATH:+:$NODE_PATH}"
 ```
@@ -94,7 +94,7 @@ export NODE_PATH="$HOME/.local/share/checkthat/browser/node_modules${NODE_PATH:+
 
 ```powershell
 $CT_BROWSER = "$env:LOCALAPPDATA\CheckThat\browser"
-npm.cmd install --prefix "$CT_BROWSER" --save-exact playwright@1.66.1
+npm.cmd install --prefix "$CT_BROWSER" --save-exact playwright@1.66.0-alpha-2026-11-18
 node "$CT_BROWSER\node_modules\playwright\cli.js" install chromium
 $env:NODE_PATH = (@("$CT_BROWSER\node_modules", $env:NODE_PATH) | Where-Object { $_ }) -join ';'
 ```

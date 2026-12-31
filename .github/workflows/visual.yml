@@ -31,7 +31,7 @@ jobs:
           .venv/bin/pip install -r requirements.txt
       - name: Install pinned Chromium and Playwright
         run: |
-          npm install --prefix "$RUNNER_TEMP/ct-browser" --no-package-lock --save-exact playwright@1.66.1
+          npm install --prefix "$RUNNER_TEMP/ct-browser" --no-package-lock --save-exact playwright@1.66.0-alpha-2026-11-18
           "$RUNNER_TEMP/ct-browser/node_modules/.bin/playwright" install --with-deps chromium
           echo "NODE_PATH=$RUNNER_TEMP/ct-browser/node_modules" >> "$GITHUB_ENV"
       - name: Build
