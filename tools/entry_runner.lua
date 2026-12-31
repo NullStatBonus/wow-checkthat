@@ -219,7 +219,16 @@ local function materializeChunks(H, items)
     return chunks
 end
 -- TOC text already passed the scanner. Keep the host compiler for late loads.
-local compileChunk = loadstring
+local hostJitOff = jit and jit.off
+local function nojitChunk(fn)
+    if hostJitOff and type(fn) == "function" then hostJitOff(fn, true) end
+    return fn
+end
+local function compileChunk(code, name, mode)
+    local fn, err = loadstring(code, name, mode)
+    if fn then nojitChunk(fn) end
+    return fn, err
+end
 local SecretGuard -- tools/secret_guard.lua, set by Runner.run
 local function compileToc(Lua51, H, path, tocOpts)
     local cacheKey
@@ -332,11 +341,12 @@ local function compileToc(Lua51, H, path, tocOpts)
                     return false, lerr
                 end
             end
+            nojitChunk(chunk)
             items[#items + 1] = { chunk = chunk, moduleFile = tocOpts and tocOpts.l9 and tocOpts.client == "forever" and file:gsub("\\", "/") }
         end
         if usesFreeze and sources[file] then
             local text = guardedText[file] or fix[file] and Lua51.fixText(sources[file]) or sources[file]
-            items[#items].guarded = Lua51.guardWrites(text, "@" .. file)
+            items[#items].guarded = nojitChunk(Lua51.guardWrites(text, "@" .. file))
         end
     end
     if cacheKey then
@@ -351,12 +361,32 @@ end
 -- The host's loadfile and dofile, taken when this file loads: a fake client built outside Runner.run (H.stubClient with no restore)
 -- strips them from _G, and a run (which loads the harness again) must still start. Run puts them back first.
 local hostLoadfile, hostDofile, hostRequire = loadfile, dofile, require
--- The harness compiles once per runner (perf/surface-cache); each run still runs it anew, so each run gets its own fake client.
-local harnessChunks = {}
+-- The harness compiles once per runner (perf/surface-cache) and its instance is reused across non-nested runs so
+-- LuaJIT keeps stable closure identities and native traces across tests and reloads.
+local harnessChunks, harnessPool, harnessBusy = {}, {}, {}
 local function harnessChunk(path)
     local chunk = harnessChunks[path]
     if not chunk then chunk = assert(hostLoadfile(path)); harnessChunks[path] = chunk end
     return chunk
+end
+local function acquireHarness(root)
+    local path = root .. "/tests/harness.lua"
+    if not harnessBusy[path] then
+        harnessBusy[path] = true
+        local H = harnessPool[path]
+        if not H then
+            local _, _, _, _, inst = harnessChunk(path)(hostRequire)()
+            H = inst
+            harnessPool[path] = H
+        end
+        return H, function()
+            H.visual, H.visualXML, H.addonRoots, H.budgetNojit = nil, nil, {}, false
+            H.activeFrames, H.errorState = nil, nil
+            harnessBusy[path] = false
+        end
+    end
+    local _, _, _, _, H = harnessChunk(path)(hostRequire)()
+    return H, function() end
 end
 local function restoreHostLoaders()
     if rawget(_G, "loadfile") == nil then rawset(_G, "loadfile", hostLoadfile) end
@@ -665,7 +695,13 @@ local function run(spec, opts)
     local root = opts.root or "."
     local jns = {}
     assert(hostLoadfile(root .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
-    local _, _, _, _, H = harnessChunk(root .. "/tests/harness.lua")(hostRequire)()
+    local H, releaseHarness = acquireHarness(root)
+    H.visual, H.visualXML, H.addonRoots, H.budgetNojit = nil, nil, {}, false
+    local origEventOrders = H.eventOrders
+    local function finishHarness()
+        H.eventOrders = origEventOrders
+        releaseHarness()
+    end
     if opts and opts.eventOrders then -- CheckThat's own tests plant a fault in the recorded orders
         local load = H.eventOrders
         H.eventOrders = function() local M = load(); opts.eventOrders(M); return M end
@@ -1312,6 +1348,7 @@ local function run(spec, opts)
     end
     local function client(reloading)
         H.budgetFakeFree = l9 and true or false
+        H.budgetNojit = l9 and opts.nojitUserCode and true or false
         local st = H.stubClient({ taint = level >= 6, scriptBudget = strict and H.DEFAULT_BUDGET or nil, toc = level >= 2 and tocIface() or nil, allInsecure = level < 2, loggedIn = not lifecycle,
             clock = timed and { start = clockStart, sessionStart = sessionStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, level9 = l9, level10 = level >= 10, level11 = level >= 11, uiSource = uiSource, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil, loadOnDemand = l9 and lodLoad or nil,
             addons = real and addonList() or nil, name = curChar and curChar.name, realm = curChar and curChar.realm, reloadingUI = reloading and not freshLogin })
@@ -1574,7 +1611,13 @@ local function run(spec, opts)
         for i = 3, #skip do testSkip[#testSkip + 1] = skip[i] end
         cur.testSkip = testSkip
         if opts.visual then opts.visual.source(folder:match("[^/\\]+$"), testSkip) end
-        if l9 and rawget(_G, "loadstring") then _G.loadstring = Lua51.loadstring end
+        if l9 and rawget(_G, "loadstring") then
+            _G.loadstring = function(text, name, mode)
+                local fn, err = Lua51.loadstring(text, name, mode)
+                if fn then nojitChunk(fn) end
+                return fn, err
+            end
+        end
         if l9 and spec.secrets then
             cur.st.startSecrets(level >= 11)
             SecretGuard.install(cur.st.secretParts)
@@ -1583,11 +1626,11 @@ local function run(spec, opts)
                     local fine, why = Lua51.loadstring(text, name, mode)
                     local code = fine and type(text) == "string" and SecretGuard.rewrite(Lua51.fixText(text))
                     local guarded = code and Lua51.loadstring(code, name or text, mode)
-                    if guarded then return guarded end
+                    if guarded then return nojitChunk(guarded) end
                     if fine and type(text) == "string" and text:byte() ~= 27 then
                         runWarnings[#runWarnings + 1] = ("loadstring %s: operations on secret values are not checked in this text"):format(tostring(name or "without a name"))
                     end
-                    return fine, why
+                    return nojitChunk(fine), why
                 end
             end
         end
@@ -3057,6 +3100,7 @@ local function run(spec, opts)
             setmetatable(_G, gmt)
         end
     end
+    finishHarness()
     local nilReads, fresh = {}, {}
     for n, expected in pairs(nilSeen) do
         nilReads[#nilReads + 1] = n

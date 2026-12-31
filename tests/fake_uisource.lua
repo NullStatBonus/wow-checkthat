@@ -25,6 +25,7 @@ M.here = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "tests"
 M.EXCLUDE = { "Blizzard_StaticPopup/" }
 function M.excluded(id) for _, p in ipairs(M.EXCLUDE) do if id:find(p, 1, true) then return true end end return false end
 local debug = debug -- the client hides it once addon code runs, and an addon that loads on demand still needs it here
+local jitOff = jit and jit.off
 local ioerr, dbgtb = io.stderr, debug.traceback
 local inert = setmetatable({}, { __index = function(t, k) if type(k) ~= "number" then return t end end, __call = function(t) return t end, __newindex = function() end,
     -- What a stub that answers nothing would give where a value is used: no text, zero, false.
@@ -1215,6 +1216,7 @@ function M.sandbox(index, st, late, registrants)
             if chunk and not entry.bytecode and string.dump then
                 entry.bytecode, entry.text = string.dump(chunk), nil
             end
+            if chunk and jitOff then jitOff(chunk, true) end
             local ok, scope = nil, E
             if id:match("^Blizzard_CombatLogBase/") or id == "Blizzard_CombatLogProcessor/Blizzard_CombatLogProcessor.lua" then
                 if not combatLogScope then

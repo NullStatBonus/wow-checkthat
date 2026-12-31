@@ -191,10 +191,22 @@ local function finish(code)
     os.exit(code)
 end
 -- require("helper") finds the addon's tests/helper.lua.
-if job.testDir then package.path = job.testDir .. "/?.lua;" .. package.path end
+local jitOff = jit and jit.off
+if job.testDir then
+    package.path = job.testDir .. "/?.lua;" .. package.path
+    if jitOff and package.loaders and package.loaders[2] then
+        local origLoader = package.loaders[2]
+        package.loaders[2] = function(modname)
+            local res = origLoader(modname)
+            if type(res) == "function" then jitOff(res, true) end
+            return res
+        end
+    end
+end
 
 local chunk, lerr = loadfile(job.file)
 if not chunk then out.error = "the test file cannot be loaded: " .. tostring(lerr); finish(1) end
+if jitOff then jitOff(chunk, true) end
 -- Bind the observer only during a test. Keep the native chunk as a fallback.
 local callbacks = { busy = false } -- set from the start: the first call in a test would look like changed state
 local source = assert(io.open(job.file, "rb"))
@@ -202,6 +214,7 @@ local text = source:read("*a")
 source:close()
 local factory = dofile(here .. "/tools/lua51_check.lua").guardTestCalls(text, "@" .. job.file)
 if factory then
+    if jitOff then jitOff(factory, true) end
     chunk = factory(function(fn, field, kind)
         local receiver = fn
         if kind == "method" then fn = receiver[field] end
@@ -383,7 +396,7 @@ for index, t in ipairs(tests) do
         local visual = job.visual and (not job.visual.verify or review) and assert(loadfile(here .. "/tools/visual/capture.lua"))(here, Json, job.visual, t.name, review, t.options.scenario)
         local options = { visual = visual, prepare = visual and visual.prepare, uiSource = pinnedSource(t), eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = calls.measuredCalls, chosenDefaults = calls.chosenDefaults, windowAnswers = calls.windowAnswers, mockAnswers = calls.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early", observer = observer,
-            testCallbacks = callbacks, gapTrace = trace, testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true, timing = timing or nil }
+            testCallbacks = callbacks, gapTrace = trace, testName = t.name, failOnError = foe, forceErrors = job.forceErrors, optionalDeps = optDeps, cacheToc = true, timing = timing or nil, nojitUserCode = true }
         local plain = share and not (checks or observer or visual or trace or sequence)
         local rok, r
         if plain and not shared[t] and not carries and not alone[t] then
@@ -519,10 +532,13 @@ for index, t in ipairs(tests) do
         touchTest(t)
         out.tests[#out.tests + 1] = res
         -- A finished client is garbage. Collected here, the heap stays near one client however many tests the file holds.
-        -- Compiled code holds the objects it was made for, a whole client among them, so it goes first (#1248).
+        -- Only flush JIT traces if GC alone leaves the heap above the threshold (compiled traces pinned an old client, #1248).
         if collectgarbage("count") > HEAP_KB then
-            if jit then jit.flush() end
             collectgarbage("collect")
+            if collectgarbage("count") > HEAP_KB and jit then
+                jit.flush()
+                collectgarbage("collect")
+            end
         end
     end
 end

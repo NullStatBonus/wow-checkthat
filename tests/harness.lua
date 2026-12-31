@@ -6561,6 +6561,7 @@ function H.compileXmlScripts(def, file, warnings, rewrite, scope)
             local body = lua51.fixText(s.body)
             local code = "return function(" .. (HANDLER_ARGS[s.handler] or "self, ...") .. ") " .. body .. "\nend"
             local chunk, err = xmlCompile(rewrite and rewrite(code, file) or code, "@" .. file) -- rewrite gives only code that compiles
+            if chunk and jit then jit.off(chunk, true) end
             if chunk and scope then xmlSetfenv(chunk, scope) end -- the global table that Blizzard's scripts write to (level 10)
             if chunk then s.compiled = chunk()
             elseif warnings then warnings[#warnings + 1] = ("%s: the %s handler does not compile, so it is left out: %s"):format(file, tostring(s.handler), tostring(err)) end
@@ -7771,6 +7772,8 @@ function H.clientSnapshot(key, initFn)
 end
 
 local jitDirty = true
+H.budgetNojit = false
+H.nojitSeen = setmetatable({}, { __mode = "k" })
 function H.offBudget(fn, ...)
     local owner = budgetState.owner
     if owner and owner ~= H then return owner.offBudget(fn, ...) end
@@ -7778,14 +7781,15 @@ function H.offBudget(fn, ...)
     H.budgetPaused = true
     local hook, mask, count
     local active = owner and debug.sethook
+    local noJitOff = budgetState.noJitOff
     if active then
         hook, mask, count = debug.gethook()
         debug.sethook()
-        if jit then jit.on(); jitDirty = true end
+        if jit and not noJitOff then jit.on(); jitDirty = true end
     end
     local r = (function(...) return { n = select("#", ...), ... } end)(pcall(fn, ...))
     if active then
-        if jit then
+        if jit and not noJitOff then
             if jitDirty then jit.flush(); jitDirty = false end
             jit.off()
         end
@@ -7798,14 +7802,11 @@ end
 -- Whose code a function is, for the hook below. Found once for each function: the hook runs millions of times while a client starts (#1248).
 -- Fields of H, because this file is at Lua's limit of 200 locals. Not of budgetState: harnesses with other paths share that one.
 H.codeOwners = setmetatable({}, { __mode = "k" })
-function H.codeOwnerAt(level)
-    local info = debug.getinfo(level + 1, "f")
-    local fn = info and info.func
-    if not fn then return nil end
+function H.codeOwnerOf(fn)
     local owners = H.codeOwners
     local owner = owners[fn]
     if not owner then
-        info = debug.getinfo(fn, "S")
+        local info = debug.getinfo(fn, "S")
         local src = info.short_src
         owner = info.what == "C" and "C" or src:find("AddOns/Blizzard_", 1, true) and "stock"
             or (src == HARNESS_SRC or src:find("tests/fake_", 1, true) or src:find("tools/entry_runner", 1, true)
@@ -7814,10 +7815,51 @@ function H.codeOwnerAt(level)
     end
     return owner
 end
+function H.codeOwnerAt(level)
+    local info = debug.getinfo(level + 1, "f")
+    local fn = info and info.func
+    if not fn then return nil end
+    return H.codeOwnerOf(fn)
+end
 function H.budgeted(budget, fn, ...)
     -- A nested call (a handler that fires another budgeted callback) is counted by the outer call, so it is a plain pcall.
     if not budget or not debug.sethook or budgetState.owner then return pcall(fn, ...) end
     local oldHook, oldMask, oldCount = debug.gethook()
+    -- Fast path when user/stock code is loaded with PROTO_NOJIT and budget is the runaway guard: keep harness traces alive
+    -- without global jit.flush()/jit.off(), and sample every 4000 instructions instead of every call + 100 instructions.
+    if H.budgetFakeFree and H.budgetNojit and budget >= H.DEFAULT_BUDGET then
+        if jit and type(fn) == "function" and not H.nojitSeen[fn] then
+            H.nojitSeen[fn] = true
+            if H.codeOwnerOf(fn) ~= "client" then jit.off(fn, true); jit.flush(fn, true) end
+        end
+        local spent, ownerAt, step = 0, H.codeOwnerAt, 4000
+        budgetState.owner = H
+        budgetState.noJitOff = true
+        debug.sethook(function()
+            if H.budgetPaused then return end
+            local level = 2
+            local owner = ownerAt(2)
+            while owner == "stock" or level > 3 and owner == "C" do
+                level = level + 1
+                owner = ownerAt(level)
+            end
+            if owner == "client" then return end
+            spent = spent + step
+            if spent > budget then
+                local where = debug.getinfo(2, "S")
+                if where and (where.short_src == HARNESS_SRC or where.what == "C") then return end
+                error(("script ran too long: it used more than %d units of work (an instruction counts 1, a call 20); the game stops a script that runs too long"):format(budget), 0)
+            end
+        end, "", step)
+        local function done(...)
+            debug.sethook()
+            if oldHook then debug.sethook(oldHook, oldMask, oldCount) end
+            budgetState.owner = nil
+            budgetState.noJitOff = nil
+            return ...
+        end
+        return done(pcall(fn, ...))
+    end
     local jitWasOn = jit and jit.status and jit.status()
     -- Compiled loops skip the hook: turn the JIT off, and flush only when traces may have compiled since the last flush (#423, #475).
     if jit then
