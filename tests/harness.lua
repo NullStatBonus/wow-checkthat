@@ -988,7 +988,7 @@ local REAL = {
     GetScript = function(self, ev) return self.scripts[ev] end,
     -- SetScript replaces the handler and clears the hooks on it (wiki: ScriptRegion:HookScript)
     SetScript = function(self, ev, fn) if fn then needsScript(self, "SetScript", ev) end; self.scripts[ev] = H.eventScript(self,ev,fn); self.hooks[ev] = nil end,
-    RegisterEvent = function(self, ev) if type(ev) == "string" then local e = rawget(self, "events"); if type(e) ~= "table" then e = {}; rawset(self, "events", e) end; e[ev] = true; return true end end,
+    RegisterEvent = function(self, ev) if type(ev) == "string" then local e = rawget(self, "events"); if type(e) ~= "table" then e = {}; rawset(self, "events", e) end; e[ev] = true; H.noteUpdater(self, "events"); return true end end,
     UnregisterEvent = function(self, ev) local e = rawget(self, "events"); if type(e) == "table" and ev ~= nil then e[ev] = nil; return true end end,
     GetAlpha = function(self) return W[self] and W[self].alpha or 1 end,
     SetAlpha = function(self, a) H.usage(self, tonumber(a), "SetAlpha", "alpha"); ws(self).alpha = colorChannel(a) end,
@@ -2416,17 +2416,17 @@ function H.expandParent(name, parent)
     end
     return (name:gsub("%$parent", function() return pname or "" end))
 end
--- The frames that have had an OnUpdate or an OnSizeChanged script, by their place in frames, in rising order: the clock and H.reportSizes
--- look only at these, not at each frame for each step (st.advance). frames only grows, so a place stays true. A frame stays in the list when its script is cleared.
+-- The frames that have had an OnUpdate or an OnSizeChanged script or have registered an event, by their place in frames, in rising order: the
+-- clock, H.reportSizes and the runner's event delivery look only at these, not at each of the 68,000 frames of a Forever client each time. frames only grows, so a place stays true. A frame stays in the list when its script is cleared.
 H.framesOf = setmetatable({}, { __mode = "kv" }) -- the client of a frame; weak both ways, so an old client is still collected
 function H.noteUpdater(f, ev)
-    if ev ~= "OnUpdate" and ev ~= "OnSizeChanged" then return end
+    if ev ~= "OnUpdate" and ev ~= "OnSizeChanged" and ev ~= "events" then return end
     local frames = H.framesOf[f]
     local n = frames and frames.places[f]
     local listed = n and frames.listed[ev]
     if not listed or listed[n] then return end
     listed[n] = true
-    local list = ev == "OnUpdate" and frames.updaters or frames.sized
+    local list = ev == "OnUpdate" and frames.updaters or ev == "events" and frames.listeners or frames.sized
     local i = #list
     while i > 0 and list[i] > n do list[i + 1] = list[i]; i = i - 1 end
     list[i + 1] = n
@@ -2436,7 +2436,8 @@ end
 function H.scriptTable(frames, f)
     if not frames.owners then
         local owners = setmetatable({}, { __mode = "k" })
-        frames.owners, frames.listed, frames.updaters, frames.sized = owners, { OnUpdate = {}, OnSizeChanged = {} }, {}, {}
+        frames.owners, frames.listed = owners, { OnUpdate = {}, OnSizeChanged = {}, events = {} }
+        frames.updaters, frames.sized, frames.listeners = {}, {}, {}
         frames.scriptMeta = { __newindex = function(t, k, v)
             rawset(t, k, v)
             if v ~= nil and (k == "OnUpdate" or k == "OnSizeChanged") then H.noteUpdater(frames[owners[t]], k) end
@@ -7752,7 +7753,9 @@ end
 -- budget to stubClient({ scriptBudget = n }) for timer callbacks. A coroutine the script starts has no hook, so its work is not counted.
 H.DEFAULT_BUDGET = 100000000
 local CALL_COST, COUNT_STEP = 20, 100
-local EARLY = 2000000 -- instructions
+-- A large budget is measured by samples: some counts of COUNT_STEP instructions are charged as above, then about 10,000 instructions run
+-- without a look, and the next window counts for both. The hook on each call took most of the time of a long script.
+local SAMPLES = { window = 5, gap = 8, step = 1000, from = 10000000 } -- gap: in steps of that many instructions; from: the smallest budget measured so
 -- Level 9 (#400): the runner's own work for a load-on-demand addon (reading the TOC, the Lua 5.1 scan, compiling) is not the
 -- script's: while this is set the hook counts nothing. The addon's files run counted.
 H.budgetPaused = false
@@ -7796,8 +7799,8 @@ function H.offBudget(fn, ...)
             if jitDirty then jit.flush(); jitDirty = false end
             jit.off()
         end
-        -- Each new hook starts its count again. A loop of such calls would never leave the first instructions of H.budgeted.
-        if hook and budgetState.exact then budgetState.exact() -- no hook: a pause inside a pause
+        -- Each new hook starts its count again. look() goes on with what the samples have so far.
+        if hook and budgetState.look then budgetState.look() -- no hook: a pause inside a pause
         elseif hook then debug.sethook(hook, mask, count) end
     end
     H.budgetPaused = paused
@@ -7838,9 +7841,20 @@ function H.budgeted(budget, fn, ...)
     -- The hook stays on once it trips, so a script that catches the error with pcall and loops again is stopped again.
     -- It never raises in this file's own code or in a C function, so it cannot fire after fn returns, while the hook is
     -- being taken off: the error always lands inside the script.
+    local sampled, scale, seen, gaps = budget >= SAMPLES.from, 1, 0, 0
+    local gap, ticks, stalls, skip -- of the gap now: its length and what has run of it in steps, and the pauses in it; nil in a window
     local function exact(ev)
         if H.budgetPaused then return end
         local cost = COUNT_STEP
+        local weight = scale
+        if sampled and ev == "count" then
+            seen = seen + 1
+            if seen >= SAMPLES.window then
+                gaps = gaps + 1
+                gap, ticks, stalls = SAMPLES.gap + gaps * 7 % 5, 0, 0 -- not always the same, so that a loop is not met at the same place each time
+                debug.sethook(skip, "", SAMPLES.step)
+            end
+        end
         if ev ~= "count" then
             if H.budgetFakeFree then
                 callBatch = callBatch + 1
@@ -7866,22 +7880,39 @@ function H.budgeted(budget, fn, ...)
             end
             if owner == "client" then return end
         end
-        spent = spent + cost
+        spent = spent + cost * weight
         if spent > budget then
+            if sampled then sampled, scale = false, 1; debug.sethook(exact, "c", COUNT_STEP) end -- from now on each step stops the script
             local where = debug.getinfo(2, "S")
             if where and (where.short_src == HARNESS_SRC or where.what == "C") then return end
             error(("script ran too long: it used more than %d units of work (an instruction counts 1, a call 20); the game stops a script that runs too long"):format(budget), 0)
         end
     end
-    -- The hook on each call makes the client's own work much slower, and nearly every script ends early. An instruction makes at most one call,
-    -- so a script cannot pass a large budget in its first EARLY instructions. Only the ones after them are counted one by one.
-    if budget > EARLY * (CALL_COST + 1) then
-        budgetState.exact = function() budgetState.exact = nil; debug.sethook(exact, "c", COUNT_STEP) end
-        debug.sethook(function()
+    if sampled then
+        local function window()
+            seen, scale, gap = 0, 1 + ticks * SAMPLES.step / (SAMPLES.window * COUNT_STEP), nil
+            debug.sethook(exact, "c", COUNT_STEP)
+        end
+        skip = function()
             if H.budgetPaused then return end
-            spent = EARLY
-            budgetState.exact()
-        end, "", EARLY)
+            ticks = ticks + 1
+            if ticks >= gap then window() end
+        end
+        -- After a pause the gap goes on with what has run of it. Many pauses close together would hide the work between them from the steps:
+        -- such a script gets the full count for the rest of its run. Less than one step before each pause is not counted, never too much.
+        budgetState.look = function()
+            if not gap then -- in a window: a pause starts its step again, so only the plain count goes on, and the gap is charged as instructions
+                if scale > 1 then spent = spent + (scale - 1) * (SAMPLES.window - seen) * COUNT_STEP; scale = 1 end
+                return debug.sethook(exact, "c", COUNT_STEP)
+            end
+            stalls = stalls + 1
+            if stalls < gap then return debug.sethook(skip, "", SAMPLES.step) end
+            spent, sampled = spent + ticks * SAMPLES.step, false
+            scale, gap = 1, nil
+            debug.sethook(exact, "c", COUNT_STEP)
+        end
+        gap, ticks, stalls = SAMPLES.gap, 0, 0
+        debug.sethook(skip, "", SAMPLES.step)
     else
         debug.sethook(exact, "c", COUNT_STEP)
     end
@@ -7889,7 +7920,7 @@ function H.budgeted(budget, fn, ...)
         debug.sethook()
         if oldHook then debug.sethook(oldHook, oldMask, oldCount) end
         if jitWasOn then jit.on(); jitDirty = true end
-        budgetState.owner, budgetState.exact = nil, nil
+        budgetState.owner, budgetState.look = nil, nil
         return ...
     end
     return done(pcall(fn, ...))

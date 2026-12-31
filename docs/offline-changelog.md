@@ -12,6 +12,12 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
 
+## 2026-12-30 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+
+- Changed: **Tests with long scripts or many events are faster.** The slowest test of one addon took 29 seconds and not 95 on Forever, and its five slow files 48 and not 105 on both clients (level 11). The report was the same.
+- Changed: **The script budget is measured by samples.** A limit of 10 million units or more counts about every twentieth part of a script and works out the rest. Three test scripts were within about 5% of the full count. A script that often calls the client can count lower. A script very near the limit can now pass or fail differently.
+- Changed: **An event goes straight to the frames that registered one, at level 9 and up.** Before, each event looked at every frame of the client, 68,000 on Forever. The order of the frames is the same.
+
 ## 2026-12-30 · [#1288](https://github.com/NullStatBonus/wow-checkthat/pull/1288)
 
 - Changed: **The 300-second limit is for one test.** Before, all tests of a file on one client had 300 seconds together, so a long file could fail on a slow computer. The message now names the test that did not end.

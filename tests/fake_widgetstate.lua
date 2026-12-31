@@ -1025,6 +1025,7 @@ function X.RegisterAllEvents(self)
     local events = rawget(self, "events") or {}
     events[M.ALL_EVENTS] = true
     self.events = events
+    H.noteUpdater(self, "events")
 end
 M.registerAllEvents = X.RegisterAllEvents
 function X.RegisterForClicks(self, ...)
@@ -1688,6 +1689,7 @@ function X.HasFocus(self) return focused == self end
 local function eventsOf(self)
     local e = rawget(self, "events")
     if not e then e = {}; rawset(self, "events", e) end
+    H.noteUpdater(self, "events")
     return e
 end
 function X.RegisterEvent(self, ev) record(self, "RegisterEvent", ev); eventsOf(self)[ev] = true; return true end

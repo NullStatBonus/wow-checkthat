@@ -1478,6 +1478,41 @@ test("level 7: UnregisterAllEvents, RegisterAllEvents and IsEventRegistered foll
     T.eq(returned(6, old), "returned [1]", "level 6: UnregisterAllEvents is the stub, so the event still arrives")
 end)
 
+test("each way to register gets the event in the order of the frames, also at level 9 where only the frames that listen are looked at", function()
+    local level
+    local function events(ctx)
+        local order, made = {}, nil
+        local function frame(name) local f = CreateFrame("Frame"); f:SetScript("OnEvent", function() order[#order + 1] = name end); return f end
+        local all, unit, late, plain, silent, gone = frame("all"), frame("unit"), frame("late"), frame("plain"), frame("silent"), frame("gone")
+        if level == 9 then -- the callbacks came with level 9
+            CreateFrame("Frame"):RegisterEventCallback("UNIT_HEALTH", function() order[#order + 1] = "callback" end)
+            CreateFrame("Frame"):RegisterUnitEventCallback("UNIT_HEALTH", function() order[#order + 1] = "unitcallback" end, "player")
+        end
+        gone:RegisterEvent("UNIT_HEALTH"); gone:UnregisterAllEvents()
+        plain:SetScript("OnEvent", function()
+            order[#order + 1] = "plain"
+            if not made then made = frame("made"); made:RegisterEvent("UNIT_HEALTH") end
+        end)
+        plain:RegisterEvent("unit_health") -- any case
+        unit:RegisterUnitEvent("UNIT_HEALTH", "player")
+        all:RegisterAllEvents()
+        silent:RegisterEvent("PLAYER_MONEY")
+        late:RegisterEvent("UNIT_HEALTH")
+        ctx.fire("UNIT_HEALTH", "player")
+        order[#order + 1] = "|"
+        late:UnregisterEvent("UNIT_HEALTH")
+        ctx.fire("UNIT_HEALTH", "target")
+        return table.concat(order, " ")
+    end
+    for _, toc in ipairs({ "tests/fixtures/MockAddon/MockAddon_Vanilla.toc", "tests/fixtures/MockAddon/MockAddon_Camelot.toc" }) do
+        for l = 8, 9 do
+            level = l
+            local first, second = l == 9 and " callback unitcallback" or "", l == 9 and " callback" or ""
+            T.eq(returned(l, events, toc), ("returned [all unit late plain%s made | all plain%s made]"):format(first, second), toc .. " " .. l)
+        end
+    end
+end)
+
 test("level 7: HookScript OnEvent hooks run after the handler, a hook with no handler is the handler, and SetScript clears the hooks", function()
     local function hooks(ctx)
         local order = {}

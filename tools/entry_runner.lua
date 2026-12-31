@@ -1169,12 +1169,13 @@ local function run(spec, opts)
                 end
             end
         end
-        -- By index: a frame a handler creates gets the event too. Few of the thousands of frames listen, so the first test drops the others.
+        -- By place: a frame a handler creates gets the event too.
         local frames, index, allEvents = cur.st.frames, 0, H.state9.ALL_EVENTS
+        local listeners = l9 and frames.listeners -- below level 9 a frame registers without telling (H.noteUpdater)
         while true do
-            index = index + 1
-            local f = frames[index]
-            if f == nil then break end
+            index = listeners and H.nextUpdater(listeners, index, 1) or not listeners and index + 1
+            local f = index and frames[index]
+            if not f then break end
             local evs = rawget(f, "events")
             local heard = type(evs) == "table" and (evs[ev] or evs[allEvents])
             local units = heard and rawget(f, "units")
@@ -1446,6 +1447,7 @@ local function run(spec, opts)
                     end
                     local had = self.events[ev]
                     self.events[ev] = true
+                    H.noteUpdater(self, "events")
                     if st.traceGap then st.traceGap(ev, "registration") end
                     return ev, not had
                 end
@@ -1508,6 +1510,7 @@ local function run(spec, opts)
         if type(cf) == "table" and rawget(cf, "_blizzard") then
             registration(cf)
             for ev in pairs(events or {}) do if H.isChatEvent(ev, surface and surface.client) then cf.events[ev] = true end end
+            H.noteUpdater(cf, "events")
         end
         if opts.prepare then opts.prepare(H, st) end
         if real then -- level 7: item data that comes in fires its events at the addon's frames; the group's uncached items

@@ -86,6 +86,48 @@ test("the default budget stops a runaway loop and lets a long honest script run"
     T.ok((H.budgeted(H.DEFAULT_BUDGET, function() for i = 1, 2000000 do math.floor(i) end return true end)), "2 million calls, a few ms in the game, are not a runaway")
 end)
 
+test("a large budget is measured by samples, close to the exact count", function()
+    -- One turn costs the same under each budget, so ten times the turns use ten times the units.
+    local works = {
+        calls = function(n) for i = 1, n do math.floor(i) end end,
+        tables = function(n) local t = {}; for i = 1, n do t[i % 50 + 1] = { i }; if i % 3 == 0 then t[1] = tostring(i) end end end,
+        mixed = function(n) for _ = 1, n / 100 do for j = 1, 400 do local _ = j * 2 end; for j = 1, 100 do math.floor(j) end end end,
+    }
+    for name, work in pairs(works) do
+        local low, high = 100000, 9900000 -- under 10 million units each one counts
+        while high - low > low * 0.01 do
+            local mid = math.floor((low + high) / 2)
+            if H.budgeted(mid, work, 100000) then high = mid else low = mid end
+        end
+        T.ok(high * 10 > 12000000, name .. ": the work is large enough to be sampled")
+        local ok, err = H.budgeted(high * 10 * 0.95, work, 1000000)
+        T.ok(not ok and tostring(err):find("script ran too long", 1, true), name .. ": 5% under the need: " .. tostring(err))
+        T.eq((H.budgeted(high * 10 * 1.05, work, 1000000)), true, name .. ": 5% over the need")
+    end
+    T.eq(debug.gethook(), nil, "no hook is left")
+end)
+
+test("pauses do not hide the work between them from a large budget", function()
+    local pause = function() end
+    for _, turns in ipairs({ 300, 1500, 5000, 20000 }) do
+        local function work() for _ = 1, 30000000 / turns do H.offBudget(pause); for _ = 1, turns do end end end -- 30 million units and more
+        local ok, err = H.budgeted(15000000, work)
+        T.ok(not ok and tostring(err):find("script ran too long", 1, true), turns .. " turns between two pauses: " .. tostring(err))
+        T.eq((H.budgeted(60000000, work)), true, turns .. " turns between two pauses: enough")
+    end
+end)
+
+test("pauses in a sample do not make an honest script more expensive", function()
+    local pause = function() end
+    for lead = 7000, 9400, 200 do -- one of these ends in the first sample after a gap
+        local ok, err = H.budgeted(10000000, function()
+            for _ = 1, lead do end
+            for _ = 1, 100000 do pause(); H.offBudget(pause) end -- about 4 million units. The limit stops a script only in its own Lua code
+        end)
+        T.ok(ok, lead .. ": " .. tostring(err))
+    end
+end)
+
 test("the default budget stops a runaway loop that calls the client's own work each time", function()
     local ok, err = H.budgeted(H.DEFAULT_BUDGET, function() while true do H.offBudget(function() end); for _ = 1, 1000000 do end end end)
     T.ok(not ok and tostring(err):find("script ran too long", 1, true), tostring(err))
