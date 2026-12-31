@@ -4492,6 +4492,7 @@ end
             for i = 1, #newList do addonsList[i] = newList[i] end
             addonsList.preferences = newList.preferences
             addonsList._gen = (addonsList._gen or 0) + 1
+            return addonsList -- the list this client reads: an addon that loads later goes in here
         end
     end
     local claimedByAddons = addonsList and H.addons(addonsList, st.level9) or {}

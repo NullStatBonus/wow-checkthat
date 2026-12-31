@@ -1610,6 +1610,33 @@ end)
             self.assertIn("did not finish: it ended with exit code 7", got[0]["detail"])
             self.assertEqual(Path(runs_file).read_text(), "x", "crashing worker must not be re-run")
 
+    def test_an_addon_that_loads_later_is_in_the_list_of_the_client(self):
+        with tempfile.TemporaryDirectory() as root:
+            for name, more in (("Zyg", ""), ("Later", "## LoadOnDemand: 1\n")):
+                os.makedirs(os.path.join(root, name, "tests"))
+                Path(root, name, name + ".toc").write_text("## Interface: 11509\n%sCore.lua\n" % more)
+                Path(root, name, "Core.lua").write_text("%sLoads = (%sLoads or 0) + 1\n" % (name, name))
+            Path(root, "Zyg", "tests", "test_later.lua").write_text("""local ct = ...
+ct.test("loads once", function(ctx)
+    local function check()
+        assert(not C_AddOns.IsAddOnLoaded("Later"))
+        for _ = 1, 2 do
+            local ok, why = C_AddOns.LoadAddOn("Later")
+            assert(ok, tostring(why))
+            assert(C_AddOns.IsAddOnLoaded("Later") and LaterLoads == 1)
+        end
+    end
+    check()
+    ctx.reload()
+    check()
+end)
+""")
+            for mode in ({"CT_FORK": "0"}, {"CT_ZYGOTE_SLOTS": "1"}, {"CT_ZYGOTE_SLOTS": "2"}):
+                env = {k: v for k, v in os.environ.items() if k not in ("CT_FORK", "CT_ZYGOTE")}
+                with self.subTest(mode), unittest.mock.patch.dict(os.environ, dict(env, **mode), clear=True):
+                    got = ct.addon_tests(os.path.join(root, "Zyg"), level=9)["results"]
+                    self.assertEqual([r["ok"] for r in got], [True], got)
+
     def test_bin_cache_invalidation_corruption_and_opt_out(self):
         # 1. Direct bin_cache.lua contract: disabled without CT_CACHE_DIR, hit/miss, corruption recovery, CT_CACHE=0 opt-out.
         lua_check = """

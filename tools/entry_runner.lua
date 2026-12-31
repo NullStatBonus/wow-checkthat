@@ -1611,7 +1611,7 @@ local function run(spec, opts)
                     for i = 1, #st.queue do st.queue[i].due = st.queue[i].due + delta end
                 end
             end
-            if real and st.setAddons then st.setAddons(addonList()) end
+            if real and st.setAddons then curList = st.setAddons(addonList()) end
             if st.setPlayerIdentity then st.setPlayerIdentity(curChar and curChar.name, curChar and curChar.realm) end
             interface = select(4, _G.GetBuildInfo())
             madeClients[#madeClients + 1] = st
