@@ -26,11 +26,11 @@ local DONE = "done" -- the end of a copy that exited normally. Anything else, al
 -- true: it can reach outside the process or the state check. The other ones only matter when tests share a load, and tools/ct_zygote.lua shares none.
 local HIDDEN = { { "[sg]etfenv", "function environments" }, { "newproxy", "newproxy" }, { "__gc", "finalizers" },
     { "__mode", "weak tables" }, { "collectgarbage", "collectgarbage" }, { "[\"']ffi[\"']", "ffi", true }, { "%f[%w_]jit%s*%.", "jit" },
-    { "debug%s*%.%s*set", "debug.set functions" }, { "debug%s*%.%s*upvalue", "debug.upvalue functions" }, { "getregistry", "the registry", true },
+    { "debug%s*%.%s*set", "debug.set functions" }, { "debug%s*%.%s*upvalue", "debug.upvalue functions", true }, { "getregistry", "the registry", true },
     { "package%s*%.%s*%a*load", "package.loaded", true },
     -- The whole library as a value, such as local files = io. Not the key of a table: debug = true.
     { "[=,(]%s*package%s*[\n,;)}]", "package", true }, { "[=,(]%s*io%s*[\n,;)}]", "io", true }, { "[=,(]%s*os%s*[\n,;)}]", "os", true }, { "[=,(]%s*debug%s*[\n,;)}]", "debug" },
-    { "%f[%w_]io%s*%.%s*[oplt]", "files", true }, { "os%s*%.%s*[ret][exm]", "files or processes", true } }
+    { "%f[%w_]io%s*[%.%[]%s*[\"']?[oplt]", "files", true }, { "os%s*[%.%[]%s*[\"']?[ret][exm]", "files or processes", true } }
 function M.hidden(text, outside)
     for _, word in ipairs(HIDDEN) do if (word[3] or not outside) and text:find(word[1]) then return word[2] end end
 end

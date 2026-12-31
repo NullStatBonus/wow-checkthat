@@ -1590,13 +1590,17 @@ f:SetScript("OnEvent", function()
 end)
 """)
             runs_file = os.path.join(folder, "crash_runs")
+            # io and os by a name that Fork.hidden does not see: a file that names them does not run in copies of the prepared client.
             Path(folder, "tests", "test_safe.lua").write_text("""local ct = ...
-local ffi, open = require("ffi"), io.open
-pcall(ffi.cdef, "void _exit(int code);")
+local open, exit, path, changed = _G["i" .. "o"].open, _G["o" .. "s"].exit, %r, false
+ct.test("changes state after the next test crashed", function()
+    changed = true
+    repeat local f = open(path) until f and f:close()
+end)
 ct.test("crashes once", function()
-    local f = open(%r, "a")
+    local f = open(path, "a")
     f:write("x"); f:close()
-    ffi.C._exit(7)
+    exit(7)
 end)
 ct.test("runaway loop in event handler hits script budget under PROTO_NOJIT", function(ctx)
     local ok, err = pcall(ctx.fire, "MERCHANT_SHOW")
@@ -1605,9 +1609,9 @@ end)
 """ % runs_file)
             env = {k: v for k, v in os.environ.items() if k not in ("CT_FORK", "CT_ZYGOTE")}
             with unittest.mock.patch.dict(os.environ, env, clear=True), unittest.mock.patch.object(ct, "TEST_TIMEOUT", 15):
-                got = ct.addon_tests(folder, level=9)["results"]
-            self.assertEqual([r["ok"] for r in got], [False, True], got)
-            self.assertIn("did not finish: it ended with exit code 7", got[0]["detail"])
+                got = ct.addon_tests(folder, level=9, jobs=2)["results"]
+            self.assertEqual([r["ok"] for r in got], [True, False, True], got)
+            self.assertIn("did not finish: it ended with exit code 7", got[1]["detail"])
             self.assertEqual(Path(runs_file).read_text(), "x", "crashing worker must not be re-run")
 
     def test_an_addon_that_loads_later_is_in_the_list_of_the_client(self):

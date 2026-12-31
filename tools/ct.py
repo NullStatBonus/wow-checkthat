@@ -3073,7 +3073,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                     payload["absenceRules"] = rules[cl]
             if optional_deps is False:
                 payload["optionalDeps"] = False
-            if not use_zygote and cache_dir:
+            if cache_dir:
                 st = client_cache_stamps(cl)
                 if st:
                     payload["cacheStamps"] = st
@@ -3213,6 +3213,10 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                         with contextlib.suppress(Exception):
                             proc.wait(timeout=5)
                     raise
+                finally:
+                    if proc is not None:   # a process that a test started and that outlived its test
+                        with contextlib.suppress(OSError):
+                            os.killpg(proc.pid, signal.SIGKILL)
                 out_map = {}
                 for idx, path, payload, out, print_out, elapsed_out in meta_list:
                     printed = ""
@@ -3230,11 +3234,12 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                     except (OSError, ValueError):
                         why = z_stderr.strip() or "the runner wrote no result"
                         res = {"error": why, "tests": []}
-                    if res.get("needsUiSource") and "pinnedSource" not in payload:
-                        pinned_source(cl)
+                    if res.get("alone") or res.get("needsUiSource") and "pinnedSource" not in payload:
+                        if not res.get("alone"):
+                            pinned_source(cl)
                         with contextlib.suppress(OSError):
                             os.remove(out)
-                        out_map[(cl, path)] = run_one(idx, cl, path, spent)
+                        out_map[(cl, path)] = spent   # run_one goes on from here when the slot is free
                     else:
                         if timing:
                             times.append({"client": cl, "file": shown(path), "seconds": spent, **(res.get("timing") or {})})
@@ -3248,7 +3253,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             # One slot covers the Era + Forever zygote pair (jointly budgeted to total_w and under 1 GB combined) so a single ct test run never self-serializes.
             with slots.slot("addon_test.lua") as held:
                 if len(clients) > 1:
-                    ex = ThreadPoolExecutor(max_workers=len(clients))
+                    ex = ThreadPoolExecutor(max_workers=min(len(clients), total_w))   # -j 1 runs one client after the other
                     try:
                         futs = {cl: ex.submit(run_zygote_client, cl, by_client[cl], held) for cl in clients}
                         for cl in clients:
@@ -3258,8 +3263,10 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 else:
                     cl = clients[0]
                     results_map.update(run_zygote_client(cl, by_client[cl], held))
+            with ThreadPoolExecutor(max_workers=max(1, min(total_w, len(tasks)))) as ex:
+                alone = {task: ex.submit(run_one, idx, *task, results_map[task]) for idx, task in enumerate(tasks) if not isinstance(results_map[task], tuple)}
             for task in tasks:
-                completed.append(results_map[task])
+                completed.append(alone[task].result() if task in alone else results_map[task])
         elif workers > 1 and not fail_fast:
             from concurrent.futures import ThreadPoolExecutor
             from itertools import product

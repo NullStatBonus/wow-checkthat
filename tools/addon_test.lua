@@ -598,7 +598,19 @@ end
 
 local M = {}
 
+-- A file that reaches outside the process (files, processes, ffi) could do that work twice here. It loads once and runs in one process:
+-- ct.py starts this file for it, as with CT_ZYGOTE=0.
+local function alone(job)
+    local out = makeOut(job)
+    out.alone = true
+    writeOutFile(job.out, out)
+    return { done = true }
+end
 function M.inspect(job)
+    local f = io.open(job.file, "rb")
+    local hidden = f and Fork.hidden(f:read("*a"), true)
+    if f then f:close() end
+    if hidden then return alone(job) end
     local loaded = loadJobFile(job)
     if loaded.error then
         writeOutFile(job.out, loaded.out)
@@ -610,11 +622,11 @@ function M.inspect(job)
         writeOutFile(job.out, out)
         return { done = true, error = false }
     end
-    local fresh, apart = loaded.ordered(true, function(k) return Runner.isDeadWidget(here, k) end)
+    local fresh, outside = loaded.ordered(true, function(k) return Runner.isDeadWidget(here, k) end)
+    if outside then return alone(job) end -- a helper does
     return {
         done = false,
         fresh = fresh, -- why the tests must run in order, or nil
-        apart = apart, -- each of them in its own process: what it can leave behind is outside the process, such as a file
         selectedList = loaded.selectedList,
         leftOut = loaded.out.leftOut,
         skippedScenarios = loaded.out.skippedScenarios,
@@ -684,8 +696,8 @@ end
 
 -- onTest(pos, name) is called before each test: the limit is for one test, not for the rest of the file. onEntry(pos, entry) gets each result
 -- at once, so a later test that crashes takes none with it.
--- apart: stop after the first test that left no state behind. The next one starts in its own process, and no test runs twice.
-function M.runSequentialFrom(job, startPos, firstFailDetail, beforeLoadHook, afterLoadHook, onTest, onEntry, apart)
+-- count: the tests the first load of the file selected. crashed: the ones that never run again, by their place.
+function M.runSequentialFrom(job, startPos, count, crashed, firstFailDetail, beforeLoadHook, afterLoadHook, onTest, onEntry)
     collectgarbage("setpause", 300)
     if beforeLoadHook then beforeLoadHook() end
     local loaded = loadJobFile(job)
@@ -693,14 +705,15 @@ function M.runSequentialFrom(job, startPos, firstFailDetail, beforeLoadHook, aft
     if loaded.error then
         return { loadError = loaded.out.error or "load failed" }
     end
-    local last = #loaded.selectedList
-    local function isDead(k) return Runner.isDeadWidget(here, k) end
-    local before = apart and loaded.state(nil, isDead)
-    for pos = startPos, last do
+    if #loaded.selectedList ~= count then
+        return { loadError = ("the test file made %d tests, and %d when it loaded again"):format(count, #loaded.selectedList) }
+    end
+    for pos = startPos, count do
         local testIndex = loaded.selectedList[pos]
-        onTest(pos, loaded.tests[testIndex].name)
-        onEntry(pos, runOnePayload(loaded, testIndex, pos == startPos and firstFailDetail or nil))
-        if before and loaded.state(nil, isDead) == before then last = pos; break end
+        if not crashed[pos] then
+            onTest(pos, loaded.tests[testIndex].name)
+            onEntry(pos, runOnePayload(loaded, testIndex, pos == startPos and firstFailDetail or nil))
+        end
         if collectgarbage("count") > HEAP_KB then
             collectgarbage("collect")
             if collectgarbage("count") > HEAP_KB and jit then
@@ -709,7 +722,7 @@ function M.runSequentialFrom(job, startPos, firstFailDetail, beforeLoadHook, aft
             end
         end
     end
-    return { last = last }
+    return { last = count }
 end
 
 function M.mergeAndWrite(job, meta, committedPayloads, fileError)
@@ -726,14 +739,14 @@ function M.mergeAndWrite(job, meta, committedPayloads, fileError)
     end
     local agg = makeAggregator(job, baseOut)
     for pos = 1, #(meta.selectedList or {}) do
-        local p = committedPayloads[pos]
-        if p and p.broken then
+        local p = committedPayloads[pos] or { broken = true, detail = "the runner lost the result of this test" }
+        if p.broken then
             local tName = (meta.names and meta.names[pos]) or "?"
             agg.fold({ name = tName }, false, nil, nil, nil, nil, nil, nil, nil, nil, nil)
             local last = agg.out.tests[#agg.out.tests]
             last.detail = p.detail
             last.ok = false
-        elseif p then
+        else
             agg.fold(p.tMeta, p.rok, p.r, p.calls, p.checks, p.matched, nil, p.observerResult, p.foe, p.touched, p.timing)
         end
     end

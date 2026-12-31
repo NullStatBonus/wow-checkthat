@@ -274,16 +274,27 @@ local function compileToc(Lua51, H, path, tocOpts)
     local sources, usesFreeze = {}, false
     local bc = hostPackage.loaded["checkthat.binCache"]
     local compilerStamp = type(bc) == "table" and bc.enabled() and bc.stamps.tocCompiler or nil
-    local fileHits, fileStamps, fileFindings, fileFreezes = {}, {}, {}, {}
+    local fileHits, fileStamps, fileFindings, fileFreezes, fileGuardedWarn = {}, {}, {}, {}, {}
+    local function stampOf(file)
+        local fh = io.open(file, "rb")
+        if not fh then return nil end
+        local raw = fh:read("*a"); fh:close()
+        return bc.hashBytes(raw .. "\0" .. file .. "\0" .. tostring(secrets and true or false) .. "\0" .. compilerStamp), raw
+    end
+    -- The file is read more than once on the way here. An edit in between must not go into the cache under the old text.
+    local function keep(file, chunk, hasGuardedText)
+        local stamp = fileStamps[file]
+        if not stamp or not string.dump or stampOf(file) ~= stamp then return end
+        bc.put("tocf_" .. stamp:sub(1, 20), stamp, { findings = fileFindings[file] or {}, usesFreeze = fileFreezes[file] or false,
+            guardedWarn = fileGuardedWarn[file], hasGuardedText = hasGuardedText, bytecode = string.dump(chunk) })
+    end
     for _, file in ipairs(files) do
         if type(file) == "table" then -- level 8 (#374): an XML widget or inline script; its file was scanned as XML
         else
             local hit, findings, text
             if compilerStamp then
-                local fh = io.open(file, "rb")
-                if fh then
-                    local raw = fh:read("*a"); fh:close()
-                    local stKey = bc.hashBytes(raw .. "\0" .. file .. "\0" .. tostring(secrets and true or false) .. "\0" .. compilerStamp)
+                local stKey, raw = stampOf(file)
+                if stKey then
                     fileStamps[file] = stKey
                     local got = bc.get("tocf_" .. stKey:sub(1, 20), stKey)
                     if type(got) == "table" and type(got.findings) == "table" and type(got.bytecode) == "string" then
@@ -314,7 +325,7 @@ local function compileToc(Lua51, H, path, tocOpts)
         if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = ferr, warnings = ownWarn } end
         return false, ferr
     end
-    local items, guardedText, fileGuardedWarn = {}, {}, {}
+    local items, guardedText = {}, {}
     for _, file in ipairs(secrets and files or {}) do
         local text = type(file) == "string" and sources[file]
         if text then
@@ -370,15 +381,7 @@ local function compileToc(Lua51, H, path, tocOpts)
                 return false, lerr
             end
             items[#items + 1] = { chunk = chunk, moduleFile = guardedText[file] and tocOpts.client == "forever" and file:gsub("\\", "/") or nil }
-            if fileStamps[file] and string.dump then
-                bc.put("tocf_" .. fileStamps[file]:sub(1, 20), fileStamps[file], {
-                    findings = fileFindings[file] or {},
-                    usesFreeze = fileFreezes[file] or false,
-                    guardedWarn = fileGuardedWarn[file],
-                    hasGuardedText = guardedText[file] ~= nil,
-                    bytecode = string.dump(chunk),
-                })
-            end
+            keep(file, chunk, guardedText[file] ~= nil)
         else
             chunk, lerr = loadfile(file)
             if not chunk then
@@ -398,15 +401,7 @@ local function compileToc(Lua51, H, path, tocOpts)
             end
             nojitChunk(chunk)
             items[#items + 1] = { chunk = chunk, moduleFile = tocOpts and tocOpts.l9 and tocOpts.client == "forever" and file:gsub("\\", "/") }
-            if fileStamps[file] and string.dump then
-                bc.put("tocf_" .. fileStamps[file]:sub(1, 20), fileStamps[file], {
-                    findings = fileFindings[file] or {},
-                    usesFreeze = fileFreezes[file] or false,
-                    guardedWarn = fileGuardedWarn[file],
-                    hasGuardedText = false,
-                    bytecode = string.dump(chunk),
-                })
-            end
+            keep(file, chunk, false)
         end
         if usesFreeze and sources[file] then
             local gtext = guardedText[file]

@@ -8,7 +8,7 @@ local okFfi, ffi = pcall(require, "ffi")
 local bit = rawget(_G, "bit")
 -- Capture all host libraries at module load time so this works even after a strict fake client hides _G.io / _G.os / _G.debug.
 local ioOpen, osGetenv, osRename, osRemove, osExecute = io.open, os.getenv, os.rename, os.remove, os.execute
-local mathFloor, mathRandom, stringFormat = math.floor, math.random, string.format
+local mathFloor, stringFormat = math.floor, string.format
 local tostring, tonumber, type, pcall, pairs, next, select = tostring, tonumber, type, pcall, pairs, next, select
 local getmetatable, gethook = debug.getmetatable, debug.gethook
 local pathSep = package.config:sub(1, 1)
@@ -111,9 +111,11 @@ function M.get(name, stamp)
 end
 
 local getpid
-if okFfi and ffi.os ~= "Windows" then
-    pcall(ffi.cdef, "int getpid(void);")
-    getpid = function() return tonumber(ffi.C.getpid()) end
+if okFfi then
+    local name = ffi.os == "Windows" and "GetCurrentProcessId" or "getpid"
+    if pcall(ffi.cdef, "int " .. name .. "(void);") and pcall(function() return ffi.C[name] end) then
+        getpid = function() return tonumber(ffi.C[name]()) end
+    end
 end
 
 function M.put(name, stamp, value)
@@ -124,7 +126,7 @@ function M.put(name, stamp, value)
     if not okEnc or type(body) ~= "string" then return false end
     ensureDir(dir)
     seq = seq + 1
-    local pid = getpid and getpid() or mathRandom(100000, 999999)
+    local pid = getpid and getpid() or tostring({}):gsub("%W", "") -- never math.random: a test would find other numbers with a cold cache
     local tmp = path .. "." .. pid .. "." .. seq .. ".tmp"
     local f = ioOpen(tmp, "wb")
     if not f then return false end

@@ -289,6 +289,7 @@ for fIdx, job in ipairs(jobs) do
         prints = {},      -- pos -> { stdout, stderr }
         nextCommit = 1,
         fallbackStarted = false,
+        crashed = {},     -- pos -> its failure: a test that took its process with it never runs again, also when the file starts over (#1264)
         elapsed = 0,
     }
     inspectQueue[#inspectQueue + 1] = fIdx
@@ -353,7 +354,7 @@ for _, fIdx in ipairs(fileOrder) do
     local rels = fState.meta.reloads or {}
     if fState.meta.fresh then -- something the state check cannot see: the tests run in order, and start first
         fState.fallbackStarted = true
-        queue[#queue + 1] = { kind = "sequential", fIdx = fIdx, startPos = 1, apart = fState.meta.apart, reloads = math.huge, order = #queue + 1 }
+        queue[#queue + 1] = { kind = "sequential", fIdx = fIdx, startPos = 1, reloads = math.huge, order = #queue + 1 }
     end
     for pos, testIdx in ipairs(fState.meta.fresh and {} or fState.meta.selectedList) do
         queue[#queue + 1] = { kind = "single", fIdx = fIdx, pos = pos, testIdx = testIdx, reloads = rels[pos] or 0, order = #queue + 1 }
@@ -367,6 +368,9 @@ end)
 
 local function tooLong(name)
     return ("ran longer than %d seconds, so it was stopped"):format(timeout) .. (name and (" in the test \"%s\""):format(name) or "")
+end
+local function brokenEntry(why)
+    return { broken = true, detail = why == "timeout" and tooLong() or "the copy of the process that ran this test did not finish: " .. tostring(why) }
 end
 local function finishFile(fState, fileError)
     if fState.done then return end
@@ -393,12 +397,12 @@ local function tryCommit(fState)
                 finishFile(fState, tooLong(fState.meta.names[pos]))
                 return
             end
-            fState.committed[pos] = { broken = true, detail = tooLong() }
+            fState.committed[pos] = brokenEntry(sr.why)
             fState.prints[pos] = sr.printText
             fState.nextCommit = pos + 1
         elseif sr.why or not sr.data or sr.data.workerError or sr.data.loadError then
             local reason = sr.why or (sr.data and (sr.data.workerError or sr.data.loadError)) or sr.err or "unknown error"
-            fState.committed[pos] = { broken = true, detail = "the copy of the process that ran this test did not finish: " .. tostring(reason) }
+            fState.committed[pos] = brokenEntry(reason)
             fState.prints[pos] = sr.printText
             fState.nextCommit = pos + 1
         elseif not sr.data.mutated then
@@ -408,7 +412,11 @@ local function tryCommit(fState)
         else
             -- Test `pos` mutated shared file-scope state: discard speculative results for pos..total and run pos..total sequentially.
             fState.fallbackStarted = true
-            for j = pos, total do fState.specResults[j] = nil end
+            for j = pos, total do
+                local other = fState.specResults[j]
+                if other and other.why then fState.crashed[j], fState.prints[j] = brokenEntry(other.why), other.printText end
+                fState.specResults[j] = nil
+            end
             -- Prioritize sequential fallback at the front of the queue so it finishes promptly.
             table.insert(queue, 1, {
                 kind = "sequential",
@@ -476,13 +484,13 @@ local okLoop, loopErr = pcall(function()
                 end), "fork failed for test worker")
             else
                 local remain = math.max(1, #fState.meta.selectedList - task.startPos + 1)
-                local rec = { kind = "sequential", fIdx = task.fIdx, startPos = task.startPos, apart = task.apart, resPath = tag .. ".res", printPath = tag .. ".out", atPath = tag .. ".at", limit = timeout * remain, restartGC = true }
+                local rec = { kind = "sequential", fIdx = task.fIdx, startPos = task.startPos, resPath = tag .. ".res", printPath = tag .. ".out", atPath = tag .. ".at", limit = timeout * remain, restartGC = true }
                 assert(spawnChild(rec, function()
                     local before, after = makeLoadStdoutHooks(task.startPos > 1)
-                    return AddonTest.runSequentialFrom(fState.job, task.startPos, task.firstFailDetail, before, after, function(pos, name)
+                    return AddonTest.runSequentialFrom(fState.job, task.startPos, #fState.meta.selectedList, fState.crashed, task.firstFailDetail, before, after, function(pos, name)
                         writeText(rec.atPath, pos .. " " .. name:gsub("[\r\n]", " "))
                         C.alarm(timeout) -- the limit is for each test
-                    end, function(pos, entry) writeFramed(rec.resPath .. pos, entry) end, task.apart)
+                    end, function(pos, entry) writeFramed(rec.resPath .. pos, entry) end)
                 end), "fork failed for sequential fallback")
             end
         end
@@ -500,6 +508,7 @@ local okLoop, loopErr = pcall(function()
                 if rec.kind == "single" then
                     if fState.fallbackStarted then
                         os.remove(rec.resPath)
+                        if why then fState.crashed[rec.pos], fState.prints[rec.pos] = brokenEntry(why), printed end
                         return
                     end
                     local data, err
@@ -518,11 +527,6 @@ local okLoop, loopErr = pcall(function()
                     local at, name = readAndRemove(rec.atPath):match("^(%d+) (.*)$")
                     local total = #fState.meta.selectedList
                     fState.prints[rec.startPos] = printed
-                    for pos = rec.startPos, total do
-                        local entry = decodeFramed(rec.resPath .. pos)
-                        if not entry then break end
-                        fState.committed[pos] = entry
-                    end
                     local last = data and data.last
                     if not last and (not at or data or total == 1 and why == "timeout") then -- outside a test, or the only one
                         finishFile(fState, why == "timeout" and tooLong(name)
@@ -530,11 +534,11 @@ local okLoop, loopErr = pcall(function()
                         return
                     elseif not last then -- this test took the process with it, and never runs again
                         last = tonumber(at)
-                        fState.committed[last] = { broken = true, detail = why == "timeout" and tooLong()
-                            or "the copy of the process that ran this test did not finish: " .. tostring(why or err) }
+                        fState.crashed[last] = brokenEntry(why or err)
                     end
+                    for pos = rec.startPos, last do fState.committed[pos] = fState.crashed[pos] or decodeFramed(rec.resPath .. pos) end
                     if last >= total then finishFile(fState); return end
-                    table.insert(queue, 1, { kind = "sequential", fIdx = fState.idx, startPos = last + 1, apart = fState.meta.apart })
+                    table.insert(queue, 1, { kind = "sequential", fIdx = fState.idx, startPos = last + 1 })
                 end
             end)
             if got == 0 and activeCount > 0 then C.usleep(2000) end
