@@ -1,4 +1,4 @@
-import contextlib, io, json, os, shutil, stat, sys, tempfile, threading, time, unittest
+import contextlib, io, json, os, shutil, stat, sys, tempfile, threading, time, unittest, unittest.mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mutate
 
@@ -220,6 +220,46 @@ class Mutate(unittest.TestCase):
         text = mutate.report([{"state": "timeout", "file": "f", "line": 3, "op": "eq", "before": "==", "after": "~="},
                               {"state": "killed", "file": "f", "line": 1, "op": "eq", "before": "==", "after": "~="}], "md")
         self.assertIn("100.0% (1 killed of 1 run, 0 survived, 1 timed out)", text); self.assertIn("Timed out", text)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_a_run_in_which_the_mutants_time_out_fails(self):
+        d = self.project()
+        # the unchanged suite passes at once, and every change makes it hang
+        shutil.copytree(os.path.join(d, "CheckThat"), os.path.join(d, "tests", "same"))
+        runner = self.put_runner(d, 'diff -r CheckThat tests/same >/dev/null || sleep 30\n')
+        args = ("--root", d, "--runner", runner, "--files", "CheckThat/Core/A.lua", "--limit", "2", "--timeout", "0.5")
+        code, out, err = self.run_main(*args)
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("0 killed of 0 run, 0 survived, 2 timed out", out)
+        self.assertIn("only 0 of 2 mutants ran to the end, 2 timed out", err)
+        self._init_git(d)
+        with open(os.path.join(d, "CheckThat", "Core", "A.lua"), "a") as f: f.write("-- changed\n")
+        shutil.copy(os.path.join(d, "CheckThat", "Core", "A.lua"), os.path.join(d, "tests", "same", "Core", "A.lua"))
+        code, out, err = self.run_main(*args, "--compare-base", "HEAD")
+        self.assertEqual(code, 2, "the release check fails too: " + out + err)
+
+    def test_a_result_needs_more_finished_mutants_than_timeouts(self):
+        def why(**states):
+            return mutate.unproven([{"state": s} for s, n in states.items() for _ in range(n)])
+        self.assertIsNone(why(killed=17, survived=3))
+        self.assertIsNone(why(killed=1, survived=1, timeout=2))
+        self.assertIn("only 2 of 6 mutants ran to the end, 3 timed out", why(killed=1, survived=1, timeout=3, invalid=1))
+        self.assertIn("only 0 of 2 mutants", why(invalid=2))
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_the_limit_comes_from_the_unchanged_suite(self):
+        d = self.project()
+        # a suite of 1 s, which one change makes hang
+        runner = self.put_runner(d, 'if grep -q "x ~= 1" CheckThat/Core/A.lua; then sleep 60; fi\nsleep 1\n')
+        started = time.monotonic()
+        with unittest.mock.patch.object(mutate, "MIN_TIMEOUT", 0.1):
+            code, out, err = self.run_main("--root", d, "--runner", runner, "--files", "CheckThat/Core/A.lua", "--format", "json", "--jobs", "4")
+        self.assertEqual(code, 0, out + err)
+        r = json.loads(out)
+        self.assertEqual([(t["line"], t["op"]) for t in r["timeouts"]], [(4, "eq")], "a suite slower than MIN_TIMEOUT still finishes")
+        self.assertGreater(r["survived"], 0)
+        self.assertLess(time.monotonic() - started, 50, "and a hang ends soon")
+        self.assertRegex(err, r"unchanged suite: \d+ s, limit for each mutant: \d+ s")
 
     @unittest.skipUnless(os.name == "posix", "process groups")
     def test_a_stop_ends_the_running_suites_and_their_children(self):

@@ -68,6 +68,7 @@ local function isNonAddon(path)
         or base:find("^test_fake_") ~= nil
         or base == "test_entries.lua"
         or base == "test_runner.lua"
+        or base == "test_zygote.lua"
 end
 local ls = io.popen("ls " .. dir .. "/test_*.lua 2>/dev/null")
 for line in ls:lines() do

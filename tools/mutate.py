@@ -8,8 +8,9 @@ swapped, a RegisterEvent call dropped, a function's return value turned into nil
 The mutant runs in a private copy of CheckThat/, tests/, tools/, build/, docs/, examples/, plans/, schema/ and README.md against `luajit tests/run.lua`, with
 CT_JOBS=1: the --jobs workers run mutants side by side, so each suite runs its files one at a time. A failing test kills the
 mutant. A mutant that leaves every test passing survives: the suite does not check that code. A run past --timeout is reported
-apart as timed out (a hang the mutant caused, or a machine too slow for the timeout), never as killed. The report gives the
-score (killed / killed + survived) and lists the survivors and the timeouts by file and line.
+apart as timed out (a hang the mutant caused, or a machine too slow for the timeout), never as killed. Without --timeout the
+limit is 4 times the slower of the two unchanged runs on this machine. The report gives the score (killed / killed + survived)
+and lists the survivors and the timeouts by file and line. The exit code is 2 when no mutant ran or most of them timed out.
 
 The run is on demand and takes about 2 seconds per mutant, so --limit picks a seeded random sample of N mutants (the same
 seed gives the same sample). Run `make build` first: some tests read build/plans/*.ct. Mutants that are equal to the original
@@ -31,11 +32,16 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 import slots
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COPY = ("CheckThat", "tests", "tools", "build", "docs", "examples", "plans", "schema", "README.md")
+
+SLOWER = 4  # a mutant may take this many times as long as the unchanged suite: the --jobs workers share the machine
+MIN_TIMEOUT = 30  # seconds: a very short suite still gets time to start
+FIRST_TIMEOUT = 3600  # seconds for an unchanged run, which has no measured limit yet
 
 LONG = re.compile(r"\[(=*)\[.*?\]\1\]", re.S)
 
@@ -319,6 +325,7 @@ def _run_group(cmd, cwd, timeout, env):
             raise KeyboardInterrupt
         p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, **kw)
         LIVE.add(p)
+    started = time.monotonic()
     try:
         out, err = p.communicate(timeout=timeout)
     except (subprocess.TimeoutExpired, KeyboardInterrupt):
@@ -328,7 +335,9 @@ def _run_group(cmd, cwd, timeout, env):
     finally:
         with LIVE_LOCK:
             LIVE.discard(p)
-    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+    done = subprocess.CompletedProcess(cmd, p.returncode, out, err)
+    done.seconds = time.monotonic() - started  # without the wait for a slot
+    return done
 
 
 def serial_env():
@@ -381,6 +390,15 @@ def report(results, fmt):
     return "\n".join(lines)
 
 
+def unproven(results):
+    """Why results say nothing about the tests, or None: no mutant ran, or most of them timed out."""
+    late = sum(r["state"] == "timeout" for r in results)
+    ran = sum(r["state"] in ("killed", "survived") for r in results)
+    if ran == 0 or late > ran:
+        return "only %d of %d mutants ran to the end, %d timed out: this run proves nothing" % (ran, len(results), late)
+    return None
+
+
 def changed_lua_files(root, base_ref):
     """CheckThat/*.lua files (excluding Libs/) added or modified relative to base_ref."""
     r = subprocess.run(["git", "diff", "--name-only", "-z", "--diff-filter=AM", base_ref, "--", "CheckThat/"],
@@ -417,7 +435,7 @@ def export_ref(root, ref, dest):
 
 
 def run_suite(root, ms, jobs, timeout, runner):
-    """Run all mutants in ms against root. Returns (results, error_code_or_None)."""
+    """Run all mutants in ms against root. Returns (results, error_code_or_None). timeout None: measured from the unchanged runs."""
     jobs = max(1, min(jobs, len(ms)))
     original = {m["file"]: None for m in ms}
     for rel in original:
@@ -428,8 +446,10 @@ def run_suite(root, ms, jobs, timeout, runner):
         try:
             for n in range(jobs):  # one copy of the project for each worker; a mutant replaces one file in it and puts it back
                 w = os.path.join(tmp, "w%d" % n); os.makedirs(w); prepare(root, w); works.append(w)
+            slowest = 0
             for attempt in (1, 2):  # the suite must pass on an unchanged copy, twice (a flaky test would hide survivors as kills)
-                base = run_group(runner, works[0], timeout * 4, serial_env())
+                base = run_group(runner, works[0], timeout * 4 if timeout else FIRST_TIMEOUT, serial_env())
+                slowest = max(slowest, base.seconds)
                 if base.returncode != 0:
                     print("error: the suite fails on an unmutated copy (run make build first?):\n" + base.stdout[-1500:] + base.stderr[-500:], file=sys.stderr)
                     return None, 2
@@ -439,6 +459,9 @@ def run_suite(root, ms, jobs, timeout, runner):
             print("error: cannot run %s: %s" % (runner[0], e), file=sys.stderr); return None, 2
         except KeyboardInterrupt:
             kill_live(); print("stopped", file=sys.stderr); return None, 130
+        if not timeout:
+            timeout = max(MIN_TIMEOUT, SLOWER * slowest)
+            print("unchanged suite: %.0f s, limit for each mutant: %.0f s" % (slowest, timeout), file=sys.stderr)
         free = queue.Queue()
         for w in works:
             free.put(w)
@@ -491,7 +514,7 @@ def main(argv=None):
     p.add_argument("--limit", type=int, default=0, help="run a seeded random sample of N mutants (default: all)")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
-    p.add_argument("--timeout", type=float, default=60)
+    p.add_argument("--timeout", type=float, help="seconds for the suite with one mutant (default: %d times the unchanged suite, at least %d)" % (SLOWER, MIN_TIMEOUT))
     p.add_argument("--format", choices=("md", "json"), default="md")
     p.add_argument("--list", action="store_true", help="list the mutants without running tests")
     p.add_argument("--root", default=ROOT, help="the project folder (default: this repository)")
@@ -521,6 +544,9 @@ def main(argv=None):
     if err is not None:
         return err
     print(report(head_res, a.format))
+    why = unproven(head_res)
+    if why:
+        print("error: " + why, file=sys.stderr); return 2
     if a.compare_base:
         survivors = {r["key"] for r in head_res if r["state"] == "survived"}
         head_survived = len(survivors)
