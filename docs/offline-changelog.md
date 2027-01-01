@@ -12,7 +12,7 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Offline levels, shared server, and secret values](offline-levels.md) for how each level works, and [Test your addon's Lua](addon-tests.md) for how to write tests.
 
-## 2027-01-01 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+## 2027-01-01 · [#1314](https://github.com/NullStatBonus/wow-checkthat/pull/1314)
 
 - Fixed: **Backdrops in the browser preview.** `ct test --render` now draws the background and border of a `BackdropTemplate` frame. Before, the pieces had no position at level 9, `WHITE8X8` was a striped placeholder, and the top and bottom borders were missing. A frame with only a `bgFile` no longer shows a white border.
 - Fixed: **Image colors in the browser preview.** `SetVertexColor` now colors an image and a `SetColorTexture` texture. Before, both kept their own color. The last of `SetTexture`, `SetAtlas`, and `SetColorTexture` decides what shows, and a status bar can take the name of an atlas.
