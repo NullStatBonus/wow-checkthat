@@ -12,7 +12,7 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Offline levels, shared server, and secret values](offline-levels.md) for how each level works, and [Test your addon's Lua](addon-tests.md) for how to write tests.
 
-## 2027-01-01 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+## 2027-01-01 · [#1317](https://github.com/NullStatBonus/wow-checkthat/pull/1317)
 
 - Fixed: **`ctx.secretAnswers` on Classic Era.** At level 11, it now returns `false` on Era without the option `secrets`. Before, the same test passed on Forever and raised on Era. `secrets = false` and levels 9 and 10 still raise.
 - Fixed: **`clientState` refuses each `incoming*` area.** Before, it refused three of the 11 and did nothing with the others. A test that passes one of the others now stops and names the area. Use `ctx.state` in the test.
