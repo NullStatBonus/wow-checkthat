@@ -1,0 +1,34 @@
+name: Feature request
+description: Propose a new capability, CLI command, fixture, or documentation improvement
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: audience
+    attributes:
+      label: Who benefits most?
+      options:
+        - External WoW addon author (offline testing / CI)
+        - External WoW addon author (in-game plans / evidence)
+        - Tester running a plan in game
+        - CheckThat contributor / maintainer
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or gap
+      description: What addon testing task is hard, slow, or impossible today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed approach
+      description: How should it work from an addon author's or tester's perspective?
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Client scope & constraints (optional)
+      description: Does this apply to Classic Era, WoW Forever, or both? Any backward-compatibility or live-only constraints?

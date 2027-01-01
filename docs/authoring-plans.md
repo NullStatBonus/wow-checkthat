@@ -137,9 +137,10 @@ Run these steps from the folder that holds your addon folder (for example the pa
 
    ```sh
    ct validate plans/myaddon.yaml --addon-src MyAddon
+   ct validate plans/myaddon.yaml --addon-src MyAddon --specs openspec/specs --strict
    ```
 
-   `ct validate` checks the schema and cross-field rules. It fails on a step that asserts its own result line. It warns when:
+   `ct validate` checks the schema and cross-field rules. Pass `--strict` in CI to fail (exit `1`) on warnings as well as errors, and `--specs <dir>` to verify every `covers:` requirement name against your `openspec/specs/*/spec.md` files. It fails on a step that asserts its own result line. It warns when:
    - the first step does not check the addon's version;
    - the plan has more than 25 steps or a section has more than 10 (each `cases` entry counts as a step);
    - player-facing text (`action.text`, `setup`, `expect`) refers to a step by number or id instead of what the player did (add `on purpose` in `notes` if the game itself displays the id);
@@ -194,7 +195,24 @@ Reserve in-game plans for what a fake client cannot prove: real game data and ev
 ## Lists, async steps, and steps for one character
 
 - **Multiple actions.** `action.text` can be a list of 1 to 6 short actions. A one-item list requires plan revision 5. The card renders a checkbox for each item so the tester can tick them off. Ticks are saved on the attempt and unticked items appear in reports, though ticks never record a verdict on their own. Keep `copy-slash` text as a single string.
-- **Multiple results.** `expect` can be a list of 1 to 6 short expected results, shown as separate lines on the card. A one-item list requires plan revision 5.
+- **Multiple results (`expect`).** `expect` can be a list of 1 to 6 short expected results, shown as separate lines on the card. A one-item list requires plan revision 5. Items can also be structured `{ text: "...", proof: check|player }` objects so plan authors and reviews explicitly distinguish machine-verified results (`proof: check`) from player-observed ones (`proof: player`); `ct compile` strips `proof` before sending the plan to WoW.
+- **Timing, screenshots, review notes, and sharing (`resultPause`, `screenshot`, `reviewer`, `share`, `handoff`).**
+  - Top-level `resultPause` (`0` to `3`, default `3`): seconds the card pauses on a CheckThat-recorded result before advancing (`0` advances immediately for long automatic sequences; player-recorded results keep 3 seconds).
+  - Step `screenshot: true`: prompts or marks the step as expecting a screenshot collected alongside the run.
+  - Step `reviewer: "..."`: reviewer-only verification note preserved verbatim in exports (never shown as a player action).
+  - Step or section `share: none | reload | export`: tells the card whether to prompt for `/reload` (to flush saved logs) or open `/ct export` after the step (or after the last step of a section).
+  - Top-level `handoff: "..."`: once-per-run wrap-up text shown after the final step.
+- **Macros (`macros` and `action.kind: secure-macro`).** Define reusable macro bodies (up to 255 characters each) at the top level and reference them by `id` from a step with `action: { kind: secure-macro, macro: <id> }`. Macro lines follow the same command allow list as `commands:`:
+
+  ```yaml
+  macros:
+  - id: toggle_panel
+    text: |
+      /my toggle
+      /my status
+  # in a step:
+  action: { kind: secure-macro, macro: toggle_panel }
+  ```
 - **Plan version.** Top-level `version` is an author label (such as `"1.2"`) ignored by CheckThat. To verify the loaded addon version in WoW, use a version step checking a `version` fact.
 - **Clients.** Set `clients` on a step or section to limit it to one client: `era` or `forever` (or the long forms `classic-era` and `forever-camelot`). `ct compile` writes the long forms automatically.
 - **Cleanup.** Set `cleanup` on a step to a short sentence that undoes what the step changed (such as `"Turn the feature back on."`). After the step finishes, the card shows it in amber under the result (`Then: ...`) and at the top of the next step (`First, after the last step: ...`), surviving `/reload`. Use WoW color codes, never Markdown.
@@ -348,7 +366,12 @@ ct replay-flow plans/myaddon.yaml --hooks plans/myaddon_hooks.lua
 - a step loops endlessly or is never reached on either client;
 - a plan declares `purpose` and a manual step has no `notes` while all its required assertions already pass before the button press (make it `auto: true` or explain in `notes` why the player must judge it).
 
-It prints a warning when the card visits a step a second time so you can confirm the step text makes sense on both visits. If a plan has steps that intentionally click Undo, Fail, jump categories, or revisit a step, pass `--hooks <file>.lua` defining `verdict`, `revisits`, `action`, or `unmet`.
+It prints a warning when the card visits a step a second time so you can confirm the step text makes sense on both visits. If a plan has steps that intentionally click Undo, Fail, jump categories, or revisit a step, pass `--hooks <file>.lua` returning a table with optional fields:
+
+- `verdict[stepId] = "partial" | "fail" | "skip"` — press a non-default verdict on that step (default `"pass"`).
+- `revisits[stepId] = true` — allow the card to visit that step more than once without warning.
+- `unmet[reqId] = true` — simulate an unmet `inapplicable` requirement at run start so that branch is exercised.
+- `action[stepId] = function(R) ... end` — run custom Lua instead of default evidence injection, using `R.App`, `R.ns`, `R.step`, `R.feed(step)`, and `R.press(verdict)`.
 
 Because `ct replay-flow` synthesizes expected log lines itself (`evidence assumed`), it proves step flow—not that your addon actually writes those lines. It warns `evidence not derived` for checks it cannot synthesize (such as a pattern with a back-reference).
 
@@ -451,6 +474,24 @@ A step the player judges can call an entry too. The entry runs when the step ope
 - A call that opens in combat is refused, and CheckThat calls again in the same attempt once combat ends.
 - A call on a step that is not `auto` requires plan revision 4; `ct compile` writes `needs: 4` automatically.
 
+### Run a batch of entries (`suite`, revision 5)
+
+To run up to 20 `CheckThat.Entry` callbacks in sequence across frames (pausing cleanly if combat begins) with optional per-item cleanup, use `suite:` (requires plan revision 5 and `CheckThat.API_VERSION` 5):
+
+```yaml
+- id: my.suite
+  title: Run integration entry suite
+  auto: true
+  action: { kind: manual, text: CheckThat runs the suite entries. }
+  expect: Every suite entry passes.
+  verify: [assertions]
+  suite:
+  - { addon: MyAddon, entry: setup_filter, args: ["junk"], teardown: reset_filter }
+  - { addon: MyAddon, entry: verify_filter }
+  assertions:
+  - { kind: fact, source: facts, addon: MyAddon, key: entry.verify_filter, op: eq, value: true }
+```
+
 ## Carry a value to a later step
 
 A `log` check with a `pattern` can keep the value it matched with `capture: <name>`. A later step's check reads it as `{name}`:
@@ -547,6 +588,15 @@ A `state` check reads a live value from WoW and compares it using fact operators
 | `frame-text` | Text of a named frame (`name`), truncated to 80 characters. |
 | `bind-location` | The place your Hearthstone is bound to, as text, truncated to 80 characters. |
 | `in-combat` | Whether you are in combat: `true` or `false`. |
+| `frame-rect` | Effective-scaled bounding box of a visible named frame (`name`), formatted `"left,bottom,width,height"` (`%.1f`). (rev 5) |
+| `frame-overlap` | Whether two visible named frames (`name` and `other`) overlap: `true` or `false` (`false` if either is hidden). (rev 5) |
+| `frame-alpha` | Effective alpha (falling back to alpha) of a named frame (`name`), as a number. (rev 5) |
+| `frame-strata` | Frame strata string (`GetFrameStrata()`) of a named frame (`name`), such as `"DIALOG"`. (rev 5) |
+| `frame-texture` | Texture path or file ID string (`GetTexture()`) of `name`, `name.texture`, or `name.icon`. (rev 5) |
+| `frame-enabled` | Whether a named control (`name`) is enabled (`IsEnabled()`): `true` or `false`. (rev 5) |
+| `cvar-value` | Current string value of a CVar (`name`), truncated to 80 characters. (rev 5) |
+| `tooltip-line` | Left text of line `line` on tooltip `name` (defaults to `GameTooltip`), or all non-empty left lines joined by `\n` (up to 30) when `line` is omitted. (rev 5) |
+| `is-secure` | Whether global `name` (or table field `_G[name][key]` when `key` is set) is secure via `issecurevariable`: `true` or `false`. (rev 5) |
 
 ```yaml
 assertions:
@@ -578,7 +628,18 @@ Good to know:
 - Failed `money` checks never save the observed copper amount in results.
 - `frame-text` frames are listed on the start screen alongside globals because their text can appear in results.
 - `money`, `bag-free-slots`, `item-count`, and `frame-text` require plan revision 3 (`needs: 3`); `bind-location` and `in-combat` require revision 4 (`needs: 4`).
-- Plan revision 5 adds nine more read-only probes (`frame-rect`, `frame-overlap`, `frame-alpha`, `frame-strata`, `frame-texture`, `frame-enabled`, `cvar-value`, `tooltip-line`, `is-secure`) and `kind: snapshot` checks on tables published by `CheckThat.Snapshot` ([Public API](agent-integration.md#public-api)).
+- Plan revision 5 adds the nine read-only probes listed above (`frame-rect` through `is-secure`) and `kind: snapshot` assertions, which read ephemeral tables published by `CheckThat.Snapshot(addon, key, table)` without storing raw tables in SavedVariables ([Public API](agent-integration.md#public-api)):
+
+  ```yaml
+  assertions:
+  - kind: snapshot
+    addon: MyAddon
+    key: panelState
+    path: rows.count
+    op: ge
+    value: 1
+  ```
+
 - `in-combat` answers unknown, never `false`, when the game cannot say. Use it to prove a step ran in or out of combat.
 
 ## Categories
@@ -629,6 +690,7 @@ logs:
     addon: MyAddon
     key: sold
     op: exists
+    which: any
     count: { min: 2 }
   - kind: log
     source: errors
@@ -638,6 +700,7 @@ logs:
 
 Each line in `CheckThatDB.global.errors` carries the addon name from its file path (`<time>.<n> [MyAddon] <message>`, or `[?]` if no path is present). Use `pattern: .` with `absent: true` to require zero errors from any addon, or `pattern: "%[MyAddon%]"` to scope to your own addon.
 
+- **Fact matching mode (`which`).** A `kind: fact` assertion accepts `which: last` (default — judges the most recent matching fact in scope), `which: any` (passes if any matching fact satisfies `op`), or `which: all` (requires every matching fact in scope to satisfy `op`).
 - **Lua patterns.** A `pattern` (or `matches` value) can be up to 200 characters. `ct validate`, `ct compile`, and `/ct import` reject syntactically invalid Lua patterns (unclosed `(` or `[`, trailing `%`, invalid back-reference, NUL byte). Simple patterns use WoW's `string.find`; complex patterns run under a step budget so a pathological line cannot freeze the client and instead leaves the check `unverified`.
 - **No `null` values.** Text, list items, and `value` cannot be YAML `null`; `ct validate` reports the exact path.
 - **Compiled size limit.** `ct compile` fails if the encoded string exceeds 120,000 characters.

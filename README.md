@@ -110,7 +110,7 @@ Testers only need the **CheckThat** addon from CurseForge or Wago (no Python, Lu
 - [In-game commands (`/ct`)](docs/commands.md) · [In-game settings & profiles](docs/settings.md) · [Feature reference](docs/features.md) · [FAQ](docs/faq.md)
 
 ### Contributors & maintainers
-- [Contributing](CONTRIBUTING.md) · [Share how the game answers](docs/journal.md) · [Measured contracts](docs/contracts.md) · [Support rubric](docs/support-rubric.md) · [Browser renderer decisions](docs/visual-decisions.md) · [Maintain CheckThat](docs/maintaining.md) · [Release checks](docs/test-plan.md) · [Publishing](docs/publishing.md) · [Localization](docs/localization.md)
+- [Contributing](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Share how the game answers](docs/journal.md) · [Measured contracts](docs/contracts.md) · [Support rubric](docs/support-rubric.md) · [Browser renderer decisions](docs/visual-decisions.md) · [Maintain CheckThat](docs/maintaining.md) · [Release checks](docs/test-plan.md) · [Publishing](docs/publishing.md) · [Localization](docs/localization.md)
 
 ## Contributing & license
 

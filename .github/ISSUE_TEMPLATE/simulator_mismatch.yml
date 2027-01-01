@@ -1,0 +1,67 @@
+name: Simulator mismatch
+description: Report a difference between CheckThat's offline fake client (ct test / ct offline) and live WoW Classic Era or Forever
+labels: ["area: offline", "bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this template when live WoW Classic Era or WoW Forever behaves differently from `ct test`, `ct offline`, or `ct test --render`.
+        Please strip character names and personal data from any logs or recordings.
+  - type: dropdown
+    id: client
+    attributes:
+      label: Affected WoW client
+      options:
+        - Classic Era (_classic_era_)
+        - WoW Forever (_forever_)
+        - Both Classic Era and WoW Forever
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Live WoW version & build number
+      description: From `/dump GetBuildInfo()` in game or `ct doctor`.
+      placeholder: e.g. Classic Era 1.15.9 (71313) or Forever 1.60.1 (71427)
+    validations:
+      required: true
+  - type: dropdown
+    id: level
+    attributes:
+      label: Offline level & UI source
+      options:
+        - Level 11 (default, with ct setup --ui-source)
+        - Level 10 (with ct setup --ui-source)
+        - Level 9 (without Blizzard UI source)
+        - Level 9 (with CT_UI_SOURCE_*)
+        - Earlier level (1-8)
+    validations:
+      required: true
+  - type: input
+    id: api
+    attributes:
+      label: WoW API, event, widget, or Blizzard frame involved
+      placeholder: e.g. C_Item.GetItemInfo, BAG_UPDATE, GameTooltip:SetItemByID, SettingsPanel
+    validations:
+      required: true
+  - type: textarea
+    id: live_vs_fake
+    attributes:
+      label: Live WoW behavior vs. fake client behavior
+      description: State clearly what the real client returns/fires/draws vs. what CheckThat currently does.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal ct test reproducer
+      description: Smallest Lua test snippet demonstrating the mismatch.
+      render: lua
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Live evidence (optional)
+      description: Sanitized CTProbe `/ctp record` output, CTJournal excerpt, or Blizzard UI source file & line reference.
+      render: text

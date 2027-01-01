@@ -1,4 +1,10 @@
-# Maintain CheckThat
+# CheckThat — Maintain CheckThat
+
+![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
+
+**[Overview](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings & Setup](settings.md)** · **[Commands](commands.md)** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
+
+---
 
 Contributor guide for maintaining CheckThat's own plans, client API surfaces, bundled recordings, run-results format, and built-in addon metadata.
 

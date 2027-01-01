@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Quick Start & Documentation
+    url: https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/getting-started.md
+    about: Set up CheckThat and run your first offline Lua test in minutes.
+  - name: Troubleshooting & FAQ
+    url: https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/troubleshooting.md
+    about: Fixes for common CLI, LuaJIT, Blizzard UI source, and in-game errors.
+  - name: Security Policy
+    url: https://github.com/NullStatBonus/wow-checkthat/blob/main/SECURITY.md
+    about: How to report security issues privately instead of opening a public issue.
