@@ -4645,6 +4645,11 @@ case("test itself", function(ctx) refused(ctx, StandInBar.stockHide) end)
             got, _, err = self.run_test(d, "--client", "forever")
             self.assertEqual(got, 2)
             self.assertIn("ct setup --ui-source forever", err)
+            self.assertIn("offline level 11 runs Blizzard's own UI code", err)
+            ten = self.folder({"tests/test_ten.lua": 'local ct = ...\nct.test("ten", { level = 10 }, function() end)\n'}, bare=True)
+            for env in ({}, {"CT_TEST_LEVEL": "9"}):   # the level of the test, not of the run
+                with unittest.mock.patch.dict(os.environ, env):
+                    self.assertIn("offline level 10 runs Blizzard's own UI code", self.run_test(ten, "--client", "forever")[2])
             got, out, _ = self.run_test(d, "--client", "era", "--name", "nine")
             self.assertEqual(got, 0, "a level 9 test needs no code: " + out)
             with unittest.mock.patch.dict(os.environ, CT_TEST_LEVEL="9"):
@@ -4887,12 +4892,28 @@ end
             self.assertTrue(verify_addon.supported_trace(rows[name]))
         for options, problem in (("{ clientState = true }", "clientState is a table of ctx.state areas"), ("{ clientState = { nope = 1 } }", "clientState: st.capi.set: unknown area nope"),
                                  ("{ clientState = { incomingChat = {} } }", "cannot take incomingChat"),
+                                 ('{ clientState = { incomingMacro = { call = "Jump", forbidden = false } } }', "cannot take incomingMacro"),
                                  ("{ level = 8, clientState = {} }", "clientState needs offline level 9")):
             with self.subTest(options=options):
                 bad = self.folder({"Core.lua": "", "tests/test_bad.lua": f'local ct = ...\nct.test("bad", {options}, function() end)\n'}, bare=True)
                 code, out, err = self.run_test(bad, "--client", "forever")
                 self.assertNotEqual(code, 0)
                 self.assertIn(problem, out + err)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_secret_answers_change_nothing_on_era_without_the_option_at_level_11(self):   # #1303
+        call = 'ctx.secretAnswers(CreateFrame("Frame"), "IsVisible")'
+        refused = f'local ok, why = pcall(function() {call} end); ctx.eq(ok, false); ctx.ok(tostring(why):find("set secrets = true", 1, true), why)'
+        d = self.folder({"tests/test_secret.lua": f"""local ct = ...
+ct.test("default", {{ level = 11 }}, function(ctx) ctx.eq({call}, ct.client == "forever") end)
+ct.test("on", {{ level = 11, secrets = true }}, function(ctx) ctx.eq({call}, ct.client == "forever") end)
+ct.test("off", {{ level = 11, secrets = false }}, function(ctx) {refused} end)
+ct.test("nine", {{ level = 9 }}, function(ctx) {refused} end)
+"""}, bare=True)
+        for client in ("era", "forever"):
+            with self.subTest(client=client), self.blizzard_code(client=client):
+                got = ct.addon_tests(d, client=client)["results"]
+                self.assertEqual([(r["name"], r["ok"]) for r in got], [(n, True) for n in ("default", "on", "off", "nine")], got)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_level_11_names_an_assumed_answer_that_a_window_asks_for_by_itself(self):
@@ -5155,7 +5176,7 @@ ct.test("callback", { level = 11 }, function(ctx) Accumulate(function() local n 
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL  forever  tests/test_a_raises.lua: the test file raised", out); self.assertIn("setup broke", out)
         self.assertIn("tests/test_b_empty.lua: the test file registers no test (ct.test)", out)
-        self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError, predicts, delayedServer, scenario, savedVariablesFile, server, secrets or clientState)", out)
+        self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError, predicts, delayedServer, scenario, savedVariablesFile, server, secrets, clientState or optionalDeps)", out)
         self.assertIn('checkThat is "early", "late", "missing", "installed" or { api = n }, got sometimes', out)
         self.assertIn("test: 1 passed, 4 failed", out, "the other files still ran")
 
@@ -13475,6 +13496,16 @@ class QualityWarnings(unittest.TestCase):
 
         st_noted = dict(st, notes="Boss fight can last two minutes.")
         self.assertEqual(ct.quality_warnings(self._plan(st_noted)), [])
+
+        fact = {"kind": "fact", "source": "debug", "addon": "KeepThat", "key": "error", "op": "missing"}
+        st_fact = dict(st, assertions=[fact])  # #1305
+        plan = self._plan(st_fact)
+        self.assertEqual(ct.validate(plan), [])
+        ws = ct.quality_warnings(plan)
+        self.assertTrue(any("timeout 120s" in w for w in ws), ws)
+        for other in (dict(st_fact, timeout=60), dict(st_fact, notes="Boss fight can last two minutes."),
+                      dict(st_fact, assertions=[dict(fact, op="exists")])):
+            self.assertEqual(ct.quality_warnings(self._plan(other)), [])
 
 
     def test_one_item_list_background_proof_and_replay_waits_for_press(self):

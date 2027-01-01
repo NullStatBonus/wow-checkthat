@@ -12,6 +12,13 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Offline levels, shared server, and secret values](offline-levels.md) for how each level works, and [Test your addon's Lua](addon-tests.md) for how to write tests.
 
+## 2027-01-01 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+
+- Fixed: **`ctx.secretAnswers` on Classic Era.** At level 11, it now returns `false` on Era without the option `secrets`. Before, the same test passed on Forever and raised on Era. `secrets = false` and levels 9 and 10 still raise.
+- Fixed: **`clientState` refuses each `incoming*` area.** Before, it refused three of the 11 and did nothing with the others. A test that passes one of the others now stops and names the area. Use `ctx.state` in the test.
+- Fixed: **A plan warning for long `op: missing` checks.** A plan with a `purpose` now gets the absence warning for an `auto` step that checks a missing fact, has a `timeout` above 60 seconds and has no `notes`. Before, only `absent: true` gave it. `ct check`, `ct check-plan` and `ct verify-addon` stop at a warning: shorten the timeout or explain it in `notes`.
+- Fixed: **The level in the "UI code is not set up" message.** It now names the level of the test or plan. Before, it always said level 10.
+
 ## 2027-01-01 · [#1316](https://github.com/NullStatBonus/wow-checkthat/pull/1316)
 
 - Fixed: **The cache of `ct test` no longer grows with each copy of an addon.** Copies in different folders now share their entries, and messages still name the file of each copy. Before, a project that copies its addon to a new folder for each run added a full set each time and never used it again. `ct test` now also removes the oldest entries above 1 GB from the default folder.

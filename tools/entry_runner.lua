@@ -963,7 +963,7 @@ local function run(spec, opts)
     -- asks for counts, as one that the addon asks for does.
     if level >= 11 and spec.server == nil then spec = setmetatable({ server = true }, { __index = spec }) end
     -- #1225: a dungeon on Forever hides who a unit is, so the operations on a secret are checked without the option.
-    if level >= 11 and spec.secrets == nil then spec = setmetatable({ secrets = (tocIface() or 0) >= 16000 }, { __index = spec }) end
+    if level >= 11 and spec.secrets == nil then spec = setmetatable({ secrets = (tocIface() or 0) >= 16000, secretsByDefault = true }, { __index = spec }) end
     local hidden = hiddenNames(strict)
     local groups = spec.groups or { { steps = spec.steps } }
     local grouped = spec.groups ~= nil
@@ -2690,6 +2690,7 @@ local function run(spec, opts)
             -- #1176: these methods of the frame answer the addon with secret values from now on (ct.API 11). Without a name: all that can. false
             -- ends it. Returns whether the client has such answers: Era has none.
             secretAnswers = function(frame, ...)
+                if spec.secretsByDefault and not spec.secrets then return false end -- Era at level 11, without the option (#1303)
                 if not (l9 and spec.secrets) then error("ctx.secretAnswers: set secrets = true in the options of the test first", 2) end
                 local ok, result = pcall(cur.st.secretAnswers, frame, ...)
                 if not ok then error("ctx.secretAnswers: " .. tostring(result), 2) end
