@@ -893,7 +893,7 @@ def quality_warnings(plan):
                 if last_exp and not PRESS_PROMPT.search(last_exp):
                     out.append("%s: manual step expect does not end with a button press (for example \"Press Pass.\")" % sid)
             else:
-                has_absence = any(a.get("absent") or (a.get("kind") == "fact" and a.get("op") == "missing") for a in assertions)
+                has_absence = any(not a.get("diagnostic") and (a.get("absent") or (a.get("kind") == "fact" and a.get("op") == "missing")) for a in assertions)
                 timeout = st.get("timeout")
                 if has_absence and isinstance(timeout, (int, float)) and timeout > ABSENCE_TIMEOUT_MAX and not notes:
                     out.append("%s: absence step has timeout %ds (more than %ds): shorten timeout or explain the wait in notes" % (sid, int(timeout), ABSENCE_TIMEOUT_MAX))

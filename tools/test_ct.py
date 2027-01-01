@@ -13504,7 +13504,8 @@ class QualityWarnings(unittest.TestCase):
         ws = ct.quality_warnings(plan)
         self.assertTrue(any("timeout 120s" in w for w in ws), ws)
         for other in (dict(st_fact, timeout=60), dict(st_fact, notes="Boss fight can last two minutes."),
-                      dict(st_fact, assertions=[dict(fact, op="exists")])):
+                      dict(st_fact, assertions=[dict(fact, op="exists")]),
+                      dict(st_fact, assertions=[dict(st["assertions"][0], absent=False), dict(fact, diagnostic=True)])):
             self.assertEqual(ct.quality_warnings(self._plan(other)), [])
 
 
