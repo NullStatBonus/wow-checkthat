@@ -1704,6 +1704,80 @@ assert(bc.get("item", "s1").a == 99)
             self.assertTrue(all(x["ok"] for x in res4), res4)
             self.assertFalse(os.path.exists(off_dir))
 
+    def test_copies_of_an_addon_share_the_cache_and_report_their_own_paths(self):
+        core = ('Text = "a \\mango"\n'                                       # a finding with the path
+                'function Broken() local t = nil; return t.x end\n'           # an error with the path and the line
+                'function Where() local stack = debugstack(1, 1, 0); return stack end\n')
+        tests = ('local ct = ...\nfor _, secrets in ipairs({ false, true }) do\n'
+                 'ct.test("broken " .. tostring(secrets), { secrets = secrets }, function() Broken() end)\n'
+                 'ct.test("where " .. tostring(secrets), { secrets = secrets }, function() error(Where(), 0) end)\nend\n')
+        base_env = {k: v for k, v in os.environ.items() if k not in ("CT_FORK", "CT_ZYGOTE", "CT_CACHE", "CT_CACHE_DIR")}
+        with tempfile.TemporaryDirectory() as d:
+            cdir = os.path.join(d, "cache")
+
+            def run(addon, **env):
+                with unittest.mock.patch.dict(os.environ, dict(base_env, **env), clear=True):
+                    out = ct.addon_tests(addon, level=9)
+                return [{k: v for k, v in r.items() if k not in ("seconds", "ms", "time")} for r in out["results"]], out.get("warnings")
+
+            def entries():
+                return {p.name: p.stat().st_mtime_ns for p in Path(cdir).glob("tocf_*.bin")}
+
+            made = None
+            for name in ("one", "two", "a" * 150):  # the length of a name over 127 takes two bytes
+                addon = os.path.join(d, name, "Moved")
+                os.makedirs(os.path.join(addon, "tests"))
+                Path(addon, "Moved.toc").write_text("## Interface: 11509, 16001\nCore.lua\n")
+                Path(addon, "Core.lua").write_text(core)
+                Path(addon, "tests", "test_moved.lua").write_text(tests)
+                with self.subTest(name[:3]):
+                    cached = run(addon, CT_CACHE_DIR=cdir)
+                    self.assertEqual(cached, run(addon, CT_CACHE="0"), "the same result as without a cache")
+                    for text in ("Moved/Core.lua:1: Lua 5.1 reads", "Moved/Core.lua:2: attempt to index", "Moved/Core.lua]:3: in function"):
+                        self.assertIn(text, str(cached))
+                    made = made or entries()
+                    self.assertEqual(len(made), 2, "one entry with secrets and one without")
+                    self.assertEqual(entries(), made, "a copy adds and replaces no entry")
+
+    def test_a_warning_with_a_shortened_path_stays_with_its_own_copy(self):
+        # More constants than LuaJIT takes: the secret check cannot compile the file, and its warning holds LuaJIT's message.
+        big = "Big = {\n" + "\n".join('[%d] = { "n%d", max(%d, 1) },' % (i, i, i) for i in range(1, 70001)) + "\n}\n"
+        base_env = {k: v for k, v in os.environ.items() if k not in ("CT_FORK", "CT_ZYGOTE", "CT_CACHE", "CT_CACHE_DIR")}
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("one", "two"):
+                addon = os.path.join(d, name, "Moved")
+                os.makedirs(os.path.join(addon, "tests"))
+                Path(addon, "Moved.toc").write_text("## Interface: 16001\nBig.lua\n")
+                Path(addon, "Big.lua").write_text(big)
+                Path(addon, "tests", "test_big.lua").write_text('local ct = ...\nct.test("big", { secrets = true }, function() assert(Big[70000][1] == "n70000") end)\n')
+                with unittest.mock.patch.dict(os.environ, dict(base_env, CT_CACHE_DIR=os.path.join(d, "cache")), clear=True):
+                    for _ in range(2):  # the second run reads the entry
+                        out = ct.addon_tests(addon, level=9)
+                        self.assertEqual([r["ok"] for r in out["results"]], [True], out["results"])
+                        self.assertIn(os.path.join(addon, "Big.lua") + ": operations on secret values are not checked", str(out["warnings"]))
+                        self.assertEqual(str(out["warnings"]).count("Big.lua: operations"), 1)
+                self.assertEqual(len(glob.glob(os.path.join(d, "cache", "tocf_*.bin"))), 2, "one entry with secrets and one without")
+
+    def test_the_cache_is_pruned_by_age_and_then_by_size(self):
+        with tempfile.TemporaryDirectory() as d:
+            now = time.time()
+            for name, size, days in (("old.bin", 10, 20), ("a.bin", 400, 3), ("b.bin", 400, 2), ("c.bin", 400, 1), ("gaps.json", 900, 4)):
+                Path(d, name).write_bytes(b"x" * size)
+                os.utime(os.path.join(d, name), (now - days * 86400,) * 2)
+            ct.prune_cache(d, limit=1200)
+            self.assertEqual(sorted(os.listdir(d)), ["a.bin", "b.bin", "c.bin", "gaps.json"])
+            ct.prune_cache(d, limit=1000)
+            self.assertEqual(sorted(os.listdir(d)), ["b.bin", "c.bin", "gaps.json"], "the oldest entry goes, and a .json file stays")
+            remove = os.remove
+            def locked(path):
+                if path.endswith("b.bin"):
+                    raise PermissionError(path)
+                remove(path)
+            with unittest.mock.patch.object(ct.os, "remove", locked):
+                ct.prune_cache(d, limit=500)
+            self.assertEqual(sorted(os.listdir(d)), ["b.bin", "gaps.json"], "a locked entry does not count as removed")
+            ct.prune_cache(os.path.join(d, "missing"))
+
     def test_each_kind_of_carried_state_ends_the_sharing(self):
         for change, check in (('require("helper").n = 1', 'require("helper").n == nil'), ("Made.n = 1", "Made.n == 0"),
                               ("Made.f = function() return 2 end", "Made.f() == 1"),
