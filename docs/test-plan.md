@@ -12,6 +12,16 @@ These are CheckThat's own manual release checks, not a template for other addons
 
 Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1`, then `/reload`. The same plan ships as `plans/selftest.yaml`: import `build/plans/selftest.ct` with `/ct import` to run the self-test steps inside CheckThat itself. Each check is one action, a `Check:` line with what you should see, and a `Log:` line for the reviewer. Run each section on WoW Forever and on Classic Era.
 
+## Release triage
+
+Not every section below runs on every release. Use this table to pick the checks that match your change:
+
+| Scope | Sections | When to run |
+| --- | --- | --- |
+| **Mandatory per-release checks** | 1–5, 10, 12–14, 31 | Every `CheckThat/` addon release (on both Classic Era and WoW Forever). |
+| **Tools, skills & optional flows** | 6, 7, 28, 29, 30 | When skills, census, author CTProbe, browser preview, or shared windows change. |
+| **Historical build-pinned CTProbe calibration** | 8, 9, 11, 15–27 | On demand only—when recalibrating the offline simulator for a new WoW client build or investigating a live-vs-fake mismatch. |
+
 ## 1. Load
 
 1. **No Lua errors.** Log in with the addon enabled.

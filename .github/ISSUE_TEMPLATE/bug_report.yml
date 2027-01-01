@@ -1,0 +1,62 @@
+name: Bug report
+description: Report a bug in the CheckThat addon, CLI tools, or documentation
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please do **not** attach raw `SavedVariables` files or unredacted chat logs containing personal character names.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - In-game addon (/ct)
+        - CLI tools (ct test / ct offline / ct collect / ct report / etc.)
+        - Browser visual testing (ct test --render / ct check-plan --visual)
+        - Coding-agent skills (ct-write-tests / ct-test-plan / ct-verify)
+        - Documentation
+    validations:
+      required: true
+  - type: dropdown
+    id: client
+    attributes:
+      label: WoW client
+      options:
+        - Classic Era (_classic_era_)
+        - WoW Forever (_forever_)
+        - Both Classic Era and WoW Forever
+        - Not applicable (CLI / docs only)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: CheckThat version & OS
+      description: Run `/ct version` in game or `ct --version` / `git rev-parse --short HEAD` in a terminal.
+      placeholder: e.g. CheckThat 1.9.0, macOS 15 / Windows 11 / Ubuntu 24.04
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe what went wrong and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Exact command(s) or in-game steps.
+      placeholder: |
+        1. Run `ct test MyAddon ...`
+        2. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error output or sanitized /ct log excerpt
+      description: Paste terminal output, stack trace, or relevant anonymized lines from `/ct log` (remove character names and private chat).
+      render: text

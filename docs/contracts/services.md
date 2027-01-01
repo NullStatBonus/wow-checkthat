@@ -10,7 +10,7 @@
 
 Use these level 9 records to check how a request reaches a handler. A local state change, an incoming fixture and a server response establish different facts.
 
-[Request boundaries and stock dispatch](#request-boundaries-and-stock-dispatch) · [Client services and empty overrides](#client-services-and-empty-overrides) · [Panel loading, windows and request delivery](#panel-loading-windows-and-request-delivery) · [Callback metadata and progress events](#callback-metadata-and-progress-events) · [Roster queries and session notifications](#roster-queries-and-session-notifications) · [Spell and profession queries](#spell-and-profession-queries) · [Calendar and service notifications](#calendar-and-service-notifications)
+[Request boundaries and stock dispatch](#request-boundaries-and-stock-dispatch) · [Client services and empty overrides](#client-services-and-empty-overrides) · [Panel loading, windows and request delivery](#panel-loading-windows-and-request-delivery) · [Stock panel and service coverage](#stock-panel-and-service-coverage) · [Callback metadata and progress events](#callback-metadata-and-progress-events) · [Roster queries and session notifications](#roster-queries-and-session-notifications) · [Spell and profession queries](#spell-and-profession-queries) · [Calendar and service notifications](#calendar-and-service-notifications) · [Gameplay and merchant events](#gameplay-and-merchant-events)
 
 ## Request boundaries and stock dispatch
 
@@ -480,6 +480,10 @@ query has only census evidence and needs an explicit fixture. Sanctum, Anima
 Diversion, Runeforge, item interaction, scrap and DigSiteMapInfo documentation
 supply fields. [Archaeology blob lookup](https://warcraft.wiki.gg/wiki/API_ArcheologyGetVisibleBlobID)
 uses the last map update. None establishes live service access or timing.
+
+The addon compartment (Forever, level 9, `tests/fake_compartment.lua`) reads TOC entries at `PLAYER_ENTERING_WORLD`, implements `RegisterAddon` and entry counts, and exposes a sorted menu whose entries invoke their click, enter, and leave callbacks; it stays hidden without an entry (source: `AddonCompartment.lua`, `Menu.lua`).
+
+The settings panel (both clients, level 9, `tests/fake_settingspanel.lua`) opens `SettingsPanel` from `Settings.OpenToCategory` with its category list, rows, and tabs; clicking a row checkbox updates the setting and Close hides the panel (source: `Blizzard_SettingsPanel.lua`, `Blizzard_SettingsPanel.xml`, `Blizzard_CategoryList.lua`, `Blizzard_SettingsList.lua`).
 
 ## Callback metadata and progress events
 

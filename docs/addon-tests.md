@@ -65,7 +65,7 @@ Pass a table as the optional second argument to `ct.test`.
 | `mocks` | API answers installed before the addon loads, including named recordings. |
 | `clients`, `level` | Selected clients (`"era"` or `"forever"`) and offline level (7–11, default 11; see [Offline levels](offline-levels.md)). |
 | `checkThat` | [CheckThat availability or API surface](#test-your-checkthat-integration). Defaults to `"early"`. |
-| `optionalDeps` | Per-test override for loading optional sibling dependencies. Omit to inherit the CLI setting. |
+| `optionalDeps` | Per-test override for loading optional sibling dependencies. Omit to inherit the CLI setting. To test two independent addons together using a test-only `PairHost` addon, see [Test two addons together and optional dependencies](recipes.md#10-test-two-addons-together-and-optional-dependencies). |
 | `failOnError` | Per-test error-handler policy. Defaults to `true` at level 10 and up (default level 11), and `false` (warning) at level 9. Verification forces it on. |
 | `scenario` | Nonempty ID mapped to required assertion labels and optional event deliveries in a [scenario manifest](verification.md#require-specific-outcomes). |
 | `predicts` | Nonempty list of plan step IDs for `ct drift --tests ADDON` and [verification](verification.md). |
