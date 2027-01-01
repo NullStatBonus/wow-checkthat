@@ -12,7 +12,7 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Offline levels, shared server, and secret values](offline-levels.md) for how each level works, and [Test your addon's Lua](addon-tests.md) for how to write tests.
 
-## 2027-01-01 · [#PRNUM](https://github.com/NullStatBonus/wow-checkthat/pull/PRNUM)
+## 2027-01-01 · [#1316](https://github.com/NullStatBonus/wow-checkthat/pull/1316)
 
 - Fixed: **The cache of `ct test` no longer grows with each copy of an addon.** Copies in different folders now share their entries, and messages still name the file of each copy. Before, a project that copies its addon to a new folder for each run added a full set each time and never used it again. `ct test` now also removes the oldest entries above 1 GB from the default folder.
 
