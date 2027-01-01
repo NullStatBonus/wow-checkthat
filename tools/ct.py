@@ -893,7 +893,7 @@ def quality_warnings(plan):
                 if last_exp and not PRESS_PROMPT.search(last_exp):
                     out.append("%s: manual step expect does not end with a button press (for example \"Press Pass.\")" % sid)
             else:
-                has_absence = any(a.get("absent") or a.get("missing") for a in assertions)
+                has_absence = any(not a.get("diagnostic") and (a.get("absent") or (a.get("kind") == "fact" and a.get("op") == "missing")) for a in assertions)
                 timeout = st.get("timeout")
                 if has_absence and isinstance(timeout, (int, float)) and timeout > ABSENCE_TIMEOUT_MAX and not notes:
                     out.append("%s: absence step has timeout %ds (more than %ds): shorten timeout or explain the wait in notes" % (sid, int(timeout), ABSENCE_TIMEOUT_MAX))
@@ -2477,7 +2477,7 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None, *, tar
             track = toc_client(selected)
             if not track or (client and track != client):
                 raise ValueError("%s has no interface for %s, and offline level %s needs one" % (toc_name, client or "Era or Forever", block["level"]))
-            env = {**os.environ, "CT_UI_SOURCE_" + track.upper(): ui_source.ready([track])[track]}
+            env = {**os.environ, "CT_UI_SOURCE_" + track.upper(): ui_source.ready([track], block["level"])[track]}
             pin = ui_source.PINS[track][1]
         r = run_luajit(cmd, ROOT, env=env)
         if (block.get("level") or 1) >= 10:
@@ -2984,39 +2984,39 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
     clients = [cl for cl in CLIENT_ALIAS if cl in tocs]
     # Level 10 always runs Blizzard's own UI code. Tests that name level 9 or lower need none, so a run without the code stops only when one needs it.
     pinned, unpinned, pinned_lock = {}, {}, threading.Lock()
-    def pinned_source(cl):
+    def pinned_source(cl, need):   # need: the level, for the message
         import ui_source
         with pinned_lock:   # check cache without holding lock across subprocess git checks
             if cl in pinned:
                 return pinned[cl]
-            if cl in unpinned:
-                raise ValueError(unpinned[cl])
+            if (cl, need) in unpinned:
+                raise ValueError(unpinned[cl, need])
         try:
-            res = ui_source.ready([cl])[cl]
+            res = ui_source.ready([cl], need)[cl]
         except ValueError as e:
             with pinned_lock:
-                unpinned[cl] = str(e)
+                unpinned[cl, need] = str(e)
             raise
         with pinned_lock:
             pinned[cl] = res
             return res
-    if int(level or default_level()) >= 10:
+    eff_level = int(level or default_level())
+    if eff_level >= 10:
         if len(clients) > 1:
             # Verify both pinned UI sources concurrently before spawning the zygotes.
             from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(max_workers=len(clients)) as pool:
-                futs = [pool.submit(pinned_source, cl) for cl in clients]
+                futs = [pool.submit(pinned_source, cl, eff_level) for cl in clients]
                 for fut in futs:
                     with contextlib.suppress(ValueError):
                         fut.result()
         else:
             for cl in clients:
                 with contextlib.suppress(ValueError):
-                    pinned_source(cl)
+                    pinned_source(cl, eff_level)
     tasks = [(cl, path) for cl in clients for path in files]
     workers = 1 if fail_fast else test_workers(jobs, tasks, clients)
     rules = absence_rules(check_scenarios)
-    eff_level = int(level or default_level())
     use_zygote = (
         os.name != "nt"
         and os.environ.get("CT_FORK") not in ("0", "1")
@@ -3127,7 +3127,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                         why += " in the test \"%s\"" % f.read().splitlines()[-1][1:]
                 res = {"error": why, "tests": []}
             if res.get("needsUiSource") and "pinnedSource" not in payload:
-                pinned_source(cl)   # raises with the setup command when there is none
+                pinned_source(cl, res["needsUiSource"])   # raises with the setup command when there is none
                 os.remove(out)      # a restart that writes nothing must not leave the first answer
                 return run_one(idx, cl, path, spent)
             if visual:
@@ -3254,7 +3254,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                         res = {"error": why, "tests": []}
                     if res.get("alone") or res.get("needsUiSource") and "pinnedSource" not in payload:
                         if not res.get("alone"):
-                            pinned_source(cl)
+                            pinned_source(cl, res["needsUiSource"])
                         with contextlib.suppress(OSError):
                             os.remove(out)
                         out_map[(cl, path)] = spent   # run_one goes on from here when the slot is free

@@ -153,8 +153,8 @@ def verified_pins(clients=None):
     return ct.by_client(PINS if clients is None else clients, verify)
 
 
-def ready(clients):
-    """{client: folder} of verified pinned code for offline level 10: the configured checkout, build/ of this checkout or the download of
+def ready(clients, level=10):
+    """{client: folder} of verified pinned code for offline level 10 and up (level is for the message): the configured checkout, build/ of this checkout or the download of
     ct setup --ui-source. Nothing is downloaded here. Raises ValueError with the setup command when a client has none."""
     def find(client):
         folder, pin = PINS[client]
@@ -167,7 +167,7 @@ def ready(clients):
                     return str(Path(path).resolve())
                 except (ValueError, OSError, subprocess.CalledProcessError) as exc:
                     problems.append(str(exc) if isinstance(exc, ValueError) else f"{path}: could not verify the checkout")
-        raise ValueError(f"offline level 10 runs Blizzard's own UI code, and the code for {client} is not set up"
+        raise ValueError(f"offline level {level} runs Blizzard's own UI code, and the code for {client} is not set up"
                          + (" (" + "; ".join(problems) + ")" if problems else "")
                          + f". Run once: ct setup --ui-source {client}. To run without the code, name level 9 (level = 9 in a test, level: 9 in a plan's offline block)")
     return ct.by_client(clients, find)

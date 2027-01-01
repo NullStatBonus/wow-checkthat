@@ -148,7 +148,7 @@ local function loadJobFile(job)
         if type(fn) ~= "function" then error(("ct.test %q: the last value is the test function"):format(name), 2) end
         if options ~= nil and type(options) ~= "table" then error(("ct.test %q: the options are a table"):format(name), 2) end
         for k in pairs(options or {}) do
-            if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError, predicts, delayedServer, scenario, savedVariablesFile, server, secrets or clientState)"):format(name, tostring(k)), 2) end
+            if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError, predicts, delayedServer, scenario, savedVariablesFile, server, secrets, clientState or optionalDeps)"):format(name, tostring(k)), 2) end
         end
         local order = (options or {}).checkThat
         if type(order) == "table" then -- { api = n }: CheckThat's API as an older version had it (#339)
@@ -198,8 +198,8 @@ local function loadJobFile(job)
         if secrets and (lvl or job.level or Runner.DEFAULT) < 9 then error(("ct.test %q: secrets needs offline level 9"):format(name), 2) end
         local areas = (options or {}).clientState
         if areas ~= nil and type(areas) ~= "table" then error(("ct.test %q: clientState is a table of ctx.state areas, such as { gameRules = { ... } }"):format(name), 2) end
-        for _, k in ipairs({ "incomingChat", "incomingAddon", "incomingReportResult" }) do
-            if areas and areas[k] ~= nil then error(("ct.test %q: clientState fires no events, so it cannot take %s. Use ctx.state in the test"):format(name, k), 2) end
+        for k in pairs(areas or {}) do
+            if type(k) == "string" and k:find("^incoming") then error(("ct.test %q: clientState fires no events, so it cannot take %s. Use ctx.state in the test"):format(name, k), 2) end
         end
         if areas and (lvl or job.level or Runner.DEFAULT) < 9 then error(("ct.test %q: clientState needs offline level 9"):format(name), 2) end
         local sc = (options or {}).scenario
@@ -287,7 +287,7 @@ local function loadJobFile(job)
     if not job.pinnedSource then
         for _, t in ipairs(tests) do
             if selected(t) and t.level >= 10 and t.level <= Runner.LEVEL then
-                out.needsUiSource, out.error = true, Runner.needsSource(job.client, t.level)
+                out.needsUiSource, out.error = t.level, Runner.needsSource(job.client, t.level)
                 return { out = out, error = true, needsUiSource = true }
             end
         end

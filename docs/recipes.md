@@ -310,7 +310,7 @@ end)
 
 ## 9. Dual-client Forever secret values
 
-On WoW Forever, non-group unit identities inside party/raid dungeons and marked widget answers can be **secret values** that raise errors on boolean tests, comparisons, or table indexing unless guarded with `issecretvalue(v)`. Always pass `secrets = true` in dual-client tests so `ctx.secretAnswers` returns `false` on Classic Era instead of raising ([Secret values](offline-levels.md#secret-values)).
+On WoW Forever, non-group unit identities inside party/raid dungeons and marked widget answers can be **secret values** that raise errors on boolean tests, comparisons, or table indexing unless guarded with `issecretvalue(v)`. On Classic Era, `ctx.secretAnswers` changes nothing and returns `false`. At levels 9 and 10, set `secrets = true` first ([Secret values](offline-levels.md#secret-values)).
 
 ```lua
 -- MyAddon/tests/test_secrets.lua

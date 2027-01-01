@@ -458,8 +458,10 @@ class UISourceTest(unittest.TestCase):
             pins = {"era": ("absent", pins["era"][1])}  # never the copy in build/ of this checkout
             with mock.patch.object(ui, "PINS", pins), mock.patch.object(ui, "REMOTE", remote), \
                     mock.patch.dict(os.environ, CT_UI_CACHE=str(Path(folder) / "cache"), CT_UI_SOURCE_ERA=""), contextlib.redirect_stderr(io.StringIO()):
-                with self.assertRaisesRegex(ValueError, "not set up. Run once: ct setup --ui-source era. .*level = 9"):
+                with self.assertRaisesRegex(ValueError, "^offline level 10 runs .*not set up. Run once: ct setup --ui-source era. .*level = 9"):
                     ui.ready(["era"])
+                with self.assertRaisesRegex(ValueError, "^offline level 11 runs "):
+                    ui.ready(["era"], 11)
                 path = ui.cached("era")
                 ui.download("era", path)
                 self.assertEqual(ui.ready(["era"]), {"era": str(path)})
