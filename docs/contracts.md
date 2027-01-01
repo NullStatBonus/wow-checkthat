@@ -56,7 +56,7 @@ Key bindings are part of the contract too (#252). The names stay, so a key a pla
 
 ## Conditional addon contracts
 
-The [support rubric](support-rubric.md) and [fixture guide](addon-tests.md#conditional-compatibility-fixtures) separate caller evidence, assumed lookup rules, supplied results and unobserved effects. These contracts apply to Era 1.15.9.71313 and Forever 1.60.1.71427.
+The [support rubric](support-rubric.md) and [fixture guide](fixtures.md#conditional-compatibility-fixtures) separate caller evidence, assumed lookup rules, supplied results and unobserved effects. These contracts apply to Era 1.15.9.71313 and Forever 1.60.1.71427.
 
 - [Era observations](https://github.com/NullStatBonus/wow-checkthat/issues/989#issuecomment-7815677308) found unavailable subscriptions to `ACCOUNT_MONEY`, `HONOR_LEVEL_UPDATE` and `SUPER_TRACKING_CHANGED` in both sessions. [Forever observations](https://github.com/NullStatBonus/wow-checkthat/issues/989#issuecomment-7815439891) found `PLAYERBANKBAGSLOTS_CHANGED` unavailable on three starts. Registration, validity and delivery are different claims. The recorder combined exceptions, explicit refusals and unconfirmed registrations. The optional negative case chooses unsuccessful registration without an exception. No native trigger or payload follows from this observation.
 - The [achievement index](https://warcraft.wiki.gg/wiki/World_of_Warcraft_API#Achievements), [group finder index](https://warcraft.wiki.gg/wiki/Inspect), [archaeology entry](https://warcraft.wiki.gg/wiki/API:ArchaeologyGetIconInfo) and [historical task list](https://www.wowinterface.com/forums/showthread.php?t=49501) suggest inputs. They do not establish the selected result layouts. The picker count, task order, inspection and talent selectors, trade currency, scenario count, arena team and queue results are conditional. The fixture selects data. It cannot certify the native argument order or output fields.
@@ -81,7 +81,7 @@ A test mock takes precedence. Without one, check the fixture, stock provider and
 
 ### Guarded global reads
 
-The [expected absence fixture](addon-tests.md#test-an-expected-absence) compares the selected build with the bundled client inventories. A client symbol must be absent here and known on another supported client. Forever builds 1.60.1.71427, 1.60.1.71542 and 1.60.1.71619 also support the historical `ContainerFrame_UpdateItems` probe. Neither pinned source tree defines that global. The [bag adapter contract](https://github.com/NullStatBonus/wow-keepthat/blob/70c29ea/docs/contracts.md#L44) records the missing update functions and the frame fallback. Recheck the exception on a build change.
+The [expected absence fixture](verification.md#test-an-expected-absence) compares the selected build with the bundled client inventories. A client symbol must be absent here and known on another supported client. Forever builds 1.60.1.71427, 1.60.1.71542 and 1.60.1.71619 also support the historical `ContainerFrame_UpdateItems` probe. Neither pinned source tree defines that global. The [bag adapter contract](https://github.com/NullStatBonus/wow-keepthat/blob/70c29ea/docs/contracts.md#L44) records the missing update functions and the frame fallback. Recheck the exception on a build change.
 
 Three more kinds of names count as absent when neither the client's inventory nor an optional addon explains them:
 

@@ -8,9 +8,9 @@
 
 [Contract index](../contracts.md) · [Coverage](../coverage.md) · [Evidence grades](../support-rubric.md#grade-the-evidence)
 
-Find the API or fixture field in this page. Each record describes a model, its evidence or its limits. For runnable examples, see the [fixture reference](../addon-tests.md#the-ctx-reference).
+Find the API or fixture field in this page. Each record describes a model, its evidence or its limits. For runnable examples and the area index, see [Character and API state fixtures](../fixtures.md).
 
-Use `ctx.character` for player and world state and `ctx.state` for service responses. Some areas are shared. Check the [field list and replacement rules](../addon-tests.md#the-ctx-reference) before changing a fixture.
+Use `ctx.character` for player and world state and `ctx.state` for service responses. Some areas are shared. Check the [field list and replacement rules](../fixtures.md#area-index) and [`ctx` reference](../addon-tests.md#the-ctx-reference) before changing a fixture.
 
 | Test goal | Look up | Check independently |
 | --- | --- | --- |

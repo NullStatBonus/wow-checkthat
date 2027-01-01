@@ -86,6 +86,8 @@ Pick one of the three options below. You do not need a git checkout unless you c
      py "$env:USERPROFILE\.claude\plugins\cache\checkthat\checkthat\<version>\skills\plan\ct\tools\ct.py" setup
      ```
 
+   > **Plugin updates & `PATH`:** When Claude Code updates the plugin, `<version>` in the cache path changes. Re-link `ct` (Step 3) to the new `<version>` folder after updating, or keep a checkout/toolkit zip for a stable `PATH` entry.
+
 ### Option C: From a CheckThat checkout
 
 Run these commands inside the CheckThat repository folder:
@@ -215,3 +217,28 @@ On Windows, write the Windows path (for example `CT_WOW=E:\Games\World of Warcra
 ### If WoW is on another computer
 
 Copy `_classic_era_/WTF`, `_forever_/WTF`, and their `Screenshots` folders to the machine with the tools, keeping the same folder names, and point `--wow` or `CT_WOW` at the parent folder. A network mount of the game folder works the same way. If screenshots fail to match on a network mount, see [Screenshots](harvesting.md#screenshots).
+
+## Environment variables and `.ct.env`
+
+`ct` reads `KEY=VALUE` lines from `$CT_ENV`, `.ct.env` in your current working directory (keep `.ct.env` git-ignored), and `~/.checkthat.env`, in that order. Existing shell environment variables override files, and CLI flags override both.
+
+| Variable | What it controls | Default |
+| --- | --- | --- |
+| `CT_ENV` | Extra env file loaded before `.ct.env` and `~/.checkthat.env`. | Unset |
+| `CT_WOW` | WoW install folder (`_classic_era_` and `_forever_`; same as `--wow`). | Auto-detected |
+| `CT_WTF` | Single `WTF` folder (same as `--src`). | Unset |
+| `CT_SHOTS` | Screenshots folder (same as `--shots`). | `<client>/Screenshots` |
+| `CT_UI_SOURCE_ERA` | Local Classic Era Blizzard UI source checkout for `--ui-source` / level 9+. | Managed cache |
+| `CT_UI_SOURCE_FOREVER` | Local WoW Forever Blizzard UI source checkout for `--ui-source` / level 9+. | Managed cache |
+| `CT_UI_CACHE` | Directory where `ct setup --ui-source` stores downloaded UI checkouts. | `~/.cache/checkthat/ui` (`%LOCALAPPDATA%\checkthat\ui`) |
+| `CT_TEST_LEVEL` | Default offline level for `ct test` tests that omit `level` (`ct verify-addon` ignores it). | `11` |
+| `CT_TEST_TIMEOUT` | Per-test timeout in seconds for `ct test`. | `300` |
+| `CT_SLOTS` | Max concurrent test slots across runs on one machine, or `off` to disable. | Auto (disabled when `CI` is set) |
+| `CT_SLOT_DIR` | Directory storing shared slot lock files. | User cache/runtime dir |
+| `CT_ZYGOTE` | Set to `0` to disable the macOS/Linux prepared-client runner and use older fork sharing. | `1` (enabled) |
+| `CT_ZYGOTE_SLOTS` | Clean client slots pre-warmed per zygote (`1` or `2`). | Auto (`1` or `2` by reload count) |
+| `CT_FORK` | Set to `0` for fresh addon load per test; `1` forces legacy sharing across uncomparable state. | Auto |
+| `CT_CACHE` | Set to `0` to disable the `bin-v1` binary cache. | `1` (enabled) |
+| `CT_CACHE_DIR` | Custom directory for `bin-v1` cache (not auto-pruned after 14 days). | `~/.cache/checkthat/bin-v1` (`%LOCALAPPDATA%\checkthat\bin-v1`) |
+| `CT_CASCLIB` | Absolute path to the ANSI CascLib 3 shared library for `ct test --wow` / `ct check-plan --wow`. | Auto-detected |
+| `CT_FRESH_CONTROLS` | Set to `1` to rerun the cached toolkit self-test in `ct check-plan` and `ct verify-addon`. | `0` (cached) |

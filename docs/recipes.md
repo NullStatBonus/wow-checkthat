@@ -219,13 +219,13 @@ For automated browser checks, [install Playwright and Chromium](visual-setup.md#
 ct check-plan examples/RowCheck examples/RowCheck/plans/rendered.yaml --visual --visual-profile synthetic --build-dir build/rows-rendered --out build/rows-rendered.json
 ```
 
-Look for both clients to pass the selection and restored-label cards. The browser hits the bound button, drives its Lua callback, and checks the label's rendered text, clipping and paint after reload. Use the [rendered card binding example](addon-tests.md#verify-rendered-plan-cards) and the default local asset profile for your own addon. An incomplete or failed required visual check blocks handoff. Native drawing and protected input still require game checks.
+Look for both clients to pass the selection and restored-label cards. The browser hits the bound button, drives its Lua callback, and checks the label's rendered text, clipping and paint after reload. Use the [rendered card binding example](visual-setup.md#verify-rendered-plan-cards) and the default local asset profile for your own addon. An incomplete or failed required visual check blocks handoff. Native drawing and protected input still require game checks.
 
-To explore a UI before writing those assertions, [drive a paused Lua test in the browser](addon-tests.md#drive-a-paused-test). For repeatable screenshot comparisons on approved scenes, see [Compare approved screenshots](addon-tests.md#compare-approved-screenshots).
+To explore a UI before writing those assertions, [drive a paused Lua test in the browser](visual-setup.md#drive-a-paused-test). For repeatable screenshot comparisons on approved scenes, see [Compare approved screenshots](visual-setup.md#compare-approved-screenshots).
 
 ## 8. Test delayed server replies and Forever secret values
 
-At offline level 11 (the default for `ct test`), server requests reply later and WoW Forever hides non-group unit identities in party and raid dungeons ([Level 11](addon-tests.md#level-11)).
+At offline level 11 (the default for `ct test`), server requests reply later and WoW Forever hides non-group unit identities in party and raid dungeons ([Level 11](offline-levels.md#level-11)).
 
-- **Delayed server replies:** call `ctx.settle()` or `ctx.advance(seconds)` after a request such as `BuyMerchantItem` before checking money or bags. Use `ctx.server.plan`, `ctx.server.act`, `ctx.server.happen`, `ctx.server.orders`, and `ctx.server.log` to test failed, late, dropped, or reordered replies ([Shared server](addon-tests.md#shared-server)).
-- **Forever secret values:** pass `secrets = true` in the test options (required on dual-client tests so `ctx.secretAnswers` returns `false` on Era instead of raising) and call `ctx.secretAnswers(frame, "IsVisible")` to verify that your addon guards secret widget values with `issecretvalue` before testing or comparing them ([Secret values](addon-tests.md#secret-values)).
+- **Delayed server replies:** call `ctx.settle()` or `ctx.advance(seconds)` after a request such as `BuyMerchantItem` before checking money or bags. Use `ctx.server.plan`, `ctx.server.act`, `ctx.server.happen`, `ctx.server.orders`, and `ctx.server.log` to test failed, late, dropped, or reordered replies ([Shared server](offline-levels.md#shared-server)).
+- **Forever secret values:** pass `secrets = true` in the test options (required on dual-client tests so `ctx.secretAnswers` returns `false` on Era instead of raising) and call `ctx.secretAnswers(frame, "IsVisible")` to verify that your addon guards secret widget values with `issecretvalue` before testing or comparing them ([Secret values](offline-levels.md#secret-values)).

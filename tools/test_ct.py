@@ -8904,8 +8904,9 @@ class GoldenPlans(unittest.TestCase):
 CT_DOCS = ("skills/ct-test-plan/SKILL.md", "skills/ct-test-plan/schema-cheatsheet.md",
            "skills/ct-test-plan/plan-shapes.md", "skills/ct-test-plan/offline.md",
            "skills/ct-test-plan/revise.md", "skills/ct-test-plan/reference.md",
-           "skills/ct-verify/SKILL.md", "README.md", "docs/getting-started.md", "docs/setup.md",
+           "skills/ct-verify/SKILL.md", "skills/ct-verify/reference.md", "README.md", "docs/getting-started.md", "docs/setup.md",
            "docs/settings.md", "docs/commands.md", "docs/faq.md", "docs/verification.md", "docs/fixture-notes.md",
+           "docs/fixtures.md", "docs/offline-levels.md",
            "docs/tools-guide.md", "docs/troubleshooting.md", "docs/adopting.md", "docs/addon-tests.md", "docs/recipes.md",
            "docs/authoring-plans.md", "docs/offline-and-recordings.md", "docs/debug-logging.md", "docs/harvesting.md", "docs/skills.md",
            "docs/visual-setup.md", "docs/stock-windows.md")
@@ -10131,7 +10132,7 @@ class ReadmeSkills(unittest.TestCase):
 
     def test_the_command_checks_cover_the_readme_and_every_author_doc(self):
         for path in ("README.md", "docs/getting-started.md", "docs/setup.md", "docs/tools-guide.md", "docs/troubleshooting.md", "docs/adopting.md",
-                     "docs/addon-tests.md", "docs/recipes.md", "docs/authoring-plans.md", "docs/offline-and-recordings.md", "docs/debug-logging.md",
+                     "docs/addon-tests.md", "docs/offline-levels.md", "docs/fixtures.md", "docs/recipes.md", "docs/authoring-plans.md", "docs/offline-and-recordings.md", "docs/debug-logging.md",
                      "docs/harvesting.md", "docs/skills.md", "docs/visual-setup.md"):
             self.assertIn(path, CT_DOCS)
 

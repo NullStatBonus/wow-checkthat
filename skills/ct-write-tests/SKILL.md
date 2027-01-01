@@ -9,7 +9,11 @@ Test what a player can see or lose. Use the player's own paths. Read [reference.
 
 ## 0. Find the tools
 
-Use `ct` on the PATH. Else use `../ct-test-plan/ct/tools/ct.py` beside this folder, or `tools/ct.py` in a CheckThat checkout. Use its Python environment if one exists (`ct setup` creates it). `ct test` needs `luajit`. It runs level 11, which also needs Blizzard's UI code. If the run says that the code is not set up, ask the author before you run `ct setup --ui-source` (about 50 MB for each client). Without it, use `level = 9` in the test and say so in the report. The reply to a request, such as a purchase, comes later at level 11, so an addon that does not wait fails. That is a fault of the addon, so do not lower the level for it. Run `ct doctor --tools` if a command does not start. If none works, stop and tell the user. Do not invent results.
+Use `ct` on the `PATH`. Otherwise use `../ct-test-plan/ct/tools/ct.py` beside this folder (with `../ct-test-plan/.venv/bin/python`, or the per-user Python created by `ct setup` at `$XDG_DATA_HOME/checkthat/venv/bin/python` — default `~/.local/share/checkthat/venv/bin/python`, Windows `%LOCALAPPDATA%\checkthat\venv\Scripts\python.exe`), or `tools/ct.py` in a CheckThat checkout.
+
+- Read `$CT/VERSION` (when running from an installed bundle) or run `ct doctor --tools` to check the toolkit version, Python packages, LuaJIT, and Blizzard UI source status.
+- If a trusted CheckThat checkout is available, verify installed copies before running them: `ct doctor --tools --compare-skills <skills-parent>` and `python3 <checkout>/tools/verify_toolkit.py --installed "$CT"`.
+- `ct test` needs `luajit` and runs offline **level 11** by default, which needs Blizzard's UI code (`ct setup --ui-source`, ~50 MB per client; ask the author before downloading). Without Blizzard's UI code, use `level = 9` in tests and say so in the report. At level 11 server replies arrive asynchronously—if an addon reads money or bags before the reply arrives, that is an addon bug, so do not lower the level to hide it. If tools cannot start, stop and tell the user. Do not invent results.
 
 ## 1. Find the behaviors
 
@@ -39,7 +43,7 @@ If your `ct` has no `init` command, write `MyAddon/tests/test_smoke.lua` yoursel
 - Do not call the addon's handler functions directly.
 - Check what the player sees or what is saved. Do not only check that no error came.
 - Name the test after the behavior.
-- Never guess a WoW API or event payload. Read `docs/addon-tests.md`, the addon's code, or the API documentation. When you cannot confirm it, say so.
+- Never guess a WoW API or event payload. Read `docs/addon-tests.md`, `docs/fixtures.md`, `docs/offline-levels.md`, the addon's code, or the API documentation. When you cannot confirm it, say so.
 
 ## 4. Run on both clients
 

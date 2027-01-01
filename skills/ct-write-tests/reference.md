@@ -132,8 +132,8 @@ Run `ct test NotePad`. All tests pass on both clients.
 
 - A test file is `tests/test_*.lua` or `tests/*_test.lua`. It must name `ct.test`.
 - Start with `local ct = ...`. Each test gets a fresh addon and fresh saved variables.
-- `ct.test(name, options, fn)` takes options such as `clients = { "era" }`, `scenario = "id"`, `server`, `secrets`, `clientState`, `savedVariablesFile`, and `checkThat = "installed"`.
-- `ctx.ns` is the addon's private table. `ctx.client` is `"era"` or `"forever"`.
+- `ct.test(name, options, fn)` takes options such as `clients = { "era" }`, `scenario = "id"`, `predicts`, `level`, `server`, `secrets`, `clientState`, `savedVariables`, `perCharacter`, `savedVariablesFile`, `mocks`, `uncachedItems`, `optionalDeps`, `failOnError`, and `checkThat` (`"early"` default, `"late"`, `"missing"`, `"installed"`, or `{ api = n }`).
+- `ctx.ns` is the addon's private table. `ctx.client` is `"era"` or `"forever"`. `ctx.level` is the offline level.
 
 ## Calls you need most
 
@@ -142,18 +142,18 @@ Run `ct test NotePad`. All tests pass on both clients.
 | Game event | `ctx.fire("BAG_UPDATE", 0)` |
 | Slash command | `ctx.slash("/notepad")` |
 | Click, typing, key, wheel, drag | `ctx.click`, `ctx.type`, `ctx.key`, `ctx.scroll`, `ctx.drag` |
-| Hover, leave, tooltip text | `ctx.hover`, `ctx.leave`, `ctx.tooltipLines` |
+| Cursor, hover, leave, tooltip text | `ctx.moveCursor`, `ctx.hover`, `ctx.leave`, `ctx.tooltipLines` |
 | Modifier keys | `ctx.modifier("shift", true)` |
 | Time and frames | `ctx.advance(seconds)` |
 | Server replies and events (level 11 default) | `ctx.settle()`, `ctx.server.plan`, `ctx.server.act`, `ctx.server.happen`, `ctx.server.orders`, `ctx.server.log` |
 | Forever secret widget answers | option `secrets = true` with `ctx.secretAnswers(frame, "IsVisible")` |
 | Combat starts, ends | `ctx.combat(true)`, `ctx.combat(false)` |
-| Reload the UI | `ctx.reload()` |
-| Quit and log in again, crash | `ctx.quit()`, `ctx.crash()` |
+| Reload, quit, crash, saved text | `ctx.reload()`, `ctx.quit()`, `ctx.crash()`, `ctx.savedText()` |
 | Start from a file the game wrote | option `savedVariablesFile = "saved.lua"` (next to the test file) |
-| Text of the last save | `ctx.savedText()` |
-| Chat output | `ctx.said()` |
-| Character and server state | `ctx.character{...}`, `ctx.state{...}`, option `clientState`, `ctx.mock(api, answers)` |
+| Chat & outbound messages | `ctx.said()`, `ctx.sent()`, `ctx.addonSent()` |
+| Character, service state, and mocks | `ctx.character{...}`, `ctx.state{...}`, option `clientState`, `ctx.mock(api, answers)`, `ctx.mockCalls(api)` |
+| CheckThat integration | `ctx.run("start"|"end", info)`, `ctx.entry(name, ...)`, `ctx.reports()` |
+| UI source, colors, and visual capture | `ctx.uiSourceInstalled(name)`, `ctx.namedTextColors(fs)`, `ctx.itemTextColors(fs)`, optional `ctx.capture(label, bindings)` |
 | Clean state and checks | `ctx.assertClean()`, `ctx.eq`, `ctx.same`, `ctx.ok`, `ctx.raises` |
 
 ## Things that surprise people

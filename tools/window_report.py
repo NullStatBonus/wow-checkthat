@@ -381,7 +381,7 @@ def render_markdown(data):
         "",
         "## Stock hosts and tabs",
         "",
-        "These stock windows and their tabs have dedicated interaction scenarios (open, interact, switch tabs, close, reopen, and reload). See [Test against a Blizzard window](addon-tests.md#test-against-a-blizzard-window) for an example.",
+        "These stock windows and their tabs have dedicated interaction scenarios (open, interact, switch tabs, close, reopen, and reload). See [Test against a Blizzard window](visual-setup.md#test-against-a-blizzard-window) for an example.",
         "",
         "| Client | Window / Tab | Kind | Trigger | What ran | Limits |",
         "| --- | --- | --- | --- | --- | --- |",
