@@ -73,7 +73,7 @@ integration: build-toolkit
 mutation-check: build
 	@base=$$(git merge-base HEAD "$(or $(GATE_BASE),origin/main)") || exit 1; \
 	if [ "$$base" = "$$(git rev-parse HEAD)" ]; then base=$$(git rev-parse HEAD^1) || exit 1; fi; \
-	$(PY) tools/mutate.py --compare-base "$$base" --jobs 2 --runner "luajit tests/run.lua --addon" --limit 20 --seed 1 --timeout 60
+	$(PY) tools/mutate.py --compare-base "$$base" --jobs 2 --runner "luajit tests/run.lua --addon" --limit 20 --seed 1
 
 test-full:
 	@command -v conftest >/dev/null

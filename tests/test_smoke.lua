@@ -251,6 +251,17 @@ test("smoke: choosing the built-in self-test imports it without pasting", functi
     field.Cancel()
 end)
 
+test("smoke: moving to another step records a failure only when the card cannot be drawn", function()
+    ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil
+    ns.App.Start("KeepThat"); ns.Card.Show(); ns.Card.Refresh()
+    local before = #ns.Log.failures
+    ns.Card.Go(1)
+    T.eq(#ns.Log.failures, before)
+    H.stub(ns.Card, "Refresh", function() error("cannot draw") end)
+    ns.Card.Go(-1)
+    T.eq(#ns.Log.failures, before + 1)
+    T.ok(ns.Log.failures[before + 1].message:find("after go: .*cannot draw"), ns.Log.failures[before + 1].message)
+end)
 test("smoke: a note stays with its step attempt", function()
     ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil
     ns.App.Start("KeepThat"); ns.Card.Show(); ns.Card.Refresh()
