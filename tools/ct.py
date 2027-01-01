@@ -2779,14 +2779,28 @@ def _bin_cache_stamps(cl, ui_src):
     return stamps
 
 
-def prune_cache(folder, days=14):
-    """Remove the old entries of the cache: each edit of an addon file adds one, and an entry in use is only made again."""
+def prune_cache(folder, days=14, limit=1 << 30):
+    """Remove the old entries of the cache, then the oldest ones above limit bytes: each edit of an addon file adds one, and an entry in
+    use is only made again. One checkout of the tools needs about 70 MB for both clients."""
     oldest = time.time() - days * 86400
+    kept, total = [], 0
     with contextlib.suppress(OSError):
         for entry in os.scandir(folder):
             with contextlib.suppress(OSError):
-                if entry.is_file(follow_symlinks=False) and entry.stat().st_mtime < oldest:
+                if not entry.is_file(follow_symlinks=False):
+                    continue
+                st = entry.stat()
+                if st.st_mtime < oldest:
                     os.remove(entry.path)
+                elif entry.name.endswith(".bin"):  # addon_snapshots needs a .json file to stay between its check and its use
+                    kept.append((st.st_mtime, st.st_size, entry.path))
+                    total += st.st_size
+    for _, size, path in sorted(kept):
+        if total <= limit:
+            break
+        total -= size
+        with contextlib.suppress(OSError):  # another run removed it first
+            os.remove(path)
 
 
 def addon_snapshots(directory, clients, cache_dir=None):

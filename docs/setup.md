@@ -239,6 +239,6 @@ Copy `_classic_era_/WTF`, `_forever_/WTF`, and their `Screenshots` folders to th
 | `CT_ZYGOTE_SLOTS` | Clean client slots pre-warmed per zygote (`1` or `2`). | Auto (`1` or `2` by reload count) |
 | `CT_FORK` | Set to `0` for fresh addon load per test; `1` forces legacy sharing across uncomparable state. | Auto |
 | `CT_CACHE` | Set to `0` to disable the `bin-v1` binary cache. | `1` (enabled) |
-| `CT_CACHE_DIR` | Custom directory for `bin-v1` cache (not auto-pruned after 14 days). | `~/.cache/checkthat/bin-v1` (`%LOCALAPPDATA%\checkthat\bin-v1`) |
+| `CT_CACHE_DIR` | Custom directory for `bin-v1` cache (never pruned). | `~/.cache/checkthat/bin-v1` (`%LOCALAPPDATA%\checkthat\bin-v1`) |
 | `CT_CASCLIB` | Absolute path to the ANSI CascLib 3 shared library for `ct test --wow` / `ct check-plan --wow`. | Auto-detected |
 | `CT_FRESH_CONTROLS` | Set to `1` to rerun the cached toolkit self-test in `ct check-plan` and `ct verify-addon`. | `0` (cached) |

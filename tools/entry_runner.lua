@@ -230,6 +230,29 @@ local function compileChunk(code, name, mode)
     if fn then nojitChunk(fn) end
     return fn, err
 end
+-- LuaJIT's bytecode (not stripped) starts with ESC LJ, a version, the flags, and the length and text of the chunk name. Both numbers are
+-- ULEB128. Gives the same code under another name, for messages and stack traces.
+local function renameChunk(code, name)
+    local function number(at)
+        local value, scale, byte = 0, 1
+        repeat
+            byte = code:byte(at)
+            value, scale, at = value + byte % 128 * scale, scale * 128, at + 1
+        until byte < 128
+        return value, at
+    end
+    local _, lengthAt = number(5)
+    local length, nameAt = number(lengthAt)
+    local bytes, left = "", #name
+    while left >= 128 do bytes, left = bytes .. string.char(left % 128 + 128), math.floor(left / 128) end
+    return code:sub(1, lengthAt - 1) .. bytes .. string.char(left) .. name .. code:sub(nameAt + length)
+end
+-- A cache entry that the same text in another folder made, with the paths of this file. Each finding starts with the path.
+local function movedEntry(entry, file)
+    local findings = {}
+    for i, m in ipairs(entry.findings) do findings[i] = file .. m:sub(#entry.file + 1) end
+    return { findings = findings, usesFreeze = entry.usesFreeze, hasGuardedText = entry.hasGuardedText, bytecode = renameChunk(entry.bytecode, "@" .. file) }
+end
 local SecretGuard -- tools/secret_guard.lua, set by Runner.run
 local function compileToc(Lua51, H, path, tocOpts)
     local cacheKey
@@ -280,13 +303,14 @@ local function compileToc(Lua51, H, path, tocOpts)
         local fh = io.open(file, "rb")
         if not fh then return nil end
         local raw = fh:read("*a"); fh:close()
-        return bc.hashBytes(raw .. "\0" .. file .. "\0" .. tostring(secrets and true or false) .. "\0" .. compilerStamp), raw
+        -- Without the path: a project that copies its addon to a new folder for each run uses the same entries (#1296).
+        return bc.hashBytes(raw .. "\0" .. tostring(secrets and true or false) .. "\0" .. compilerStamp), raw
     end
     -- The file is read more than once on the way here. An edit in between must not go into the cache under the old text.
     local function keep(file, chunk, hasGuardedText)
         local stamp = fileStamps[file]
         if not stamp or not string.dump or stampOf(file) ~= stamp then return end
-        bc.put("tocf_" .. stamp:sub(1, 20), stamp, { findings = fileFindings[file] or {}, usesFreeze = fileFreezes[file] or false,
+        bc.put("tocf_" .. stamp:sub(1, 20), stamp, { file = file, findings = fileFindings[file] or {}, usesFreeze = fileFreezes[file] or false,
             guardedWarn = fileGuardedWarn[file], hasGuardedText = hasGuardedText, bytecode = string.dump(chunk) })
     end
     for _, file in ipairs(files) do
@@ -298,8 +322,11 @@ local function compileToc(Lua51, H, path, tocOpts)
                 if stKey then
                     fileStamps[file] = stKey
                     local got = bc.get("tocf_" .. stKey:sub(1, 20), stKey)
-                    if type(got) == "table" and type(got.findings) == "table" and type(got.bytecode) == "string" then
-                        hit, findings = got, got.findings
+                    -- guardedWarn can hold a shortened path, so only the same path uses it again.
+                    if type(got) == "table" and type(got.findings) == "table" and type(got.bytecode) == "string" and type(got.file) == "string"
+                        and (got.file == file or not got.guardedWarn) then
+                        hit = got.file == file and got or movedEntry(got, file)
+                        findings = hit.findings
                         text = raw:sub(1, 3) == "\239\187\191" and raw:sub(4) or raw
                         fileHits[file] = hit
                     end
