@@ -58,9 +58,9 @@ Runs saved before `formatRev` existed have no `formatRev` stamp. The table below
 | 3 | 0.19.0 | `targetVersion` on a run: TOC version of the tested addon at run start. Absent if unknown. |
 | 2 | 0.17.0 | `reopened` on a step record: `true` after Undo or rerun reopened a completed step. |
 | 1 | 0.15.0 | `formatRev` and `writerVersion` on a run; `formatRev` on a finished attempt. |
-| (no stamp) | 0.14.0 | On a non-passing check: `kind`, `scope`, `source`, `label`, `rule`, `shape`, `window`, `matched`, `hits`, `stoppedAt`, `observed`, `trimmed`. |
+| (no stamp) | 0.14.0 | On a non-passing check: `kind`, `scope`, `source`, `label`, `rule`, `shape`, `window`, `matched`, `hits` (up to 3 entries with `n`, optional `item` for sequence checks, `line`, and `value`), `stoppedAt`, `observed`, `trimmed`. |
 | (no stamp) | 0.13.0 | `excerpt` on a failed or unverified attempt. |
-| (no stamp) | 0.10.0 | `categories`, `cat`, and `selected`. |
+| (no stamp) | 0.10.0 | `categories` (`{ id, title }` list), `cat`, and `selected`. |
 | (no stamp) | before | `kind`, `ct`, `runId`, `revision`, `addon`, `planDigest`, `planTitle`, `client`, `build`, `character`, `started`, `updated`, `order`, `steps`, and per-attempt `n`, `started`, `finished`, `verdict`, `claimed`, `by`, `note`, `evidence`, `outcomes` (`result`, `why`, `diagnostic`). |
 
 Run records also include `current` (the step currently viewed on the card, which browsing changes without bumping `revision`—do not use it to compare revisions), `endedAt` (timestamp set when a run ends explicitly, absent while open), `history` (step IDs in recorded order), `build` on attempts, and `bg` (saved variables only: tracks active background steps while a run is open).

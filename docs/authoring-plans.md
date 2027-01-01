@@ -659,7 +659,7 @@ sections:
     category: mail
 ```
 
-Without `categories:`, each section acts as its own category. With `categories:`, every step must belong to one (directly or via its section). Category ids use lowercase letters, digits, `.`, `_`, or `-`, must not collide with any step id, and must not be `failed` (reserved for `/ct rerun failed`).
+Without `categories:`, each section acts as its own category. With `categories:`, every step must belong to one (directly or via its section). Both categories and sections accept an optional `intro` sentence. Category ids use lowercase letters, digits, `.`, `_`, or `-`, must not collide with any step id, and must not be `failed` (reserved for `/ct rerun failed`).
 
 ## Unit-test checks
 
@@ -700,7 +700,7 @@ logs:
 
 Each line in `CheckThatDB.global.errors` carries the addon name from its file path (`<time>.<n> [MyAddon] <message>`, or `[?]` if no path is present). Use `pattern: .` with `absent: true` to require zero errors from any addon, or `pattern: "%[MyAddon%]"` to scope to your own addon.
 
-- **Fact matching mode (`which`).** A `kind: fact` assertion accepts `which: last` (default — judges the most recent matching fact in scope), `which: any` (passes if any matching fact satisfies `op`), or `which: all` (requires every matching fact in scope to satisfy `op`).
+- **Fact matching mode (`which`) and diagnostic checks (`diagnostic`).** A `kind: fact` assertion accepts `which: last` (default — judges the most recent matching fact in scope), `which: any` (passes if any matching fact satisfies `op`), or `which: all` (requires every matching fact in scope to satisfy `op`). Add `diagnostic: true` to any assertion to record its outcome for reviewers without letting it fail or block the step verdict.
 - **Lua patterns.** A `pattern` (or `matches` value) can be up to 200 characters. `ct validate`, `ct compile`, and `/ct import` reject syntactically invalid Lua patterns (unclosed `(` or `[`, trailing `%`, invalid back-reference, NUL byte). Simple patterns use WoW's `string.find`; complex patterns run under a step budget so a pathological line cannot freeze the client and instead leaves the check `unverified`.
 - **No `null` values.** Text, list items, and `value` cannot be YAML `null`; `ct validate` reports the exact path.
 - **Compiled size limit.** `ct compile` fails if the encoded string exceeds 120,000 characters.

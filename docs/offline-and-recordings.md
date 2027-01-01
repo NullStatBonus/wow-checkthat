@@ -217,6 +217,7 @@ Vendor, trainer, and auction calls return nothing unless that game window is ope
 - **Allowed calls:** The function's final name must start with `Get`, `Is`, `Has`, `Can`, `Num`, or `Unit` (excluding `GetQuestReward`). Arguments may be numbers, `true`, `false`, `nil`, quoted strings, or bare words. Nothing executes as arbitrary code.
 - **Excluded automatically:** CTProbe drops calls that raised errors, calls with a `nil` argument, and calls on `player` or party members. It also strips personal values (character name, realm, GUID, money outside window scenes). Target an NPC instead of a player. Item links drop character level, specialization, and unique ID.
 - **Before committing:** Avoid personal names in arguments. Review the exported JSON before you commit `MyAddon/recordings/` with your addon.
+- **Contribute upstream:** To share new or updated calls for CheckThat's bundled recordings without writing files, run `ct recordings --src "<path>/CTProbe.lua" --contribute` and paste the marked JSON block into a pull request (or use CTJournal; see [Share how the game answers](journal.md)).
 
 *(Maintainers harvesting static maps, spells, items, atlases, spell flags, traits, or widget tables with `/ctp harvest` should see [Harvest static game data](maintaining.md#harvest-static-game-data).)*
 
