@@ -2798,9 +2798,13 @@ def prune_cache(folder, days=14, limit=1 << 30):
     for _, size, path in sorted(kept):
         if total <= limit:
             break
-        total -= size
-        with contextlib.suppress(OSError):  # another run removed it first
+        try:
             os.remove(path)
+        except FileNotFoundError:  # another run removed it first
+            pass
+        except OSError:  # open in another process on Windows
+            continue
+        total -= size
 
 
 def addon_snapshots(directory, clients, cache_dir=None):

@@ -1768,6 +1768,14 @@ assert(bc.get("item", "s1").a == 99)
             self.assertEqual(sorted(os.listdir(d)), ["a.bin", "b.bin", "c.bin", "gaps.json"])
             ct.prune_cache(d, limit=1000)
             self.assertEqual(sorted(os.listdir(d)), ["b.bin", "c.bin", "gaps.json"], "the oldest entry goes, and a .json file stays")
+            remove = os.remove
+            def locked(path):
+                if path.endswith("b.bin"):
+                    raise PermissionError(path)
+                remove(path)
+            with unittest.mock.patch.object(ct.os, "remove", locked):
+                ct.prune_cache(d, limit=500)
+            self.assertEqual(sorted(os.listdir(d)), ["b.bin", "gaps.json"], "a locked entry does not count as removed")
             ct.prune_cache(os.path.join(d, "missing"))
 
     def test_each_kind_of_carried_state_ends_the_sharing(self):
