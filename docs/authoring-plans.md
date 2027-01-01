@@ -320,7 +320,7 @@ The sibling `rendered.review.json` retains review format 1. Its `cards` entry na
 }
 ```
 
-Retain the rest of the [review file](../examples/RowCheck/plans/rendered.review.json) when adapting an existing plan. Bind the alias at the [Lua checkpoint](addon-tests.md#verify-rendered-plan-cards). For a before-action input check, see `row.select` in the same example.
+Retain the rest of the [review file](../examples/RowCheck/plans/rendered.review.json) when adapting an existing plan. Bind the alias at the [Lua checkpoint](visual-setup.md#verify-rendered-plan-cards). For a before-action input check, see `row.select` in the same example.
 
 - Use exactly one form of `visual`. Exclusions are `nonvisual` for a card without a visual requirement and `native-only` for a result that requires the game.
 - Name the target alias, the checkpoint (`before` or `after`) and 1–16 required checks. The default subject is `self`. Use `subject: uniqueTextChild` when the bound frame has exactly one text child.
@@ -328,7 +328,7 @@ Retain the rest of the [review file](../examples/RowCheck/plans/rendered.review.
 - `text` checks the exact displayed string and fails if the browser clips it. Limit `equals` to 1–256 UTF-8 bytes. `centered` checks the content center against the bound frame, with integer `withinPixels` from 0 to 32. `fits` checks for clipping and overflow, including fractional horizontal clipping that can trigger an ellipsis. `painted` checks for a visible contribution to the browser image. A partly clipped label can still contribute pixels. Add `fits` to require the entire label. `receivesPointer` checks the actual browser hit at the subject center.
 - The optional `input` requires `at: before` on the visual declaration, subject `self` and a `receivesPointer` check. Only a single center click with exactly one callback is supported.
 
-Choose expected text and tolerances from the feature requirement and relevant [measured client contracts](contracts.md). Record the matching native screen when existing evidence is insufficient. For centering, `withinPixels` is the permitted error relative to the bound frame. Choose the tolerance before judging a failed screenshot. Use [rendered plan checkpoints](addon-tests.md#verify-rendered-plan-cards) and run `ct check-plan --visual` against the exact compiled import. Each client's browser report must cover every required check. Continue to record actual in-game results for native layout, input authorization, server responses and player judgments.
+Choose expected text and tolerances from the feature requirement and relevant [measured client contracts](contracts.md). Record the matching native screen when existing evidence is insufficient. For centering, `withinPixels` is the permitted error relative to the bound frame. Choose the tolerance before judging a failed screenshot. Use [rendered plan checkpoints](visual-setup.md#verify-rendered-plan-cards) and run `ct check-plan --visual` against the exact compiled import. Each client's browser report must cover every required check. Continue to record actual in-game results for native layout, input authorization, server responses and player judgments.
 
 ## Replay a plan
 

@@ -478,7 +478,7 @@ end)
 
 both("each failure in the docs can be forced, and no other", true, function(ctx)
     local docs = {}
-    for line in io.lines("docs/addon-tests.md") do
+    for line in io.lines("docs/offline-levels.md") do
         local kinds, failures = line:match("^| (`[%l`, ]+`) |.-|.-| (.-) |$")
         for kind in (kinds or ""):gmatch("`(%l+)`") do docs[kind] = failures end
     end

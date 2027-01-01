@@ -43,7 +43,7 @@ Expect four passing rendered cards, two per client, in `build/loot-rendered.json
 
 ## Check in game
 
-Install LootCheck beside CheckThat 1.6.0 or newer, including the `Media` folder. Enable both addons. Use one character with the client in English and start out of combat.
+Install LootCheck beside CheckThat 1.6.0 or newer, including the `Media` folder. Enable both addons. *(Note: this demo addon declares `## Dependencies: CheckThat` in its TOC so it stays strictly a test-plan showcase; in a production addon, keep CheckThat optional and guard every `CheckThat.*` call—see [Make your addon testable](../../docs/debug-logging.md).)* Use one character with the client in English and start out of combat.
 
 Type `/ct import` and paste the contents of `build/lootcheck.ct`. Type `/ct start LootCheck`.
 

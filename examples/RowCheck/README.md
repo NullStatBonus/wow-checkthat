@@ -19,7 +19,7 @@ ct compile examples/RowCheck/plans/row.yaml -o build/row.ct
 
 Read `build/rows/guide.txt` and use `build/rows/plan.ct` for the guided run. To require both prepared Blizzard UI checkouts, repeat verification with `--ui-source` and a new handoff directory.
 
-The offline test checks the selected label against both edges and the top and bottom of the scroll area. The bundled verifier runs 11 faults per client and requires each to fail at its intended assertion. Font width is modeled. The in-game check confirms that the text actually fits.
+The offline test checks the selected label against both edges and the top and bottom of the scroll area. Because RowCheck is CheckThat's built-in verification pilot, `ct verify-addon` automatically runs 11 hardcoded pilot faults (`ROW_FAULTS`) per client against `RowCheck/Core.lua` without needing `--faults` (for your own addon, supply your own `tests/faults.json` via `--faults`; see [Author-selected faults](../../docs/verification.md#check-that-a-test-catches-a-known-defect)). Font width is modeled; the in-game check confirms that the text actually fits.
 
 Both clients must verify the named scenario. Replay supplies synthetic facts. Its warning about waiting for a press is intentional. After reload, the offline test checks that the selected row is visible and fits vertically inside the list. For this fixed layout, subtract the scroll offset from the distance below the content’s top edge, then add the row height to find the bottom. Only the player can confirm that the game renders every letter without clipping.
 
@@ -35,7 +35,7 @@ Expect four passing rendered cards in `build/rows-rendered.json`, two per client
 
 ## Check in game
 
-Install `examples/RowCheck` beside CheckThat and enable both. On each client, type `/ct import` and paste the contents of the file produced by your chosen path.
+Install `examples/RowCheck` beside CheckThat and enable both. *(Note: this demo addon declares `## Dependencies: CheckThat` in its TOC so it opens only during a CheckThat run; in a production addon, keep CheckThat optional and guard every `CheckThat.*` call—see [Make your addon testable](../../docs/debug-logging.md).)* On each client, type `/ct import` and paste the contents of the file produced by your chosen path.
 
 | Path | File to import |
 | --- | --- |

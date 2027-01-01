@@ -10,12 +10,15 @@ A tiny starter addon for CheckThat. It counts bag updates, saves the count and h
 | `tests/faults.json` | Two deliberate defects to catch in temporary copies. One freezes the count at 1. The other reverses the reset condition. |
 | `tests/test_bags.lua` | A `ct test` file. It fires `BAG_UPDATE` and checks the count. |
 | `plans/hello.yaml` | A test plan: a version step, one step in the game and an offline check of the same count. |
+| `plans/hello.review.json` | Format 1 review manifest mapping cards to `scenarios.json` labels for `ct check` and `ct check-plan`. |
 
 ## Try it
 
-You need the CheckThat toolkit and LuaJIT (`ct doctor --tools` checks whether Python and LuaJIT are ready). `HelloCT` tests run at default offline level 11, which needs Blizzard's UI code once per game version: run `ct setup --ui-source` ([Run Blizzard's own UI Lua](../../docs/offline-and-recordings.md#run-blizzards-own-ui-lua-optional)), or set `CT_TEST_LEVEL=9` for `ct test` alone. Copy the `HelloCT` folder into a work folder. Run every command from the folder that holds `HelloCT`, not from inside it. `ct` is the toolkit's launcher (`tools/ct`); `tools/ct.py` takes the same arguments.
+You need the CheckThat toolkit and LuaJIT (`ct doctor --tools` checks whether Python and LuaJIT are ready). `HelloCT` tests run at default offline level 11, which needs Blizzard's UI code once per game version: run `ct setup --ui-source` ([Run Blizzard's own UI Lua](../../docs/offline-and-recordings.md#run-blizzards-own-ui-lua-optional)), or set `CT_TEST_LEVEL=9` for `ct test` alone (`ct verify-addon` ignores `CT_TEST_LEVEL` and always uses level 11 unless tests declare `level = 9`). Copy the `HelloCT` folder into a work folder. Run every command from the folder that holds `HelloCT`, not from inside it. `ct` is the toolkit's launcher (`tools/ct`); `tools/ct.py` takes the same arguments.
 
-```
+```sh
+ct check HelloCT HelloCT/plans/hello.yaml
+# Or run each step individually:
 ct test HelloCT
 ct verify-addon HelloCT HelloCT/plans/hello.yaml --expect-version 0.1.0 --offline-only --faults HelloCT/tests/faults.json
 ct validate HelloCT/plans/hello.yaml --addon-src HelloCT

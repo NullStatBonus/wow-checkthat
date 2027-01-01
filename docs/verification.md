@@ -11,12 +11,14 @@
 | What you need | Where to start |
 | --- | --- |
 | Run a first test without WoW | [Quick Start](getting-started.md) |
-| Prove the tests exercise a required behavior | [Name the expected outcomes](#name-the-expected-outcomes) |
-| Test a known failure without editing the addon | [Break the counter in a copy](#break-the-counter-in-a-copy) |
+| Prove the tests exercise a required behavior | [Name the expected outcomes](#name-the-expected-outcomes) · [Require specific outcomes](#require-specific-outcomes) |
+| Understand `HIGH` / `PARTIAL` / `LOW` and claim types | [Behavioral confidence and claim types](#behavioral-confidence-and-claim-types) |
+| Test a known failure without editing the addon | [Break the counter in a copy](#break-the-counter-in-a-copy) · [Author-selected faults](#check-that-a-test-catches-a-known-defect) |
+| Measure how well your test suite catches code edits | [Mutation testing (`ct mutate`)](#mutation-testing-ct-mutate) |
 | Use the game's UI code or find a simulation assumption | [Check what supplied the answer](#check-what-supplied-the-answer) |
 | Check a plan against the addon and cut extra trips | [Check a plan before handoff](#check-a-plan-before-handoff) |
 | Test what the addon draws or where a click lands | [First browser check](visual-setup.md) · [Verify the rendered handoff](#verify-the-rendered-handoff) |
-| Ask a player for missing evidence | [Hand off a visual check](#hand-off-a-visual-check) |
+| Verify both clients and hand off remaining checks | [Verify both clients](#verify-both-clients) · [Hand off a visual check](#hand-off-a-visual-check) |
 | Turn a failed value into a repeatable test | [Replay a discrepancy](#replay-a-discrepancy) |
 | Integrate with an existing project | [Repository and CI layout](adopting.md) · [Coding agent procedure](agent-integration.md#procedure) |
 
@@ -61,7 +63,88 @@ Look for **4 of 4 verified**. The same two scenarios must pass on Classic Era an
 
 To adapt this pattern, add a stable `scenario` ID to a test, name the checks that prove the outcome and list them for each supported client. Start with one critical path. See [test options and reports](addon-tests.md#run-ct-test).
 
-**Read confidence separately.** `HIGH` means the runner found no listed simulation problem. Even an empty callback can earn it. The lines under **What this result covers** say which [types of claim](coverage.md#what-each-kind-of-test-can-prove) the tests touched. A required scenario checks what ran. A deliberate defect tests whether the assertion can catch the wrong outcome.
+**Read confidence separately.** `HIGH` means the runner found no listed simulation problem. Even an empty callback can earn it. The lines under **What this result covers** say which [types of claim](#behavioral-confidence-and-claim-types) the tests touched. A required scenario checks what ran. A deliberate defect tests whether the assertion can catch the wrong outcome.
+
+### Require specific outcomes
+
+Give each test a stable `scenario` ID and list its expected assertion labels by client in `tests/scenarios.json`:
+
+```json
+{
+  "era": {"bags": ["bag updates", "bag updates after a second one"]},
+  "forever": {"bags": ["bag updates", "bag updates after a second one"]}
+}
+```
+
+For a critical event path, replace the label list with an object requiring an `eventSequence` (using event names from that client's catalog):
+
+```json
+{"checks": ["bag updates", "bag updates after a second one"],
+ "eventSequence": ["ADDON_LOADED", "BAG_UPDATE", "BAG_UPDATE"]}
+```
+
+To distinguish how an event arrived, specify `source` (`"injected"` for `ctx.fire`, `"simulator"` for load/reload/combat/character/state/server delivery; plain strings accept either):
+
+```json
+{"checks": ["combat recovery"],
+ "eventSequence": [{"event": "BAG_UPDATE", "source": "injected"},
+                   {"event": "PLAYER_REGEN_ENABLED", "source": "simulator"}]}
+```
+
+- **What counts as a delivery:** An addon handler, its `OnEvent` hook, a `hooksecurefunc`-wrapped listener (and post-hooks that complete without error), a registered map provider's addon `OnEvent`, or a game event forwarded by `EventRegistry` (direct `EventRegistry:TriggerEvent` is local only). Only the target addon's own load counts for `ADDON_LOADED`. Registration alone, test listeners, and failed dispatches do not count.
+- **Payload validation:** Level 9+ checks event argument counts and types (primitives, unit tokens, cast bar IDs, voice IDs, timestamps, money, file IDs, numeric enums, outer tables, spell names/IDs, nameplate tokens, follower IDs, texture kits). Registration-only catalog entries, unknown field types, or a `nil` required GUID record `eventPayloads.EVENT_NAME` in `chosenDefaults` and cap confidence at PARTIAL.
+- **Assertion label rules:** Labels match the final string argument of `ctx.eq`, `ctx.same`, `ctx.ok`, and `ctx.raises(fn, text, label)`. Every required scenario needs exactly one passing test per listed client. If a labeled assertion fails (even if caught later) or an error formatter throws, that label stays unverified. For `ctx.raises`, pass a callable and match text in the error message itself (not just the filename, line number, or traceback). For `ctx.same`, both tables must store the same raw keys (`__index` defaults do not prove stored fields; check effective values with `ctx.eq`).
+- **Per-scenario fidelity & exit codes:** With `--require-scenarios`, each matched scenario reports `fidelity` (`chosenDefaults`, `typedDefaults`, `unmodeledStubs`, `uiSourceErrors`, `guessedKeys`, unexplained `nilReads`, `mockAnswers`, `measuredCalls`) and `failedCheck` when stopped by a required assertion. A skipped, filtered, missing, duplicated, failed, or unchecked scenario exits `1` (invalid input exits `2`). JUnit records `scenario.<client>.<id>` and `confidence.<client>`.
+
+### Test an expected absence
+
+Use `expectedAbsent` when an addon probes a missing client API or optional dependency and selects a fallback. Declare the global under the client and scenario in `tests/scenarios.json` mapped to a required assertion label:
+
+```json
+{
+  "era": {
+    "bags": {
+      "checks": ["stock bags selected"],
+      "expectedAbsent": {"OptionalBags": "stock bags selected"}
+    }
+  }
+}
+```
+
+When an optional addon's global differs from its folder name, name the `provider` folder (listed in `## OptionalDeps`, not installed beside the addon) and a Lua `source` file (relative to the scenario file; read as text, never executed) that assigns the global:
+
+```json
+"expectedAbsent": {"MyAddon_Prices": {"check": "no price data", "provider": "MyAddon_Data", "source": "fixtures/prices.lua"}}
+```
+
+The level 9+ runner verifies that addon code read the missing global before the named assertion passed and that the global stayed absent until then. Look for accepted names in `confidence.<client>.expectedAbsent` and gaps in `unverifiedAbsences` (JSON format 10). See [guarded global reads](contracts.md#guarded-global-reads).
+
+## Behavioral confidence and claim types
+
+Pass `--confidence` (and optionally `--confidence-min LOW|PARTIAL|HIGH`) to `ct test` to grade each client:
+
+| Verdict | When `ct test --confidence` assigns it |
+| --- | --- |
+| **`UNTESTED`** | Zero tests ran for that client. |
+| **`LOW`** | Any test failed, any error reached the error handler (`handledErrors`), or any level 9 state violation occurred (blocked combat/protected action, frozen table write, disallowed secret key). |
+| **`PARTIAL`** | All tests passed with no `LOW` triggers, **and** at least one limitation occurred: `uiSourceProviders == 0`, `uiSourceErrors`, `unmodeledStubs`, `unverifiedAbsences`, unexplained `nilReads` (outside `freshSavedReads` and `expectedAbsent`), `guessedKeys`, unmatched `mockAnswers`, `typedDefaults`, or `chosenDefaults` (including `inferred.*` and `serverRules.*`). |
+| **`HIGH`** | All tests passed with none of the `LOW` or `PARTIAL` triggers above. |
+
+### What this result covers (static claim-type scanner)
+
+Alongside the overall grade, `ct test --confidence` prints a per-claim grade (`NOT_CHECKED`, `LOW`, `PARTIAL`, or `HIGH`, capped by the overall grade and each claim type's offline ceiling; see [What each kind of test can prove](coverage.md#what-each-kind-of-test-can-prove)). CheckThat scans the source text of the executed test file (not helper files or addon source) for these patterns:
+
+| Claim type | Offline ceiling | What marks it as checked in the test file |
+| --- | --- | --- |
+| **Logic and saved data (`logic`)** | `HIGH` | Always checked when at least one test ran. |
+| **Layout and click areas (`layout`)** | `HIGH` | `ctx.moveCursor(...)` or widget geometry methods (`:GetWidth`, `:GetHeight`, `:GetSize`, `:GetLeft`, `:GetRight`, `:GetTop`, `:GetBottom`, `:GetCenter`, `:GetRect`, `:GetScaledRect`, `:GetBoundsRect`, `:GetPoint`, `:GetPointByName`, `:GetStringWidth`, `:GetStringHeight`, `:GetUnboundedStringWidth`, `:GetWrappedWidth`, `:GetHitRectInsets`, `:IsMouseOver`). |
+| **Drawing (`drawing`)** | `PARTIAL` | Appearance getters (`:GetTextColor`, `:GetShadowColor`, `:GetShadowOffset`, `:GetFont`, `:GetFontObject`, `:GetTexture`, `:GetAtlas`, `:GetTexCoord`, `:GetVertexColor`, `:GetBlendMode`, `:GetDrawLayer`, `:GetAlpha`, `:GetEffectiveAlpha`, `:GetBackdrop`, `:GetBackdropColor`, `:GetBackdropBorderColor`, `:GetStatusBarColor`, `:GetStatusBarTexture`, `:IsDesaturated`). Always inspect in the browser preview and then in WoW. |
+| **Event order and timing (`events`)** | `PARTIAL` | `ctx.fire(...)`, `ctx.advance(...)`, `ctx.settle(...)`, or `ctx.combat(...)`. |
+| **Server answers (`server`)** | `PARTIAL` | `ctx.settle(...)`, `ctx.server.plan(...)`, `ctx.server.act(...)`, `ctx.server.log(...)`, `ctx.state(...)` with arguments, any `mockAnswers`, or any `serverRules.*` in `chosenDefaults`. |
+
+### Measured answers and attribution
+
+Use `ct test MyAddon --confidence --require-current-measurements` to reject nearest template matches, redacted answers, stale or unknown source builds, and inconsistent totals on measured calls attributed to addon code. Each attributed measured call is counted once by argument match (`exact`, `derived`, `nearest`), source build (`current`, `stale`, `unknown`), and optional `redacted` flag (overlapping the match/build counts). LuaJIT can hide the caller across tail calls—if an attributed call is missing, assign the API result to a local variable before returning it.
 
 ## Break the counter in a copy
 
@@ -80,6 +163,27 @@ Open `build/offline.json`. Check both `clients.era` and `clients.forever`. Each 
 
 An offline success has `offlinePassed: true` and `verified: false`. The guide in `build/review/guide.txt` may say the client calibration is incomplete because you supplied no live samples. No game session is needed to finish this exercise. Use a fresh handoff directory for another run.
 
+### Check that a test catches a known defect
+
+Use `ct verify-addon --faults FILE` (or `ct check-plan --faults FILE`, or auto-discovered `ADDON/tests/faults.json` in `ct check`) to prove a specific assertion fails on a broken copy of your addon. Both `ct check-plan` and `ct verify-addon` cache a passing self-test of the toolkit until the toolkit, LuaJIT, or UI source pins change (set `CT_FRESH_CONTROLS=1` to rerun it immediately). Run only on trusted code.
+
+1. Use `ct mutate ADDON --list` to locate an operator and line. Copy the full original Lua line into `source` (leading/trailing whitespace ignored; the line must occur once and the operator must match once on that line).
+2. In a JSON object with `"format": 1`, place each fault under a unique name in `faults` (starting with a letter or digit; `.`, `_`, `-` allowed after).
+3. Give each fault a relative addon Lua `file` (forward slashes; rejects symlinks, paths outside the addon, tests, libraries), `source`, `operator`, required `scenario`, required `check` label, and exact `diagnostic` after the file and line number. Optionally set `clients` to `["era"]` or `["forever"]` (both by default).
+4. Inspect `clients.<client>.workflow.authorFaults` (`detected` requires the clean scenario and expected failure at the named check) and `scenariosWithoutAuthorFaults`.
+
+## Mutation testing (`ct mutate`)
+
+To measure how many single-line code edits your `ct test` suite catches automatically, run:
+
+```sh
+ct mutate MyAddon [--files GLOB ...] [--limit N] [--seed N] [--jobs N] [--timeout S] [--client era|forever] [--format md|json] [--list]
+```
+
+- **Operators (9):** `eq` (`==`/`~=`), `cmp` (`<=`/`>=`/`<`/`>`), `andor` (`and`/`or`), `bool` (`true`/`false`), `register` (drops a `RegisterEvent(...)` line), `return-nil` (replaces `return <expr>` with `return nil`), `if-true` (`if true then`), `if-false` (`if false then`), and `reset-count` (`x = x + 1` -> `x = 1`). Strings and comments are masked before matching.
+- **File discovery:** Scans `.lua` files under the addon folder, automatically skipping `Libs`, `tests`, `test`, `.git`, `.venv`, `build`, `openspec`, `__pycache__`, dotfiles, and symlinks. Filter with repeatable `--files GLOB`.
+- **Execution & scoring:** Runs your suite once cleanly first (exits **`2`** if the baseline fails or times out). Then mutates isolated temporary copies in parallel (`--jobs N`), with a default **`--timeout 60`** seconds per mutant. Use `--list` to inspect candidate sites without running, and `--limit N --seed N` for repeatable random samples. Reports `killed`, `survived`, `timed_out` (counted separately, never as killed), and score `killed / (killed + survived)`.
+
 ## Check what supplied the answer
 
 | Report signal | What to do |
@@ -87,9 +191,9 @@ An offline success has `offlinePassed: true` and `verified: false`. The guide in
 | `missingChecks` or `failedCheck` | Compare the labels and actual state changes against the scenario file. |
 | `PARTIAL` | Read that scenario's `fidelity`. Identify the inferred call, default, event payload or missing template before relying on it. |
 | An author fault survives | Make the intended wrong value observable. Verify the clean case and the failing copy again. |
-| `workflow.conditional` or `workflow.blocked` | Resolve the listed dependency or collect the specific missing observation. See [diagnostic handoffs](addon-tests.md#prepare-the-remaining-player-checks). |
+| `workflow.conditional` or `workflow.blocked` | Resolve the listed dependency or collect the specific missing observation. See [diagnostic handoffs](#prepare-the-remaining-player-checks). |
 
-A supplied fixture can test how an addon reacts to a result. It cannot establish that a live client produces that result. The [support rubric](support-rubric.md) explains when a comparison counts. The [fixture index](addon-tests.md#the-ctx-reference) helps you choose inputs.
+A supplied fixture can test how an addon reacts to a result. It cannot establish that a live client produces that result. The [support rubric](support-rubric.md) explains when a comparison counts. The [fixture guide](fixtures.md) helps you choose inputs.
 
 ### Use Blizzard UI code
 
@@ -105,7 +209,7 @@ Check `uiSourcePin` and `uiSourceProviders` on **each** client. A count shows th
 
 Start with a small foundation plan that exercises the systems every feature needs. Run the same code paths players use. For example, let the real command show an alert, assert the frame is shown and read its text through the addon's entry. Leave the player one question. Does the text fit on screen?
 
-Copy the toolkit’s `evals/ct-test-plan/fixtures/SampleAddon` folder beside `HelloCT` in the same writable folder. Try the [foundation example](../evals/ct-test-plan/fixtures/SampleAddon/plans/foundation.yaml) or the [bag counter](../examples/HelloCT/plans/hello.yaml).
+Copy the toolkit's `evals/ct-test-plan/fixtures/SampleAddon` folder beside `HelloCT` in the same writable folder. Try the [foundation example](../evals/ct-test-plan/fixtures/SampleAddon/plans/foundation.yaml) or the [bag counter](../examples/HelloCT/plans/hello.yaml).
 
 ```sh
 ct check-plan SampleAddon SampleAddon/plans/foundation.yaml --build-dir build/foundation --out build/foundation.json
@@ -137,9 +241,7 @@ Keep a file named `NAME.review.json` next to `NAME.yaml`. It stays outside the g
 
 ### Read the result
 
-When an addon checks for a missing provider, [test its fallback](addon-tests.md#test-an-expected-absence) in a required scenario. The same plan's offline block can reuse that evidence for the matching client, build and TOC. Each negative control runs the probe again. Standalone offline runs get no such credit. Use `uncachedItems` to test a cold item cache without supplying mock answers.
-
-With absence evidence, `check-plan` report format 2 includes raw `nilReads` and the accepted or unverified names for each affected client. `verify-addon` format 19 and later include the evidence in the confidence and scenario results. The handoff still requires the plan's own assertions and controls.
+When an addon checks for a missing provider, [test its fallback](#test-an-expected-absence) in a required scenario. The same plan's offline block can reuse that evidence for the matching client, build and TOC. Each negative control runs the probe again. Standalone offline runs get no such credit. Use `uncachedItems` to test a cold item cache without supplying mock answers.
 
 Give CI the same command. Supply all plans for one addon in import order to check the whole journey. Use `--expect-version VERSION` for a fixed target, `--ui-source` for verified local UI code or `--hooks FILE` for one plan's trusted replay hooks. The check creates missing imports in `build/`. Recompile stale ones explicitly with `ct compile plans/NAME.yaml -o build/NAME.ct`. Rerun after edits to plans, reviews, tests, hooks, addon or toolkit. An import digest covers the compiled plan only.
 
@@ -155,15 +257,41 @@ For a format 2 plan, include the browser review in the exact-import gate. Keep t
 ct check-plan ADDON plans/rendered.yaml --visual --art /path/to/private/art --out build/visual.json
 ```
 
-Use your [extracted artwork or matching installation](addon-tests.md#private-artwork). Replace `--art DIR` with `--wow DIR` to read the installation. Reserve `--visual-profile synthetic` for controlled examples such as the [first rendered plan](visual-setup.md). Inspect the report for each client. Check that each required card, target, browser observation and input callback passed at its reviewed checkpoint. A missing, incomplete or failed observation blocks the rendered handoff. The input must hit the bound frame freshly before invoking its one Lua callback. A terminal `ctx.click` cannot establish that hit. Version 1 plans keep their ordinary offline gate. A version 2 handoff requires `--visual`.
+Use your [extracted artwork or matching installation](visual-setup.md#private-artwork). Replace `--art DIR` with `--wow DIR` to read the installation. Reserve `--visual-profile synthetic` for controlled examples such as the [first rendered plan](visual-setup.md). Inspect the report for each client. Check that each required card, target, browser observation and input callback passed at its reviewed checkpoint. A missing, incomplete or failed observation blocks the rendered handoff. The input must hit the bound frame freshly before invoking its one Lua callback. A terminal `ctx.click` cannot establish that hit. Version 1 plans keep their ordinary offline gate. A version 2 handoff requires `--visual`.
 
 With `--out build/visual.json`, the tool also writes `build/visual.junit.xml`. Keep the JSON and any diagnostic crops private. Under `--visual`, exit `0` means the requested checks passed, `1` reports a regression, `2` an invalid request or infrastructure error, and `3` incomplete visual evidence. A pending player check stays open.
 
-Keep source files and media stable until verification finishes. CheckThat records each plan’s inputs before replay and checks them after the final control. This includes the addon, its declared sibling dependencies, nested XML includes, shared Lua files and harness. The runner also records sibling addons when it loads them on demand. It also checks the fonts and textures the renderer requested, including missing files that appear during the run. A changed input invalidates the handoff. Run the same command after edits finish. The report’s `visual.inputs` digest identifies the verified sources and media without including the media paths.
+Keep source files and media stable until verification finishes. CheckThat records each plan's inputs before replay and checks them after the final control (including sibling dependencies, nested XML includes, load-on-demand siblings, shared Lua, harness, and requested fonts/textures). A changed input invalidates the handoff; `visual.inputs` records the fingerprint without media paths. A passing checkpoint also requires a completed Lua test on the same client build.
 
-A passing checkpoint requires a completed Lua test on the same client build. If the runner stops after the browser takes a screenshot, the card stays incomplete.
+The browser observes a synthetic client scene. Keep native-only card judgments explicit in the review and hand them to the player. Read the [rendered card format](authoring-plans.md#declare-rendered-checks) and [test binding example](visual-setup.md#verify-rendered-plan-cards) before adding card checks.
 
-The browser observes a synthetic client scene. Keep native-only card judgments explicit in the review and hand them to the player. The browser report does not settle a player's in-game verdict. For native clipping, compare against the exact client build, display scale, assets and on-screen result. Read the [rendered card format](authoring-plans.md#declare-rendered-checks) and [test binding example](addon-tests.md#verify-rendered-plan-cards) before adding card checks.
+## Verify both clients
+
+`ct verify-addon` verifies an addon across Classic Era and WoW Forever at default offline level 11 (requiring Blizzard's UI code from `ct setup --ui-source` unless tests declare `level = 9`), ignoring `CT_TEST_LEVEL` and ambient `CT_UI_SOURCE_*` unless you pass `--ui-source`. Run only on trusted addon folders and hooks.
+
+```sh
+ct verify-addon examples/RowCheck examples/RowCheck/plans/row.yaml --expect-version 0.1.0 --offline-only --out build/row-offline.json
+ct verify-addon examples/RowCheck examples/RowCheck/plans/row.yaml --expect-version 0.1.0 --dest evidence --probe <era-CTProbe.lua> --probe <forever-CTProbe.lua> --out build/row-verification.json
+```
+
+Key options and requirements:
+
+- **Both TOCs & scenarios:** Both Era and Forever TOCs must name the same addon and version. Supply required scenarios in `tests/scenarios.json` (or `--scenarios FILE`), link applicable plan steps with `predicts`, and give each card at least one required assertion (diagnostic-only cards cannot confirm a pass). If the plan has an `offline:` block, `offline.tocs.era` and `offline.tocs.forever` must match the TOCs `ct test` selects.
+- **Strict offline rules:** Fails on missing assertions, unlinked/unknown steps, confidence below `HIGH`, handled errors (even with `failOnError = false`), blocked combat/protected actions, retained frozen-table changes, disallowed secret keys, matched mocks in required scenarios or offline blocks, and nearest/redacted/stale measured calls. Runs up to 8 workers by default (`--jobs N` overrides).
+- **Hooks & Blizzard UI source:** Pass `--hooks FILE` when your plan uses replay hooks. Pass `--ui-source` to validate explicit `CT_UI_SOURCE_ERA` / `CT_UI_SOURCE_FOREVER` pins on both clients.
+- **Live evidence & probes:** For full verification (without `--offline-only`), collect finished runs into `--dest evidence` and supply each client's `CTProbe.lua` with repeatable `--probe FILE` after `/ctp behavior` and `/reload`. A complete run (every selected, applicable card has `pass`, `partial`, `fail`, or `skip`) counts as finished without `/ct end`. Conflicting revisions, unreadable files, build mismatches, or unresolved steps block verification.
+- **Writer & error-coverage gates (live mode only):** Add `--require-attempt-writer VERSION` to require every matched attempt in one complete run per client to be opened and finished by that CheckThat version. Add `--require-error-coverage` to fail if any matched attempt has `formatRev < 10` or unconfirmed/blocked `errorCoverage`.
+- **Exit codes:** `0` requested checks passed (`offlinePassed` for `--offline-only`, `verified` on both clients for full mode); `1` at least one check failed; `2` invalid input or setup error.
+
+For JSON report format history (`ct verify-addon` formats 2–20), seeded harness fault details, and CTProbe calibration group codes (`H3`, `H5`, `W6`, `W19`, `W23`, `I4`), see [Maintain CheckThat](maintaining.md#verification-internals-report-formats-and-calibration).
+
+### Prepare the remaining player checks
+
+Add `--handoff build/review` to either `ct verify-addon` command. After offline checks pass, CheckThat writes `build/review/plan.ct` and `build/review/guide.txt` grouping unresolved steps by client, with prerequisites, exact `/ct focus` commands (replayed before writing; falls back to manual category instructions if over 255 characters), and continuation instructions for open runs or conflicts. Use a fresh output folder for each handoff.
+
+If typed or chosen defaults are the only offline blockers on required scenarios that passed and predicted cards, use `--diagnostic-handoff build/diagnostic` instead. It writes a focused investigation guide naming those assumptions and exits `1` (keeping `offlinePassed` and `verified` false—never use a diagnostic guide as release evidence).
+
+If `evidence` or `probeConflicts` flags a conflict, open attempt, or `selection-conflict`, inspect `ct status` and `ct show` before requesting more play: continue `pendingSteps` on the original character (check **Past runs** on `/ct settings home` and `/ct tracker`), resolve conflicts first, then `/reload` and re-collect.
 
 ## Hand off a visual check
 
@@ -171,7 +299,7 @@ The browser observes a synthetic client scene. Keep native-only card judgments e
 ct verify-addon RowCheck RowCheck/plans/row.yaml --expect-version 0.1.0 --offline-only --handoff build/rows --out build/rows.json
 ```
 
-Read `build/rows/guide.txt` before sending `build/rows/plan.ct`. This offline example prepares both clients. For current widget and timer comparisons, install [the author recorder](offline-and-recordings.md#3-install-ctprobe) and use `/ctp behavior` on each client. Wait for the timer confirmation before reloading. For an existing run, supply the [private live evidence](addon-tests.md#verify-both-clients) so the guide can narrow the request or flag conflicting results.
+Read `build/rows/guide.txt` before sending `build/rows/plan.ct`. This offline example prepares both clients. For current widget and timer comparisons, install [the author recorder](offline-and-recordings.md#3-install-ctprobe) and use `/ctp behavior` on each client. Wait for the timer confirmation before reloading. For an existing run, supply the [private live evidence](#verify-both-clients) so the guide can narrow the request or flag conflicting results.
 
 Install RowCheck beside CheckThat. Import the plan and use the exact focus command for the client in the guide. Click **Select row 12** once. After the card advances, press **Run** to reload. CheckThat checks the restored selection automatically. A background card may finish before you reach it. The player judges whether the entire selected label is readable. Record **Partial** or **Fail** if the screen falls short, even when the saved index is correct.
 

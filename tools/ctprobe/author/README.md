@@ -11,6 +11,6 @@ The recorder waits for a command. Use a test character and only request calls yo
 | Capture a vendor window | `/ctp record arm merchant`, then open the vendor and check `/ctp record status` |
 | Compare clicks, editing, dragging and timers | `/ctp behavior` out of combat. Wait for the timer confirmation. |
 
-Use `/reload` to save. For [recorded calls](../../docs/offline-and-recordings.md#record-what-your-addon-needs), import the saved `CTProbe.lua` with `ct recordings`. For [live verification](../../docs/addon-tests.md#verify-both-clients), pass the saved file for each client to `ct verify-addon`. Disable CTProbe when done.
+Use `/reload` to save. For [recorded calls](../../docs/offline-and-recordings.md#record-what-your-addon-needs), import the saved `CTProbe.lua` with `ct recordings`. For [live verification](../../docs/verification.md#verify-both-clients), pass the saved file for each client to `ct verify-addon`. Disable CTProbe when done.
 
 The other folders here support offline comparisons. The [research probe](https://github.com/NullStatBonus/wow-checkthat/tree/main/tools/ctprobe) is for maintainers who need to recalibrate the simulator.

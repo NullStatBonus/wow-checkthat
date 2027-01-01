@@ -55,7 +55,7 @@ For example, both clients returned two numeric zeroes per team while idle. That 
 
 ### Check a Blizzard window
 
-Open the [window inventory](stock-windows.html) locally. A row represents a named candidate on **one client**. The same name can have different evidence on each client. The report counts tested interactions among selected candidates. This percentage says nothing about pixel accuracy or the share of all game APIs covered.
+See [Blizzard windows](stock-windows.md) (or open `stock-windows.html` locally for full filtering). A row represents a named candidate on **one client**. The same name can have different evidence on each client. The report counts tested interactions among selected candidates. This percentage says nothing about pixel accuracy or the share of all game APIs covered.
 
 - **Stock host** and **Stock tab** require passing checks against the matching pinned code. Credit covers only the interactions listed. Check fixture values such as costs before you rely on a transaction.
 - **Checked window** opens, shows its named controls, closes and opens again at level 10 with Blizzard's code. Its artwork, its place and the answers of a live server have no proof.
@@ -63,13 +63,13 @@ Open the [window inventory](stock-windows.html) locally. A row represents a name
 - **Supplied host** uses a frame from a test. **Partial** identifies a specific limit. **Unknown** needs evidence. None earns interaction credit.
 - **Off track** means the source falls outside the selected load path. **Unavailable** and **Restricted** require evidence of absence or a restriction. An unused name alone proves neither.
 
-Use a [rendered check](addon-tests.md#verify-rendered-plan-cards) for clipping or click targets. Keep native art, protected input and server outcomes in the in-game plan.
+Use a [rendered check](visual-setup.md#verify-rendered-plan-cards) for clipping or click targets. Keep native art, protected input and server outcomes in the in-game plan.
 
 ## Read the checklist
 
 **Lookup** selects an author-supplied record. The test can establish selection, bounds and arity while the meaning and order of the fields remain open. **State** tests an explicit flag, count or local transition. **Request** captures intent only. **Subscription** exercises a fallback when registration is unavailable. **Widget** tests a named, optional effect. Each of those five paths is inferred. **Excluded** records the approved boundary.
 
-Use the [fixture guide](addon-tests.md#conditional-compatibility-fixtures) to reproduce a row. The [source and observation notes](contracts.md#conditional-addon-contracts) identify which parts have independent evidence. The final column describes how to improve the model if the workflow matters. It is not a list of mandatory player tasks.
+Use the [fixture guide](fixtures.md#conditional-compatibility-fixtures) to reproduce a row. The [source and observation notes](contracts.md#conditional-addon-contracts) identify which parts have independent evidence. The final column describes how to improve the model if the workflow matters. It is not a list of mandatory player tasks.
 
 ### Events
 

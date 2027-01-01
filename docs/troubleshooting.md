@@ -39,10 +39,6 @@ Quick fixes for the most common CheckThat errors and warnings.
 | A deliberate defect survives | Run the clean case and compare the operator, exact source line and expected diagnostic with the [fault definition](verification.md#break-the-counter-in-a-copy). |
 | The guide holds a card after a pass | Review earlier finished results in `ct status` and `ct show`. Resolve stale exports or [conflicting evidence](harvesting.md#drift-ledger) before requesting another run. |
 
-## WoW closes during CTProbe inventory
-
-Disable CTProbe before logging back in. Do not repeat the 485-query development scan on either client. Keep existing saved variables and the crash report. The Classic Era report is under `_classic_era_/Errors`. Share only a redacted Lua stack if needed. The full report and memory dump can contain private information.
-
 ## `ct doctor` exits 1 even though Python and LuaJIT are ready
 
 **Symptom:** `ct doctor` prints `result: collect would find nothing` and exits `1`, even though the `tools:` section at the end says `Python packages: PyYAML and jsonschema found` and prints a path for `luajit`.
@@ -255,7 +251,7 @@ Level 10 also changes:
 
 Level 11 (current default) also changes:
 - Requests such as vendor purchases go through the shared server and reply later (`ctx.settle()` or `ctx.advance` delivers them). An addon that reads money or bags before the reply fails.
-- On WoW Forever, `UnitGUID` and `UnitName` return secret values for non-group units in a party or raid dungeon (`secrets = false` turns this off). See [Level 11](addon-tests.md#level-11).
+- On WoW Forever, `UnitGUID` and `UnitName` return secret values for non-group units in a party or raid dungeon (`secrets = false` turns this off). See [Level 11](offline-levels.md#level-11).
 
 **Fix:** mock what your addon needs from the game, wait for server events and check `issecretvalue` where required, pass `{ level = 9 }` (or `10`, `8`, `7`) to `ct.test` for tests that expect older answers, set `CT_TEST_LEVEL=10` or `CT_TEST_LEVEL=9` for `ct test`, or keep an offline block at its older `level` until you update it ([Older offline levels](offline-and-recordings.md#older-offline-levels)).
 

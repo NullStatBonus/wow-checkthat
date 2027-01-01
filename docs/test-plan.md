@@ -690,7 +690,7 @@ For these checks use the toolkit’s CTProbe folder, CheckThat and RowCheck. Use
 
 ## 29. Optional browser review
 
-Use the [browser review example](addon-tests.md#optional-browser-review) with the matching toolkit. Use synthetic data only.
+Use the [browser review example](visual-setup.md#optional-browser-review) with the matching toolkit. Use synthetic data only.
 
 1. Open the saved timeline and select the row restoration step.
    Check: the selected row is in view and the client matches the chosen run.

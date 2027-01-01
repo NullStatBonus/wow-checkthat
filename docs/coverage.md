@@ -10,7 +10,7 @@
 
 The table is a historical snapshot. The Forever harness now uses [71619](contracts.md#forever-build-71619). Measurements from 71427 retain their original build and earn no current-build credit.
 
-This snapshot covers what the scanned addons call or read at offline level 9. A rarely used API can still be critical to your addon. For a release decision, [check your own scenarios](#check-your-addon). `ct test` runs [level 11](addon-tests.md#level-11), which adds Blizzard's own UI code and a server that replies later. [What level 9 cannot test](level-9-gaps.md) lists the functions and windows that need Blizzard's own UI code.
+This snapshot covers what the scanned addons call or read at offline level 9. A rarely used API can still be critical to your addon. For a release decision, [check your own scenarios](#check-your-addon). `ct test` runs [level 11](offline-levels.md#level-11), which adds Blizzard's own UI code and a server that replies later. [What level 9 cannot test](level-9-gaps.md) lists the functions and windows that need Blizzard's own UI code.
 
 ## What the simulator answers
 
@@ -81,12 +81,10 @@ Run `ct test MyAddon --confidence` and inspect each client separately. If the re
 
 If confidence is **PARTIAL**, choose the next check based on what you need to prove.
 
-- To test your addon’s reaction, supply a [state fixture](addon-tests.md#the-ctx-reference) or mock a response. Try both success and failure.
+- To test your addon’s reaction, supply a [state fixture](fixtures.md) or mock a response. Try both success and failure.
 - To verify the client’s answer, compare the same input on the same build with a [recording](offline-and-recordings.md#record-what-your-addon-needs). Use a [guided in-game check](verification.md#hand-off-a-visual-check) for visual or protected behavior.
 - If the assumption does not affect the assertion, state that limit when reporting the result.
 
 [Write addon tests](addon-tests.md) · [Verify a scenario](verification.md) · [Look up client contracts](contracts.md) · [Review evidence grades](support-rubric.md#grade-the-evidence)
 
-## Reproduce this snapshot
-
-Follow the [source and coverage setup](maintaining.md#rank-the-game-api-by-addon-use-and-measure-coverage-level-9). Run `make ui-source` with the pinned sources. Check `build/coverage-ui/era.json` and `build/coverage-ui/forever.json` against [the usage scan](../tools/clients/usage.json). Compare `headline`, `calls`, `target` and `eventDelivery` separately. Refresh both tables together when the builds, usage scan or models change.
+*(Contributors reproducing this snapshot should see [Reproduce the coverage snapshot](maintaining.md#reproduce-the-coverage-snapshot).)*

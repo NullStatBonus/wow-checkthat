@@ -44,7 +44,7 @@ offline:
   - { mockCalls: { api: C_Item.GetItemInfo, count: 1 } }
 ```
 
-Declare `level: 11` on new offline blocks. It is level 9 with Blizzard's own UI code on every load (level 10) and a server that replies later ([Level 11](addon-tests.md#level-11)). [Set the code up once](#run-blizzards-own-ui-lua-optional) with `ct setup --ui-source`. When the code is missing, changed or for another client, the run stops and shows that command. It never uses the packaged copies in its place. Declare `level: 9` to run without the code. When your addon then uses a function or window that is proven to act differently, the report lists it under `not checked: needs level 10`, with the difference. The results and the confidence level do not change. [What level 9 cannot test](level-9-gaps.md) has the full list.
+Declare `level: 11` on new offline blocks. It is level 9 with Blizzard's own UI code on every load (level 10) and a server that replies later ([Level 11](offline-levels.md#level-11)). [Set the code up once](#run-blizzards-own-ui-lua-optional) with `ct setup --ui-source`. When the code is missing, changed or for another client, the run stops and shows that command. It never uses the packaged copies in its place. Declare `level: 9` to run without the code. When your addon then uses a function or window that is proven to act differently, the report lists it under `not checked: needs level 10`, with the difference. The results and the confidence level do not change. [What level 9 cannot test](level-9-gaps.md) has the full list.
 
 At `level: 9`, an offline block can use everything level 8 gives (below), and:
 
@@ -159,7 +159,7 @@ This command runs your `ct test` suite and writes no files. It prints one `/ctp 
 
 ### 3. Install CTProbe
 
-Use the [author recorder](../tools/ctprobe/README.md) for this task. Copy **only CTProbe** into `Interface/AddOns/`. If a research copy is already installed, move that addon folder aside first. Keep `WTF` and the saved evidence. The recorder waits for a command and needs no companions.
+Use the [CTProbe recorder](../tools/ctprobe/README.md) (packaged from `tools/ctprobe/author/README.md` in the toolkit). Copy **only CTProbe** into `Interface/AddOns/`. If a research copy is already installed, move that addon folder aside first. Keep `WTF` and the saved evidence. The recorder waits for a command and needs no companions.
 
 - **Toolkit zip:** `<skills-dir>/ct-test-plan/ct/tools/ctprobe/CTProbe`
 - **Claude Code plugin:** `~/.claude/plugins/cache/checkthat/checkthat/<version>/skills/plan/ct/tools/ctprobe/CTProbe`
@@ -212,39 +212,13 @@ To record other arguments for the same call, run `/ctp record` again, `/reload`,
 
 Vendor, trainer, and auction calls return nothing unless that game window is open. Run `/ctp record`, then `/ctp record arm` (or `/ctp record arm <scenes>`). Open and close each window, check `/ctp record status`, and `/reload`. CTProbe adds scene prefixes such as `gear:` or `class:` (for example `gear:GetMerchantItemInfo(1)`) so different windows stay separate. See [Recording window scenes in game](maintaining.md#recording-window-scenes-in-game) for the full list of scenes.
 
-### 8. Harvest static game data
-
-**Maintainers only.** The following commands require the full research probe in a source checkout. Authors can use the bundled data or import a previous harvest without installing the research probe.
-
-Unlike `/ctp record` calls, harvested static game data answers automatically when you set `offline.recordings` or pass `--recordings`. Run `ct recordings -o MyAddon/recordings --merge` after a harvest. It writes `<client>-<kind>.json` into your folder for each harvest you ran in game:
-
-- **Level 8 and up:**
-  - `/ctp harvest maps` (`<client>-maps.json`): answers `C_Map.GetMapInfo`, `GetMapChildrenInfo`, `GetWorldPosFromMapPos`, `GetMapWorldSize`, and `GetMapRectOnMap`. At level 9, it also answers `C_Map.GetMapGroupID` and `GetMapGroupMembersInfo`. Without it, the fake client knows only a small map tree around Stormwind City.
-  - `/ctp harvest spells <first> <last>` (`<client>-spells.json`): answers `GetSpellInfo`, `GetSpellTexture`, `C_Spell.GetSpellInfo`, `GetSpellName`, `GetSpellTexture`, and `DoesSpellExist`. Without it, the fake client knows no spells.
-- **Level 9 and up (including levels 10 and 11):**
-  - `/ctp harvest items <first> <last>` (`<client>-items.json`): feeds `GetItemInfo`, `GetItemFamily`, `GetItemSpell`, `IsUsableItem`, `GetItemSetInfo`, `GetItemStats`, `GetItemInfoInstant`, `IsItemKeystoneByID`, and their `C_Item.*` forms. Revision 2 of the item file adds optional `maxStack` from the eighth return of `GetItemInfo`, plus `minLevel`, `sellPrice`, `expansionID`, `setID`, `isCraftingReagent` and `itemDescription`. Older files still load. The probe reads these fields from the existing call.
-  - `/ctp harvest atlases` (`<client>-atlases.json`): answers `C_Texture.GetAtlasInfo`, `GetAtlasInfo`, `CreateAtlasMarkupWithAtlasSize`, and `Texture:SetAtlas`/`GetAtlas`.
-  - `/ctp harvest spellflags <first> <last>` (`<client>-spellflags.json`): answers passive, harmful, helpful, range, auto-repeat, important, usable, subtext, description, base cooldown, power cost, and max-stack spell queries plus `GetSchoolString`.
-  - `/ctp harvest traits` (`<client>-traits.json`): answers Era named talent tabs (`GetTalentInfo` and related calls) and Forever spec trees (`C_ClassTalents.GetTraitTreeForSpec`, `C_Traits.*`, and `GetSpecializationInfoForClassID`).
-  - `/ctp harvest itemclasses` (`<client>-itemclasses.json`): answers `GetItemClassInfo`, `GetItemSubClassInfo`, and their `C_Item.*` forms.
-  - `/ctp harvest widgets` (`<client>-widgets.json`): feeds recorded default return values for widget methods.
-
-Plain `GetItemInfo` and `C_Item.GetItemInfo` call recordings in your `<client>.json` do not seed the item model automatically. To seed items from your folder, run `/ctp harvest items`. Otherwise, mock the call in your own test or plan with a recording or a value:
-
-```lua
-ctx.mock("C_Item.GetItemInfo", { recording = "C_Item.GetItemInfo(6948)" })
-ctx.mock("C_Item.GetItemInfo", { args = { 6948 }, returns = { "Hearthstone" } })
-```
-
-In a plan's `mocks:` block, write `{ recording: "C_Item.GetItemInfo(6948)" }` or `{ args: [6948], returns: [Hearthstone] }`.
-
-See [`tools/ctprobe/README.md`](https://github.com/NullStatBonus/wow-checkthat/blob/main/tools/ctprobe/README.md) for harvest ranges and status commands.
-
-### 9. Review before committing
+### 8. Review before committing
 
 - **Allowed calls:** The function's final name must start with `Get`, `Is`, `Has`, `Can`, `Num`, or `Unit` (excluding `GetQuestReward`). Arguments may be numbers, `true`, `false`, `nil`, quoted strings, or bare words. Nothing executes as arbitrary code.
 - **Excluded automatically:** CTProbe drops calls that raised errors, calls with a `nil` argument, and calls on `player` or party members. It also strips personal values (character name, realm, GUID, money outside window scenes). Target an NPC instead of a player. Item links drop character level, specialization, and unique ID.
 - **Before committing:** Avoid personal names in arguments. Review the exported JSON before you commit `MyAddon/recordings/` with your addon.
+
+*(Maintainers harvesting static maps, spells, items, atlases, spell flags, traits, or widget tables with `/ctp harvest` should see [Harvest static game data](maintaining.md#harvest-static-game-data).)*
 
 ## Offline block reference
 
@@ -286,15 +260,7 @@ For one client, run `python3 tools/ui_source.py --prepare era --helper Accumulat
 
 For the Era macro editor, run `python3 tools/ui_source.py --prepare era --helper MacroFrame_SaveMacro`. The first result describes the empty startup function. The second confirms that loading Blizzard_MacroUI replaces it and that saving edited text calls EditMacro once. The probe intercepts that call. It does not verify persistence or execute a macro.
 
-Set the printed variable for subsequent commands. After the corresponding check succeeds, add the printed line to `~/.checkthat.env`. For one POSIX shell, use `export CT_UI_SOURCE_ERA="PATH"` or `export CT_UI_SOURCE_FOREVER="PATH"` with the printed path in quotes. If a checkout fails verification, delete the folder or move it aside and retry. If loading fails, report the error. Set the affected variable to an empty string to run packaged checks.
-
-From a development checkout with Git, LuaJIT and the project Python environment, run `make ui-source`.
-The first run downloads the pinned Classic Era and Forever UI files. Later runs reuse clean copies.
-The command checks the commit and census build for each client, runs a dialog test on both,
-then writes the inventories to `build/coverage-ui/`. For subsequent commands in this shell, run
-`export CT_ENV="$PWD/build/ui-source.env"` from the project root. Existing shell variables take priority.
-This leaves your settings files unchanged. If you already use a custom `CT_ENV`, copy the two generated
-paths into that file instead. Only enable UI code from a trusted source.
+Set the printed variable for subsequent commands. After the corresponding check succeeds, add the printed line to `~/.checkthat.env`. For one POSIX shell, use `export CT_UI_SOURCE_ERA="PATH"` or `export CT_UI_SOURCE_FOREVER="PATH"` with the printed path in quotes. If a checkout fails verification, delete the folder or move it aside and retry. If loading fails, report the error. Set the affected variable to an empty string to run packaged checks. (Contributors working inside a CheckThat repository checkout can run `make ui-source`; see [Maintain CheckThat](maintaining.md#checkout-blizzard-ui-source-make-ui-source).)
 
 **Check the result.** `ct doctor` lists each configured folder. For addon tests, `ct test --ui-source` verifies the selected pins and requires providers on every test load. Use `--client era` or `--client forever` to check one local tree. Level 9 JUnit output includes the minimum number of installed Blizzard Lua names across loads as `uiSourceProviders`, with a client suffix when you select a client. Zero means at least one load fell back to packaged behavior. Check the client path with `tools/ui_source.py --prepare era` or `--prepare forever`. An absent count gives no evidence of source loading. `python3 tools/coverage.py` reads the same variables and reports the coverage change.
 
@@ -304,91 +270,8 @@ Use `--ui-helper Accumulate` with `ct offline` or `ct test` to require the named
 
 A positive count alone cannot show which helper ran. Check the provider and its result from your hook. Repeat after reload when the plan tests persistence.
 
-The loader starts Blizzard Lua in the game UI before login events. It does not simulate character selection.
-The settings registrar keeps its captured callbacks. A fresh registrar waits for the two startup events.
-Player models use the stock camera update when available. Changing race or sex after the UI loads
-uses the offline pan calculation because Blizzard caches the original character.
-
-Matching UI source supplies the post-login `SettingsRegistrar.registrants` callbacks on the captured
-non-Mac profiles. Loading definitions does not run those callbacks. A test can call them in order
-to build the stock settings sections. Missing files or a different registration order leave the
-captured slots as stubs.
-
-At level 9 with matching UI source, a trusted test can use `ctx.slash("/randomfavoritepet")` and
-`ctx.slash("/dismisspet")` with a populated `petJournal` fixture. The loader resolves reviewed public
-handlers after existing providers load. It excludes script evaluation and private commands.
-This does not change the commands permitted in imported plans.
-
-On both clients, level 9 keeps `closedInfoFramesAccountWide` separate from `closedInfoFrames`.
-With matching Forever source, `AddPerksProgramTutorials()` uses these completion flags to register watchers.
-Registration does not imply that the Trading Post is available.
-
-With matching source, set `ctx.state({voice={muted=true,speakForMe=true}})` and fire
-`ctx.fire("VOICE_CHAT_MUTED_CHANGED", true)` to test the muted prompt on `ChatFrame3.editBox`.
-The runner handles the window event without connecting to a voice service.
-
-On Classic Era with matching source, `PlayerReportFrame` uses the Blizzard dialog methods.
-Offline tests can inspect the arguments to `C_ChatInfo.ReportPlayer` with a local spy. No report leaves the simulator.
-
-With matching source, `AsyncRequests:CreateAsyncRequest` uses the existing virtual timers and events.
-Use `ctx.fire` to deliver the response and `ctx.advance` to reach the timeout. A stopped request
-ignores late events until you start it again.
-
-The loader also reads the client's compatibility files when available. Their own
-`loadDeprecationFallbacks` check runs at startup. Existing answers take priority.
-A direct legacy alias uses its namespace function and shares its coverage classification.
-For example, `GetSpellQueueWindow` uses `C_Spell.GetSpellQueueWindow`.
-
-At level 9, `C_AddOnProfiler.MeasureCall` runs the callback and returns its
-measurement followed by all callback results. Use `AddMeasuredCallEvent` on
-the same namespace to record a marker in every active measurement. With UI
-source enabled, Blizzard’s `BenchmarkUtil.RunBenchmark` uses this path.
-Time advances only with the virtual clock (one million ticks per second).
-Byte counts sum increases and decreases in the local Lua heap between samples.
-They include harness overhead and miss allocations freed between samples.
-Use the client to measure actual performance.
-
-To test performance warnings at level 9, supply an engine result with `ctx.character`.
-
-```lua
-ctx.character({ player = { profiler = { message = {
-    type = Enum.AddOnPerformanceMessageType.SpecificAddOnErrorDialog,
-    addOnName = "Example",
-    metric = Enum.AddOnProfilerMetric.PeakTime,
-    metricValue = 40,
-    thresholdValue = 30,
-} } } })
-ctx.advance(10)
-```
-
-These example numbers are synthetic. The offline client returns a copy of the supplied message from
-`C_AddOnProfiler.CheckForPerformanceMessage()`. With no message or with `profiler.enabled = false`,
-the call returns no values. With Blizzard UI source, polling starts when a message is supplied and
-stops when it is cleared. Blizzard's handler skips combat and displays each message type once per UI
-session. No live measurements or telemetry are sent.
-
-With UI source enabled, tests can register the stock visibility settings for action bars 2 through 8.
-The binding confirmation dialog also uses Blizzard's callbacks. Supply the character binding proxy
-when testing that dialog. The loader skips automatic registration of the full settings categories.
-
-With UI source enabled, combat log menus use Blizzard's own Lua and the simulated chat filters.
-The loader skips the combat log startup code. If the source lacks the expected menu section,
-the loader leaves those functions alone. Menu tests check filter state and callbacks. They do not check rendering.
+For level 9 fixture behaviors enabled by Blizzard UI source (`SettingsRegistrar`, `BenchmarkUtil.RunBenchmark`, `C_AddOnProfiler`, `AsyncRequests`, `PlayerReportFrame`, slash handlers, and action bar / combat log menus), see [Character and API state fixtures](fixtures.md#security-table-integrity-and-blizzard-ui-source-behaviors).
 
 ## Older offline levels
 
-New plans use `level: 11`, or `level: 9` when the computer has no copy of Blizzard's UI code. Older plans keep their declared `offline.level` so stricter fake-client checks do not break existing tests:
-
-| Level | What it adds |
-| --- | --- |
-| 1 (default when omitted) | Baseline fake client (`GetBuildInfo` returns `11507`, `issecurevariable` returns `false` for every name). `ct offline` prints a warning. |
-| 2 | Reads `## Interface:` from the TOC for `GetBuildInfo`; `issecurevariable` returns `true` for fake-client globals and `false` for addon globals. |
-| 3 | Real TOC load order, `savedVariables`, `reload` steps, and `groups`. |
-| 4 | Client event lists with payload validation, plus virtual clock and `wait` steps (`C_Timer`). |
-| 5 | Client API and widget surfaces, `tocs` (`--client`), `recordings`, `tooltip` steps and hook paths, Lua `hooks`, script-time budget, and broad API mocking. |
-| 6 | Persistent taint tracking for replaced or mocked game globals. |
-| 7 | Frames, events, combat, addon metadata, and clocks that answer as the game's do, Blizzard's Lua helpers, and measured game data (values, strings, enums, tables beyond `C_`, named frames). Dialogs (`StaticPopup_Show`), chat output, slash commands, message filters, attributes and state drivers, tooltip text regions, async item data (`uncachedItems`), and character switching (`character`, `perCharacter`). |
-| 8 | Dependencies from sibling folders, TOC conditions and variables, XML frames and Blizzard's templates, typed widget methods and one metatable per widget type, and default answers for the character, the place, settings, addons, addon messages, encoding and Blizzard's Lua helpers. |
-| 9 | Typed default answers for documented game functions (marked `(typed default)` in the answered-nothing report), an idle character's bags and no skill lines, next-frame timers made in a timer callback, virtual fonts, census child keys as frames, about 1,300 more Blizzard templates, `WorldMapFrame` data providers and pins, curve objects, `ScrollBox` tree views, more of Blizzard's Lua helpers and idle-character answers, and any TOC field from `GetAddOnMetadata`. |
-| 10 | Level 9 with Blizzard's own UI code on every load. |
-| 11 (current) | Level 10 with a server that replies later. Forever hides who a unit is in a dungeon. |
+New plans use `level: 11`, or `level: 9` when the computer has no copy of Blizzard's UI code. Older plans keep their declared `offline.level` so stricter fake-client checks do not break existing tests. See the full [Offline levels 1–11 comparison table](offline-levels.md#offline-levels-111) for exact differences at every level, plus [Level 11](offline-levels.md#level-11), [Shared server](offline-levels.md#shared-server), and [Secret values](offline-levels.md#secret-values).

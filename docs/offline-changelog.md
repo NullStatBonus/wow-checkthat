@@ -10,7 +10,7 @@ This page shows how offline testing evolves: `ct test`, `ct offline`, the fake c
 
 Each section is one commit on `main`, newest first. Commits that change nothing for offline testing are left out. A pull request adds its own section at the top, without a commit link. The next one fills in that link.
 
-A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Test your addon's Lua](addon-tests.md) for how to use each feature.
+A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Offline levels, shared server, and secret values](offline-levels.md) for how each level works, and [Test your addon's Lua](addon-tests.md) for how to write tests.
 
 ## 2026-12-31 · [#1290](https://github.com/NullStatBonus/wow-checkthat/pull/1290)
 

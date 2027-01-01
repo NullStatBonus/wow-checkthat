@@ -8,7 +8,7 @@
 
 CheckThat 1.9.0 can catch a clipped label even when the Lua test says the right text is present (in-game version 2 plans require CheckThat 1.6.0 or newer). Start with a preview. Then run a browser check that can fail your build. The examples run on Classic Era and Forever without WoW. LootCheck shows a saved drop and a scroll regression. RowCheck is the minimal selection regression example.
 
-**Does your addon attach to a Blizzard window?** See [Blizzard windows](stock-windows.md) for the reviewed hosts, tabs, and triggers (or open `docs/stock-windows.html` locally in a browser for full filtering across all frames), then [try the stock window example](addon-tests.md#test-against-a-blizzard-window).
+**Does your addon attach to a Blizzard window?** See [Blizzard windows](stock-windows.md) for the reviewed hosts, tabs, and triggers (or open `docs/stock-windows.html` locally in a browser for full filtering across all frames), then [try the stock window example](#test-against-a-blizzard-window).
 
 ## Preview a test without installing Playwright
 
@@ -69,7 +69,7 @@ Open `build/loot-first-look/index.html` and compare `loot.track` with `loot.visi
 - **Players** need only the CheckThat addon. Use CheckThat 1.6.0 or newer to import a version 2 plan. Existing version 1 plans still work.
 - **Automated visual checks** need a matching [CheckThat toolkit](setup.md), Python 3, PyYAML, jsonschema, LuaJIT, Node.js 22, npm, Playwright and Chromium. CheckThat calls Playwright directly. Ordinary Lua tests need no browser.
 - **Agent browser access** uses [Playwright MCP](https://github.com/microsoft/playwright-mcp). Install it to let an agent inspect a local preview, take a snapshot or try a click. Install the Playwright library for automated checks even if MCP is already connected.
-- **Local fidelity** needs matching game assets. Use [local assets](addon-tests.md#optional-browser-review) for a real addon. `--visual-profile synthetic` strips `Fonts\FRIZQT__.TTF` so the bundled examples run without game files (other WoW fonts or custom fonts still require local assets). Its fallback font is suitable for testing the harness only.
+- **Local fidelity** needs matching game assets. Use [local assets](#private-artwork) for a real addon. `--visual-profile synthetic` strips `Fonts\FRIZQT__.TTF` so the bundled examples run without game files (other WoW fonts or custom fonts still require local assets). Its fallback font is suitable for testing the harness only.
 
 ### Install the browser once
 
@@ -166,7 +166,151 @@ Lua checks the saved item ID and scroll position. On each client, a real browser
 
 The final check is in game. [Import the compiled plan](../examples/LootCheck/README.md#check-in-game) and select Emberglass Blade. After reload, without scrolling, confirm the full name and gold bookmark are visible at the bottom of the list. The native font and layout need a player's review.
 
-For your own addon, [bind a card to a Lua frame](addon-tests.md#verify-rendered-plan-cards), [declare the expected result](authoring-plans.md#declare-rendered-checks) and [verify the handoff](verification.md#verify-the-rendered-handoff). Use the default local profile and your private assets for real layout decisions.
+For your own addon, [bind a card to a Lua frame](#verify-rendered-plan-cards), [declare the expected result](authoring-plans.md#declare-rendered-checks) and [verify the handoff](verification.md#verify-the-rendered-handoff). Use the default local profile and your private assets for real layout decisions.
+
+## Optional browser review
+
+Use a toolkit with `ct.API` 9 or newer for these options. Ordinary `ct test` runs need no visual assets, server, Node, or browser. From a [working copy](#preview-a-test-without-installing-playwright), save `index.html` and `scenes.json` under a private output directory. Choose a dedicated directory for each recording you want to keep; a repeat run replaces the previous timeline.
+
+```sh
+ct test examples/RowCheck --render build/row-view --capture-interval 250
+```
+
+Open `index.html` locally, choose a client and test, play the timeline or select a step, and click a widget to inspect identity, bounds, clipping, opacity, and input state. **Save PNG** exports the scene. The warning list flags unresolved anchors (a widget or its anchor target has no point), approximate text measurements, missing art, unreadable font files, or atlases without usable coordinates. A label without an explicit size takes its estimated text size so anchored labels stay clear.
+
+The preview draws gradients from `SetGradient`, and text shadows from `SetShadowColor`/`SetShadowOffset` or from a custom font object. An `EditBox` gets generic input-box chrome only when a template with `Input` or `SearchBox` in its name supplies one. The 20 most common game fonts (`GameFontNormal`, `GameTooltipText`, `QuestTitleFont`, etc.) use their measured shadow (or none); other game fonts keep a generic shadow. On Classic Era, a font string with only `SetFont` and no font object shows no shadow at all, as in the game. In a repository checkout, run `examples/PaintCheck` to inspect each case.
+
+Level 9 capture records assertions, test exit, and hook failures; `--capture-interval MS` samples after virtual frames at that interval. Consecutive identical frames share one scene, and reloads start a new widget identity range. To check overlapping windows, capture before and after `Raise()` or `Lower()` (peers at equal strata and frame level follow parent/child mouse-focus order). Use `painted` for visible contribution and `receivesPointer` for hit testing—a transparent frame can intercept clicks.
+
+```lua
+local driven = ctx.capture and ctx.capture("row.select")
+if not driven then ctx.click(ctx.ns.selectLast) end
+ctx.eq(RowCheckDB.selected, 12, "last row selected")
+```
+
+### Private artwork
+
+Use `--art DIR` for a local extracted tree containing `Interface` and `Fonts`, or files named by numeric file ID (also checks client/build subfolders such as `era/1.15.9.71313/` and an optional `listfile.csv` with `123;Interface/Icons/example.blp` rows). The tested addon's own referenced media loads from its folder.
+
+Use `--wow DIR` for a local WoW installation with `.build.info`, `Data`, and the matching build (requires the ANSI build of CascLib 3; set `CT_CASCLIB` to the absolute library path if needed). PNG, uncompressed 32-bit TGA, and supported fonts work directly; BLP and RLE-compressed or 24-bit TGA require Pillow in the Python environment used by `ct`. No assets are downloaded. The private cache lives at `$XDG_CACHE_HOME/checkthat/visual` or `~/.cache/checkthat/visual`. Keep captures, images, and baselines local.
+
+With an explicit `ctx.character` screen size and the matching Friz font file on Forever or [Era 71313](contracts.md#era-panel-calibration), the viewer [estimates font size and line height](contracts.md#forever-panel-calibration) on the physical pixel grid (affected widgets appear in `estimatedFontIds`). On Forever (builds 71542 / 71619) and Era 71313, the simulator also estimates plain Friz widths at sizes 10 and 12 from saved samples without local font files when screen height is set.
+
+### Compare approved screenshots
+
+With Playwright and Chromium installed and available on `NODE_PATH` (matching Playwright version, browser version, platform, scale, and local art across runs):
+
+```sh
+ct visual approve build/row-view --name "last row survives reload"
+ct visual test build/row-view --name "last row survives reload"
+```
+
+Inspect scenes before approving. The default baseline catalog is `<capture>.baselines` (override with `--baselines DIR`). Approval replaces the selected catalog atomically; test mode leaves references unchanged and checks control state, bounds, clipping, overlap, and pixel differences (`visual-results/results.json`, `junit.xml`, actual/expected/diff PNGs). Changed/missing baselines or layout errors fail; warnings alone give an incomplete verdict and exit `3`. Failed or incomplete runs cannot be approved. (`ct visual` is a maintainer/preview command; use `ct check-plan --visual` for the stable author handoff gate.)
+
+### Drive a paused test
+
+Select one test and client, start a live session, and open the private loopback URL printed in the terminal:
+
+```sh
+ct test examples/RowCheck --client era --name "last row survives reload" \
+  --render build/interactive --live --pause-at row.select
+```
+
+Click, scroll, hover, drag, type, advance virtual time, inspect widgets, and click **Resume test** to return control to Lua. `ctx.capture(...)` returns `true` after a successful click, key, edit, drag, or scroll, and `false` for static capture or observation-only pauses (`ctx.capture` is `nil` outside visual runs). Always assert the resulting Lua state. If an input handler throws, CheckThat aborts the session and leaves earlier recordings untouched. A new `input.json` requires a unique test match; sessions expire after 30 minutes.
+
+Playwright scripts can drive the same URL by role or `#scene` `data-name` / `data-id`, awaiting `page.evaluate(() => window.ctView.idle())` after input and clicking `#resume`. Replay a saved `input.json` against the exact same test, client, build, checkpoint, and scene:
+
+```sh
+ct test examples/RowCheck --client era --name "last row survives reload" \
+  --pause-at row.select --replay-input build/interactive/input.json \
+  --render build/replayed
+```
+
+### Test against a Blizzard window
+
+Prepare the [pinned Blizzard UI sources](offline-and-recordings.md#run-blizzards-own-ui-lua-optional) (`ct setup --ui-source`). Check [Blizzard windows](stock-windows.md) (or open `docs/stock-windows.html` locally for full filtering) to see supported hosts on each client, and [What level 9 cannot test](level-9-gaps.md) for what changes without UI source.
+
+Save this as `MyAddon/tests/test_auction.lua`:
+
+```lua
+local ct = ...
+
+ct.test("stock auction window", { level = 9, failOnError = true }, function(ctx)
+    ctx.state({ auctions = { open = true, rows = {} } })
+    local era = ctx.client == "era"
+    local host = era and AuctionFrame or AuctionHouseFrame
+    local addon = era and "Blizzard_AuctionUI" or "Blizzard_AuctionHouseUI"
+    ctx.ok(C_AddOns.IsAddOnLoaded(addon), "stock addon loaded")
+    ctx.ok(host and host:IsVisible(), "auction window visible")
+    ctx.ok(host:GetWidth() > 0 and host:GetHeight() > 0, "window has size")
+    if ctx.capture then ctx.capture("auction.open", { Host = host }) end
+    ctx.state({ auctions = { open = false } })
+    ctx.ok(not host:IsShown(), "auction window closed")
+end)
+```
+
+```sh
+ct test MyAddon --ui-source --render build/auction-review
+```
+
+These level 9 fixtures exercise stock hosts on both Era and Forever pins:
+
+| Window | Fixture prerequisites and opening path | Interaction |
+|---|---|---|
+| Auction | `ctx.state({auctions={open=true,rows={}}})`. Enable the service and use an eligible account. | `AuctionFrame` on Era, `AuctionHouseFrame` on Forever. Stock tabs and close/reopen. |
+| Trainer | Set `ctx.character` money and `trainer.services` (available service with spell, cost, icon; Era also needs a header row). Call `OpenTrainer()`. | `ClassTrainerFrame`. Click Train and check money/service status. `CloseTrainer()`. |
+| Mail | Set `ctx.character` money, `mail.open=true`, `mail.draft={price=30}`, and an inbox row with sender, subject, and icons. | `MailFrame`. Check inbox row and both mail tabs. `CloseMail()`. |
+| Merchant | Set `ctx.character` money and `merchant.items` (item ID, name, price, quantity, `numAvailable`, texture, link). Call `ctx.advance(1/32)`. | `MerchantFrame`. Check a purchase and Buyback tab. `CloseMerchant()`. |
+| Macro editor | Seed `ctx.character({macros={{name="Editor",icon=134400,body="/say initial"}}})`. Call `MacroFrame_LoadUI()` and `MacroFrame_Show()`. | Edit `MacroFrameText` via `ctx.type`. `HideUIPanel(MacroFrame)` saves. |
+| Color picker | Call `ColorPickerFrame:SetupColorPickerAndShow` with RGB, opacity, `hasOpacity`, `swatchFunc`, and `cancelFunc`. | `SetColorRGB` on frame (Era) or `frame.Content.ColorPicker` (Forever), click Okay/Cancel, assert callback values. |
+
+For resize tests, call `SetWidth`, `SetHeight`, or `SetSize` and inspect `OnSizeChanged` layout, visibility, bounds, and clipping at each captured size (repeating the same size fires no second notification). Keep native resize dragging, color-picker swatch input, protected actions, server outcomes, and final pixel rendering in your in-game plan.
+
+### Verify rendered plan cards
+
+Prepare these files for the format 2 rendered handoff gate:
+
+1. Put the Lua test in `MyAddon/tests/` with `scenario`, `predicts`, `ctx.run("start")`, and guarded `ctx.capture(cardID, { Alias = frame })` calls using live frame references.
+2. Register the scenario and exact required assertion labels per client in `MyAddon/tests/scenarios.json` (distinct label per card).
+3. Add a detecting fault per critical scenario in `MyAddon/tests/faults.json` (all foundation scenarios and, by default, feature scenarios; noncritical features may set `"critical": false` on the review card).
+4. Declare `visual:` on every expanded card in `plans/rendered.yaml` ([format 2 schema](authoring-plans.md#declare-rendered-checks)), including `exclude: nonvisual` or `exclude: native-only`. Each selected client needs at least one rendered check.
+5. Map every expanded card ID in sibling `plans/rendered.review.json` (format 1; see [RowCheck's review](../examples/RowCheck/plans/rendered.review.json) and [Connect cards to tests](verification.md#connect-cards-to-tests)).
+6. Supply local assets with `--art DIR` or `--wow DIR` where required (missing visual dependencies exit `3`).
+
+For an after-action observation, capture immediately after the named assertion before changing state or advancing time:
+
+```lua
+if ctx.capture then
+    ctx.capture("row.restore", { SelectedLabel = ctx.ns.last })
+end
+```
+
+For a before-action input card, place the checkpoint before the fallback Lua click:
+
+```lua
+local driven = ctx.capture and ctx.capture("row.select", { SelectButton = ctx.ns.selectLast })
+if not driven then ctx.click(ctx.ns.selectLast) end
+ctx.eq(RowCheckDB.selected, 12, "last row selected")
+```
+
+Run the rendered gate:
+
+```sh
+ct check-plan MyAddon plans/rendered.yaml --visual --art /path/to/private/art --build-dir build/rendered --out build/rendered.json
+```
+
+Inspect `plans[].visual.cases[]` in JSON (and any diagnostic crop saved beside it) plus `build/rendered.junit.xml`. See [Verify the rendered handoff](verification.md#verify-the-rendered-handoff) for exit codes (`0` pass, `1` regression, `2` setup/input error, `3` incomplete evidence).
+
+### Rendered verification rules
+
+During `ct check-plan --visual`, CheckThat's visual observer (`tools/visual/capture.lua`) enforces these strict integrity rules:
+
+- **Target eligibility & binding:** `bindings` must map **only** the card's declared `visual.target` alias (extra or unknown aliases fail) to a single live, visible, addon-created frame anchored under `UIParent` from the current load (frames from a previous load, detached frames, or zero-size/hidden/zero-alpha frames fail).
+- **Assertion adjacency:** An `at: after` checkpoint must run immediately after its card's named assertion with the exact same encoded scene, reload epoch, and virtual clock timestamp (`st.now`). An `at: before` checkpoint without `input` must match its following assertion's scene, epoch, and timestamp. Every required card must hit its checkpoint and assertion exactly once.
+- **Input integrity (`visual.input`):** The bound button must have a primary `OnClick` handler (unchanged during dispatch), must not have been directly clicked via `ctx.click` or `Button:Click()` before or during the reviewed input, and must receive a browser left-click within `1` UI unit of its center that fires `OnClick` the exact expected number of times (`callbacks: 1`).
+- **Observed effect required:** A reviewed browser click must produce an observable effect—either recording a new `CheckThat.Report` fact or changing visible rendered state (excluding template button chrome textures on the clicked button itself). A no-op handler fails with `click had no observed effect`.
+- **Read-only checkpoints & completion:** A read-only checkpoint (`at: after`, or `at: before` without `input`) rejects any browser input event, and the Lua test must finish cleanly on the same client build after the browser observes the checkpoint.
+- **Session & image bounds:** Interactive `--live` sessions expire after 30 minutes; calibration PNG comparisons require images under 16 MiB, `8192 × 4320`, and 16 million pixels.
 
 ## Optional agent setup
 

@@ -124,7 +124,7 @@ Run the same command as CI before asking someone to play the plan in WoW. It als
 ct check MyAddon plans/myaddon.yaml --strict
 ```
 
-For format 2 plans, run the rendered gate with the same browser and assets as CI. Send the compiled import from that successful check. Leave the native observations for the tester. See [Verify rendered plan cards](addon-tests.md#verify-rendered-plan-cards).
+For format 2 plans, run the rendered gate with the same browser and assets as CI. Send the compiled import from that successful check. Leave the native observations for the tester. See [Verify rendered plan cards](visual-setup.md#verify-rendered-plan-cards).
 
 ## 5. Optional: `AGENTS.md` snippet for coding agents
 
