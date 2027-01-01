@@ -83,6 +83,17 @@ local function intersect(clip, r)
                 math.max(0,math.min(clip[2]+clip[4],r[2]+r[4])-y)}
 end
 
+-- Turned or repeated coordinates (upper left, lower left, upper right, lower right) need all eight values. The second answer is
+-- true when the corners are no parallelogram: the viewer places the fourth corner from the other three.
+local function looped(uv)
+    local out = uv[1]~=uv[3] or uv[5]~=uv[7] or uv[2]~=uv[6] or uv[4]~=uv[8]
+    for i=1,8 do
+        if type(uv[i])~="number" then return false end
+        out = out or uv[i]<0 or uv[i]>1
+    end
+    return out, math.abs(uv[3]+uv[5]-uv[1]-uv[7])>1e-6 or math.abs(uv[4]+uv[6]-uv[2]-uv[8])>1e-6
+end
+
 -- The colors a gradient gives: { direction, first, last }, from left to right or from bottom to top. base: the solid color under it.
 local function gradientOf(f, s, base)
     local call = (rawget(f,"calls") or {}).SetGradient
@@ -317,11 +328,20 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
                 if w.color then n.color={w.color[1],w.color[2],w.color[3],1} end
                 if kind=="Texture" or kind=="MaskTexture" or kind=="Line" then
                     local c = s["ColorTexture!"] or (rawget(f,"calls") or {}).SetColorTexture
+                    if c == w.colorReplaced then c=nil end -- a file or an atlas came after the solid color
                     if c then n.color={c[1],c[2],c[3],c[4] or 1} end
                     n.gradient=gradientOf(f,s,c and n.color)
                     if n.gradient and not c then n.color=nil end -- the gradient replaced the vertex color
-                    if type(w.texture)=="string" or type(w.texture)=="number" then n.texture=w.texture end
-                    n.atlas=recorded.atlas or s.atlas
+                    if c then -- the vertex color multiplies the solid color, which replaced a file or an atlas
+                        if w.color and not n.gradient then for i=1,3 do n.color[i]=(n.color[i] or 0)*w.color[i] end end
+                    else
+                        if type(w.texture)=="string" or type(w.texture)=="number" then n.texture=w.texture end
+                        n.atlas=not w.atlasReplaced and (recorded.atlas or s.atlas) or nil
+                        -- SetStatusBarTexture also takes the name of an atlas. A file has a folder.
+                        if w.atlasReplaced and type(w.texture)=="string" and w.texture~="" and not w.texture:find("[/\\]") then
+                            n.atlas,n.texture=w.texture,nil
+                        end
+                    end
                     if part and part.layer == "BACKGROUND" then n.panelSlice=true end
                     -- The 71313 sheet contains two tiled strips absent from its census.
                     -- Replace only the generic 16-unit height on an original stock center.
@@ -349,8 +369,17 @@ local function snapshot(W, rect, scale, level, strata, size, mouse)
                             n.approx=nil
                         end
                     end
+                    -- A color without a file, an atlas or a solid color under it paints nothing.
+                    if kind=="Texture" and not (c or n.texture or n.atlas) then n.color,n.gradient=nil,nil end
                     local uv=s.texCoord
-                    if uv then n.uv={uv[1],uv[5],uv[2],uv[4]} end
+                    if uv then
+                        n.uv={uv[1],uv[5],uv[2],uv[4]}
+                        local eight,skewed = looped(uv)
+                        if eight and not n.atlas then
+                            n.uv8={unpack(uv,1,8)}
+                            if skewed and n.texture then n.approx=(n.approx and n.approx..", " or "").."Skewed texture coordinates" end
+                        end
+                    end
                     -- Fill absent UVs only for the original XML texture on its named button part.
                     if not uv and n.texture and parent and rawget(parent,"template")=="UIPanelButtonTemplate" then
                         for key,art in pairs(panelSlices) do

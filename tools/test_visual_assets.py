@@ -74,6 +74,21 @@ class VisualAssets(unittest.TestCase):
         self.assertTrue(data[a["fontAsset"]].startswith("data:font/ttf;base64,"))
         self.assertEqual(len(data), 2)
 
+    def test_white_square_needs_no_game_files(self):
+        nodes = [{"texture": name} for name in (r"Interface\Buttons\WHITE8X8", "interface/buttons/white8x8.BLP")]
+        other = {"texture": r"Interface\Buttons\WHITE8X8-Other"}
+        data = self.render(*nodes, other)
+        self.assertEqual(nodes[0]["asset"], nodes[1]["asset"])
+        self.assertTrue(data[nodes[0]["asset"]].startswith("data:image/png;base64,"))
+        self.assertNotIn("approx", nodes[0])
+        self.assertEqual(other.get("approx"), "missing texture")
+        # A file of the game comes first.
+        (self.art / "Interface/Buttons").mkdir(parents=True)
+        (self.art / "Interface/Buttons/white8x8.png").write_bytes(PNG)
+        own = {"texture": r"Interface\Buttons\WHITE8X8"}
+        self.render(own, art=self.art)
+        self.assertNotEqual(own["asset"], nodes[0]["asset"])
+
     def test_atlas_per_client_respects_existing_uv(self):
         for client, build, file_id, top in [("era", "1.15.9.71313", 1536801, 0.25439453125),
                                             ("forever", "1.60.1.71427", 8063723, 0.19091796875)]:

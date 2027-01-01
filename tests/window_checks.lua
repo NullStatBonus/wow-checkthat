@@ -31,6 +31,7 @@ M.open = {
     PetFrame = part(function(ctx) ctx.character({ pet = { name = "Paws", level = 10 } }) end, function(ctx) ctx.character({ pet = false }) end),
     StanceBar = part(function(ctx) ctx.character({ player = { forms = { { name = "Bear Form", spellID = 5487, formID = 5, icon = 132276 } } } }) end,
         function(ctx) ctx.character({ player = {} }) end),
+    BasicMessageDialog = part(function() SetBasicMessageDialogText("The addon did not load") end, function() BasicMessageDialog:Hide() end),
     StaticPopup1 = part(function(ctx) ctx.fire("DUEL_REQUESTED", "Ann") end, function() StaticPopup_HideAll() end),
     StaticPopup2 = part(function(ctx) ctx.fire("DUEL_REQUESTED", "Ann"); ctx.fire("CHANNEL_PASSWORD_REQUEST", "Club") end, function() StaticPopup_HideAll() end),
     RaidWarningFrame = part(function() RaidNotice_AddMessage(RaidWarningFrame, "Move out", ChatTypeInfo.RAID_WARNING) end),

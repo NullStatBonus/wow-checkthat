@@ -12,6 +12,16 @@ Each section is one commit on `main`, newest first. Commits that change nothing 
 
 A level sets how closely the fake client follows the game. An entry marked "Changed" or "Fixed" can change the result of a test. See [Offline levels, shared server, and secret values](offline-levels.md) for how each level works, and [Test your addon's Lua](addon-tests.md) for how to write tests.
 
+## 2027-01-01 · [#1314](https://github.com/NullStatBonus/wow-checkthat/pull/1314)
+
+- Fixed: **Backdrops in the browser preview.** `ct test --render` now draws the background and border of a `BackdropTemplate` frame. Before, the pieces had no position at level 9, `WHITE8X8` was a striped placeholder, and the top and bottom borders were missing. A frame with only a `bgFile` no longer shows a white border.
+- Fixed: **Image colors in the browser preview.** `SetVertexColor` now colors an image and a `SetColorTexture` texture. Before, both kept their own color. The last of `SetTexture`, `SetAtlas`, and `SetColorTexture` decides what shows, and a status bar can take the name of an atlas.
+- Fixed: **Backdrop piece positions at level 9.** `GetLeft`, `GetWidth`, and similar calls on a backdrop piece now give its place, as at levels 10 and 11.
+- Fixed: **No stock message in front of the preview.** At levels 10 and 11, "Couldn't load Blizzard_GroupFinder_VanillaStyle: Missing" covered the middle of each scene. From level 9, `C_AddOns.LoadAddOn` now loads this addon, as the game does at login.
+- Fixed: **Fonts of button labels at levels 10 and 11.** A `<ButtonText>` label now takes the `<NormalFont>` of its button. Before, the label of a stock tab had size 12 and not 10, and Classic Era tabs were too narrow.
+- Fixed: **The same scene in each run.** A frame pool now gives its frames back in a fixed order. Before, `--replay-input` could stop on WoW Forever with "Recording scene or target changed".
+- Fixed: **Stable `painted` checks.** A browser redraw that changes a color by one level no longer gives "Browser paint did not settle".
+
 ## 2026-12-31 · [#1290](https://github.com/NullStatBonus/wow-checkthat/pull/1290)
 
 - Changed: **Faster test start on macOS and Linux.** At level 9 and up, `ct test` prepares one client for each game version. It runs each test in its own copy, with files and tests in parallel, while `-j 1` runs one client after the other. Seven test suites of six addons took about 6 minutes together and not 22 (level 11, both clients). The order and content of the report stay the same, and `C_AddOns.LoadAddOn` keeps loaded addons in the addon list. `CT_ZYGOTE=0` uses the older sharing mode, and `CT_FORK=0` loads the addon for each test. See [Fast test start and cache](addon-tests.md#fast-test-start-and-cache).

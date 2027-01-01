@@ -111,7 +111,7 @@ Windows below open, show their named controls, close, and reopen at level 10/11 
 | `BackpackTokenFrame` | `Blizzard_TokenUI` | `On the screen after the login` | 3 |
 | `BagsBar` | `Blizzard_MainMenuBarBagButtons` | `On the screen after the login` | 6 |
 | `BankFrame` | `Blizzard_UIPanels_Game` | `ctx.state({bank={open=true, [0]={canView=true, tabs={}}}})` | 33 |
-| `BasicMessageDialog` | `Blizzard_SharedXML` | `On the screen after the login` | 2 |
+| `BasicMessageDialog` | `Blizzard_SharedXML` | `M.open in tests/window_checks.lua` | 2 |
 | `BattlefieldFrame` | `Blizzard_UIPanels_Game` | `ShowUIPanel(BattlefieldFrame)` | 21 |
 | `BonusRollFrame` | `Blizzard_UIPanels_Game` | `BonusRollFrame:Show()` | 8 |
 | `Boss1TargetFrame` | `Blizzard_UnitFrame` | `M.open in tests/window_checks.lua` | 20 |
@@ -292,7 +292,7 @@ Windows below open, show their named controls, close, and reopen at level 10/11 
 | `BagItemSearchBox` | `Blizzard_UIPanels_Game` | `M.open in tests/window_checks.lua` | 1 |
 | `BagsBar` | `Blizzard_MainMenuBarBagButtons` | `On the screen after the login` | 9 |
 | `BankFrame` | `Blizzard_UIPanels_Game` | `ctx.state({bank={open=true, [0]={canView=true, tabs={}}}})` | 64 |
-| `BasicMessageDialog` | `Blizzard_SharedXML` | `On the screen after the login` | 2 |
+| `BasicMessageDialog` | `Blizzard_SharedXML` | `M.open in tests/window_checks.lua` | 2 |
 | `BattlePetTooltip` | `Blizzard_FrameXML` | `BattlePetTooltip:Show()` | 1 |
 | `BonusObjectiveTracker` | `Blizzard_ObjectiveTracker` | `M.open in tests/window_checks.lua` | 3 |
 | `BonusRollFrame` | `Blizzard_UIPanels_Game` | `BonusRollFrame:Show()` | 9 |

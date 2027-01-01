@@ -97,9 +97,10 @@ async function observe(page, targetId, visual) {
       const [a,b,restored,clear,clearHidden]=images
       let painted=false, obscured=false, stable=true
       for(let i=0;i<a.length;i+=4) {
-        const changed=(first,second)=>[0,1,2,3].some(ch=>first[i+ch]!==second[i+ch])
+        const changed=(first,second,level=0)=>[0,1,2,3].some(ch=>Math.abs(first[i+ch]-second[i+ch])>level)
         const contribution=changed(a,b)
-        if (changed(a,restored)) stable=false
+        // Chromium can redraw the restored text one color level off.
+        if (changed(a,restored,1)) stable=false
         if (contribution) painted=true
         if (clear && changed(clear,clearHidden) && !contribution) obscured=true
       }

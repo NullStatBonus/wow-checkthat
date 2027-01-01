@@ -436,4 +436,49 @@ for _, entry in ipairs(W.BOTH) do
         W.withState(9, function() T.eq(C_Item.DoesItemExistByID(2589), false, "level 9 keeps its answer") end, toc, nil, H.uiSourceDir(client))
     end) end
 end
+-- What the browser preview of a level 10 or 11 test showed wrong, or in another way each run (#1294, #1313).
+for _, entry in ipairs(W.BOTH) do
+    local client, toc = unpack(entry)
+    local source = H.uiSourceDir(client)
+    if source then
+        test(client .. ": a tab's label takes the small font of its template, and the tab fits it", function()
+            W.withRealData() -- the sizes of the tab art
+            W.withState(10, function()
+                local panel = CreateFrame("Frame", nil, UIParent)
+                local tab = CreateFrame("Button", "CTFontTab", panel, "PanelTabButtonTemplate")
+                tab:SetText("Sample tab"); panel:Hide(); panel:Show()
+                T.eq(tab.Text:GetFontObject(), GameFontNormalSmall); T.eq(select(2, tab.Text:GetFont()), 10)
+                T.eq(tab:GetWidth(), tab.Text:GetStringWidth() + (client == "era" and 24 + 2 * 35 or 20)) -- Era adds both 35 wide ends
+            end, toc, nil, source)
+        end)
+        test(client .. ": a released pool gives its frames back in a fixed order", function()
+            W.withState(10, function()
+                local pool, first = CreateFramePool("Frame", UIParent), {}
+                for i = 1, 20 do first[i] = pool:Acquire() end
+                pool:ReleaseAll()
+                for i = 20, 1, -1 do T.ok(pool:Acquire() == first[i], "frame " .. i) end
+                -- A pool with plain tables too, and a loop inside the loop that releases.
+                local n, mixed = 0
+                mixed = CreateObjectPool(function() n = n + 1; return n % 3 == 0 and {} or CreateFrame("Frame") end, function() end)
+                for _ = 1, 30 do mixed:Acquire() end
+                local seen = 0
+                for object in mixed:EnumerateActive() do
+                    seen = seen + 1; mixed:Release(object)
+                    if seen == 5 then for inner in mixed:EnumerateActive() do T.ok(mixed:IsActive(inner)) end end
+                end
+                T.eq(seen, 30); T.eq(mixed:GetNumActive(), 0)
+                for _ = 1, 30 do mixed:Acquire() end
+                mixed:ReleaseAll(); T.eq(mixed:GetNumActive(), 0, "all released")
+            end, toc, nil, source)
+        end)
+        test(client .. ": the login loads the stock group finder and leaves no message open", function()
+            local loaded, text
+            local r = W.Runner.run({ toc = toc, level = 10, steps = { { hook = "test" } } }, { uiSource = source, hooks = { test = function()
+                loaded = C_AddOns.IsAddOnLoaded("Blizzard_GroupFinder_VanillaStyle")
+                text = BasicMessageDialog:IsShown() and BasicMessageDialog.Text:GetText() or nil
+            end } })
+            T.ok(r.ok, r.steps[1].detail); T.eq(text, nil); T.eq(loaded, true)
+        end)
+    end
+end
 finish()

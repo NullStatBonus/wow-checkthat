@@ -9,6 +9,6 @@ All examples target both **Classic Era** and **WoW Forever**. At default offline
 | **1** | [`HelloCT`](HelloCT/README.md) | Minimal 30-line addon: `ct test`, `scenarios.json`, `faults.json`, `ct check`, `ct verify-addon`, and a format 1 plan (`plans/hello.yaml`). |
 | **2** | [`LootCheck`](LootCheck/README.md) | Native scroll frame + bundled TGA artwork: `--render` timeline, deliberate scroll regression replay, format 2 `ct check-plan --visual`, and in-game handoff. |
 | **3** | [`RowCheck`](RowCheck/README.md) | Scroll selection & persistence across reload: strict two-client `ct verify-addon`, format 2 rendered click + label clipping checks, and `ct replay --fact` numeric discrepancy replay. |
-| **4** | [`PaintCheck`](PaintCheck/README.md) | Visual rendering calibration: `SetGradient`, plain `EditBox` without template chrome, and Era vs Forever font-shadow differences. |
+| **4** | [`PaintCheck`](PaintCheck/README.md) | Visual rendering calibration: `SetGradient`, `SetBackdrop`, image colors, plain `EditBox` without template chrome, and Era vs Forever font-shadow differences. |
 
 Start with [`HelloCT/README.md`](HelloCT/README.md) or follow the guided [Quick Start](../docs/getting-started.md).
