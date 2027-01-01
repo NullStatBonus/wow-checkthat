@@ -6514,8 +6514,9 @@ return function(env)
         end
         return active
     end
-    function Pool:ReleaseAll() for obj in pairs(self.active) do self:Release(obj) end end
-    function Pool:EnumerateActive() return pairs(self.active) end
+    local each = env.bornNext or next
+    function Pool:ReleaseAll() for obj in each, self.active do self:Release(obj) end end
+    function Pool:EnumerateActive() return each, self.active end
     function Pool:EnumerateInactive() return ipairs(self.inactive) end
     function Pool:GetNumActive() return self.numActive end
     function Pool:GetNextActive(current) return next(self.active, current) end
@@ -11129,13 +11130,18 @@ return function(env)
             self.backdropInfo, self.ctBackdropColor, self.ctBackdropBorderColor = nil, nil, nil
         end
         function BD:ApplyBackdrop()
-            if type(self.CreateTexture) == "function" and type(self.backdropInfo) == "table" then
-                for _, piece in ipairs(PIECES) do
-                    if not rawget(self, piece) then
-                        self[piece] = self:CreateTexture(nil, piece == "Center" and "BACKGROUND" or "BORDER")
-                    end
-                    _G.BackdropTemplateMixin.SetupPieceVisuals(self, self[piece], { pieceName = piece })
+            local info = self.backdropInfo
+            if type(self.CreateTexture) == "function" and type(info) == "table" then
+                -- The background reaches under the edge pieces, up to the insets.
+                local center = { layer = "BACKGROUND", x = 0, y = 0, x1 = 0, y1 = 0 }
+                if info.bgFile then
+                    local edge, inset = self:GetEdgeSize(), info.insets or {}
+                    center.x, center.y = (inset.left or 0) - edge, edge - (inset.top or 0)
+                    center.x1, center.y1 = edge - (inset.right or 0), (inset.bottom or 0) - edge
                 end
+                local layout = { Center = center, setupPieceVisualsFunction = _G.BackdropTemplateMixin.SetupPieceVisuals }
+                for _, name in ipairs(PIECES) do layout[name] = layout[name] or {} end
+                _G.NineSliceUtil.ApplyLayout(self, layout)
                 self:SetupTextureCoordinates()
             end
             self:SetBackdropColor(1, 1, 1, 1)

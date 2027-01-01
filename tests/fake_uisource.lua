@@ -1452,6 +1452,9 @@ function M.sandbox(index, st, late, registrants)
                 elseif id == "Blizzard_Deprecated/"..spellTargetFallback then
                     scope.C_SpellBook = {}
                 end
+                if id == "Blizzard_SharedXMLBase/Pools.lua" or id == "Blizzard_SharedXMLBase/SecureTypes.lua" then -- the pools' active objects
+                    scope = setmetatable({ next = st.bornNext, pairs = function(t) return st.bornNext, t end }, { __index = scope, __newindex = scope })
+                end
                 setfenv(chunk, scope)
                 addonTables[addonName] = addonTables[addonName] or {}
                 -- Family and flavor files patch methods before other files inherit them.
@@ -1596,6 +1599,7 @@ function M.load(st, folder, client, env, late)
                             for _, item in ipairs(X.items(X.parse(xml, true), true, true, true)) do
                                 local def = item.def
                                 if def and def.name == name then
+                                    def.tabLayout = true
                                     for _, child in ipairs(def.children) do
                                         if child.buttonText then child.visualLabel = true end
                                     end

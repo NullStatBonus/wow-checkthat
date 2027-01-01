@@ -722,6 +722,35 @@ for _, client in ipairs({"era", "forever"}) do
         T.eq(select(2, f.TopEdge:GetTexCoord()), 3.9375)
         T.eq(select(4, f.RightEdge:GetTexCoord()), 0)
     end)
+    test("backdrop templates: " .. client .. " nine pieces have their places", function()
+        backdropClient()
+        local f = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+        f:SetSize(200, 100)
+        f:SetPoint("CENTER")
+        local function places(names)
+            local out = {}
+            for _, name in ipairs(names) do
+                local p = f[name]
+                out[name] = { p:GetLeft() - f:GetLeft(), f:GetTop() - p:GetTop(), p:GetWidth(), p:GetHeight() }
+            end
+            return out
+        end
+        f:SetBackdrop({edgeFile = "edge", bgFile = "bg", edgeSize = 16, insets = {left = 4, right = 5, top = 6, bottom = 7}})
+        T.same(places({"Center", "TopLeftCorner", "TopRightCorner", "BottomLeftCorner", "BottomRightCorner", "TopEdge", "BottomEdge",
+            "LeftEdge", "RightEdge"}), {
+            Center = {4, 6, 191, 87},
+            TopLeftCorner = {0, 0, 16, 16}, TopRightCorner = {184, 0, 16, 16},
+            BottomLeftCorner = {0, 84, 16, 16}, BottomRightCorner = {184, 84, 16, 16},
+            TopEdge = {16, 0, 168, 16}, BottomEdge = {16, 84, 168, 16},
+            LeftEdge = {0, 16, 16, 68}, RightEdge = {184, 16, 16, 68},
+        })
+        T.eq(f.Center:GetDrawLayer(), "BACKGROUND")
+        T.eq(f.TopEdge:GetDrawLayer(), "BORDER")
+        f:SetBackdrop({bgFile = "bg"}) -- without insets the background fills the frame
+        T.same(places({"Center"}), { Center = {0, 0, 200, 100} })
+        f:SetBackdrop({edgeFile = "edge", edgeSize = 1}) -- without a background file the center stays between the edges
+        T.same(places({"Center", "RightEdge"}), { Center = {1, 1, 198, 98}, RightEdge = {199, 1, 1, 98} })
+    end)
     test("backdrop templates: " .. client .. " colors read through textures and clear removes files", function()
         backdropClient()
         local f = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")

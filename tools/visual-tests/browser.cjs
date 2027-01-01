@@ -329,7 +329,7 @@ async function editorCheck(browser) {
   } finally {await page.close()}
 }
 
-// Gradients, edit boxes without a template and text shadows, read from the painted pixels.
+// Gradients, colored and repeated images, edit boxes without a template and text shadows, read from the painted pixels.
 async function paintCheck(browser) {
   const blank=await browser.newPage(), page=await browser.newPage()
   try {
@@ -337,6 +337,12 @@ async function paintCheck(browser) {
     const image=await blank.evaluate(()=>{
       const c=document.createElement('canvas');c.width=c.height=8
       const g=c.getContext('2d');g.fillStyle='white';g.fillRect(0,0,4,8)
+      return c.toDataURL()
+    })
+    // White on the upper half, transparent on the lower half.
+    const rows=await blank.evaluate(()=>{
+      const c=document.createElement('canvas');c.width=c.height=8
+      const g=c.getContext('2d');g.fillStyle='white';g.fillRect(0,0,8,4)
       return c.toDataURL()
     })
     const box=(id,y,rest)=>({id,kind:'Texture',x:20,y,w:80,h:20,level:1,...rest})
@@ -348,17 +354,26 @@ async function paintCheck(browser) {
       box(4,100,{color:[1,1,1,1],gradient:['HORIZONTAL',[1,1,1,0],[1,1,1,1]]}),
       {id:5,kind:'EditBox',plain:true,text:'a',x:120,y:10,w:80,h:20,level:1},
       {id:6,kind:'EditBox',text:'b',x:120,y:40,w:80,h:20,level:1},
-      {...text,id:7,y:70,shadow:[2,3,1,0,0,.5]}, {...text,id:8,y:100,shadow:false}, {...text,id:9,y:130}
+      {...text,id:7,y:70,shadow:[2,3,1,0,0,.5]}, {...text,id:8,y:100,shadow:false}, {...text,id:9,y:130},
+      // One image in two colors, a turned border strip that repeats along the top, and one that repeats down the side.
+      box(10,10,{x:220,texture:'White',asset:'white',color:[0,.5,1,1]}),
+      box(11,40,{x:220,texture:'White',asset:'white',color:[1,.8,0,1],alpha:.5}),
+      box(12,70,{x:220,texture:'White',asset:'white',color:[1,0,0,1],uv:[0,0,3,3],uv8:[0,3,1,3,0,0,1,0]}),
+      box(13,100,{x:220,h:60,texture:'Rows',asset:'rows',uv:[0,1,0,3],uv8:[0,0,0,3,1,0,1,3]}),
+      // A gradient over three copies side by side, and over a turned strip.
+      box(14,130,{texture:'Rows',asset:'rows',uv:[0,3,0,1],uv8:[0,0,0,1,3,0,3,1],gradient:['HORIZONTAL',[1,0,0,1],[0,0,1,1]]}),
+      box(15,155,{texture:'White',asset:'white',uv:[0,0,3,3],uv8:[0,3,1,3,0,0,1,0],gradient:['HORIZONTAL',[1,0,0,1],[0,0,1,1]]})
     ]
-    await page.setContent(htmlFor({...data,assets:{white:image},runs:[{...run,scenes:[{...scene,nodes}]}]}))
+    await page.setContent(htmlFor({...data,assets:{white:image,rows},runs:[{...run,scenes:[{...scene,nodes}]}]}))
     await page.evaluate(()=>{document.body.classList.add('comparing');document.querySelector('#scene').style.background='black'})
     const shot='data:image/png;base64,'+(await page.locator('#scene').screenshot()).toString('base64')
-    const pixels=await blank.evaluate(async([url,points])=>{
+    const sample=(url,points)=>blank.evaluate(async([url,points])=>{
       const img=new Image();img.src=url;await img.decode()
       const c=document.createElement('canvas');c.width=img.width;c.height=img.height
       const g=c.getContext('2d');g.drawImage(img,0,0)
       return points.map(([x,y])=>[...g.getImageData(x,y,1,1).data].slice(0,3))
-    },[shot,[[40,11],[40,28],[40,41],[40,58],[80,50],[40,71],[80,88],[22,110],[97,110],[190,20]]])
+    },[url,points])
+    let pixels=await sample(shot,[[40,11],[40,28],[40,41],[40,58],[80,50],[40,71],[80,88],[22,110],[97,110],[190,20]])
     const near=(i,want)=>assert(pixels[i].every((v,n)=>Math.abs(v-want[n])<=25),'pixel '+i+': '+pixels[i]+', expected '+want)
     near(0,[255,0,0]); near(1,[0,0,255]) // the second color is at the top
     near(2,[255,0,0]); near(3,[0,0,255]) // the same on an image
@@ -366,6 +381,17 @@ async function paintCheck(browser) {
     near(5,[255,0,0]); near(6,[0,0,255]) // a flipped image keeps the direction
     near(7,[0,0,0]); near(8,[255,255,255])
     near(9,[0,0,0]) // no box behind an edit box without a template
+    pixels=await sample(shot,[[230,20],[290,20],[230,50],[222,73],[298,73],[260,87],[260,105],[260,115],[260,125],[260,145],[260,155]])
+    near(0,[0,128,255]); near(1,[0,0,0]) // the color multiplies the image, and nothing shows where the image is transparent
+    near(2,[128,102,0]) // the same image in another color, half transparent
+    near(3,[255,0,0]); near(4,[255,0,0]); near(5,[0,0,0]) // the whole top strip, white side up
+    for (const i of [6,8,9]) near(i,[255,255,255])
+    near(7,[0,0,0]); near(10,[0,0,0]) // three copies down the side
+    pixels=await sample(shot,[[22,133],[60,133],[97,133],[60,147],[22,158],[97,158],[60,172]])
+    near(0,[250,0,5]); near(1,[128,0,128]); near(2,[9,0,246]); near(3,[0,0,0]) // one gradient across all copies
+    near(4,[250,0,5]); near(5,[9,0,246]); near(6,[0,0,0])
+    pixels=await sample(await page.evaluate(()=>window.ctView.png()),[[230,20],[222,73],[298,73],[260,105],[260,145]])
+    near(0,[0,128,255]); near(1,[255,0,0]); near(2,[255,0,0]); near(3,[255,255,255]); near(4,[255,255,255]) // Save PNG
     const styles=await page.locator('#scene .node').evaluateAll(els=>Object.fromEntries(els.map(el=>
       [el.dataset.id,[el.classList.contains('field'),getComputedStyle(el).textShadow]])))
     assert.equal(styles[5][0],false)
@@ -374,7 +400,7 @@ async function paintCheck(browser) {
     assert.equal(styles[8][1],'none')
     assert.match(styles[9][1],/1px 1px 1px/) // a recording without the key keeps the usual shadow
   } finally {await blank.close();await page.close()}
-  console.log('gradients, plain edit boxes and text shadows passed')
+  console.log('gradients, image colors, turned and repeated images, plain edit boxes and text shadows passed')
 }
 
 async function main() {

@@ -6,7 +6,7 @@ ActionBarButtonEventsFrame|login||nosize|
 ActionBarController|login||nosize|
 BackpackTokenFrame|login|||
 BagsBar|login|||@MainMenuBarBackpackButton:CheckButton;@CharacterBag0Slot:CheckButton;@CharacterBag1Slot:CheckButton;@CharacterBag2Slot:CheckButton;@CharacterBag3Slot:CheckButton
-BasicMessageDialog|login|||Text:FontString=;@BasicMessageDialogButton:Button=
+BasicMessageDialog|way|||Text:FontString=;@BasicMessageDialogButton:Button=
 BuffFrame|login|||AuraContainer:Frame
 CharacterMicroButton|login|||
 ChatFrame1|login|||ScrollToBottomButton:Button;buttonFrame.bottomButton:Button;buttonFrame.downButton:Button;buttonFrame.upButton:Button;buttonFrame:Frame
@@ -189,7 +189,7 @@ ActionBarActionEventsFrame|login||nosize|
 ActionBarButtonEventsFrame|login||nosize|
 ActionBarController|login||nosize|
 BagsBar|login|||@MainMenuBarBackpackButton:ItemButton
-BasicMessageDialog|login|||Text:FontString=;@BasicMessageDialogButton:Button=
+BasicMessageDialog|way|||Text:FontString=;@BasicMessageDialogButton:Button=
 BuffFrame|login|||AuraContainer:Frame
 CharacterMicroButton|login|||
 ChatFrame1|show|||ScrollToBottomButton:Button;FontStringContainer:Frame;buttonFrame:Frame;@ChatFrame1ButtonFrame:Frame

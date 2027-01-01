@@ -1896,7 +1896,7 @@ function X.GetTexCoord(self)
     local t = slots(self).texCoord or { 0, 0, 0, 1, 1, 0, 1, 1 }
     return unpack(t, 1, 8)
 end
-function X.SetAtlas(self, atlas, ...) record(self, "SetAtlas", atlas, ...); slots(self).atlas = atlas; if W[self] then W[self].picture = nil end; slots(self).atlasArgs = pack(...) end
+function X.SetAtlas(self, atlas, ...) record(self, "SetAtlas", atlas, ...); slots(self).atlas = atlas; if W[self] then W[self].picture = nil; H.paintOver(self) end; slots(self).atlasArgs = pack(...) end
 function X.GetAtlas(self) return slots(self).atlas end
 -- A clear can affect multiple getter slots or a hand-written setter.
 local function clearSlots(method, ...)

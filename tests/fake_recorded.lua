@@ -730,6 +730,7 @@ return function(st, rec, ctx)
             M.SetAtlas = function(self, name, useAtlasSize)
                 if not isTexture(self) then return NO end
                 state(self).atlas = name
+                ctx.paintOver(self)
                 if type(name) ~= "string" or name == "" then return end
                 local frames = rawget(self, "_frames8")
                 if frames and frames.recorded10 then

@@ -76,3 +76,28 @@ ns.redGameFont = place(panel:CreateFontString(nil, "OVERLAY", "GameFontNormal"),
 ns.redGameFont:SetText("Red on game font")
 ns.redGameFont:SetShadowColor(1, 0, 0, 1)
 ns.redGameFont:SetShadowOffset(2, -3)
+
+-- A backdrop of the game's plain white square: dark blue up to the insets, with a gold border.
+local white = "Interface\\Buttons\\WHITE8X8"
+ns.backdrop = place(CreateFrame("Frame", "PaintCheckBackdrop", panel, "BackdropTemplate"), 70, 40, -10)
+ns.backdrop:SetPoint("TOPLEFT", 235, -10)
+ns.backdrop:SetBackdrop({ bgFile = white, edgeFile = white, edgeSize = 2, insets = { left = 2, right = 2, top = 2, bottom = 2 } })
+ns.backdrop:SetBackdropColor(0, 0, 0.4, 1)
+ns.backdrop:SetBackdropBorderColor(1, 0.8, 0, 1)
+-- A background only: the border pieces exist, but draw nothing.
+ns.background = place(CreateFrame("Frame", "PaintCheckBackground", panel, "BackdropTemplate"), 70, 30, -56)
+ns.background:SetPoint("TOPLEFT", 235, -56)
+ns.background:SetBackdrop({ bgFile = white })
+ns.background:SetBackdropColor(0.4, 0, 0, 1)
+
+-- One image in two colors. The second one had a solid color before, which the image replaces.
+local function dot(x, r, g, b, solid)
+    local t = place(panel:CreateTexture(nil, "ARTWORK"), 20, 20, -92)
+    t:SetPoint("TOPLEFT", x, -92)
+    if solid then t:SetColorTexture(0, 0, 0, 1) end
+    t:SetTexture(white)
+    t:SetVertexColor(r, g, b, 1)
+    return t
+end
+ns.green = dot(235, 0, 0.8, 0)
+ns.gold = dot(260, 1, 0.8, 0, true)

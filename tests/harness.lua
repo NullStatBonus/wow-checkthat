@@ -848,6 +848,34 @@ local W = setmetatable({}, { __mode = "k" })
 -- whose state reaches it again is never collected, nor its fake client. H.snapshot's restore drops the states made after it (perf/surface-cache).
 local WBORN, wSerial = setmetatable({}, { __mode = "k" }), 0
 local function ws(f) local s = W[f]; if not s then s = {}; W[f] = s; wSerial = wSerial + 1; WBORN[f] = wSerial end; return s end
+-- next over widgets in the order they were made, then the other keys. Lua's own order follows memory addresses, which change from run to
+-- run, so a pool gave the same stock frame another place each time. A loop can release the keys it reaches.
+do
+local walks = setmetatable({}, { __mode = "k" })
+function H.bornNext(t, key)
+    local walk = walks[t]
+    if key == nil then
+        local keys, others, widgets = {}, {}, false
+        for k in next, t do
+            if WBORN[k] then keys[#keys + 1], widgets = k, true else others[#others + 1] = k end
+        end
+        walk = nil
+        if widgets then
+            table.sort(keys, function(a, b) return WBORN[a] < WBORN[b] end)
+            for _, k in ipairs(others) do keys[#keys + 1] = k end
+            walk = { n = #keys, keys = setmetatable(keys, { __mode = "v" }), at = setmetatable({}, { __mode = "k" }) }
+            for i = 1, walk.n do walk.at[keys[i]] = i end
+        end
+        walks[t] = walk
+    end
+    if not walk then return next(t, key) end
+    -- A loop inside this one made a new walk without a key that was released: start with what is left.
+    for i = (key ~= nil and walk.at[key] or 0) + 1, walk.n do
+        local k = walk.keys[i]
+        if k ~= nil and t[k] ~= nil then return k, t[k] end
+    end
+end
+end
 -- A replacement changes only the addon handler on an intrinsic control.
 function H.eventScript(f,ev,fn)
     local frames = rawget(f, "_frames8")
@@ -908,6 +936,12 @@ local function setColor(self, vertex, r, g, b, a)
     local state = ws(self)
     state.color = { colorChannel(r), colorChannel(g), colorChannel(b), colorChannel(a) }
     if vertex then state.alpha = state.color[4] end
+end
+-- A file or an atlas replaces the solid color that the texture has now, and a file also replaces the atlas. The renderer reads this.
+function H.paintOver(self, file)
+    local state = ws(self)
+    state.atlasReplaced = file
+    state.colorReplaced = state.s9 and state.s9["ColorTexture!"]
 end
 local function getColor(self, vertex)
     local state = W[self]
@@ -2053,7 +2087,13 @@ local REAL8 = {
     GetSize = readDimensions,
     SetMinMaxValues = function(self, lo, hi) local s = ws(self); s.lo, s.hi = tonumber(lo) or 0, tonumber(hi) or 0 end,
     GetMinMaxValues = function(self) return W[self] and W[self].lo or 0, W[self] and W[self].hi or 0 end,
-    SetTexture = function(self, tex) local s = ws(self); s.texture = tex; if tex == nil then s.picture = false end; return true end, -- picture: an atlas set before is gone too
+    SetTexture = function(self, tex)
+        local s = ws(self)
+        s.texture = tex
+        H.paintOver(self, true)
+        if tex == nil then s.picture = false end -- an atlas set before is gone too
+        return true
+    end,
     GetTexture = function(self) return W[self] and W[self].texture end,
     SetScrollChild = function(self, c)
         ws(self).scrollChild = c
@@ -6229,6 +6269,11 @@ function H.xmlSize(f, def)
     end
 end
 
+-- Level 10: a <ButtonText> with no font of its own shows the <NormalFont> of its button. A later template can change that font.
+function H.xmlLabelFont(f)
+    local label, font = ws(f).buttonLabel, f:GetNormalFontObject()
+    if label and font and ws(label).buttonFont10 then label:SetFontObject(font); ws(label).needsFont = true end -- GetFont reads the font object
+end
 -- Level 10: the color of a text, the font of a button's label and clampedToScreen, as the XML writes them.
 function H.xmlLook(frames, f, def)
     if not (frames.st and frames.st.level10) then return end
@@ -6238,7 +6283,10 @@ function H.xmlLook(frames, f, def)
         c = type(known) == "table" and known.GetRGBA and { known:GetRGBA() } or nil
     end
     if c and type(f.SetTextColor) == "function" then f:SetTextColor(c[1], c[2], c[3], c[4]) end
-    if def.normalFont10 and type(f.SetNormalFontObject) == "function" and rawget(_G, def.normalFont10) then f:SetNormalFontObject(def.normalFont10) end
+    if def.normalFont10 and type(f.SetNormalFontObject) == "function" and _G[def.normalFont10] then -- made on first read
+        f:SetNormalFontObject(def.normalFont10)
+        H.xmlLabelFont(f)
+    end
     if def.clampedToScreen ~= nil and type(f.SetClampedToScreen) == "function" then f:SetClampedToScreen(def.clampedToScreen) end
 end
 do
@@ -6981,6 +7029,10 @@ function H.xmlChild(frames, parent, c, onLoads)
         local label = c.buttonText or c.visualLabel or (c.buttonText == nil and c.parentKey == "Text") or c.parentKey == "text"
         if c.type == "FontString" and label and parent:IsObjectType("Button") then
             parent:SetFontString(child)
+            if frames.st.level10 and c.buttonText and not c.inherits then
+                ws(child).buttonFont10 = true
+                H.xmlLabelFont(parent)
+            end
             if c.visualLabel then
                 -- PanelTemplates_TabResize clears the width to read the intrinsic label width.
                 local width = child.GetWidth
@@ -7044,7 +7096,12 @@ function H.xmlWidget(def, existing, onError)
     -- Level 9 (#390): a virtual Font is a named font object too (Blizzard_Fonts_Shared FontStyles.xml: <Font name="..." virtual="true">
     -- makes a global font object; the game's virtual flag only matters to frames). Levels 1-8 make no font of it.
     local font = def.type == "Font" or def.type == "FontFamily"
-    if def.virtual and not (font and frames.l9) then if def.name then frames.addonTemplates[def.name] = def end; return end
+    if def.virtual and not (font and frames.l9) then
+        -- Level 10: the two Era tab templates stay as fake_uisource.lua reads them, with the art sizes that the tab resize needs.
+        local known = frames.recorded10 and frames.templates8 and frames.templates8[def.name]
+        if def.name and not (known and known.tabLayout) then frames.addonTemplates[def.name] = def end
+        return
+    end
     if font then
         local mk = rawget(_G, "CreateFont")
         if type(mk) == "function" and def.name then
@@ -7835,7 +7892,11 @@ function H.level8(st, env)
     if st.level9 and env.client == "forever" then onLoadTables["WorldMapFrame.questLogWidth"] = 333 end
     -- WorldMapMixin:OnLoad also sets self.overlayFrames = {} (Blizzard_WorldMap.lua:450; the Cata and Wrath files of classic_era too).
     if st.level9 and env.client == "forever" then onLoadTables["WorldMapFrame.overlayFrames"] = {} end -- measured (gap W22): Era reads nil
-    for path, make in pairs(onLoadTables) do
+    local onLoadPaths = {}
+    for path in pairs(onLoadTables) do onLoadPaths[#onLoadPaths + 1] = path end
+    table.sort(onLoadPaths) -- a first read makes the frame, and the preview numbers frames in the order they are made
+    for _, path in ipairs(onLoadPaths) do
+        local make = onLoadTables[path]
         local fname, key = path:match("^([^%.]+)%.(.+)$")
         if st.surface and st.surface.game and st.surface.game.frames and st.surface.game.frames[fname] then
             local f = _G[fname] -- made on first read
@@ -7885,6 +7946,7 @@ function H.level8(st, env)
     end
     -- Level 9 (#157): Blizzard's own Lua for the names still census stubs, from a local source (tests/fake_uisource.lua). Before the hand
     -- ports below: they skip what it installed, so the real definition wins and the hand port stays where there is no source.
+    st.bornNext, env.bornNext = H.bornNext, H.bornNext
     if st.level9 and (env.uiSource or env.client == "forever") then
         env.emptyBody = H.emptyBody
         local chunk = cachedLoadfile(here .. "/fake_uisource.lua")
@@ -7969,7 +8031,11 @@ function H.level8(st, env)
         if not (env.level9Names and env.level9Names[name]) then put(name, fn, "census") end
     end
     if env.level9 then -- offline level 9 (tests/fake_blizzard.lua): members the census frames keep, and templates the census lost children of
-        for fname, members in pairs(env.frames9 or {}) do
+        local names9 = {}
+        for fname in pairs(env.frames9 or {}) do names9[#names9 + 1] = fname end
+        table.sort(names9) -- as above
+        for _, fname in ipairs(names9) do
+            local members = env.frames9[fname]
             local f = st.surface and st.surface.game and st.surface.game.frames and st.surface.game.frames[fname] and _G[fname]
             if type(f) == "table" then
                 for k, v in pairs(members) do rawset(f, k, v); installed[#installed + 1] = fname .. "." .. k; st.installedFrom[fname .. "." .. k] = "fake_blizzard.lua" end
@@ -8121,7 +8187,7 @@ function H.level8(st, env)
         if fn then
             local ctx = { data = env.data, client = env.client, blizzard = H.blizzardFrames,
                 part = H.state9.getPart, has = H.dataHas, width = function(f) return W[f] and W[f].w or 0 end,
-                visibleLines = H.state9.visibleLines }
+                visibleLines = H.state9.visibleLines, paintOver = H.paintOver }
             for _, path in ipairs(fn()(st, env.recorded or {}, ctx)) do installed[#installed + 1] = path end
         end
     end

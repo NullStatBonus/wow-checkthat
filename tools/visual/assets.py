@@ -21,6 +21,10 @@ CLIENTS = {"era": "_classic_era_", "forever": "_forever_"}
 FRIZ_SHA256 = "73de74d5d63690f29c7f97a9225edc8bd6f89e5103806af3714e4d7bfb9474e9"
 
 
+# Interface\\Buttons\\WHITE8X8, the plain white square that addons color. It needs no game files. (An uncompressed 8 by 8 TGA.)
+WHITE = struct.pack("<3B5x4H2B", 0, 0, 2, 0, 0, 8, 8, 32, 8) + b"\xff" * 256
+
+
 def _relative(name):
     if isinstance(name, str) and 0 < len(name) <= 512 and not re.search(r"[\x00-\x1f:*?]", name):
         path = name.replace("\\", "/")
@@ -302,6 +306,9 @@ class Assets:
             raw = self._read(*key)
         except (OSError, ValueError, AttributeError):
             pass
+        if raw is None and isinstance(key[2], str) and re.fullmatch(
+                r"interface/buttons/white8x8(\.(blp|tga|png))?", key[2].replace("\\", "/"), re.I):
+            raw = WHITE
         self.inputs[key] = hashlib.sha256(raw).hexdigest() if raw is not None else None
         return raw
 

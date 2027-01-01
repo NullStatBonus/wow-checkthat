@@ -165,6 +165,32 @@ function gradient([direction,first,last],flipped,pick) {
   if (flipped) colors.reverse()
   return 'linear-gradient('+(direction==='VERTICAL'?'to top':'to right')+','+colors.join(',')+')'
 }
+// Eight texture coordinates can turn or repeat the image. Repeat it over the part of the texture that they cover, then
+// move that part onto the widget. The fourth corner follows from the other three.
+function tiles(n,src) {
+  const [ax,ay,bx,by,cx,cy]=n.uv8, px=cx-ax, py=cy-ay, qx=bx-ax, qy=by-ay, det=px*qy-py*qx, size=64
+  if (!det) return null
+  const us=[ax,bx,cx,bx+px], vs=[ay,by,cy,by+py], u=Math.floor(Math.min(...us)), v=Math.floor(Math.min(...vs))
+  const el=document.createElement('div')
+  Object.assign(el.style,{position:'absolute',left:0,top:0,transformOrigin:'0 0',flex:'none',
+    width:(Math.max(...us)-u)*size+'px',height:(Math.max(...vs)-v)*size+'px',
+    backgroundImage:'url("'+src+'")',backgroundSize:size+'px '+size+'px',
+    transform:'matrix('+[n.w*qy/det/size,-n.h*py/det/size,-n.w*qx/det/size,n.h*px/det/size,
+      n.w*((u-ax)*qy-(v-ay)*qx)/det,n.h*((v-ay)*px-(u-ax)*py)/det].join(',')+')'})
+  return el
+}
+// The vertex color multiplies each pixel of the image. The node's opacity already holds its alpha.
+function tint(n,el) {
+  const [r,g,b]=n.color, id='tint-'+n.id, ns='http://www.w3.org/2000/svg'
+  const svg=document.createElementNS(ns,'svg'), filter=document.createElementNS(ns,'filter'), matrix=document.createElementNS(ns,'feColorMatrix')
+  Object.assign(svg.style,{position:'absolute',width:0,height:0})
+  for (const [key,val] of Object.entries({id,x:0,y:0,width:1,height:1,'color-interpolation-filters':'sRGB'})) filter.setAttribute(key,val)
+  matrix.setAttribute('values',[r,0,0,0,0, 0,g,0,0,0, 0,0,b,0,0, 0,0,0,1,0].join(' '))
+  filter.append(matrix)
+  svg.append(filter)
+  el.style.filter='url(#'+id+')'
+  return svg
+}
 function asset(key,type) {
   const url = data.assets?.[key]
   return typeof url === 'string' && url.startsWith('data:'+type+'/') ? url : null
@@ -221,7 +247,25 @@ function paint(n, fonts, styled) {
     Object.assign(img.style,{width:100/u+'%',height:100/v+'%',left:-100*Math.min(l,r)/u+'%',top:-100*Math.min(t,b)/v+'%'})
     if (l>r || t>b) s.transform='scale('+(l>r?-1:1)+','+(t>b?-1:1)+')'
     el.append(img)
-    if (n.gradient) {
+    const tiled=n.uv8 && tiles(n,src)
+    if (tiled) {
+      // The image stays for the checks that wait for it.
+      img.style.display='none'
+      s.transform=''
+      el.append(tiled)
+    }
+    if (n.kind==='Texture' && n.color && !n.gradient && n.color.slice(0,3).some(v=>v!==1)) el.append(tint(n,tiled||img))
+    if (n.gradient && tiled) {
+      // The same copies as a mask, filled with the gradient in the widget's own place.
+      const mask=tiles(n,src), fill=document.createElement('div')
+      Object.assign(mask.style,{backgroundImage:'none',maskImage:'url("'+src+'")',maskSize:tiled.style.backgroundSize,mixBlendMode:'multiply'})
+      Object.assign(fill.style,{position:'absolute',left:0,top:0,width:n.w+'px',height:n.h+'px',transformOrigin:'0 0',
+        transform:new DOMMatrix(mask.style.transform).inverse().toString(),backgroundImage:gradient(n.gradient,false,c=>rgba(c.slice(0,3)))})
+      mask.append(fill)
+      el.append(mask)
+      s.isolation='isolate'
+      s.maskImage=gradient(n.gradient,false,c=>rgba([0,0,0,c[3]]))
+    } else if (n.gradient) {
       const flipped=n.gradient[0]==='VERTICAL' ? t>b : l>r
       // The colors multiply the image where it has pixels. The opacity fades the whole element.
       const mask=document.createElement('div'), tint=document.createElement('div')

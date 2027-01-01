@@ -86,6 +86,7 @@ local function stockAddons(era)
     add("BarbershopUI BlackMarketUI CombatLog DeathRecap GlyphUI GuildUI ItemAlterationUI LookingForGroupUI MapCanvas " ..
         "OrderHallUI ScrappingMachineUI Settings SharedMapDataProviders SharedXML SocialUI Soulbinds StoreUI SubZoneMap TalkingHeadUI VoidStorageUI", true)
     add("BattlefieldMap Calendar CombatText DebugTools GMChatUI InspectUI ItemSocketingUI MacroUI RaidUI TalentUI TrainerUI", true)
+    add("GroupFinder_VanillaStyle", true) -- not in H4: the census of both clients has its frames, which the login loads
     if era then
         add("ArenaUI AuctionUI BindingUI CraftUI TradeSkillUI", true)
         add("AchievementUI AuctionHouseUI GuildBankUI", true, "WRONG_GAME_TYPE")

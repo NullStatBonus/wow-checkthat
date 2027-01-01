@@ -86,7 +86,8 @@ async function main() {
     await load()
     // Clipping half of the label must not pass merely because some glyphs still paint.
     await page.addStyleTag({content:'#scene [data-id="2"] {clip-path:inset(0px 90px 0px 0px)}'})
-    assert.deepEqual(await statuses(),{text:'fail',center:'fail',fits:'fail',paint:'pass'})
+    // Repeat: Chromium redraws the restored text one color level off only in some runs (#1294).
+    for (let i=0;i<8;i++) assert.deepEqual(await statuses(),{text:'fail',center:'fail',fits:'fail',paint:'pass'})
     await page.addStyleTag({content:'#scene [data-id="2"] {clip-path:inset(0px 180px 0px 0px)}'})
     assert.equal((await statuses()).paint,'fail')
     await load()
@@ -95,7 +96,11 @@ async function main() {
     await load()
     await page.addStyleTag({content:'#scene [data-id="2"] .label{visibility:hidden}'})
     assert.equal((await statuses()).paint,'fail')
-    scene.nodes.push(cover)
+    // One color level more than the background rgb(24,33,43) is still paint.
+    scene.nodes=[{...cover,color:[25/255,33/255,43/255,1]}]
+    await load()
+    assert.equal((await observe(page,3,{checks:[{id:'paint',kind:'painted'}]}))[0].status,'pass')
+    scene.nodes=[frame,label,cover]
     await load()
     assert.equal((await statuses()).paint,'fail')
     // Pointer-transparent paint is still a cover; hit remains real DOM target.
